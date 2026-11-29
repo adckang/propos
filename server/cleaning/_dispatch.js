@@ -359,13 +359,5 @@ export function toKstDateKey(raw) {
   return `${kst.getUTCFullYear()}-${String(kst.getUTCMonth() + 1).padStart(2, '0')}-${String(kst.getUTCDate()).padStart(2, '0')}`;
 }
 
-export function calcCleaningTimes(checkoutDateStr, checkOutHour, durationHours) {
-  const pad = (n) => String(n).padStart(2, "0");
-  const startIso = `${checkoutDateStr}T${pad(checkOutHour)}:00:00+09:00`;
-  const startMs = new Date(startIso).getTime();
-  const endMs = startMs + durationHours * 3_600_000;
-  return { cleaning_start_at: new Date(startMs), cleaning_end_at: new Date(endMs) };
-}
-
-// 청소 요청 시각 규칙 — 화면(절차 점검)과 서버가 같이 쓰도록 src/domain 에 둔다(규칙 한 곳)
-export { SHORT_NOTICE_DAYS, planJobDispatch } from '../../src/domain/cleaningDispatchRule.js';
+// 청소 시간·요청 시각 규칙 — 화면(절차 점검)과 서버가 같이 쓰도록 src/domain 에 둔다(규칙 한 곳)
+export { SHORT_NOTICE_DAYS, calcCleaningTimes, planJobDispatch } from '../../src/domain/cleaningDispatchRule.js';

@@ -6,6 +6,7 @@ import { readFileSync } from 'node:fs';
 import pg from 'pg';
 import { parseVEvents, airbnbEventsToReservations } from '../src/domain/room-state/icalParser.js';
 import { calcCleaningTimes, planJobDispatch, toKstDateKey } from '../server/cleaning/_dispatch.js';
+import { sameDayJobAtOtherTime } from '../server/cleaning/_slotChange.js';
 
 for (const line of (() => { try { return readFileSync('.env.local', 'utf8').split('\n'); } catch { return []; } })()) {
   const match = line.match(/^([A-Z_][A-Z0-9_]*)=(.*)$/);
@@ -66,6 +67,18 @@ try {
       // 동기화와 같은 규칙으로 첫 요청 시각을 저장한다(새 작업만 — 이미 있는 작업의 발송 일정은 바꾸지 않는다).
       // 2026-10-12 실행 때는 이 값이 비어 DB 기본값(지금)이 들어가, 다음 날 몇 달 뒤 청소 요청이 나갔다(RF-12)
       const { source, dispatchAfter } = planJobDispatch(times.cleaning_start_at);
+      // 그날 다른 시각의 일정이 이미 있으면(체크아웃 시각을 바꾼 경우) 같은 퇴실이므로 만들지 않는다 — 퇴실 하나에 일정 하나(DEC-28)
+      const sameDay = await sameDayJobAtOtherTime(pool, { propertyId: property.property_id, checkoutAt: times.cleaning_start_at, reservationUid: uid });
+      if (sameDay) {
+        // 새로 만들지 않고 그 일정에 예약 연결만 채운다(아래 정리 단계가 예약 있는 일정을 옛 일정으로 표시하지 않게)
+        const filled = await pool.query(
+          `UPDATE cleaning_jobs SET reservation_uid=COALESCE(reservation_uid, $2), source_ref=COALESCE(source_ref, $3), data_origin='REAL', updated_at=NOW()
+            WHERE id=$1`,
+          [sameDay.id, uid, `ical:${property.property_id}:${uid}`],
+        );
+        if (filled.rowCount) jobCount += filled.rowCount;
+        continue;
+      }
       const result = await pool.query(
         `INSERT INTO cleaning_jobs
           (property_id,reservation_uid,checkout_at,cleaning_start_at,cleaning_end_at,source,source_ref,data_origin,dispatch_after)

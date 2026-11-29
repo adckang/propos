@@ -28,6 +28,7 @@ import {
 import { notify } from "../../server/cleaning/_notify.js";
 import { APP_REQUEST_SQL, CAN_DECLINE_REQUEST_SQL } from "../../server/cleaning/_workerRequests.js";
 import { syncAllPropertiesIcal } from "../../server/cleaning/_icalSync.js";
+import { describeSlotChange, moveFutureJobsToSlot, sameDayJobAtOtherTime } from "../../server/cleaning/_slotChange.js";
 import { assignFromCalendarEvents } from "../../server/cleaning/_calendarAssign.js";
 import { isCheckoutCancelled, jobCheckoutGoneColumn, postAssignmentSlack } from "../../server/cleaning/_reservationSync.js";
 import { handleGmailNotification, isHistoryId, rememberGmailStart } from "../../server/cleaning/_gmailHistory.js";
@@ -250,7 +251,7 @@ async function upsertProperty(req, res) {
   if (!property_id || !name) return sendJson(res, 400, { error: "property_id, name 필수" });
   // 이미 이 이름으로 저장된 숙소는 HA 템플릿 금지 문자 규칙을 적용하지 않는다(규칙이 생기기 전 숙소의 다른 설정 저장까지 막지 않도록).
   // 새로 만들거나 이름을 바꿀 때(저장된 이름과 다를 때)만 적용된다.
-  const { rows: [savedRow] } = await db.query(`SELECT name FROM property_cleaning_config WHERE property_id = $1`, [property_id]);
+  const { rows: [savedRow] } = await db.query(`SELECT name, checkout_hour, cleaning_duration_hours FROM property_cleaning_config WHERE property_id = $1`, [property_id]);
   const nameCheck = validatePropertyName(name, { unchangedFrom: savedRow?.name });
   if (!nameCheck.ok) return sendJson(res, 400, { error: nameCheck.reason });
 
@@ -261,6 +262,13 @@ async function upsertProperty(req, res) {
     [name, selfIds]
   );
   if (dup.length) return sendJson(res, 409, { error: `이미 같은 이름의 숙소가 있어요 (${dup[0].property_id})`, code: "NAME_TAKEN" });
+
+  // 이름을 바꾸며 저장할 때 청소 시간대 비교용으로 바꾸기 전 이름의 값을 읽어 둔다(DEC-28)
+  let previousSlot = null;
+  if (!savedRow && previous_property_id && previous_property_id !== property_id && dry_run !== true) {
+    ({ rows: [previousSlot] } = await db.query(
+      `SELECT checkout_hour, cleaning_duration_hours FROM property_cleaning_config WHERE property_id = $1`, [previous_property_id]));
+  }
 
   // 이름이 바뀌었거나 레거시 id(prop_…)면 이력을 새 이름으로 함께 이전 (전체 트랜잭션, 재실행 안전)
   let migration = null;
@@ -307,7 +315,37 @@ async function upsertProperty(req, res) {
     }
     throw err;
   }
-  return sendJson(res, 200, migration && !migration.alreadyMigrated ? { ...rows[0], migrated: migration.moved } : rows[0]);
+  // 이름을 바꾸며 저장하면 새 이름의 저장된 행이 없다 — 바꾸기 전 이름의 값과 비교한다
+  const slotBefore = savedRow ?? previousSlot;
+  const slotChange = await followSlotChange(slotBefore, rows[0]);
+  const body = migration && !migration.alreadyMigrated ? { ...rows[0], migrated: migration.moved } : rows[0];
+  return sendJson(res, 200, slotChange ? { ...body, slot_change: slotChange } : body);
+}
+
+// 체크아웃 시각·청소 시간이 바뀌었으면 앞으로의 청소 일정을 새 시간에 맞추고 운영자에게 알린다(DEC-28) — 요청 전 일정은 옮기고, 요청·배정된
+// 일정은 그대로 두고 목록을 Slack 으로. 설정 저장은 이미 끝났으므로 실패해도 저장을 되돌리지 않고 알린다(같은 날 일정이 새로 생기지는 않는다 —
+// 일정을 만드는 곳이 그날 다른 시각의 일정이 있으면 만들지 않는다). 새 숙소(저장된 값 없음)는 옮길 일정이 없다
+async function followSlotChange(before, after) {
+  if (!before || !after) return null;
+  const changed = Number(before.checkout_hour) !== Number(after.checkout_hour)
+    || Number(before.cleaning_duration_hours) !== Number(after.cleaning_duration_hours);
+  if (!changed) return null;
+  const slot = { checkoutHour: Number(after.checkout_hour), durationHours: Number(after.cleaning_duration_hours) };
+  const name = after.name ?? after.property_id;
+  const real = (after.data_origin ?? "REAL") === "REAL"; // 가상 숙소는 운영자 Slack 을 보내지 않는다
+  let result;
+  try {
+    result = await moveFutureJobsToSlot(db, { propertyId: after.property_id, ...slot });
+  } catch (e) {
+    console.error(`[properties] 청소 일정 시간 맞추기 실패 (${after.property_id}):`, e.code ?? e.message);
+    if (real) {
+      await postSlack(`[PROPOS] ⚠️ ${name} 청소 시간대를 바꿨지만 앞으로의 청소 일정을 새 시간으로 옮기지 못했어요 — 일정은 옛 시간 그대로예요(같은 날 일정이 새로 생기지는 않아요). 청소 일정 화면에서 확인해 주세요`)
+        .catch(err => console.error("[properties] Slack 실패:", err.message));
+    }
+    return { error: true };
+  }
+  if (real) await postSlack(describeSlotChange(name, result, slot)).catch(err => console.error("[properties] Slack 실패:", err.message));
+  return { moved: result.moved, kept: result.kept.length, ...(result.failed ? { failed: result.failed } : {}) };
 }
 
 async function handleAnomalyPolicy(req, res) {
@@ -447,6 +485,8 @@ async function syncJobs(req, res) {
     // 동기화와 같은 규칙으로 첫 요청 시각을 저장한다 — 비워 두면 DB 기본값(지금)이라 먼 퇴실도 다음 크론이 바로 요청한다(RF-12)
     const { source, dispatchAfter } = planJobDispatch(cleaning_start_at, now);
     const checkoutAt = cleaning_start_at.toISOString();
+    // 그날 다른 시각의 일정이 이미 있으면(체크아웃 시각을 바꾼 경우) 같은 퇴실이므로 만들지 않는다 — 퇴실 하나에 일정 하나(DEC-28)
+    if (await sameDayJobAtOtherTime(db, { propertyId: property_id, checkoutAt, reservationUid: uid ?? null })) { skipped++; continue; }
     const { rowCount } = await db.query(
       `INSERT INTO cleaning_jobs
          (property_id,reservation_uid,checkout_at,cleaning_start_at,cleaning_end_at,source,data_origin,source_ref,dispatch_after)

@@ -10,6 +10,18 @@ export const BLOCK_AHEAD_MONTHS = 12;
 const DAY_MS = 86_400_000;
 
 /**
+ * 그 퇴실 날짜의 청소 시간 — 체크아웃 시각(한국 시간)부터 청소 시간만큼. 청소 일정의 퇴실 시각(checkout_at)도 이 시작 시각이다.
+ * (server/cleaning/_dispatch.js 가 그대로 다시 내보낸다 — 설정 변경 때 일정을 옮기는 곳도 같은 계산을 쓰게 여기에 둔다)
+ */
+export function calcCleaningTimes(checkoutDateStr, checkOutHour, durationHours) {
+  const pad = (n) => String(n).padStart(2, "0");
+  const startIso = `${checkoutDateStr}T${pad(checkOutHour)}:00:00+09:00`;
+  const startMs = new Date(startIso).getTime();
+  const endMs = startMs + durationHours * 3_600_000;
+  return { cleaning_start_at: new Date(startMs), cleaning_end_at: new Date(endMs) };
+}
+
+/**
  * 새 청소 작업의 출처와 첫 요청 시각 — 작업을 만드는 곳(iCal 동기화·월간 배치·관리자 일괄 등록·백필 스크립트)이 같은 규칙을 쓴다
  * (docs/cleaning-scenario-matrix.md S01·S03·S04: 2주 이내 신규 예약은 바로, 그 밖은 청소 2주 전).
  * 청소 시작이 SHORT_NOTICE_DAYS 일 안이면 지금, 그보다 멀면 시작 SHORT_NOTICE_DAYS 일 전.

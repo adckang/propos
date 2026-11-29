@@ -95,7 +95,7 @@ describe('planJobDispatch — 출처와 첫 요청 시각 규칙', () => {
 });
 
 describe('관리자 일괄 등록(jobs/sync) — 실제 핸들러 실행', () => {
-  async function runSyncJobs(checkouts, { origin = 'REAL' } = {}) {
+  async function runSyncJobs(checkouts, { origin = 'REAL', sameDay = () => null } = {}) {
     const inserts = [], opened = [];
     const deps = {
       db: { query: async (sql, params) => {
@@ -106,7 +106,7 @@ describe('관리자 일괄 등록(jobs/sync) — 실제 핸들러 실행', () =>
       readBody: async () => ({ property_id: '파주201', checkouts }),
       sendJson: (res, code, body) => res.status(code).json(body),
       getPropertyConfig: async () => ({ property_id: '파주201', checkout_hour: 11, cleaning_duration_hours: 2.5, data_origin: origin, google_calendar_id: null }),
-      calcCleaningTimes, planJobDispatch,
+      calcCleaningTimes, planJobDispatch, sameDayJobAtOtherTime: async (_db, target) => sameDay(target),
       kv: {}, openCleaningSlot: async (_db, { date }) => { opened.push(date); return true; },
       console: { error() {} },
     };
@@ -155,11 +155,24 @@ describe('관리자 일괄 등록(jobs/sync) — 실제 핸들러 실행', () =>
     assert.ok(inserts[0].params.includes('SHORT_NOTICE'));
     assert.deepEqual(opened, [kstDay(3)], '바로 요청할 일정은 칸도 바로 연다');
   });
+
+  test('그날 다른 시각의 일정이 이미 있으면(체크아웃 시각을 바꾼 경우) 만들지 않는다 — 퇴실 하나에 일정 하나(DEC-28)', async () => {
+    const [taken, free] = [kstDay(40), kstDay(41)];
+    const asked = [];
+    const { res, inserts, opened } = await runSyncJobs([{ date: taken, uid: 'uid-a' }, { date: free, uid: 'uid-b' }], {
+      sameDay: target => { asked.push(target); return toKstDateKey(target.checkoutAt) === taken ? { id: 'old-11', status: 'ASSIGNED' } : null; },
+    });
+    assert.deepEqual({ created: res.body.created, skipped: res.body.skipped }, { created: 1, skipped: 1 });
+    assert.equal(inserts.length, 1);
+    assert.ok(inserts[0].params.includes('uid-b'));
+    assert.deepEqual(opened, [free]);
+    assert.equal(asked[0].propertyId, '파주201', '그 숙소의 그날만 본다');
+  });
 });
 
 describe('iCal 동기화 — 실제 핸들러 실행(같은 규칙을 쓰는지)', () => {
-  async function runSync(checkOutDates) {
-    const inserts = [];
+  async function runSync(checkOutDates, { sameDay = () => null } = {}) {
+    const inserts = [], rebounds = [], opened = [];
     const reservations = checkOutDates.map((date, i) => ({
       uid: `uid-${i}`, guestName: null, platform: 'Airbnb',
       checkIn: new Date(new Date(`${date}T15:00:00+09:00`).getTime() - 2 * DAY),
@@ -173,22 +186,22 @@ describe('iCal 동기화 — 실제 핸들러 실행(같은 규칙을 쓰는지)
         if (sql.includes('SELECT NOW()')) return { rows: [{ now: new Date() }] };
         if (sql.includes('INSERT INTO property_reservations')) return { rowCount: 1, rows: [] };
         if (sql.includes('INSERT INTO cleaning_jobs')) { inserts.push({ sql, params }); return { rowCount: 0, rows: [] }; }
-        if (sql.includes('UPDATE cleaning_jobs j SET cleaning_obligation_id')) return { rowCount: 1, rows: [] };
+        if (sql.includes('UPDATE cleaning_jobs j SET cleaning_obligation_id')) { rebounds.push({ sql, params }); return { rowCount: 1, rows: [] }; }
         if (sql.includes('DELETE FROM property_calendar_blockers')) return { rows: [] };
         throw new Error(`예상하지 못한 쿼리: ${sql.slice(0, 60)}`);
       } },
-      openCleaningSlot: async () => true,
+      openCleaningSlot: async (_db, { date }) => { opened.push(date); return true; },
       fetch: async () => ({ ok: true, text: async () => 'BEGIN:VCALENDAR\nEND:VCALENDAR' }),
       parseVEvents: () => [], airbnbEventsToReservations: () => reservations,
       reservationUidOf, retireAfterSync: async () => ({}), isCompleteCalendar: () => true,
       saveReservationIdentity: async () => ({ stayId: 'stay-fixture', cleaningObligationId: 'obligation-fixture' }),
       alertGoneCheckouts: async () => {},
-      toKstDateKey, calcCleaningTimes, planJobDispatch,
+      toKstDateKey, calcCleaningTimes, planJobDispatch, sameDayJobAtOtherTime: async (_db, target) => sameDay(target),
       advanceJob: async () => {}, postSlack: async () => true,
       console: { error() {} },
     };
     await loadSync(deps)(deps.db, { kv: {} });
-    return inserts;
+    return Object.assign(inserts, { rebounds, opened });
   }
 
   test('숙소 하나에서 오류가 나도 다른 숙소의 예약 가져오기는 계속된다(정기 작업이 혼자 돈다)', async () => {
@@ -217,7 +230,7 @@ describe('iCal 동기화 — 실제 핸들러 실행(같은 규칙을 쓰는지)
         return { stayId: 'stay-fixture', cleaningObligationId: 'obligation-fixture' };
       },
       reservationUidOf, retireAfterSync: async () => ({}), isCompleteCalendar: () => true, alertGoneCheckouts: async () => {},
-      toKstDateKey, calcCleaningTimes, planJobDispatch, advanceJob: async () => {}, postSlack: async () => true,
+      toKstDateKey, calcCleaningTimes, planJobDispatch, sameDayJobAtOtherTime: async () => null, advanceJob: async () => {}, postSlack: async () => true,
       console: { error: (...a) => errors.push(a.join(' ')) },
     };
     await loadSync(deps)(db, { kv: {} });
@@ -238,6 +251,23 @@ describe('iCal 동기화 — 실제 핸들러 실행(같은 규칙을 쓰는지)
     assert.ok(inserts[1].params.includes('SHORT_NOTICE'));
     assert.ok(Math.abs(at(inserts[1]).getTime() - Date.now()) < 5000);
   });
+
+  test('그날 다른 시각의 일정이 있으면(체크아웃 시각을 바꾼 경우) 새로 만들지 않고 그 일정을 지금 퇴실 의무에 잇는다 — 칸 열기·요청도 하지 않는다(DEC-28)', async () => {
+    const near = kstDay(3); // 2주 안 — 새로 만들었다면 바로 요청이 나갔을 날
+    const result = await runSync([near], { sameDay: () => ({ id: 'job-at-11', status: 'NOTIFYING_VIP_1' }) });
+    assert.equal(result.length, 0, '같은 날 일정을 하나 더 만들지 않는다');
+    assert.equal(result.rebounds.length, 1);
+    assert.match(result.rebounds[0].sql, /WHERE j\.property_id=\$1 AND j\.id=\$4/, '시각이 아니라 그 일정으로 찾는다');
+    assert.deepEqual(result.rebounds[0].params, ['파주201', 'uid-0', 'obligation-fixture', 'job-at-11']);
+    assert.deepEqual(result.opened, [], '새 일정이 아니므로 칸을 따로 열지 않는다');
+  });
+
+  test('같은 시각의 일정이면 예전처럼 그 시각으로 잇는다(A→B→A)', async () => {
+    const far = kstDay(90);
+    const result = await runSync([far]);
+    assert.equal(result.rebounds.length, 1);
+    assert.match(result.rebounds[0].sql, /WHERE j\.property_id=\$1 AND j\.checkout_at=\$4/);
+  });
 });
 
 describe('월간 배치(매월 15일) — 실제 핸들러 실행 (RF-19, 시나리오 S01: 요청은 청소 2주 전)', () => {
@@ -250,7 +280,7 @@ describe('월간 배치(매월 15일) — 실제 핸들러 실행 (RF-19, 시나
   }
   const start = date => calcCleaningTimes(date, 11, 3).cleaning_start_at;
 
-  async function runMonthly({ checkouts, pendingJobs, failInsertOn = [], google = false, monthDates = null, blockDates = null, blockedDays = [], requestedDays = [], keepOpenFails = false, budgetMs = 40_000, properties = null, onBlock = null, startedAt = undefined, failBlockOn = [] }) {
+  async function runMonthly({ checkouts, pendingJobs, failInsertOn = [], google = false, monthDates = null, blockDates = null, blockedDays = [], requestedDays = [], keepOpenFails = false, budgetMs = 40_000, properties = null, onBlock = null, startedAt = undefined, failBlockOn = [], sameDay = () => null }) {
     const inserts = [], updates = [], blockerDeletes = [], errors = [], slack = [], ranges = [], blockersMade = [], blockLookups = [], blockerCalls = [];
     const db = { query: async (sql, params) => {
       if (sql.includes('FROM property_cleaning_config')) {
@@ -293,7 +323,7 @@ describe('월간 배치(매월 15일) — 실제 핸들러 실행 (RF-19, 시나
         `DTEND;VALUE=DATE:${date.replaceAll('-', '')}`, 'END:VEVENT',
       ]), 'END:VCALENDAR'].join('\r\n') }),
       parseCheckoutsFromIcal, parseVEvents, airbnbEventsToReservations, reservationUidOf,
-      calcCleaningTimes, planJobDispatch, toKstDateKey,
+      calcCleaningTimes, planJobDispatch, toKstDateKey, sameDayJobAtOtherTime: async (_db, target) => sameDay(target),
       // 청소가 있는 날 = 이미 있던 일정(requestedDays) + 이번 작업이 방금 만든 일정 — 실제 규칙(SQL)은 s158 이 확인한다.
       // 방금 만든 일정이 들어가야 하므로 칸 막기는 일정 생성 뒤여야 한다(이 가짜가 그 순서를 드러낸다)
       cleaningDaysToKeepOpen: async () => { if (keepOpenFails) throw new Error('fixture: 연결 끊김'); return new Set([...requestedDays, ...inserts
@@ -365,6 +395,17 @@ describe('월간 배치(매월 15일) — 실제 핸들러 실행 (RF-19, 시나
     assert.deepEqual(blockerCalls, [`파주201/${next[1]}`, `파주201/${next[2]}`], '다음 달의 청소 없는 날은 한도와 상관없이 막는다');
     assert.equal(res.body.blockersLeft, 2);
     assert.ok(slack[0].includes('먼 날 2칸은 아직 못 막았어요'));
+  });
+
+  test('그날 다른 시각의 일정이 있으면(체크아웃 시각을 바꾼 경우) 15일 작업도 일정을 만들지 않는다 — 퇴실 하나에 일정 하나(DEC-28)', async () => {
+    const days = consecutiveDaysInOneMonth(40, 2);
+    const { inserts, res } = await runMonthly({
+      checkouts: days, pendingJobs: [], sameDay: target => (toKstDateKey(target.checkoutAt) === days[0] ? { id: 'old', status: 'ASSIGNED' } : null),
+    });
+    assert.equal(res.code, 200);
+    assert.equal(inserts.length, 1, '다른 날만 만든다');
+    assert.equal(inserts[0].params[2], start(days[1]).toISOString());
+    assert.equal(res.body.jobsCreated, 1);
   });
 
   test('구글이 칸 만들기를 거절하면 기록하지 않고 Slack 요약에 실패 수를 남긴다(절차 점검에서 열린 날 확인)', async () => {

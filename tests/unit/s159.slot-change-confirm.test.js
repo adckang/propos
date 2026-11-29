@@ -12,6 +12,7 @@ import { cleaningSlotChanges, cleaningSlotLabel } from '../../src/domain/cleanin
 import { renderComponent, visibleText } from '../helpers/renderComponent.js';
 import { cleaningApprovalFixture, approvalResponse } from '../helpers/cleaningApprovalFixture.js';
 import { roomStateAppFixture, findElement, nodes as appNodes } from '../helpers/roomStateAppFixture.js';
+import { describeSlotChange, moveFutureJobsToSlot } from '../../server/cleaning/_slotChange.js';
 
 const saved = { checkoutHour: 11, cleaningDurationHours: 2.5 };
 
@@ -56,14 +57,15 @@ describe('재확인 팝업', () => {
   const render = (props = {}) => renderComponent('src/components/v2/SlotChangeConfirmDialog.jsx',
     { changes, currentSlot: '11시~13시 30분', onConfirm() {}, onCancel() {}, ...props });
 
-  test('바뀌는 값과 실제로 일어나는 일 — 1년 치 칸은 옛 시간대, 체크아웃 시각이면 같은 날 청소 일정이 하나 더(2주 안은 바로 요청)', async () => {
+  test('바뀌는 값과 실제로 일어나는 일 — 요청 전 일정은 옮기고, 요청·배정된 일정은 그대로(Slack 목록), 1년 치 칸은 옛 시간대', async () => {
     const text = visibleText((await render()).html);
     assert.match(text, /체크아웃 시각 11시 → 12시/);
     assert.match(text, /청소 시간 2\.5시간 → 3시간/);
+    assert.match(text, /요청 전 청소 일정은 새 시간으로 옮겨요/);
+    assert.match(text, /이미 요청·배정된 청소 일정은 담당자에게 간 시간 그대로 둬요 — Slack으로 목록을 보내니/);
     assert.match(text, /막아 둔 1년 치 칸은 지금 시간대\(11시~13시 30분\) 그대로/);
-    assert.match(text, /새 시각의 청소 일정이 하나 더 생겨요/);
-    assert.match(text, /2주 안 일정은 바로 요청이 나가요/);
-    assert.match(text, /자동으로 정리되지 않아요/);
+    assert.match(text, /예약 캘린더 칸과 구글 예약 일정 시간은 자동으로 바뀌지 않아요/);
+    assert.doesNotMatch(text, /하나 더/, '이제 같은 날 일정이 하나 더 생기지 않는다(DEC-28)');
   });
 
   test('지금 시간대를 모르면 괄호 없이 보여 준다', async () => {
@@ -72,10 +74,11 @@ describe('재확인 팝업', () => {
     assert.doesNotMatch(text, /NaN|\(\)/);
   });
 
-  test('청소 시간만 바꾸면 일정이 하나 더 생긴다고 하지 않는다 — 있던 일정은 옛 청소 시간 그대로', async () => {
+  test('청소 시간만 바꾸면 "새 청소 시간으로" 옮긴다고 말한다', async () => {
     const text = visibleText((await render({ changes: [changes[1]] })).html);
-    assert.doesNotMatch(text, /하나 더/);
-    assert.match(text, /이미 만든 청소 일정은 옛 청소 시간 그대로예요/);
+    assert.match(text, /요청 전 청소 일정은 새 청소 시간으로 옮겨요/);
+    assert.match(text, /이미 요청·배정된 청소 일정은 그대로예요/);
+    assert.doesNotMatch(text, /Slack/, '체크아웃 시각이 그대로면 목록을 보내지 않으니 약속하지 않는다');
   });
 
   test('버튼 두 개 — 취소·그래도 변경, 모두 배경색·테두리·레이블(코드 규칙)', async () => {
@@ -319,5 +322,52 @@ describe('실제 대시보드 — ⚙설정의 청소 시간대는 DB 값(청소
     const after = f.calls.slice(callsBefore).map(c => `${c.method} ${c.url}`);
     assert.ok(after.indexOf('GET /api/cleaning/properties') > after.indexOf('POST /api/cleaning/properties'),
       '⚙설정으로 저장한 뒤 DB 값을 다시 읽는다(다음에 열 때 옛 값을 보이지 않게)');
+  });
+});
+
+// ── 서버: 설정 저장 때 일정 옮기기(DEC-28) — 한 건이 실패해도 나머지는 계속, 운영자 Slack 문장 ────────────────
+
+describe('설정 저장 때 청소 일정 옮기기', () => {
+  const day = d => new Date(Date.now() + d * 86_400_000);
+  const kst = (date, hour) => new Date(`${new Date(date.getTime() + 9 * 3_600_000).toISOString().slice(0, 10)}T${String(hour).padStart(2, '0')}:00:00+09:00`);
+  test('한 건을 옮기다 실패해도 나머지는 옮기고 실패 수를 돌려준다 — Slack 에도 남긴다', async () => {
+    const jobs = [10, 20, 30].map((d, i) => ({ id: `j${i}`, status: 'PENDING', checkout_at: kst(day(d), 11), cleaning_end_at: kst(day(d), 14), cleaner_name: null }));
+    const updates = [];
+    const db = { query: async (sql, params) => {
+      if (sql.includes('FROM cleaning_jobs j LEFT JOIN cleaners')) return { rows: jobs };
+      updates.push(params[0]);
+      if (params[0] === 'j1') throw Object.assign(new Error('connection reset'), { code: '08006' });
+      return { rowCount: 1, rows: [] };
+    } };
+    const result = await moveFutureJobsToSlot(db, { propertyId: 'P', checkoutHour: 12, durationHours: 3 });
+    assert.deepEqual(updates, ['j0', 'j1', 'j2'], '실패 뒤에도 계속');
+    assert.deepEqual({ moved: result.moved, failed: result.failed, kept: result.kept.length }, { moved: 2, failed: 1, kept: 0 });
+    assert.match(describeSlotChange('파주201', result, { checkoutHour: 12, durationHours: 3 }), /1건은 옮기다 실패했어요\(옛 시간 그대로\)/);
+  });
+
+  test('새 시간이 이미 지난 요청 전 일정(오늘 퇴실을 더 이르게)은 옮기지 않고 알린다 — 옮기면 요청이 안 나간다', async t => {
+    const now = Date.parse('2026-12-14T03:30:00Z'); // 한국 12:30
+    t.mock.method(Date, 'now', () => now);
+    const today = { id: 'today', status: 'PENDING', checkout_at: '2026-12-14T04:00:00Z', cleaning_end_at: '2026-12-14T07:00:00Z', cleaner_name: null }; // 13시
+    const updates = [];
+    const db = { query: async (sql, params) => {
+      if (sql.includes('FROM cleaning_jobs j LEFT JOIN cleaners')) return { rows: [today] };
+      updates.push(params); return { rowCount: 1, rows: [] };
+    } };
+    const result = await moveFutureJobsToSlot(db, { propertyId: 'P', checkoutHour: 11, durationHours: 3 });
+    assert.deepEqual(updates, [], '옮기지 않는다');
+    assert.equal(result.moved, 0);
+    assert.match(describeSlotChange('파주201', result, { checkoutHour: 11, durationHours: 3 }), /12\/14\(요청 전 — 새 시간이 이미 지나 못 옮김\)/);
+  });
+
+  test('Slack 문장 — 새 시간대, 옮긴 수, 옛 시간 그대로 둔 일정(배정·요청 중·수동배정), 칸은 자동으로 안 바뀐다', () => {
+    const text = describeSlotChange('파주201', { moved: 1, kept: [
+      { checkout_at: '2026-12-14T02:00:00Z', status: 'ASSIGNED', cleaner_name: '김담당' },
+      { checkout_at: '2026-12-20T02:00:00Z', status: 'NOTIFYING_VIP_1', cleaner_name: null },
+      { checkout_at: '2026-12-27T02:00:00Z', status: 'ESCALATED', cleaner_name: null },
+    ] }, { checkoutHour: 12, durationHours: 2.5 });
+    assert.match(text, /파주201 청소 시간대가 12시~14시 30분로 바뀌었어요 — 요청 전 청소 일정 1건을 새 시간으로 옮겼어요/);
+    assert.match(text, /옛 시간 그대로 둔 청소 일정 3건 — 담당자와 시간을 맞춰 주세요: 12\/14\(김담당 배정\), 12\/20\(요청 중\), 12\/27\(수동배정 필요\)/);
+    assert.match(text, /예약 캘린더 칸\(블로커\)과 구글 예약 일정 시간은 자동으로 바뀌지 않아요/);
   });
 });

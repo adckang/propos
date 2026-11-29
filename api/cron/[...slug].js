@@ -21,6 +21,7 @@ import { notify } from "../../server/cleaning/_notify.js";
 import { syncAllPropertiesIcal } from "../../server/cleaning/_icalSync.js";
 import { pushCurrentReservationsToWatchers } from "../../server/watcherReservationSync.js";
 import { isCheckoutCancelled, reservationUidOf } from "../../server/cleaning/_reservationSync.js";
+import { sameDayJobAtOtherTime } from "../../server/cleaning/_slotChange.js";
 import { recordUnassignedAtStart } from "../../server/cleaning/_problems.js";
 import { reconcileCleaningUnassignedAnomalies } from "../../server/cleaning/_unassignedAnomalies.js";
 import { remindTomorrowCleanings } from "../../server/cleaning/_dayBeforeReminder.js";
@@ -194,6 +195,9 @@ async function handleMonthlyClean(db, res, { startedAt = null } = {}) {
         // 요청 시각은 만들 때부터 저장한다(시나리오 S01: 청소 2주 전) — 아래 [4]가 실패해도 DB 기본값(지금)으로 바로 나가지 않게
         const { source, dispatchAfter } = planJobDispatch(cleaning_start_at, batchNow);
         try {
+          // 그날 다른 시각의 일정이 이미 있으면(설정의 체크아웃 시각을 바꾼 경우) 같은 퇴실이므로 만들지 않는다 — 퇴실 하나에 일정 하나(DEC-28)
+          if (await sameDayJobAtOtherTime(db, { propertyId: prop.property_id, checkoutAt: cleaning_start_at,
+            reservationUid: reservationUidOf(prop.property_id, reservation) })) { jobsSkipped++; continue; }
           const { rowCount } = await db.query(
             `INSERT INTO cleaning_jobs
                (property_id,reservation_uid,checkout_at,cleaning_start_at,cleaning_end_at,source,source_ref,data_origin,dispatch_after)

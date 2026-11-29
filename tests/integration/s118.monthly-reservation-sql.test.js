@@ -8,6 +8,7 @@ import * as calendar from '../../server/cleaning/_calendar.js';
 import { calcCleaningTimes, planJobDispatch, toKstDateKey } from '../../server/cleaning/_dispatch.js';
 import { parseVEvents, airbnbEventsToReservations } from '../../src/domain/room-state/icalParser.js';
 import { reservationUidOf } from '../../server/cleaning/_reservationSync.js';
+import { sameDayJobAtOtherTime } from '../../server/cleaning/_slotChange.js';
 import { createCleaningSqlFixture } from '../helpers/cleaningDeliveryFixture.js';
 
 mock.timers.enable({ apis: ['Date'], now: new Date('2026-11-13T00:00:00Z') });
@@ -46,7 +47,7 @@ for (const scenario of scenarios) test(`월간 SQL — ${scenario.name}`, { skip
         VALUES('fixture-property',$1,$2,$3,'AIRBNB_ICAL','REAL')`,
       [reservationUidOf('fixture-property', reservation), reservation.checkIn.toISOString(), reservation.checkOut.toISOString()]);
     }
-    const deps = { ...calendar, calcCleaningTimes, planJobDispatch, toKstDateKey,
+    const deps = { ...calendar, calcCleaningTimes, planJobDispatch, toKstDateKey, sameDayJobAtOtherTime,
       parseVEvents, airbnbEventsToReservations, reservationUidOf,
       kv: {}, getGoogleToken: async () => { throw new Error('fixture: no Google'); },
       fetch: async url => { assert.equal(url, 'https://example.invalid/feed.ics'); return { ok: true, text: async () => text }; },

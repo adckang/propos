@@ -31,7 +31,7 @@ async function run(text, overrides = {}) {
     if (sql.includes('SELECT * FROM cleaning_jobs')) return { rows: [] };
     throw new Error(`Unexpected query: ${sql.slice(0, 60)}`);
   } };
-  const deps = { ...calendar, calcCleaningTimes, planJobDispatch, toKstDateKey,
+  const deps = { ...calendar, calcCleaningTimes, planJobDispatch, toKstDateKey, sameDayJobAtOtherTime: async () => null,
     parseVEvents, airbnbEventsToReservations, reservationUidOf,
     kv: {}, getGoogleToken: async () => { throw new Error('fixture: no Google'); },
     getNextMonthDates: () => ['2026-12-01', '2026-12-31'],

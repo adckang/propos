@@ -19,6 +19,7 @@ import { jobCheckoutGoneColumn, reservationUidOf } from '../../server/cleaning/_
 const enabled = !!(process.env.PGLITE_TEST_ROOT || process.env.CLEANING_TEST_DATABASE_URL);
 const calendar = enabled ? await actualCleaningModule('server/cleaning/_calendar.js') : null;
 const sync = enabled ? await actualCleaningModule('server/cleaning/_icalSync.js') : null;
+const slotChange = enabled ? await actualCleaningModule('server/cleaning/_slotChange.js') : null;
 
 const PROPERTY = 'fixture-property';
 const DAY = 86_400_000;
@@ -117,7 +118,7 @@ test('15일 월간 작업 — 다음 달부터 1년 앞까지 청소 없는 날�
     await h.f.pool.query("UPDATE property_cleaning_config SET ical_url='https://example.invalid/feed.ics', google_calendar_id='fixture-calendar'");
 
     const made = [];
-    const deps = { ...calendar, calcCleaningTimes, planJobDispatch, toKstDateKey,
+    const deps = { ...calendar, calcCleaningTimes, planJobDispatch, toKstDateKey, sameDayJobAtOtherTime: slotChange.sameDayJobAtOtherTime,
       parseVEvents, airbnbEventsToReservations, reservationUidOf,
       kv: {}, getGoogleToken: async () => 'fixture-token',
       createBlockerEvent: async (calendarId, date) => { made.push(date); return `evt-${date}`; },
@@ -149,7 +150,7 @@ test('15일 월간 작업 — 예약 피드를 못 받아도 칸은 막는다(�
     await h.cleaning(days[5], 'PENDING');
     await h.f.pool.query("UPDATE property_cleaning_config SET ical_url='https://example.invalid/feed.ics', google_calendar_id='fixture-calendar'");
     const made = [];
-    const deps = { ...calendar, calcCleaningTimes, planJobDispatch, toKstDateKey,
+    const deps = { ...calendar, calcCleaningTimes, planJobDispatch, toKstDateKey, sameDayJobAtOtherTime: slotChange.sameDayJobAtOtherTime,
       parseVEvents, airbnbEventsToReservations, reservationUidOf,
       kv: {}, getGoogleToken: async () => 'fixture-token',
       createBlockerEvent: async (calendarId, date) => { made.push(date); return `evt-${date}`; },

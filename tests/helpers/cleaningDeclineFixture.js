@@ -6,7 +6,7 @@ import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 const root = new URL('../../', import.meta.url).pathname;
-export async function cleaningDeclineFixture({ responses = [], advance, slack, notify, icalSync, guestComplaint, profile = 'hybrid', calendar, environment = {} } = {}) {
+export async function cleaningDeclineFixture({ responses = [], advance, slack, notify, icalSync, guestComplaint, profile = 'hybrid', calendar, environment = {}, transactions = false } = {}) {
   const key = '__declineFixture_' + randomUUID().replaceAll('-', '');
   const pending = [...responses];
   const queries = [], advances = [], slackCalls = [], blocked = [], errors = [], unexpectedQueries = [], icalSyncCalls = [];
@@ -25,6 +25,8 @@ export async function cleaningDeclineFixture({ responses = [], advance, slack, n
     if (next instanceof Error) throw next;
     return typeof next === 'function' ? next(sql, params) : { rows: next };
   } };
+  // transactions: 트랜잭션 연결(pg Pool 의 connect)이 필요한 핸들러(숙소 이름 바꾸기 등)를 돌릴 때만 — 같은 응답 목록으로 보낸다
+  if (transactions) db.connect = async () => ({ query: (sql, params) => db.query(sql, params), release() {} });
   const io = { db, fail,
     async advance(...args) { advances.push(args); return advance?.(...args); },
     async slack(...args) { slackCalls.push(args); return slack ? slack(...args) : true; },

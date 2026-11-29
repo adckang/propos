@@ -35,14 +35,16 @@ const constraintsOf = async (pool) => (await pool.query(
 const namesOf = async (pool, name) => (await pool.query(
   'SELECT property_id FROM property_cleaning_config WHERE name=$1 ORDER BY property_id', [name])).rows.map(r => r.property_id);
 
-// 실제 핸들러가 보내는 SQL 3개(저장된 이름 조회 → 중복 검사 → 저장)를 격리 DB로. afterQuery로 그 사이에 끼어들 수 있다.
+// 실제 핸들러가 보내는 SQL(저장된 이름 조회 → 중복 검사 → 저장, 체크아웃 시각이 바뀌면 이어서 청소 일정 맞추기 — DEC-28)을 격리 DB로.
+// afterQuery로 그 사이에 끼어들 수 있다.
 async function save(t, sql, body, afterQuery = async () => {}) {
   const forward = async (text, params) => { const r = await sql.pool.query(text, params); await afterQuery(text); return r; };
-  const api = await cleaningDeclineFixture({ responses: [forward, forward, forward] });
+  const api = await cleaningDeclineFixture({ responses: Array(10).fill(forward) });
   t.after(() => api.restore());
   const cookie = 'propos_session=' + createSessionToken(process.env, Date.now(), { role: 'admin' });
   const res = await api.invoke({ method: 'POST', url: '/api/cleaning/properties', body, headers: { cookie } });
   assert.deepEqual(api.blocked, []);
+  assert.deepEqual(api.errors, [], '처리 중 오류 없음');
   return { res, api };
 }
 
@@ -63,7 +65,8 @@ for (const productionLike of [false, true]) {
     const { res, api } = await save(t, sql, { ...SCREEN, property_id: 'copy-property', name: EXISTING });
     assert.equal(res.code, 409);
     assert.deepEqual(res.body, { error: '이미 같은 이름의 숙소가 있어요 (fixture-property)', code: 'NAME_TAKEN' });
-    assert.equal(api.pendingResponses, 1, 'the INSERT was never sent');
+    assert.equal(api.queries.length, 2, 'only the two checks ran');
+    assert.ok(!api.queries.some(q => /INSERT INTO property_cleaning_config/.test(q.sql)), 'the INSERT was never sent');
     assert.deepEqual(await namesOf(sql.pool, EXISTING), ['fixture-property']);
   });
 

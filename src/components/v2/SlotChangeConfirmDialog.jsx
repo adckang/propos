@@ -35,19 +35,20 @@ export default function SlotChangeConfirmDialog({ changes, currentSlot, onConfir
         </div>
         <div style={{ fontSize: 13, color: '#4a5568', lineHeight: 1.7, marginBottom: 6 }}>바꾸면 이렇게 돼요</div>
         <ul style={{ fontSize: 13, color: '#4a5568', lineHeight: 1.7, margin: '0 0 10px', paddingLeft: 18 }}>
+          <li>요청 전 청소 일정은 새 {checkoutChanged ? '시간' : '청소 시간'}으로 옮겨요.</li>
+          {checkoutChanged ? (
+            <li>
+              이미 요청·배정된 청소 일정은 담당자에게 간 시간 그대로 둬요 — Slack으로 목록을 보내니 담당자와 시간을 맞춰 주세요.
+            </li>
+          ) : (
+            <li>이미 요청·배정된 청소 일정은 그대로예요.</li>
+          )}
           <li>
             예약 캘린더에 막아 둔 <b>1년 치</b> 칸은 지금 시간대{currentSlot ? `(${currentSlot})` : ''} 그대로 남아요 — 담당자에게 새 시간대 칸이 열려 보일 수 있어요.
           </li>
-          {checkoutChanged ? (
-            <li>
-              다음 예약 가져오기 때 다가오는 예약마다 <b>새 시각의 청소 일정이 하나 더</b> 생겨요. 있던 일정은 그대로라 같은 날 일정이 2개가 되고, 2주 안 일정은 바로 요청이 나가요.
-            </li>
-          ) : (
-            <li>이미 만든 청소 일정은 옛 청소 시간 그대로예요. 새로 만드는 일정부터 바뀐 시간을 써요.</li>
-          )}
         </ul>
         <div style={{ fontSize: 13, color: '#92400e', fontWeight: 600, lineHeight: 1.6, marginBottom: 18 }}>
-          자동으로 정리되지 않아요 — 바꾼 뒤 막아 둔 칸과 청소 일정을 직접 정리해야 해요.
+          예약 캘린더 칸과 구글 예약 일정 시간은 자동으로 바뀌지 않아요 — 바꾼 뒤 새 시간대로 다시 맞춰야 해요.
         </div>
         <div style={{ display: 'flex', gap: 10 }}>
           <button type="button" onClick={onCancel} style={{

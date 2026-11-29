@@ -15,6 +15,7 @@ import { openCleaningSlot } from './_calendar.js';
 import { advanceJob, calcCleaningTimes, planJobDispatch, postSlack, toKstDateKey } from './_dispatch.js';
 import { saveReservationIdentity } from './_reservationIdentity.js';
 import { alertGoneCheckouts, isCompleteCalendar, reservationUidOf, retireAfterSync } from './_reservationSync.js';
+import { sameDayJobAtOtherTime } from './_slotChange.js';
 import { airbnbEventsToReservations, parseVEvents } from '../../src/domain/room-state/icalParser.js';
 
 export async function syncAllPropertiesIcal(db, { kv, filterPropertyId = null } = {}) {
@@ -117,7 +118,10 @@ async function syncOneProperty(db, { prop, kv, now, syncStartedAt, goneAlertDeps
       // MONTHLY_BATCH: 청소 시작 14일 전에 요청 / SHORT_NOTICE: 지금 → 아래에서 즉시 advanceJob (작업을 만드는 곳 모두 같은 규칙)
       const { source, dispatchAfter } = planJobDispatch(cleaning_start_at, now);
 
-      const { rowCount } = await db.query(
+      // 그날 다른 시각의 일정이 이미 있으면(설정의 체크아웃 시각을 바꾼 경우) 같은 퇴실이므로 새로 만들지 않고 그 일정을 쓴다 —
+      // 퇴실 하나에 일정 하나(DEC-28). 요청 전 일정은 설정을 저장할 때 새 시간으로 옮겼고, 요청·배정된 일정은 시간을 그대로 둔다
+      const sameDay = await sameDayJobAtOtherTime(db, { propertyId: prop.property_id, checkoutAt: cleaning_start_at, reservationUid });
+      const { rowCount } = sameDay ? { rowCount: 0 } : await db.query(
         `INSERT INTO cleaning_jobs
            (property_id,reservation_uid,cleaning_obligation_id,checkout_at,cleaning_start_at,cleaning_end_at,source,source_ref,data_origin,dispatch_after)
          VALUES ($1,$2,$3,$4,$5,$6,$7,$2,'REAL',$8)
@@ -128,15 +132,18 @@ async function syncOneProperty(db, { prop, kv, now, syncStartedAt, goneAlertDeps
       );
 
       // A→B→A로 퇴실이 돌아오면 같은 시각의 기존 실행 작업을 재사용하되, 끝난 옛 의무가 아니라 새 현재 의무를 가리킨다.
+      // 체크아웃 시각이 바뀌어 그날 다른 시각의 일정을 쓰는 경우도 같다(퇴실 시각이 바뀌면 옛 의무가 끝나고 새 의무가 생긴다)
       if (rowCount === 0) {
         await db.query(
           `WITH updated AS (
              UPDATE cleaning_jobs j SET cleaning_obligation_id=$3,reservation_uid=$2,updated_at=NOW()
-              WHERE j.property_id=$1 AND j.checkout_at=$4
+              WHERE j.property_id=$1 AND ${sameDay ? 'j.id=$4' : 'j.checkout_at=$4'}
                 AND (j.cleaning_obligation_id IS NULL OR EXISTS (
                   SELECT 1 FROM cleaning_obligations o
                    WHERE o.id=j.cleaning_obligation_id AND o.status='TARGET_REMOVED'
                 ))
+                -- 지금 의무가 이미 다른 일정에 이어져 있으면 가져오지 않는다(의무 하나에 일정 하나 — 같은 날 두 일정이 남은 경우 충돌 방지)
+                AND NOT EXISTS (SELECT 1 FROM cleaning_jobs bound WHERE bound.cleaning_obligation_id=$3 AND bound.id<>j.id)
               RETURNING j.id,j.property_id,j.cleaning_obligation_id,j.status,j.assigned_cleaner_id,j.updated_at
            )
            SELECT u.id,record_cleaning_assignment_history(
@@ -147,7 +154,7 @@ async function syncOneProperty(db, { prop, kv, now, syncStartedAt, goneAlertDeps
              'SYSTEM','JOB_REBOUND','job:'||u.id::text||':obligation-rebound:'||u.cleaning_obligation_id::text,
              u.updated_at,'{}'::jsonb
            ) AS assignment_history_recorded FROM updated u`,
-          [prop.property_id, reservationUid, identity.cleaningObligationId, cleaning_start_at.toISOString()],
+          [prop.property_id, reservationUid, identity.cleaningObligationId, sameDay ? sameDay.id : cleaning_start_at.toISOString()],
         );
       }
 
