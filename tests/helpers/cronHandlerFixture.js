@@ -34,7 +34,8 @@ export async function actualCronModule() {
         export const createBlockerEvent = (...args) => call('createBlockerEvent', args);
         export const getNextMonthDates = (...args) => call('getNextMonthDates', args);
         export const openCleaningSlot = (...args) => call('openCleaningSlot', args);
-        export const requestedCleaningDays = (...args) => call('requestedCleaningDays', args);
+        export const cleaningDaysToKeepOpen = (...args) => call('cleaningDaysToKeepOpen', args);
+        export const listBlockedCleaningDays = (...args) => call('listBlockedCleaningDays', args);
         export const saveCalendarWatchExpiration = (...args) => call('saveCalendarWatchExpiration', args);`,
       '../../server/cleaning/_problems.js': `export const recordUnassignedAtStart = (...args) => globalThis.__cronHandlerIO.invoke('recordUnassignedAtStart', args);`,
       '../../server/cleaning/_dayBeforeReminder.js': `export const remindTomorrowCleanings = (...args) => globalThis.__cronHandlerIO.invoke('remindTomorrowCleanings', args);`,
@@ -108,7 +109,8 @@ export function installCronIO({ behavior = {}, profile = 'hybrid', silent = true
     buildSmsRemind: () => 'fixture reminder',
     notify: async () => ({ ok: true }),
     openCleaningSlot: async () => {},
-    requestedCleaningDays: async () => new Set(),
+    cleaningDaysToKeepOpen: async () => new Set(),
+    listBlockedCleaningDays: async () => [],
     toKstDateKey, // 실제 함수 — 따로 흉내 내면 한국 날짜 규칙과 어긋난다(예전 흉내는 UTC 날짜였다, RF-49)
     reservationUidOf: () => 'fixture-reservation',
     reportTokenFailure: async () => {},

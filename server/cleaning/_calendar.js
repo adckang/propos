@@ -5,6 +5,7 @@
  */
 
 import { reportTokenFailure, reportTokenSuccess } from "./_tokenHealth.js";
+import { checkoutGoneSql } from "./_reservationSync.js";
 
 const GOOGLE_TOKEN_URL = "https://oauth2.googleapis.com/token";
 const CALENDAR_API = "https://www.googleapis.com/calendar/v3";
@@ -115,10 +116,10 @@ export async function deleteBlockerEvent(calendarId, eventId, googleToken) {
 }
 
 /**
- * 그날 청소 칸을 연다(블로커 삭제) — 요청을 보내는 곳(매일 요청 작업·수동 발송·2주 안 신규 예약)이 같이 쓴다.
+ * 그날 청소 칸을 연다(블로커 삭제) — 새 청소 일정이 생기는 곳(예약 가져오기·관리자 일괄 등록), 청소가 있는데 막힌 날을 여는 매일 요청
+ * 작업, 첫 요청을 보내는 곳(매일 요청 작업·수동 발송)이 같이 쓴다(청소가 있는 날은 열려 있다, DEC-26).
  * 구글 캘린더에서 실제로 지워졌을 때만 기록도 지운다: 구글 연결이 실패하면 기록이 남아 다음 요청 작업이 다시 연다.
- * (예전엔 기록을 먼저 지워, 구글 실패 시 칸은 막힌 채 아무도 다시 열지 않았다 — 요청 받은 담당자가 예약할 수 없음. DEC-07로
- * 칸이 요청 날에만 열리게 되면서 중요해짐, 2026-11-12)
+ * (예전엔 기록을 먼저 지워, 구글 실패 시 칸은 막힌 채 아무도 다시 열지 않았다 — 담당자가 그날을 예약할 수 없음, 2026-11-12)
  * 숙소에 구글 캘린더가 설정돼 있지 않으면 열 칸이 없으므로 기록만 지운다. 구글에 없는 칸(404/410)은 이미 열린 것으로 본다.
  *
  * @param {{ query: Function }} db
@@ -157,18 +158,48 @@ export async function saveCalendarWatchExpiration(kv, calendarId, expiration) {
 }
 
 /**
- * 칸을 막으면 안 되는 날 — 그날 청소 요청이 이미 나갔거나 담당자가 배정된 날(한국 날짜). 칸을 일괄로 막는 곳(15일 월간 작업·
- * 수동 일괄 생성)이 같이 쓴다: 막으면 요청 받은 담당자가 예약할 수 없다. 요청 전(PENDING)·취소된 날은 막아도 된다(칸은 요청 날 열림).
- *
+ * 청소가 있는 날 = 칸(블로커)을 열어 두는 날(DEC-26, 2026-11-29) — 취소되지 않은 청소 일정이 있는 날. 막는 건 청소가 없는 날뿐이다.
+ * 배정은 담당자가 예약 캘린더에서 직접 하고 요청은 알림일 뿐이라, 요청 날(청소 2주 전)을 기다리지 않고 처음부터 연다
+ * (예전 DEC-07 은 요청 날 열어, 12월을 앞두고 요청 전인 퇴실 날이 막혀 보였다).
+ * 단 요청 전인데 퇴실이 없어진 일정(손님 취소·날짜 변경, RF-16)은 청소가 없는 날로 본다 — 새로 열지 않고, 15일 작업이 다음 달을 막을 때
+ * 그 날도 막는다. 이미 막기가 끝난 달(이번 달, 15일 뒤의 다음 달)에서 먼저 열린 칸은 자동으로 다시 막지 않는다 — 운영자가 그 일정을
+ * 취소하면 막힌다(RF-16: 운영자에게 Slack). 요청이 이미 나간 날은 운영자가 정리할 때까지 그대로 연다.
+ * 칸을 일괄로 막는 곳(15일 월간 작업·수동 일괄 생성)과 막힌 칸을 다시 여는 매일 요청 작업이 이 한 규칙을 쓴다.
+ */
+function keepOpenJobSql(j) {
+  const gone = checkoutGoneSql({ property: j + '.property_id', checkout: j + '.checkout_at', uid: j + '.reservation_uid' });
+  return `${j}.status <> 'CANCELLED'
+        AND (${j}.status <> 'PENDING' OR NOT (${gone}))`;
+}
+
+/**
+ * 칸을 막으면 안 되는 날 — 청소가 있는 날(한국 날짜, 위 규칙).
  * @returns {Promise<Set<string>>} 'YYYY-MM-DD' 집합
  */
-export async function requestedCleaningDays(db, propertyId, dates) {
+export async function cleaningDaysToKeepOpen(db, propertyId, dates) {
   const { rows } = await db.query(
-    `SELECT DISTINCT to_char(checkout_at AT TIME ZONE 'Asia/Seoul', 'YYYY-MM-DD') AS day FROM cleaning_jobs
-      WHERE property_id=$1 AND status NOT IN ('PENDING','CANCELLED')
-        AND to_char(checkout_at AT TIME ZONE 'Asia/Seoul', 'YYYY-MM-DD') = ANY($2::text[])`,
+    `SELECT DISTINCT to_char(j.checkout_at AT TIME ZONE 'Asia/Seoul', 'YYYY-MM-DD') AS day FROM cleaning_jobs j
+      WHERE j.property_id=$1
+        AND to_char(j.checkout_at AT TIME ZONE 'Asia/Seoul', 'YYYY-MM-DD') = ANY($2::text[])
+        AND ${keepOpenJobSql('j')}`,
     [propertyId, dates]);
   return new Set(rows.map(row => row.day));
+}
+
+/**
+ * 청소가 있는데 칸이 아직 막힌 앞으로의 날(실제 숙소) — 매일 요청 작업이 연다. 칸 열기가 구글 실패로 남았거나, 칸을 막은 뒤 청소
+ * 일정이 생긴 날(예: DEC-26 전에 막힌 날)을 푼다.
+ * @returns {Promise<Array<{ property_id: string, day: string }>>}
+ */
+export async function listBlockedCleaningDays(db) {
+  const { rows } = await db.query(
+    `SELECT DISTINCT j.property_id, b.block_date::text AS day FROM cleaning_jobs j
+       JOIN property_calendar_blockers b
+         ON b.property_id = j.property_id AND b.block_date = (j.checkout_at AT TIME ZONE 'Asia/Seoul')::date
+      WHERE j.data_origin = 'REAL' AND j.checkout_at > NOW()
+        AND ${keepOpenJobSql('j')}
+      ORDER BY j.property_id, day`);
+  return rows;
 }
 
 /**

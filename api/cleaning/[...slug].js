@@ -22,14 +22,14 @@ import {
   deleteBlockerEvent,
   getNextMonthDates,
   openCleaningSlot,
-  requestedCleaningDays,
+  cleaningDaysToKeepOpen,
   saveCalendarWatchExpiration,
 } from "../../server/cleaning/_calendar.js";
 import { notify } from "../../server/cleaning/_notify.js";
 import { APP_REQUEST_SQL, CAN_DECLINE_REQUEST_SQL } from "../../server/cleaning/_workerRequests.js";
 import { syncAllPropertiesIcal } from "../../server/cleaning/_icalSync.js";
 import { assignFromCalendarEvents } from "../../server/cleaning/_calendarAssign.js";
-import { isCheckoutCancelled, postAssignmentSlack } from "../../server/cleaning/_reservationSync.js";
+import { isCheckoutCancelled, jobCheckoutGoneColumn, postAssignmentSlack } from "../../server/cleaning/_reservationSync.js";
 import { handleGmailNotification, isHistoryId, rememberGmailStart } from "../../server/cleaning/_gmailHistory.js";
 import { markRenewed, reportTokenSuccess } from "../../server/cleaning/_tokenHealth.js";
 import { periodToRemainingRange } from "../../src/domain/periodDomain.js";
@@ -390,8 +390,10 @@ async function listJobs(req, res, scope) {
   const scoped = scopeQueryIds(scope); // D-034: 관리자=null(전체), 운영자=배정된 숙소만
   if (scoped) { vals.push(scoped); conds.push(`j.property_id = ANY($${vals.length}::text[])`); }
   const where = conds.length ? `WHERE ${conds.join(" AND ")}` : "";
+  // "퇴실이 없어졌는지" 열은 숙소 하나를 볼 때(절차 점검)만 붙인다 — 전체 목록 폴링마다 예약 하위 질의를 돌리지 않게
+  const goneColumn = propertyId ? `, ${jobCheckoutGoneColumn()}` : "";
   const { rows } = await db.query(
-    `SELECT j.*, p.name AS property_name, c.name AS cleaner_name
+    `SELECT j.*, p.name AS property_name, c.name AS cleaner_name${goneColumn}
      FROM cleaning_jobs j
      LEFT JOIN property_cleaning_config p ON p.property_id = j.property_id
      LEFT JOIN cleaners c ON c.id = j.assigned_cleaner_id
@@ -403,7 +405,7 @@ async function listJobs(req, res, scope) {
 
 async function getJob(res, id, scope) {
   const { rows: [job] } = await db.query(
-    `SELECT j.*, p.name AS property_name, c.name AS cleaner_name
+    `SELECT j.*, p.name AS property_name, c.name AS cleaner_name, ${jobCheckoutGoneColumn()}
      FROM cleaning_jobs j
      LEFT JOIN property_cleaning_config p ON p.property_id = j.property_id
      LEFT JOIN cleaners c ON c.id = j.assigned_cleaner_id WHERE j.id=$1`,
@@ -454,8 +456,9 @@ async function syncJobs(req, res) {
     );
     if (rowCount > 0) {
       created++;
-      // 칸은 요청 보내는 날 연다(DEC-07) — 2주 안이라 바로 요청 대상인 일정만 지금 연다(동기화와 같음). 먼 일정은 요청 날 열린다
-      if (source === "SHORT_NOTICE") {
+      // 청소가 있는 날은 열려 있다(DEC-26) — 새 일정의 날 칸을 바로 연다(동기화와 같음). 요청은 따로 청소 2주 전.
+      // 가상 숙소는 실제 캘린더 칸을 건드리지 않는다(RF-11)
+      if ((cfg.data_origin ?? "REAL") === "REAL") {
         await openCleaningSlot(db, { propertyId: property_id, date, kv }).catch(e =>
           console.error(`[syncJobs] 칸 열기 실패 (${property_id}/${date}):`, e.message));
       }
@@ -1022,8 +1025,15 @@ async function bootstrapBlockers(req, res) {
   let created = 0, skipped = 0;
   const errors = [];
   for (const prop of properties) {
-    // 이미 요청이 나갔거나 배정된 날은 막지 않는다(15일 월간 작업과 같은 판단 — 막으면 요청 받은 담당자가 예약할 수 없다, DEC-07)
-    const keepOpen = await requestedCleaningDays(db, prop.property_id, targetDates);
+    // 청소가 있는 날은 막지 않는다(15일 월간 작업과 같은 판단 — 막으면 담당자가 그날을 예약할 수 없다, DEC-26).
+    // 못 읽으면 이 숙소는 막지 않고(청소 날을 막지 않게) 다음 숙소로 — 응답에 실패를 남긴다
+    let keepOpen;
+    try { keepOpen = await cleaningDaysToKeepOpen(db, prop.property_id, targetDates); }
+    catch (e) {
+      console.error(`[bootstrap] 청소 있는 날 조회 실패 — 칸을 막지 않음 (${prop.property_id}):`, e.code ?? e.message);
+      if (!errors.length) errors.push(`청소 있는 날 조회 실패 (${prop.property_id})`);
+      continue;
+    }
     for (const date of targetDates) {
       if (keepOpen.has(date)) { skipped++; continue; }
       const { rows: existing } = await db.query(

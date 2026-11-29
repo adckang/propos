@@ -32,7 +32,8 @@ import {
   createBlockerEvent,
   getNextMonthDates,
   openCleaningSlot,
-  requestedCleaningDays,
+  cleaningDaysToKeepOpen,
+  listBlockedCleaningDays,
   saveCalendarWatchExpiration,
 } from "../../server/cleaning/_calendar.js";
 import { getStatsForPeriod } from "../../src/application/reportingService.js";
@@ -60,7 +61,8 @@ const DASHBOARD_URL =
 const KST_OFFSET_MS = 9 * 60 * 60 * 1000;
 const WEEKDAYS = ["일", "월", "화", "수", "목", "금", "토"];
 
-// 첫 요청과 함께 그날 칸을 연다(DEC-07) — 구글에서 지워졌을 때만 기록을 지워, 실패하면 아래 "다시 열기"가 재시도한다
+// 첫 요청과 함께 그날 칸이 열려 있는지 한 번 더 확인한다 — 청소가 있는 날은 이미 열려 있어야 하지만(DEC-26), 막혀 있으면 연다.
+// 구글에서 지워졌을 때만 기록을 지워, 실패하면 아래 "다시 열기"가 재시도한다
 function makeCronBlockerDeleter(db) {
   return async (job) => {
     await openCleaningSlot(db, { propertyId: job.property_id, date: toKstDateKey(job.checkout_at), kv }); // 칸 날짜는 한국 날짜
@@ -142,7 +144,7 @@ async function handleDailyResult(db, res) {
 async function handleMonthlyClean(db, res) {
   // Google OAuth 실패해도 iCal 파트(cleaning_jobs 생성)는 계속 진행한다.
   // 실패 시 알림은 getGoogleToken(kv) 내부(_tokenHealth.js)가 Slack으로 일괄 처리한다.
-  const batchNow = Date.now(); // 이번 배치의 요청 시각 계산 기준([3]·[4]가 같은 "지금"을 쓴다)
+  const batchNow = Date.now(); // 이번 배치의 요청 시각 계산 기준([2]·[4]가 같은 "지금"을 쓴다)
   let gToken = null;
   try { gToken = await getGoogleToken(kv); }
   catch (e) { console.error("[monthly-clean] Google OAuth 실패:", e.message); }
@@ -155,59 +157,27 @@ async function handleMonthlyClean(db, res) {
   );
 
   let blockersCreated = 0, blockersSkipped = 0, jobsCreated = 0, jobsSkipped = 0, jobsFailed = 0;
+  const blockFailedProperties = [];
 
   for (const prop of properties) {
-    // [1] 다음 달 전체 날짜 블로커 생성 (google_calendar_id 있을 때만) — 퇴실 날도 막는다. 칸은 요청을 보내는 날 연다(DEC-07):
-    // 매일 요청 작업이 첫 요청과 함께 그날 블로커를 지운다. 단 이미 요청이 나갔거나 배정된 날은 막지 않는다
-    // (막으면 요청 받은 담당자가 예약할 수 없다)
-    if (gToken && prop.google_calendar_id) {
-      const keepOpen = await requestedCleaningDays(db, prop.property_id, nextMonthDates);
-      for (const date of nextMonthDates) {
-        if (keepOpen.has(date)) { blockersSkipped++; continue; }
-        const { rows: existing } = await db.query(
-          `SELECT 1 FROM property_calendar_blockers WHERE property_id=$1 AND block_date=$2`,
-          [prop.property_id, date]
-        );
-        if (existing.length) { blockersSkipped++; continue; }
-        try {
-          const eventId = await createBlockerEvent(
-            prop.google_calendar_id, date,
-            prop.checkout_hour, prop.cleaning_duration_hours,
-            prop.property_id, gToken
-          );
-          await db.query(
-            `INSERT INTO property_calendar_blockers (property_id, block_date, event_id)
-             VALUES ($1, $2, $3) ON CONFLICT DO NOTHING`,
-            [prop.property_id, date, eventId]
-          );
-          blockersCreated++;
-        } catch (e) {
-          console.error(`[monthly-clean] 블로커 생성 실패 (${prop.property_id}/${date}):`, e.message);
-          blockersSkipped++;
-        }
-      }
-    }
-
-    // [2] iCal 폴링 → 예약된 체크아웃 날짜 추출 (ical_url 있을 때만)
+    // [1] iCal 폴링 → 다음 달 퇴실마다 청소 일정 (ical_url 있을 때만) — 칸을 막기 전에 만든다: 청소가 있는 날은 막지 않으므로(DEC-26)
     if (prop.ical_url) {
-      let icalText;
+      let icalText = null;
       try {
         const r = await fetch(prop.ical_url);
         if (!r.ok) throw new Error(`iCal HTTP ${r.status}`);
         icalText = await r.text();
       } catch (e) {
+        // 피드를 못 받아도 아래 칸 막기는 한다 — 매일 예약 가져오기(아침·밤)가 이미 만든 일정의 날은 그대로 열어 둔다
         console.error(`[monthly-clean] iCal 폴링 실패 (${prop.property_id}):`, e.message);
-        continue;
       }
 
       // 예약 불가 표시·줄 접힌 UID·한국 시각을 예약 동기화와 같은 파서로 판별한다.
-      const reservations = airbnbEventsToReservations(
+      const reservations = icalText === null ? [] : airbnbEventsToReservations(
         parseVEvents(icalText), prop.checkin_hour ?? 15, prop.checkout_hour ?? 11,
       ).filter(reservation => toKstDateKey(reservation.checkOut).startsWith(targetYM));
 
-      // [3] checkout_at마다 cleaning_job 생성 — 칸(블로커)은 여기서 열지 않는다. 요청을 보내는 날 첫 요청과 함께 연다(DEC-07,
-      // 설계 문서 핵심 정책 "dispatch_after 도달 시 블로커 삭제 + 알림 발송"). 예전엔 15일에 바로 열어, 요청이 2주 전으로 바뀐 뒤
-      // 몇 주 동안 칸이 열려 있었다(요청 순서와 상관없이 링크를 아는 담당자가 먼저 잡을 수 있음)
+      // [2] checkout_at마다 cleaning_job 생성 — 칸은 따로 열지 않는다: 아래 [3]이 청소가 있는 날을 빼고 막는다
       for (const reservation of reservations) {
         const date = toKstDateKey(reservation.checkOut);
         const { cleaning_start_at, cleaning_end_at } = calcCleaningTimes(
@@ -234,10 +204,48 @@ async function handleMonthlyClean(db, res) {
           if (rowCount > 0) jobsCreated++; else jobsSkipped++;
         } catch (e) {
           // 예: 예약 목록에 아직 없는 새 예약은(청소 일정은 실제 예약에 연결돼야 한다) 저장이 거절된다 — 이 날짜만 건너뛰고
-          // (다음 예약 동기화가 일정을 만든다) 나머지 날짜는 계속한다. 아침 작업은 이 단계 전에 예약을 먼저 가져오므로(RF-20) 드물다.
+          // (다음 예약 동기화가 일정을 만들며 칸을 연다) 나머지 날짜는 계속한다. 아침 작업은 이 단계 전에 예약을 먼저 가져오므로(RF-20) 드물다.
           // 실패 건수는 아래 Slack 요약에 따로 보여 조용히 묻히지 않게 한다
           jobsFailed++;
           console.error(`[monthly-clean] 청소 일정 생성 실패 (${prop.property_id}/${date}):`, e.code ?? e.message);
+        }
+      }
+    }
+
+    // [3] 다음 달 날짜 중 청소가 없는 날만 블로커 생성 (google_calendar_id 있을 때만) — 청소가 있는 날(취소되지 않은 일정)은 막지 않는다.
+    // 배정은 담당자가 예약 캘린더에서 직접 하고 요청(청소 2주 전)은 알림이라, 청소가 필요한 날은 처음부터 열려 있어야 한다(DEC-26 —
+    // 예전 DEC-07 은 퇴실 날도 막고 요청 날 열어, 다음 달을 앞두고 요청 전인 퇴실 날이 막혀 보였다)
+    if (gToken && prop.google_calendar_id) {
+      // 청소 있는 날을 못 읽으면 이 숙소는 막지 않는다(청소 날을 막는 것보다 안전) — 다른 숙소·[4]는 계속하고, 운영자에게 Slack 요약으로 넘긴다
+      let keepOpen;
+      try { keepOpen = await cleaningDaysToKeepOpen(db, prop.property_id, nextMonthDates); }
+      catch (e) {
+        console.error(`[monthly-clean] 청소 있는 날 조회 실패 — 칸을 막지 않음 (${prop.property_id}):`, e.code ?? e.message);
+        blockFailedProperties.push(prop.name ?? prop.property_id);
+        continue;
+      }
+      for (const date of nextMonthDates) {
+        if (keepOpen.has(date)) { blockersSkipped++; continue; }
+        const { rows: existing } = await db.query(
+          `SELECT 1 FROM property_calendar_blockers WHERE property_id=$1 AND block_date=$2`,
+          [prop.property_id, date]
+        );
+        if (existing.length) { blockersSkipped++; continue; }
+        try {
+          const eventId = await createBlockerEvent(
+            prop.google_calendar_id, date,
+            prop.checkout_hour, prop.cleaning_duration_hours,
+            prop.property_id, gToken
+          );
+          await db.query(
+            `INSERT INTO property_calendar_blockers (property_id, block_date, event_id)
+             VALUES ($1, $2, $3) ON CONFLICT DO NOTHING`,
+            [prop.property_id, date, eventId]
+          );
+          blockersCreated++;
+        } catch (e) {
+          console.error(`[monthly-clean] 블로커 생성 실패 (${prop.property_id}/${date}):`, e.message);
+          blockersSkipped++;
         }
       }
     }
@@ -278,6 +286,7 @@ async function handleMonthlyClean(db, res) {
   await postSlack(
     `[PROPOS] 🗓 월간 청소 배치 완료 — 블로커 ${blockersCreated}건 생성 · 일정 ${jobsCreated}건 생성 · 발송 스케줄링 ${scheduled}건`
     + (jobsFailed ? ` · ⚠️ 일정 생성 실패 ${jobsFailed}건(로그 확인 — 다음 예약 동기화 때 다시 만들어짐)` : "")
+    + (blockFailedProperties.length ? ` · ⚠️ 칸 막기 못 함: ${blockFailedProperties.join(", ")}(청소 없는 날이 열려 있어요 — 절차 점검에서 확인)` : "")
   );
   return res.status(200).json({ ok: true, blockersCreated, jobsCreated, jobsFailed, scheduled });
 }
@@ -326,19 +335,15 @@ async function handleCleaningFollowup(db, res) {
     catch (e) { console.error(`[followup] PENDING advance 실패 (${job.id}):`, e.message); }
   }
 
-  // 요청은 나갔는데 그날 칸이 아직 막혀 있으면 다시 연다 — 칸은 요청 날 첫 요청과 함께 여는데(DEC-07) 그때 구글 연결이 실패했을 수
-  // 있다(실패하면 막힌 기록을 남겨 두므로 여기서 다시 시도). 칸이 막혀 있으면 요청 받은 담당자가 예약할 수 없다
-  const { rows: stillBlocked } = await db.query(
-    `SELECT DISTINCT j.property_id, b.block_date::text AS day FROM cleaning_jobs j
-       JOIN property_calendar_blockers b
-         ON b.property_id = j.property_id AND b.block_date = (j.checkout_at AT TIME ZONE 'Asia/Seoul')::date
-      WHERE j.data_origin = 'REAL' AND j.checkout_at > NOW()
-        AND j.status IN ('NOTIFYING_VIP_1','NOTIFYING_VIP_2','NOTIFYING_VIP_3','NOTIFYING_BULK','BULK_REMINDED','ESCALATED','ASSIGNED')`
-  );
-  for (const { property_id, day } of stillBlocked) {
-    await openCleaningSlot(db, { propertyId: property_id, date: day, kv })
-      .catch(e => console.error(`[followup] 칸 다시 열기 실패 (${property_id}/${day}):`, e.message));
-  }
+  // 청소가 있는데 그날 칸이 아직 막혀 있으면 연다(DEC-26: 청소가 있는 날은 열려 있다) — 칸 열기 때 구글 연결이 실패했거나(실패하면
+  // 막힌 기록을 남겨 두므로 여기서 다시 시도), 칸을 막은 뒤 일정이 생긴 날. 칸이 막혀 있으면 담당자가 그날을 예약할 수 없다.
+  // 찾기가 실패해도 아래 다음 순서 요청·재안내·넘기기는 그대로 돈다(다음 정기 작업이 다시 찾는다)
+  try {
+    for (const { property_id, day } of await listBlockedCleaningDays(db)) {
+      await openCleaningSlot(db, { propertyId: property_id, date: day, kv })
+        .catch(e => console.error(`[followup] 칸 다시 열기 실패 (${property_id}/${day}):`, e.message));
+    }
+  } catch (e) { console.error("[followup] 막힌 청소 날 찾기 실패:", e.message); }
 
   // VIP 타임아웃 체크 (1시간 창)
   const { rows: vipJobs } = await getVipFollowupJobs(db);
@@ -528,7 +533,8 @@ export default async function handler(req, res) {
       try { await handleWorkerHealthCheck(db, nullRes); ran.push("worker-health-check"); }
       catch (e) { console.error("[morning] worker-health-check 실패:", e.message); }
 
-      // 15일엔 월간 작업(다음 달 칸 막기·일정 만들기)을 요청 작업보다 먼저 — 요청 시각이 된 일정은 바로 뒤 요청 작업이 칸을 열며 보낸다
+      // 15일엔 월간 작업(다음 달 일정 만들기·청소 없는 날 칸 막기)을 요청 작업보다 먼저 — 바로 뒤 요청 작업이 요청 시각이 된 일정을
+      // 보내고, 청소가 있는데 막힌 날이 남았으면 연다(DEC-26)
       if (kstDay === 15) {
         try { await handleMonthlyClean(db, nullRes); ran.push("monthly-cleaning"); }
         catch (e) { console.error("[morning] monthly-cleaning 실패:", e.message); }

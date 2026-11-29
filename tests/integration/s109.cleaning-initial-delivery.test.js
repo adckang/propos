@@ -7,6 +7,7 @@ import { readFile } from 'node:fs/promises';
 import { parse } from '@babel/parser';
 import { randomUUID } from 'node:crypto';
 import { createCleaningSqlFixture, actualCleaningModule, installDeliveryIO } from '../helpers/cleaningDeliveryFixture.js';
+import { jobCheckoutGoneColumn } from '../../server/cleaning/_reservationSync.js';
 
 const enabled = !!(process.env.PGLITE_TEST_ROOT || process.env.CLEANING_TEST_DATABASE_URL);
 const dispatch = await actualCleaningModule('server/cleaning/_dispatch.js');
@@ -319,7 +320,7 @@ test('SQL: public job detail preserves legacy fields without exposing private de
   const source = await readFile(new URL('../../api/cleaning/[...slug].js', import.meta.url), 'utf8');
   const node = parse(source, { sourceType: 'module' }).program.body.find(n => n.type === 'FunctionDeclaration' && n.id.name === 'getJob');
   for (const admin of [true, false]) {
-    const deps = { db: f.pool, canAccessProperty: () => true, isAdminScope: () => admin,
+    const deps = { db: f.pool, canAccessProperty: () => true, isAdminScope: () => admin, jobCheckoutGoneColumn,
       sendJson: (res, code, body) => Object.assign(res, { code, body }) };
     const actual = new Function(...Object.keys(deps), `return (${source.slice(node.start, node.end)});`)(...Object.values(deps));
     const res = {}; await actual(res, f.jobId, {}); assert.equal(res.code, 200);

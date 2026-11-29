@@ -95,7 +95,7 @@ describe('planJobDispatch — 출처와 첫 요청 시각 규칙', () => {
 });
 
 describe('관리자 일괄 등록(jobs/sync) — 실제 핸들러 실행', () => {
-  async function runSyncJobs(checkouts) {
+  async function runSyncJobs(checkouts, { origin = 'REAL' } = {}) {
     const inserts = [], opened = [];
     const deps = {
       db: { query: async (sql, params) => {
@@ -105,7 +105,7 @@ describe('관리자 일괄 등록(jobs/sync) — 실제 핸들러 실행', () =>
       } },
       readBody: async () => ({ property_id: '파주201', checkouts }),
       sendJson: (res, code, body) => res.status(code).json(body),
-      getPropertyConfig: async () => ({ property_id: '파주201', checkout_hour: 11, cleaning_duration_hours: 2.5, data_origin: 'REAL', google_calendar_id: null }),
+      getPropertyConfig: async () => ({ property_id: '파주201', checkout_hour: 11, cleaning_duration_hours: 2.5, data_origin: origin, google_calendar_id: null }),
       calcCleaningTimes, planJobDispatch,
       kv: {}, openCleaningSlot: async (_db, { date }) => { opened.push(date); return true; },
       console: { error() {} },
@@ -123,7 +123,7 @@ describe('관리자 일괄 등록(jobs/sync) — 실제 핸들러 실행', () =>
     return new Date(insert.params[index]);
   };
 
-  test('200일 뒤 퇴실: 시작 14일 전에 요청하도록 저장한다', async () => {
+  test('200일 뒤 퇴실: 시작 14일 전에 요청하도록 저장하고, 그날 칸은 바로 연다', async () => {
     const date = kstDay(200);
     const { res, inserts, opened } = await runSyncJobs([{ date, uid: 'uid-far' }]);
     assert.equal(res.code, 200);
@@ -131,7 +131,13 @@ describe('관리자 일괄 등록(jobs/sync) — 실제 핸들러 실행', () =>
     const start = calcCleaningTimes(date, 11, 2.5).cleaning_start_at;
     assert.equal(dispatchParam(inserts[0]).toISOString(), new Date(start.getTime() - 14 * DAY).toISOString());
     assert.ok(inserts[0].params.includes('MONTHLY_BATCH'));
-    assert.deepEqual(opened, [], '먼 일정의 칸은 요청 날 열린다(DEC-07) — 지금 열지 않는다');
+    assert.deepEqual(opened, [date], '청소가 있는 날은 열려 있다(DEC-26) — 요청 날을 기다리지 않는다');
+  });
+
+  test('가상(SIMULATED) 숙소는 일정만 만들고 실제 캘린더 칸은 건드리지 않는다(RF-11)', async () => {
+    const { res, opened } = await runSyncJobs([{ date: kstDay(3), uid: 'uid-near' }, { date: kstDay(60), uid: 'uid-far' }], { origin: 'SIMULATED' });
+    assert.equal(res.body.created, 2);
+    assert.deepEqual(opened, []);
   });
 
   test('지난 퇴실: 작업을 만들지 않고(블로커도 그대로) 건너뛴 건수로 센다', async () => {
@@ -244,7 +250,7 @@ describe('월간 배치(매월 15일) — 실제 핸들러 실행 (RF-19, 시나
   }
   const start = date => calcCleaningTimes(date, 11, 3).cleaning_start_at;
 
-  async function runMonthly({ checkouts, pendingJobs, failInsertOn = [], google = false, monthDates = null, requestedDays = [] }) {
+  async function runMonthly({ checkouts, pendingJobs, failInsertOn = [], google = false, monthDates = null, requestedDays = [], keepOpenFails = false }) {
     const inserts = [], updates = [], blockerDeletes = [], errors = [], slack = [], ranges = [], blockersMade = [];
     const db = { query: async (sql, params) => {
       if (sql.includes('FROM property_cleaning_config')) {
@@ -278,7 +284,11 @@ describe('월간 배치(매월 15일) — 실제 핸들러 실행 (RF-19, 시나
       ]), 'END:VCALENDAR'].join('\r\n') }),
       parseCheckoutsFromIcal, parseVEvents, airbnbEventsToReservations, reservationUidOf,
       calcCleaningTimes, planJobDispatch, toKstDateKey,
-      requestedCleaningDays: async () => new Set(requestedDays),
+      // 청소가 있는 날 = 이미 있던 일정(requestedDays) + 이번 작업이 방금 만든 일정 — 실제 규칙(SQL)은 s158 이 확인한다.
+      // 방금 만든 일정이 들어가야 하므로 칸 막기는 일정 생성 뒤여야 한다(이 가짜가 그 순서를 드러낸다)
+      cleaningDaysToKeepOpen: async () => { if (keepOpenFails) throw new Error('fixture: 연결 끊김'); return new Set([...requestedDays, ...inserts
+        .filter(insert => !failInsertOn.some(date => insert.params[2] === start(date).toISOString()))
+        .map(insert => toKstDateKey(insert.params[2]))]); },
       postSlack: async text => { slack.push(text); return true; }, console: { error: (...a) => errors.push(a.join(' ')) },
     };
     const res = { status(code) { this.code = code; return this; }, json(body) { this.body = body; return this; } };
@@ -286,16 +296,28 @@ describe('월간 배치(매월 15일) — 실제 핸들러 실행 (RF-19, 시나
     return { res, inserts, updates, blockerDeletes, errors, slack, ranges, blockersMade };
   }
 
-  test('칸은 요청 보내는 날 연다(DEC-07): 15일 작업은 퇴실 날을 포함해 다음 달 모든 날을 막고 칸을 열지 않는다. 이미 요청이 나갔거나 배정된 날만 막지 않는다', async () => {
+  test('청소가 있는 날은 열려 있다(DEC-26): 15일 작업은 청소 일정을 먼저 만들고, 다음 달 날짜 중 청소 없는 날만 막는다(칸을 지우지는 않는다)', async () => {
     // 나흘이 한 달 안이어야 한다 — 예전엔 오늘+40~43일이라 그 나흘이 달을 넘기는 날(매달 며칠)마다 실패했다
     const days = consecutiveDaysInOneMonth(40, 4);
     const { blockersMade, blockerDeletes, inserts, res } = await runMonthly({
       google: true, monthDates: days, checkouts: [days[1], days[3]], requestedDays: [days[3]], pendingJobs: [],
     });
     assert.equal(res.code, 200);
-    assert.deepEqual(blockersMade, [days[0], days[1], days[2]], '퇴실 날(days[1])도 막는다 / 요청이 이미 나간 날(days[3])은 막지 않는다');
-    assert.deepEqual(blockerDeletes, [], '15일 작업은 칸을 열지 않는다 — 요청 보내는 날 연다');
+    assert.deepEqual(blockersMade, [days[0], days[2]], '이번에 만든 퇴실 날(days[1])·이미 일정이 있는 날(days[3])은 막지 않는다');
+    assert.deepEqual(blockerDeletes, [], '15일 작업은 칸 기록을 지우지 않는다');
     assert.equal(inserts.length, 2, '청소 일정은 그대로 만든다');
+  });
+
+  test('청소 있는 날을 못 읽으면 그 숙소는 칸을 막지 않고(청소 날을 막지 않게), 요청 시각 잡기는 계속하며 운영자에게 알린다', async () => {
+    const days = consecutiveDaysInOneMonth(40, 3);
+    const job = { id: 'j1', cleaning_start_at: start(days[1]) };
+    const { blockersMade, updates, slack, res } = await runMonthly({
+      google: true, keepOpenFails: true, monthDates: days, checkouts: [days[1]], pendingJobs: [job],
+    });
+    assert.equal(res.code, 200);
+    assert.deepEqual(blockersMade, [], '하나도 막지 않는다');
+    assert.equal(updates.length, 1, '[4] 요청 시각 잡기는 그대로');
+    assert.ok(slack.some(text => text.includes('칸 막기 못 함: 파주201')), '운영자 Slack 요약에 남긴다');
   });
 
   test('새로 만드는 일정은 처음부터 "청소 2주 전" 요청 시각을 저장한다', async () => {
@@ -329,7 +351,7 @@ describe('월간 배치(매월 15일) — 실제 핸들러 실행 (RF-19, 시나
     });
     assert.equal(res.code, 200);
     assert.equal(inserts.length, 3, '실패한 날 다음 날짜도 일정 생성을 시도');
-    assert.deepEqual(blockerDeletes, [], '15일 작업은 칸을 열지 않는다(요청 날 연다)');
+    assert.deepEqual(blockerDeletes, [], '15일 작업은 칸 기록을 지우지 않는다');
     assert.equal(updates.length, 1, '요청 시각 잡기 단계까지 간다');
     assert.ok(errors.some(e => e.includes(d2)), '실패는 기록한다');
     assert.equal(res.body.jobsFailed, 1);

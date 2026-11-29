@@ -1,9 +1,9 @@
 /**
  * 청소 절차 점검(청소 관리 › 절차 점검 화면)의 판단 규칙 — 순수 함수.
  *
- * 실제 청소 절차(docs/cleaning-automation-design.md · cleaning-scenario-matrix.md · refactoring.md DEC-07/RF-20):
- *   호스트가 구글 예약 캘린더에 매일 반복 청소 칸을 만들어 둔다 → 매월 15일 다음 달 모든 날을 블로커로 막는다 →
- *   매일 아침·밤 Airbnb 예약을 가져와 퇴실마다 청소 일정을 만든다(요청 = 청소 2주 전) → 요청 날 그날 칸을 열고 1순위 담당자부터 요청 →
+ * 실제 청소 절차(docs/cleaning-automation-design.md · cleaning-scenario-matrix.md · refactoring.md DEC-26/RF-20):
+ *   호스트가 구글 예약 캘린더에 매일 반복 청소 칸을 만들어 둔다 → 매일 아침·밤 Airbnb 예약을 가져와 퇴실마다 청소 일정을 만들고
+ *   그날 칸을 연다 → 매월 15일 다음 달 날짜 중 청소가 없는 날만 블로커로 막는다 → 청소 2주 전 1순위 담당자부터 요청(알림) →
  *   담당자가 열린 칸을 예약하면 캘린더 알림으로 자동 배정.
  * 이 파일은 "지금 상태가 그 절차대로인지"를 판단해 사람 말로 돌려준다. 화면은 표시만 한다.
  */
@@ -56,7 +56,7 @@ export function connectionChecks(property, watch, now = Date.now()) {
 }
 
 /**
- * 그 달 칸 막기가 이미 됐어야 하는지 — 매월 15일 작업이 다음 달 모든 날을 막는다. 이번 달·지난 달은 이미 막혔어야 하고,
+ * 그 달 칸 막기가 이미 됐어야 하는지 — 매월 15일 작업이 다음 달 날짜 중 청소 없는 날을 막는다. 이번 달·지난 달은 이미 막혔어야 하고,
  * 다음 달은 이번 달 15일부터. (막힌 기록 유무로 판단하면 15일 작업이 실패한 달이 "아직 막기 전"으로 숨는다)
  */
 export function monthShouldBeBlocked(month, today) {
@@ -69,21 +69,29 @@ export function monthShouldBeBlocked(month, today) {
 
 const SEVERITY = { ok: 0, info: 1, warn: 2, bad: 3 };
 
-/** 하루의 칸 판단 — 일정 하나 기준(원래 절차 DEC-07: 요청 전·퇴실 없음은 막힘, 요청 보낸 날만 열림) */
+// 요청 전인데 퇴실이 없어진 일정(손님 취소·날짜 변경, RF-16) — 서버는 청소 없는 날로 보고 칸을 열지 않는다(DEC-26).
+// checkout_gone 은 청소 일정 목록 API 가 서버와 같은 규칙(checkoutGoneSql)으로 준다
+const isGonePending = job => job.status === 'PENDING' && job.checkout_gone === true;
+
+/** 하루의 칸 판단 — 일정 하나 기준(절차 DEC-26: 청소가 있는 날은 열림, 청소가 없는 날만 막힘) */
 function judgeDay({ job, isBlocked, monthDue, now }) {
   if (!job) {
     if (!monthDue) return { level: 'info', note: '이 달 칸은 아직 막기 전이에요(전달 15일에 막혀요)' };
     if (isBlocked) return { level: 'ok', note: '퇴실 없음 · 칸 막힘' };
     return { level: 'warn', note: '퇴실이 없는데 칸이 열려 있어요 — 담당자가 이 날 예약할 수 있어요' };
   }
+  if (isGonePending(job)) {
+    return isBlocked
+      ? { level: 'warn', note: '퇴실 없는 청소 · 칸 막힘 — 예약이 취소·변경됐어요. 청소 일정을 취소해 정리해 주세요' }
+      : { level: 'warn', note: '퇴실 없는 청소 · 칸 열림 — 담당자가 이 날 예약할 수 있어요. 청소 일정을 취소하면 막혀요' };
+  }
   if (job.status === 'PENDING') {
     const requestDay = dayLabel(kstDay(job.dispatch_after));
     if (job.dispatch_after && new Date(job.dispatch_after).getTime() < now - DISPATCH_OVERDUE_MS) {
       return { level: 'bad', note: `퇴실 · 요청 예정일(${requestDay})이 지났는데 아직 요청 전이에요 — 요청 작업이 멈췄을 수 있어요` };
     }
-    if (isBlocked) return { level: 'ok', note: `퇴실 · 요청 전 · 칸 막힘(${requestDay} 요청할 때 열려요)` };
-    if (!monthDue) return { level: 'info', note: `퇴실 · 요청 전(${requestDay} 요청 예정) · 이 달 칸은 아직 막기 전` };
-    return { level: 'warn', note: '퇴실 · 요청 전인데 칸이 이미 열려 있어요 — 요청 순서와 상관없이 먼저 예약될 수 있어요' };
+    if (isBlocked) return { level: 'warn', note: '퇴실인데 칸이 막혀 있어요 — 담당자가 이 날 예약할 수 없어요(다음 정기 작업 때 열어요)' };
+    return { level: 'ok', note: `퇴실 · 칸 열림 · ${requestDay} 요청 예정` };
   }
   if (REQUESTING.has(job.status)) {
     return isBlocked
@@ -131,9 +139,10 @@ export function slotDayRows({ today = kstDay(Date.now()), now = Date.parse(`${to
       if (SEVERITY[level] < SEVERITY.warn) level = 'warn';
     }
     const job = dayJobs[0] ?? null;
-    // 막혀 있어야 하는 날 = 퇴실이 없거나 아직 요청 전인 날(요청이 나갔거나 배정된 날은 열려 있는 게 맞다)
-    const shouldBeBlocked = dayJobs.length === 0 || dayJobs.every(j => j.status === 'PENDING');
-    rows.push({ day, label: dayLabel(day), checkout: dayJobs.length > 0, status: job?.status ?? null, blocked: isBlocked, shouldBeBlocked, level, note });
+    // 막혀 있어야 하는 날 = 청소가 없는 날(서버 규칙과 같음): 취소되지 않은 일정이 없거나, 요청 전인데 퇴실이 없어진 일정뿐인 날(DEC-26)
+    const shouldBeBlocked = dayJobs.every(isGonePending);
+    // 퇴실로 세는 날 = 청소가 있는 날(퇴실이 없어진 요청 전 일정만 있는 날은 빼서 머리말 "퇴실 N일"과 막혀야 하는 날이 서로 맞게)
+    rows.push({ day, label: dayLabel(day), checkout: !shouldBeBlocked, status: job?.status ?? null, blocked: isBlocked, shouldBeBlocked, level, note });
   }
   // 막혔어야 하는 달인데, 막혀 있어야 하는 날이 보이는데도 그중 막힌 날이 하나도 없으면 — 15일 칸 막기 작업이 실패한 것으로 본다
   const months = [...new Set(rows.map(row => row.day.slice(0, 7)))];

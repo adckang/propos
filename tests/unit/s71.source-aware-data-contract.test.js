@@ -25,18 +25,20 @@ async function runCron(t, action) {
   await handler({ method: 'GET', url: `/api/cron/${action}`, query: {}, headers: { authorization: 'Bearer fixture-cron-secret' } }, res);
   const picks = fixture.calls.filter(c => c.name === 'db.query').map(c => c.args[0])
     .filter(sql => /^\s*SELECT/i.test(sql));
-  return { res, picks };
+  return { res, picks, calls: fixture.calls };
 }
 const REAL_ONLY = /data_origin\s*=\s*'REAL'/;
 
 describe('actual cron jobs pick real work only', () => {
   test('follow-up job: every query that picks jobs to request, reopen, remind or escalate selects REAL jobs only', async t => {
-    const { res, picks } = await runCron(t, 'cleaning-followup');
+    const { res, picks, calls } = await runCron(t, 'cleaning-followup');
     assert.equal(res.code, 200);
     assert.deepEqual(res.body, { ok: true, advanced: 0, reminded: 0, escalated: 0 });
-    // 요청 전 일정의 첫 요청 / 아직 막힌 칸 다시 열기 / 단체 재안내 / 배정 실패 넘기기
-    assert.equal(picks.length, 4);
+    // 요청 전 일정의 첫 요청 / 단체 재안내 / 배정 실패 넘기기
+    assert.equal(picks.length, 3);
     for (const sql of picks) assert.match(sql, REAL_ONLY, sql.trim().split('\n')[0]);
+    // 아직 막힌 청소 날 다시 열기는 공용 함수(_calendar.js listBlockedCleaningDays) — 실제 숙소만 고르는지는 s158 이 실제 SQL 로 확인
+    assert.equal(calls.filter(c => c.name === 'listBlockedCleaningDays').length, 1);
   });
 
   test('monthly batch: the properties it blocks and polls, and the jobs it schedules, are REAL only', async t => {

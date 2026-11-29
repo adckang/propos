@@ -11,7 +11,7 @@
 > | ID | 심각도 | 요약 | 상태 |
 > |----|--------|------|------|
 > | BUG-001 | 🔴 CRITICAL | ESCALATED 타이밍: VIP 3단계 모두 소진 시 BULK 발송 즉시 ESCALATED 처리됨 | ✅ 수정됨 (`WHERE tier='BULK'`) |
-> | BUG-002 | 🟡 MED | 2주 초과 신규 예약(MONTHLY_BATCH) 시 블로커가 dispatch_after 도달 전에 삭제됨 | ✅ 수정됨 (SHORT_NOTICE만 즉시 삭제) |
+> | BUG-002 | 🟡 MED | 2주 초과 신규 예약(MONTHLY_BATCH) 시 블로커가 dispatch_after 도달 전에 삭제됨 | ✅ 수정됨 (SHORT_NOTICE만 즉시 삭제) → 2026-11-29 DEC-26으로 대체: 청소가 있는 날은 바로 연다 |
 > | BUG-003 | 🟡 MED | 청소 종료 시간 이후 Webhook 도착 시 이벤트 조회 불가 | ✅ 수정됨 (timeMin 제거) |
 > | GAP-001 | 🔴 HIGH | Calendar Watch 7일 만료 자동 갱신 없음 | ✅ 수정됨 (월요일 크론에 추가) |
 > | GAP-003 | 🟡 MED | 취소 시 청소자 알림 없음 + ASSIGNED 취소 시 캘린더 예약 미삭제 | ✅ 수정됨 (cancelJob에 notify + 캘린더 삭제 추가) |
@@ -38,7 +38,7 @@
 stateDiagram-v2
     [*] --> PENDING : job 생성\n(월간배치 or 즉시처리)
 
-    PENDING --> NOTIFYING_VIP_1 : dispatch_after 도달\n[블로커 삭제 + VIP_1 알림]
+    PENDING --> NOTIFYING_VIP_1 : dispatch_after 도달\n[VIP_1 알림 (칸이 막혀 있으면 열기)]
 
     NOTIFYING_VIP_1 --> NOTIFYING_VIP_2 : 1시간 무응답 or 거절\n[VIP_2 알림]
     NOTIFYING_VIP_2 --> NOTIFYING_VIP_3 : 1시간 무응답 or 거절\n[VIP_3 알림]
@@ -113,17 +113,17 @@ flowchart LR
 
 | # | 시나리오 | 트리거 | cleaning_jobs | property_calendar_blockers | cleaning_notifs | 기타 |
 |---|---------|--------|--------------|--------------------------|----------------|------|
-| S01 | 월간 배치 — 다음달 예약 있는 날 | 매월 15일 크론 | INSERT (PENDING, dispatch_after=2주전) | DELETE (예약 날짜) | - | Slack 요약 |
-| S02 | 월간 배치 — 예약 없는 날 | 매월 15일 크론 | - | INSERT (블로커 생성) | - | - |
-| S03 | 즉시 처리 — 2주 이내 신규 예약 | Gmail Watch → iCal | INSERT (SHORT_NOTICE, dispatch_after=NOW) | DELETE (해당 날짜) | INSERT (VIP_1) | Slack |
-| S04 | 2주 초과 신규 예약 (MONTHLY_BATCH) | Gmail Watch → iCal | INSERT (MONTHLY_BATCH, dispatch_after=2주전) | ✅ 블로커 유지 (dispatch_after 도달 시 삭제) | - | 슬롯은 dispatch_after까지 잠금 |
-| S05 | Gmail Watch 만료 후 신규 예약 | — | ❌ 감지 못함 | ❌ 블로커 유지됨 | - | **월간 배치까지 대기** |
+| S01 | 월간 배치 — 다음달 청소 있는 날 | 매월 15일 크론 | INSERT (PENDING, dispatch_after=2주전) — 블로커보다 먼저 | 막지 않음 (청소 있는 날은 열림, DEC-26) | - | Slack 요약 |
+| S02 | 월간 배치 — 청소 없는 날 | 매월 15일 크론 | - | INSERT (블로커 생성) | - | - |
+| S03 | 즉시 처리 — 2주 이내 신규 예약 | 예약 가져오기(아침·밤·화면·메일) | INSERT (SHORT_NOTICE, dispatch_after=NOW) | DELETE (해당 날짜) | INSERT (VIP_1) | Slack |
+| S04 | 2주 초과 신규 예약 (MONTHLY_BATCH) | 예약 가져오기(아침·밤·화면·메일) | INSERT (MONTHLY_BATCH, dispatch_after=2주전) | DELETE (해당 날짜 — 바로 열림, DEC-26. 아직 막지 않은 달이면 할 일 없음) | - | 요청은 dispatch_after에 |
+| S05 | Gmail Watch 만료 후 신규 예약 | — | 메일로는 감지 못함 → 다음 예약 가져오기(아침 8시·밤 10시)에 S03·S04 | 그때까지 막혀 있음 | - | - |
 
 ### 3-2. 알림 발송 흐름
 
 | # | 시나리오 | 트리거 | cleaning_jobs | cleaning_notifs | Google Calendar |
 |---|---------|--------|--------------|----------------|----------------|
-| S10 | PENDING → VIP_1 발송 | followup 크론 (dispatch_after 도달) | status=NOTIFYING_VIP_1 | INSERT (tier=VIP_1) | 블로커 DELETE |
+| S10 | PENDING → VIP_1 발송 | followup 크론 (dispatch_after 도달) | status=NOTIFYING_VIP_1 | INSERT (tier=VIP_1) | 블로커가 남아 있으면 DELETE (같은 크론이 청소 있는데 막힌 앞으로의 날도 연다) |
 | S11 | VIP_1 1시간 무응답 → VIP_2 | followup 크론 | status=NOTIFYING_VIP_2 | INSERT (tier=VIP_2) | - |
 | S12 | VIP_2 1시간 무응답 → VIP_3 | followup 크론 | status=NOTIFYING_VIP_3 | INSERT (tier=VIP_3) | - |
 | S13 | VIP_3 1시간 무응답 → BULK | followup 크론 | status=NOTIFYING_BULK | INSERT × N (tier=BULK) | - |
@@ -179,15 +179,16 @@ sequenceDiagram
     participant iCal as Airbnb iCal
 
     Cron->>API: GET /api/cron/morning (15일)
-    API->>GCal: 다음달 전체 날짜 블로커 INSERT (N회)
-    GCal-->>API: event_id 반환
-    API->>DB: property_calendar_blockers INSERT
     API->>iCal: iCal URL 폴링
     iCal-->>API: 예약 일정 반환
     loop 예약 있는 날짜마다
         API->>DB: cleaning_jobs INSERT (PENDING)
-        API->>DB: property_calendar_blockers DELETE
-        API->>GCal: 블로커 이벤트 DELETE
+    end
+    API->>DB: 청소 있는 날 조회 (취소되지 않은 일정, DEC-26)
+    loop 다음달 날짜 중 청소 없는 날마다
+        API->>GCal: 블로커 INSERT
+        GCal-->>API: event_id 반환
+        API->>DB: property_calendar_blockers INSERT
     end
     API->>DB: dispatch_after 설정 (2주 전, 10분 간격)
     API->>Slack: 월간 배치 완료 요약
@@ -361,7 +362,7 @@ sequenceDiagram
 | **원인** | syncAllIcal이 source 무관하게 항상 블로커 삭제 |
 | **수정** | `if (source === "SHORT_NOTICE")` 조건 추가 → MONTHLY_BATCH는 블로커 유지, dispatch_after 도달 시 `makeCronBlockerDeleter`가 삭제 |
 | **파일** | `api/cleaning/[...slug].js` syncAllPropertiesIcal |
-| **현재 상태** | ✅ 수정 완료 |
+| **현재 상태** | ✅ 수정 완료 → 2026-11-29 DEC-26으로 대체: 새 청소 일정은 출처와 무관하게 그날 칸을 바로 연다(청소가 있는 날은 열려 있다) |
 
 ---
 

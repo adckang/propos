@@ -24,8 +24,8 @@ const MASS_VANISH_MIN = 3;
 
 const kstDate = expr => `(${expr} AT TIME ZONE 'Asia/Seoul')::date`;
 
-/** 퇴실이 없어진 작업 규칙(SQL 조각) — 발송 확인과 알림 목록이 같은 조건을 쓴다 */
-function checkoutGoneSql({ property, checkout, uid }) {
+/** 퇴실이 없어진 작업 규칙(SQL 조각) — 발송 확인·알림 목록·칸을 열어 둘 날(_calendar.js)이 같은 조건을 쓴다 */
+export function checkoutGoneSql({ property, checkout, uid }) {
   return `NOT EXISTS (SELECT 1 FROM property_reservations r
                        WHERE r.property_id = ${property} AND r.status = 'ACTIVE' AND ${kstDate('r.check_out')} = ${kstDate(checkout)})
     AND (EXISTS (SELECT 1 FROM property_reservations r
@@ -33,6 +33,14 @@ function checkoutGoneSql({ property, checkout, uid }) {
       OR EXISTS (SELECT 1 FROM property_reservations r
                   WHERE r.property_id = ${property} AND r.reservation_uid = ${uid}
                     AND (r.status <> 'ACTIVE' OR ${kstDate('r.check_out')} <> ${kstDate(checkout)})))`;
+}
+
+/**
+ * 청소 일정 조회에 붙이는 "퇴실이 없어졌는지" 열(checkout_gone) — 위와 같은 규칙. 서버가 칸을 열지 않는 날(요청 전인데 퇴실이 없어진
+ * 일정, DEC-26)을 절차 점검 화면도 같은 규칙으로 알게 한다. j = cleaning_jobs 별칭
+ */
+export function jobCheckoutGoneColumn(j = 'j') {
+  return `(${checkoutGoneSql({ property: j + '.property_id', checkout: j + '.checkout_at', uid: j + '.reservation_uid' })}) AS checkout_gone`;
 }
 
 /** 동기화가 예약·청소 작업을 저장할 때 쓰는 예약 번호 — 피드에 번호가 없으면 "숙소:입실시각". 저장과 정리가 같은 규칙을 쓴다 */

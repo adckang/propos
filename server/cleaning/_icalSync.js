@@ -2,7 +2,7 @@
  * Airbnb 예약 가져오기(iCal 동기화) — 청소 일정까지 한 번에.
  *
  * 흐름: Airbnb 예약 피드 → 우리 예약 목록(추가·날짜 변경 반영, 사라진 예약은 두 번 연속 안 보이면 취소 표시) → 퇴실마다 청소 일정
- * (요청 시각 = 청소 2주 전, 2주 안이면 지금) → 2주 안 신규 퇴실은 그날 칸을 열고 바로 첫 요청.
+ * (요청 시각 = 청소 2주 전, 2주 안이면 지금) → 신규 퇴실은 그날 칸을 바로 열고(DEC-26), 2주 안이면 바로 첫 요청.
  *
  * 부르는 곳(RF-20, 2026-11-12): 매일 아침 8시·밤 10시 정기 작업(요청 작업 직전), 대시보드가 열려 있는 동안 15분마다,
  * Airbnb "예약 확정" 메일, 수동 버튼. 예전엔 정기 작업이 없어 화면을 안 열면 취소·날짜 변경이 반영되지 않았다.
@@ -45,7 +45,7 @@ export async function syncAllPropertiesIcal(db, { kv, filterPropertyId = null } 
   }
 }
 
-/** 숙소 하나 — 피드 받기 → 예약 저장 → 사라진 예약 정리·알림 → 청소 일정(2주 안이면 칸 열고 바로 요청) */
+/** 숙소 하나 — 피드 받기 → 예약 저장 → 사라진 예약 정리·알림 → 청소 일정(새 일정은 칸 열기, 2주 안이면 바로 요청) */
 async function syncOneProperty(db, { prop, kv, now, syncStartedAt, goneAlertDeps }) {
     let icalText;
     try {
@@ -151,13 +151,18 @@ async function syncOneProperty(db, { prop, kv, now, syncStartedAt, goneAlertDeps
         );
       }
 
-      if (rowCount > 0 && source === "SHORT_NOTICE") {
-        // 새로 생긴 2주 안 일정 — 지금 칸을 열고 바로 요청한다(칸은 요청 날 연다, DEC-07). 이미 있던 일정은 여기서 열지 않는다:
-        // 운영자가 취소하며 다시 막은 칸을 매 가져오기마다 다시 열면 안 되고, 요청할 일정은 매일 요청 작업이 칸을 열며 보낸다.
-        // 구글에서 지워졌을 때만 기록을 지워, 실패하면 매일 요청 작업의 "다시 열기"가 재시도한다
+      if (rowCount > 0) {
+        // 새로 생긴 청소 일정 — 그날 칸을 바로 연다(청소가 있는 날은 열려 있다, DEC-26. 요청 날을 기다리지 않는다). 아직 막지 않은
+        // 먼 달이면 막힌 기록이 없어 아무것도 하지 않고, 그 달을 막는 15일 작업이 이 날을 뺀다. 이미 있던 일정은 여기서 열지 않는다:
+        // 운영자가 취소하며 다시 막은 칸을 매 가져오기마다 다시 열면 안 된다. 구글에서 지워졌을 때만 기록을 지워, 실패하면 매일 요청
+        // 작업의 "다시 열기"가 재시도한다
         await openCleaningSlot(db, { propertyId: prop.property_id, date, kv }).catch(
           (e) => console.error(`[syncAllIcal] 칸 열기 실패 (${prop.property_id}/${date}):`, e.message)
         );
+      }
+
+      if (rowCount > 0 && source === "SHORT_NOTICE") {
+        // 새로 생긴 2주 안 일정 — 바로 요청한다
         // 즉시 발동 (followup 크론 대기 없이)
         const { rows: [newJob] } = await db.query(
           `SELECT * FROM cleaning_jobs WHERE property_id=$1 AND checkout_at=$2`,

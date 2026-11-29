@@ -14,6 +14,7 @@ import {
   connectionChecks, dayLabel, jobDaySlot, jobStatusLabel, kstDay, monthShouldBeBlocked, requestProgressRows, requestScheduleCheck, slotDayRows,
 } from '../../src/domain/cleaningProcessCheckDomain.js';
 import { OPERATOR_ALLOWED } from '../../api/cleaning/[...slug].js';
+import { jobCheckoutGoneColumn } from '../../server/cleaning/_reservationSync.js';
 
 const read = rel => readFileSync(new URL(`../../${rel}`, import.meta.url), 'utf8');
 const DAY = 86_400_000;
@@ -38,16 +39,18 @@ describe('① 연결 확인', () => {
   });
 });
 
-describe('② 날짜별 칸 상태 — 원래 절차: 퇴실 없는 날·요청 전은 막힘, 요청 보낸 날만 열림', () => {
+describe('② 날짜별 칸 상태 — 절차(DEC-26): 청소가 있는 날은 열림, 청소 없는 날만 막힘', () => {
   const today = '2026-11-28';
   const job = (day, status, extra = {}) => ({ checkout_at: at(day), status, dispatch_after: at('2026-12-01'), ...extra });
   const rowOf = (result, day) => result.rows.find(row => row.day === day);
 
-  test('정상: 퇴실 없는 날 막힘, 요청 전 퇴실 막힘, 요청 중 퇴실 열림 → 확인 필요 0', () => {
-    const result = slotDayRows({ today, days: 4, blockedDays: ['2026-11-28', '2026-11-29', '2026-11-30'],
+  test('정상: 퇴실 없는 날 막힘, 요청 전 퇴실 열림, 요청 중 퇴실 열림 → 확인 필요 0', () => {
+    const result = slotDayRows({ today, days: 4, blockedDays: ['2026-11-28', '2026-11-30'],
       jobs: [job('2026-11-29', 'PENDING'), job('2026-12-01', 'NOTIFYING_VIP_1')] });
     assert.equal(rowOf(result, '2026-11-28').level, 'ok');
-    assert.match(rowOf(result, '2026-11-29').note, /요청 전 · 칸 막힘\(12\/1\(화\) 요청할 때 열려요\)/);
+    assert.equal(rowOf(result, '2026-11-29').level, 'ok', '요청 전이어도 청소가 있는 날은 열림이 정상');
+    assert.match(rowOf(result, '2026-11-29').note, /퇴실 · 칸 열림 · 12\/1\(화\) 요청 예정/);
+    assert.equal(rowOf(result, '2026-11-29').shouldBeBlocked, false);
     assert.equal(rowOf(result, '2026-12-01').level, 'ok', '요청 중인 날은 열림이 정상');
     assert.match(rowOf(result, '2026-12-01').note, /요청 중 · 칸 열림/);
     const notYet = slotDayRows({ today: '2026-11-13', start: '2026-12-02', days: 1, blockedDays: [], jobs: [] });
@@ -63,12 +66,29 @@ describe('② 날짜별 칸 상태 — 원래 절차: 퇴실 없는 날·요청 
     assert.equal(result.summary.problems, 1);
   });
 
-  test('퇴실이 없는데 열려 있거나, 요청 전인데 이미 열려 있으면 주황(요청 순서와 상관없이 예약될 수 있음)', () => {
-    const result = slotDayRows({ today, days: 3, blockedDays: ['2026-11-28'], jobs: [job('2026-11-30', 'PENDING')] });
+  test('퇴실이 없는데 열려 있거나, 요청 전 퇴실인데 막혀 있으면 주황(12월 퇴실 날이 막혀 보이던 경우)', () => {
+    const result = slotDayRows({ today, days: 3, blockedDays: ['2026-11-28', '2026-11-30'], jobs: [job('2026-11-30', 'PENDING')] });
     assert.equal(rowOf(result, '2026-11-29').level, 'warn');
     assert.match(rowOf(result, '2026-11-29').note, /퇴실이 없는데 칸이 열려 있어요/);
     assert.equal(rowOf(result, '2026-11-30').level, 'warn');
-    assert.match(rowOf(result, '2026-11-30').note, /요청 전인데 칸이 이미 열려 있어요/);
+    assert.match(rowOf(result, '2026-11-30').note, /퇴실인데 칸이 막혀 있어요 — 담당자가 이 날 예약할 수 없어요/);
+  });
+
+  test('요청 전인데 퇴실이 없어진 일정(예약 취소·변경)은 서버처럼 청소 없는 날로 막혀야 하고, 정리할 일로 보인다(거짓 "다음 작업 때 열어요" 없음)', () => {
+    const gone = job('2026-11-30', 'PENDING', { checkout_gone: true });
+    const blocked = rowOf(slotDayRows({ today, days: 3, blockedDays: ['2026-11-28', '2026-11-29', '2026-11-30'], jobs: [gone] }), '2026-11-30');
+    assert.equal(blocked.shouldBeBlocked, true, '서버도 이 날을 열지 않는다');
+    assert.equal(blocked.checkout, false, '퇴실로 세지 않는다(머리말 "퇴실 N일")');
+    assert.equal(blocked.level, 'warn');
+    assert.match(blocked.note, /퇴실 없는 청소 · 칸 막힘 — 예약이 취소·변경됐어요\. 청소 일정을 취소해 정리해 주세요/);
+    assert.doesNotMatch(blocked.note, /다음 정기 작업 때 열어요/);
+    const open = rowOf(slotDayRows({ today, days: 3, blockedDays: ['2026-11-28', '2026-11-29'], jobs: [gone] }), '2026-11-30');
+    assert.equal(open.level, 'warn');
+    assert.match(open.note, /퇴실 없는 청소 · 칸 열림 — 담당자가 이 날 예약할 수 있어요\. 청소 일정을 취소하면 막혀요/);
+    const failed = slotDayRows({ today: '2026-11-20', start: '2026-12-14', days: 1, blockedDays: [], jobs: [job('2026-12-14', 'PENDING', { checkout_gone: true })] });
+    assert.deepEqual(failed.summary.unblockedMonths, ['2026-12'], '막혀야 하는 날로 센다');
+    // 요청이 이미 나간 일정은 서버가 열어 둔다 — 퇴실이 없어졌어도 요청 중 판단 그대로
+    assert.equal(rowOf(slotDayRows({ today, days: 3, blockedDays: [], jobs: [job('2026-11-30', 'NOTIFYING_VIP_1', { checkout_gone: true })] }), '2026-11-30').level, 'ok');
   });
 
   test('취소된 일정은 퇴실로 보지 않는다(운영자가 취소하며 칸을 다시 막음) / 배정 완료는 열림이 정상', () => {
@@ -97,8 +117,8 @@ describe('② 날짜별 칸 상태 — 원래 절차: 퇴실 없는 날·요청 
     const row = rowOf(result, '2026-11-29');
     assert.equal(row.level, 'bad', '요청 중인데 막힌 쪽이 더 심함');
     assert.match(row.note, /같은 날 청소 일정이 2개예요/);
-    // 둘 다 정상(요청 전·막힘)이어도 일정이 둘이면 그 자체로 확인 필요
-    const twoPending = slotDayRows({ today, days: 2, blockedDays: ['2026-11-28', '2026-11-29'], jobs: [
+    // 둘 다 정상(요청 전·열림)이어도 일정이 둘이면 그 자체로 확인 필요
+    const twoPending = slotDayRows({ today, days: 2, blockedDays: ['2026-11-28'], jobs: [
       job('2026-11-29', 'PENDING'), { ...job('2026-11-29', 'PENDING'), checkout_at: at('2026-11-29', '12:00') }] });
     assert.equal(rowOf(twoPending, '2026-11-29').level, 'warn');
   });
@@ -107,7 +127,7 @@ describe('② 날짜별 칸 상태 — 원래 절차: 퇴실 없는 날·요청 
     const far = { checkout_at: at('2027-08-06'), status: 'PENDING', dispatch_after: at('2027-07-23') };
     const row = jobDaySlot({ today: '2026-11-13', job: far, blockedDays: [] });
     assert.equal(row.day, '2027-08-06');
-    assert.equal(row.level, 'info', '그 달 칸은 아직 막기 전');
+    assert.equal(row.level, 'ok', '그 달 칸 막기 전이어도 청소가 있는 날은 열려 있으면 정상');
     const assigned = { checkout_at: at('2026-11-29'), status: 'ASSIGNED' };
     assert.equal(jobDaySlot({ today: '2026-11-13', job: assigned, blockedDays: ['2026-11-29'] }).level, 'warn', '2단계와 같은 판단');
   });
@@ -118,7 +138,7 @@ describe('② 날짜별 칸 상태 — 원래 절차: 퇴실 없는 날·요청 
       jobs: [job('2026-11-29', 'PENDING', { dispatch_after: at('2026-11-15') })] });
     assert.equal(rowOf(stuck, '2026-11-29').level, 'bad');
     assert.match(rowOf(stuck, '2026-11-29').note, /요청 예정일\(11\/15\(일\)\)이 지났는데 아직 요청 전이에요/);
-    const justDue = slotDayRows({ today, now, days: 2, blockedDays: ['2026-11-28', '2026-11-29'],
+    const justDue = slotDayRows({ today, now, days: 2, blockedDays: ['2026-11-28'],
       jobs: [job('2026-11-29', 'PENDING', { dispatch_after: new Date(now - 10 * 3_600_000).toISOString() })] });
     assert.equal(rowOf(justDue, '2026-11-29').level, 'ok', '10시간 전 예정은 다음 요청 작업이 보낸다');
     const check = requestScheduleCheck({ status: 'PENDING', cleaning_start_at: at('2026-11-29'), dispatch_after: at('2026-11-15') }, now);
@@ -126,10 +146,13 @@ describe('② 날짜별 칸 상태 — 원래 절차: 퇴실 없는 날·요청 
     assert.match(check.note, /요청 작업이 멈췄을 수 있어요/);
   });
 
-  test('칸 막기 실패 판단은 막혀 있어야 하는 날이 있을 때만 — 보이는 날이 모두 요청 나간 날이면 경고 안 함', () => {
+  test('칸 막기 실패 판단은 막혀 있어야 하는 날이 있을 때만 — 보이는 날이 모두 청소가 있는 날이면 경고 안 함', () => {
     const endOfMonth = slotDayRows({ today: '2026-11-30', start: '2026-11-30', days: 1, blockedDays: [],
       jobs: [job('2026-11-30', 'NOTIFYING_VIP_1')] });
     assert.deepEqual(endOfMonth.summary.unblockedMonths, []);
+    const pendingOnly = slotDayRows({ today: '2026-11-20', start: '2026-12-14', days: 1, blockedDays: [],
+      jobs: [job('2026-12-14', 'PENDING')] });
+    assert.deepEqual(pendingOnly.summary.unblockedMonths, [], '요청 전 퇴실 날만 보이고 열려 있으면 정상');
   });
 
   test('날짜는 한국 날짜 — 퇴실 11시(한국)가 그날로 잡힌다, 기본 6주', () => {
@@ -301,7 +324,7 @@ describe('서버 — 새 조회는 읽기 전용·관리자 전용', () => {
   test('청소 일정 목록: 숙소·날짜 거르기는 서버에서, 날짜 형식은 검사', async () => {
     const queries = [];
     const listJobs = load('listJobs', {
-      runFollowupChecks: async () => {}, scopeQueryIds: () => null, console,
+      runFollowupChecks: async () => {}, scopeQueryIds: () => null, console, jobCheckoutGoneColumn,
       db: { query: async (sql, params) => { queries.push({ sql, params }); return { rows: [] }; } },
       sendJson: (_res, code, body) => ({ code, body }),
     });

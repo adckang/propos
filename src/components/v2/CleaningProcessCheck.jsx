@@ -1,8 +1,8 @@
 /**
  * 청소 관리 › 절차 점검 — 실제 청소 절차를 순서대로 따라가며 확인하는 화면(RF-18, 2026-11-13). 관리자 전용.
  *
- * 실제 절차: 호스트가 만든 구글 예약 캘린더의 매일 반복 청소 칸 → 매월 15일 다음 달 칸 막기 → 매일 아침·밤 Airbnb 예약 가져오기 →
- * 퇴실마다 청소 일정(요청 = 청소 2주 전) → 요청 날 그날 칸 열기 + 1순위 담당자부터 요청 → 담당자가 칸 예약 → 자동 배정.
+ * 실제 절차: 호스트가 만든 구글 예약 캘린더의 매일 반복 청소 칸 → 매일 아침·밤 Airbnb 예약 가져오기 → 퇴실마다 청소 일정 + 그날 칸
+ * 열기 → 매월 15일 다음 달 청소 없는 날 칸 막기(DEC-26) → 청소 2주 전 1순위 담당자부터 요청(알림) → 담당자가 칸 예약 → 자동 배정.
  * 1~3단계는 새로 보내는 것이 없다(일정 목록을 불러오면 청소 관리 화면이 늘 그렇듯 시간이 된 요청의 다음 순서가 진행될 수 있다).
  * 4단계만 새 요청을 보낸다(원래 절차의 "수동 발송"과 같은 경로, 확인 체크 뒤에만). 가짜 일정·취소·담당자 비활성화는 없다.
  * 판단 규칙은 src/domain/cleaningProcessCheckDomain.js(화면은 표시만).
@@ -29,7 +29,7 @@ const STEPS = [
   { id: 1, title: '연결 확인', sub: '예약 가져오기·칸 막기·예약 링크·자동 배정이 연결돼 있는지' },
   { id: 2, title: '날짜별 칸 상태', sub: '앞으로 6주, 칸이 절차대로 막히고 열려 있는지' },
   { id: 3, title: '청소 일정과 요청 예정일', sub: '퇴실마다 청소 일정이 있고 요청이 청소 2주 전으로 잡혀 있는지' },
-  { id: 4, title: '실제 일정으로 진행', sub: '칸 열기 → 1순위 담당자 요청 → 담당자 예약 → 자동 배정 (실제 요청이 나가요)' },
+  { id: 4, title: '실제 일정으로 진행', sub: '1순위 담당자 요청 → 담당자 예약 → 자동 배정 (실제 요청이 나가요)' },
 ];
 
 function Step({ step, open, onToggle, children }) {
@@ -174,7 +174,7 @@ export default function CleaningProcessCheck({ apiFetch, demo = false }) {
     setBusy(true); setMessage(null);
     try {
       await apiFetch('/api/cleaning/dispatch', { method: 'POST', body: JSON.stringify({ job_id: selectedJob.id }) });
-      setMessage({ level: 'ok', text: '요청을 보냈어요 — 그날 칸이 열리고 1순위 담당자에게 요청이 갔어요' });
+      setMessage({ level: 'ok', text: '요청을 보냈어요 — 1순위 담당자에게 요청이 갔어요(그날 칸이 막혀 있었으면 함께 열어요)' });
       setConfirmed(false);
       await Promise.all([loadSelected(selectedJob.id), reload(propertyId, { keepMessage: true })]);
     } catch (e) {
@@ -238,7 +238,7 @@ export default function CleaningProcessCheck({ apiFetch, demo = false }) {
           {slots.summary.notYetBlockedDays ? ` · 아직 칸 막기 전 ${slots.summary.notYetBlockedDays}일` : ''}
         </div>
         <div style={{ fontSize: 12, color: '#64748b', marginTop: 4 }}>
-          원래 절차: 퇴실이 없는 날과 요청 전인 날은 막혀 있고, 요청을 보낸 날에만 열려요. 시스템 기록 기준이며, 궁금한 날은 구글 캘린더에서 직접 확인해요.
+          절차: 청소가 있는 날(퇴실)은 열려 있고, 청소가 없는 날만 막혀 있어요. 요청은 청소 2주 전에 알림으로 가요. 시스템 기록 기준이며, 궁금한 날은 구글 캘린더에서 직접 확인해요.
         </div>
         {unblocked.map(month => (
           <Line key={month} level="bad" title={`${Number(month.slice(5, 7))}월 칸 막기가 안 돼 있어요`}

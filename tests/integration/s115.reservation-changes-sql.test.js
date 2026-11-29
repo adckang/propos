@@ -76,7 +76,7 @@ async function harness() {
 
 // ── 추가 ──────────────────────────────────────────────────────────────────
 
-test('추가 — 40일 뒤 퇴실: 예약·청소 일정이 생기고 요청은 청소 2주 전, 칸은 그때까지 막혀 있다', { skip: !enabled }, async () => {
+test('추가 — 40일 뒤 퇴실: 예약·청소 일정이 생기고 칸은 바로 열린다, 요청은 청소 2주 전 (DEC-26)', { skip: !enabled }, async () => {
   const h = await harness();
   try {
     await h.addBlocker(40); // 15일 작업이 막아 둔 칸
@@ -87,7 +87,7 @@ test('추가 — 40일 뒤 퇴실: 예약·청소 일정이 생기고 요청은 
     assert.equal(job.reservation_uid, 'far@airbnb');
     assert.equal(new Date(job.dispatch_after).getTime(), new Date(job.cleaning_start_at).getTime() - 14 * DAY, '요청은 청소 2주 전');
     assert.equal(h.requests(), 0, '지금 요청하지 않는다');
-    assert.equal(await h.blockerOn(40), true, '칸은 요청 날 열린다');
+    assert.equal(await h.blockerOn(40), false, '청소가 있는 날은 열려 있다 — 요청 날을 기다리지 않는다');
   } finally { await h.close(); }
 });
 

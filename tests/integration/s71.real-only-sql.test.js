@@ -12,7 +12,7 @@ import { readFile } from 'node:fs/promises';
 import { createCleaningSqlFixture } from '../helpers/cleaningDeliveryFixture.js';
 import { actualCronModule, cronResponse, installCronIO } from '../helpers/cronHandlerFixture.js';
 import { calcCleaningTimes, planJobDispatch, toKstDateKey } from '../../server/cleaning/_dispatch.js';
-import { getNextMonthDates } from '../../server/cleaning/_calendar.js';
+import { cleaningDaysToKeepOpen, getNextMonthDates, listBlockedCleaningDays } from '../../server/cleaning/_calendar.js';
 
 const enabled = !!(process.env.PGLITE_TEST_ROOT || process.env.CLEANING_TEST_DATABASE_URL);
 const HOUR = 3_600_000, DAY = 24 * HOUR;
@@ -65,7 +65,7 @@ test('SQL: the follow-up job requests, reopens, reminds and escalates only REAL 
     const key = property === SIM ? 'sim' : 'real';
     // ① 요청 시각이 지난 "요청 전" 일정 → 첫 요청
     ids[`${key}Ready`] = await job(pool, property, { status: 'PENDING', startAt: start(0) });
-    // ② 요청이 나갔는데 그날 칸이 아직 막힘 → 칸 다시 열기
+    // ② 청소가 있는데(요청도 나감) 그날 칸이 아직 막힘 → 칸 다시 열기
     ids[`${key}Blocked`] = await job(pool, property, { status: 'NOTIFYING_VIP_1', startAt: start(1) });
     await pool.query(`INSERT INTO property_calendar_blockers(property_id,block_date,event_id,data_origin) VALUES($1,$2,'evt',$3)`,
       [property, toKstDateKey(new Date(start(1))), originOf(property)]);
@@ -80,6 +80,7 @@ test('SQL: the follow-up job requests, reopens, reminds and escalates only REAL 
   const res = await runCron(t, sql, 'cleaning-followup', {
     advanceJob: async (_db, j) => { advanced.push(j.id); return { ok: true }; },
     openCleaningSlot: async (_db, slot) => { reopened.push(slot); },
+    listBlockedCleaningDays: db => listBlockedCleaningDays(db), // 실제 SQL — 막힌 청소 날 찾기
     notify: async (_db, _cleaner, message) => { reminded.push(message.notifId); return { ok: true }; },
     postSlack: async text => { slack.push(text); return true; },
   });
@@ -102,7 +103,8 @@ test('SQL: the follow-up job requests, reopens, reminds and escalates only REAL 
 test('SQL: the monthly batch blocks, polls and schedules only REAL properties and jobs', { skip: !enabled }, async t => {
   const sql = await database(t);
   const { pool } = sql;
-  const days = getNextMonthDates().slice(10, 12);
+  // 다음 달 마지막 이틀 — 오늘이 어느 날이든 청소 2주 전이 아직 오지 않은 날(예전 11·12일은 매달 27일쯤부터 "2주 안"이 돼 실패했다)
+  const days = getNextMonthDates().slice(-2);
   const startAt = Date.parse(`${days[0]}T02:00:00Z`), initial = '2026-01-01T00:00:00.000Z';
   const realJob = await job(pool, REAL, { status: 'PENDING', startAt, dispatchAfter: initial });
   const simJob = await job(pool, SIM, { status: 'PENDING', startAt: startAt + HOUR, dispatchAfter: initial });
@@ -115,11 +117,13 @@ test('SQL: the monthly batch blocks, polls and schedules only REAL properties an
     getGoogleToken: async () => 'fixture-google-token',
     getNextMonthDates: () => days,
     createBlockerEvent: async (calendarId, date, _h, _d, propertyId) => { blockers.push({ calendarId, date, propertyId }); return `evt-${date}`; },
+    cleaningDaysToKeepOpen: (db, propertyId, dates) => cleaningDaysToKeepOpen(db, propertyId, dates), // 실제 SQL — 청소 있는 날
     calcCleaningTimes, planJobDispatch, toKstDateKey,
   });
 
   assert.equal(res.code, 200);
-  assert.deepEqual(blockers.map(b => [b.calendarId, b.propertyId]), [['real-cal', REAL], ['real-cal', REAL]]);
+  // 실제 숙소만 막고, 그중 청소가 있는 날(days[0])은 열어 둔다(DEC-26)
+  assert.deepEqual(blockers.map(b => [b.calendarId, b.propertyId, b.date]), [['real-cal', REAL, days[1]]]);
   assert.deepEqual(fetched, ['https://fixture.invalid/real.ics']);
   const { rows } = await pool.query('SELECT property_id FROM property_calendar_blockers ORDER BY 1');
   assert.deepEqual([...new Set(rows.map(r => r.property_id))], [REAL]);
