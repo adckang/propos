@@ -114,7 +114,7 @@ flowchart LR
 | # | 시나리오 | 트리거 | cleaning_jobs | property_calendar_blockers | cleaning_notifs | 기타 |
 |---|---------|--------|--------------|--------------------------|----------------|------|
 | S01 | 월간 배치 — 다음달 청소 있는 날 | 매월 15일 크론 | INSERT (PENDING, dispatch_after=2주전) — 블로커보다 먼저 | 막지 않음 (청소 있는 날은 열림, DEC-26) | - | Slack 요약 |
-| S02 | 월간 배치 — 청소 없는 날 | 매월 15일 크론 | - | INSERT (블로커 생성) | - | - |
+| S02 | 월간 배치 — 청소 없는 날 (다음 달부터 1년 앞까지, DEC-27) | 매월 15일 크론 | - | INSERT (블로커 생성 — 이미 막힌 날은 건너뜀, 시간 한도를 넘기면 남은 먼 날은 다음 달 15일에) | - | 남은 칸이 있으면 Slack 요약에 |
 | S03 | 즉시 처리 — 2주 이내 신규 예약 | 예약 가져오기(아침·밤·화면·메일) | INSERT (SHORT_NOTICE, dispatch_after=NOW) | DELETE (해당 날짜) | INSERT (VIP_1) | Slack |
 | S04 | 2주 초과 신규 예약 (MONTHLY_BATCH) | 예약 가져오기(아침·밤·화면·메일) | INSERT (MONTHLY_BATCH, dispatch_after=2주전) | DELETE (해당 날짜 — 바로 열림, DEC-26. 아직 막지 않은 달이면 할 일 없음) | - | 요청은 dispatch_after에 |
 | S05 | Gmail Watch 만료 후 신규 예약 | — | 메일로는 감지 못함 → 다음 예약 가져오기(아침 8시·밤 10시)에 S03·S04 | 그때까지 막혀 있음 | - | - |
@@ -184,8 +184,8 @@ sequenceDiagram
     loop 예약 있는 날짜마다
         API->>DB: cleaning_jobs INSERT (PENDING)
     end
-    API->>DB: 청소 있는 날 조회 (취소되지 않은 일정, DEC-26)
-    loop 다음달 날짜 중 청소 없는 날마다
+    API->>DB: 청소 있는 날·이미 막힌 날 조회 (1년 앞까지, DEC-26·DEC-27)
+    loop 1년 앞까지 청소 없는 날마다 (가까운 날부터, 시간 한도 안에서)
         API->>GCal: 블로커 INSERT
         GCal-->>API: event_id 반환
         API->>DB: property_calendar_blockers INSERT

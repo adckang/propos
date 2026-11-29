@@ -250,14 +250,17 @@ describe('월간 배치(매월 15일) — 실제 핸들러 실행 (RF-19, 시나
   }
   const start = date => calcCleaningTimes(date, 11, 3).cleaning_start_at;
 
-  async function runMonthly({ checkouts, pendingJobs, failInsertOn = [], google = false, monthDates = null, requestedDays = [], keepOpenFails = false }) {
-    const inserts = [], updates = [], blockerDeletes = [], errors = [], slack = [], ranges = [], blockersMade = [];
+  async function runMonthly({ checkouts, pendingJobs, failInsertOn = [], google = false, monthDates = null, blockDates = null, blockedDays = [], requestedDays = [], keepOpenFails = false, budgetMs = 40_000, properties = null, onBlock = null, startedAt = undefined, failBlockOn = [] }) {
+    const inserts = [], updates = [], blockerDeletes = [], errors = [], slack = [], ranges = [], blockersMade = [], blockLookups = [], blockerCalls = [];
     const db = { query: async (sql, params) => {
       if (sql.includes('FROM property_cleaning_config')) {
-        return { rows: [{ property_id: '파주201', name: '파주201', ical_url: 'https://example.invalid/ical', checkout_hour: 11,
+        return { rows: properties ?? [{ property_id: '파주201', name: '파주201', ical_url: 'https://example.invalid/ical', checkout_hour: 11,
           cleaning_duration_hours: 3, google_calendar_id: google ? 'calendar-1' : null, data_origin: 'REAL' }] };
       }
-      if (sql.includes('SELECT 1 FROM property_calendar_blockers')) return { rows: [] };
+      if (sql.includes('SELECT block_date::text AS day FROM property_calendar_blockers')) {
+        blockLookups.push(params);
+        return { rows: blockedDays.filter(day => params[1].includes(day)).map(day => ({ day })) };
+      }
       if (sql.includes('INSERT INTO property_calendar_blockers')) { blockersMade.push(params[1]); return { rowCount: 1, rows: [] }; }
       if (sql.includes('INSERT INTO cleaning_jobs')) {
         inserts.push({ sql, params });
@@ -276,7 +279,14 @@ describe('월간 배치(매월 15일) — 실제 핸들러 실행 (RF-19, 시나
     } };
     const deps = {
       getGoogleToken: async () => { if (!google) throw new Error('no google in test'); return 'token'; }, kv: {},
-      getNextMonthDates: () => monthDates ?? [checkouts[0]], createBlockerEvent: async () => 'evt', deleteBlockerEvent: async () => {},
+      getNextMonthDates: () => monthDates ?? [checkouts[0]], deleteBlockerEvent: async () => {},
+      createBlockerEvent: async (calendarId, date, hour, hours, propertyId) => {
+        blockerCalls.push(`${propertyId}/${date}`); onBlock?.();
+        if (failBlockOn.includes(date)) throw new Error('fixture: Google 403 rateLimitExceeded');
+        return 'evt';
+      },
+      // 칸 막기 범위(1년 앞까지)는 일정 만들기 범위(다음 달)와 따로 받는다 — 주지 않으면 다음 달과 같게
+      getBlockAheadDates: () => blockDates ?? monthDates ?? [checkouts[0]], MONTHLY_BLOCK_BUDGET_MS: budgetMs,
       fetch: async () => ({ ok: true, text: async () => ['BEGIN:VCALENDAR', ...checkouts.flatMap((date, i) => [
         'BEGIN:VEVENT', `UID:uid-${i}`, 'SUMMARY:Reserved',
         `DTSTART;VALUE=DATE:${toKstDateKey(new Date(Date.parse(`${date}T00:00:00+09:00`) - 2 * DAY)).replaceAll('-', '')}`,
@@ -292,8 +302,8 @@ describe('월간 배치(매월 15일) — 실제 핸들러 실행 (RF-19, 시나
       postSlack: async text => { slack.push(text); return true; }, console: { error: (...a) => errors.push(a.join(' ')) },
     };
     const res = { status(code) { this.code = code; return this; }, json(body) { this.body = body; return this; } };
-    await loadCron('handleMonthlyClean', deps)(db, res);
-    return { res, inserts, updates, blockerDeletes, errors, slack, ranges, blockersMade };
+    await loadCron('handleMonthlyClean', deps)(db, res, startedAt === undefined ? undefined : { startedAt });
+    return { res, inserts, updates, blockerDeletes, errors, slack, ranges, blockersMade, blockLookups, blockerCalls };
   }
 
   test('청소가 있는 날은 열려 있다(DEC-26): 15일 작업은 청소 일정을 먼저 만들고, 다음 달 날짜 중 청소 없는 날만 막는다(칸을 지우지는 않는다)', async () => {
@@ -306,6 +316,65 @@ describe('월간 배치(매월 15일) — 실제 핸들러 실행 (RF-19, 시나
     assert.deepEqual(blockersMade, [days[0], days[2]], '이번에 만든 퇴실 날(days[1])·이미 일정이 있는 날(days[3])은 막지 않는다');
     assert.deepEqual(blockerDeletes, [], '15일 작업은 칸 기록을 지우지 않는다');
     assert.equal(inserts.length, 2, '청소 일정은 그대로 만든다');
+  });
+
+  test('칸은 1년 앞까지 막는다(DEC-27) — 청소 일정은 다음 달만 만들고, 먼 달도 청소가 있는 날·이미 막힌 날은 건너뛴다', async () => {
+    const days = consecutiveDaysInOneMonth(40, 2);
+    const [farCleaning, farBlocked, farEmpty] = [kstDay(200), kstDay(250), kstDay(300)];
+    const { blockersMade, blockLookups, inserts, slack, res } = await runMonthly({
+      google: true, monthDates: days, blockDates: [...days, farCleaning, farBlocked, farEmpty],
+      checkouts: [days[1]], requestedDays: [farCleaning], blockedDays: [farBlocked], pendingJobs: [],
+    });
+    assert.equal(res.code, 200);
+    assert.deepEqual(blockersMade, [days[0], farEmpty], '다음 달의 청소 없는 날과 먼 달의 청소 없는 날을 막는다');
+    assert.equal(inserts.length, 1, '청소 일정은 다음 달 퇴실만 만든다(먼 예약은 매일 예약 가져오기가 만든다)');
+    assert.equal(blockLookups.length, 1, '이미 막힌 날은 숙소마다 한 번에 확인한다(날마다 묻지 않는다)');
+    assert.equal(res.body.blockersLeft, 0);
+    assert.ok(slack[0].includes(`블로커 2건 생성(${farEmpty.slice(0, 7)}까지 청소 없는 날)`), '요약에 어디까지 막았는지');
+  });
+
+  test('그 뒤 달은 시간 한도 안에서 가까운 날부터(숙소를 가리지 않고) 막고 남은 먼 날은 다음 달 15일 작업에 넘긴다 — 요청 시각 잡기는 그대로, 남은 수는 Slack 요약에', async t => {
+    let clock = Date.now();
+    t.mock.method(Date, 'now', () => clock);
+    const next = [kstDay(40)];                       // 다음 달(일정 만들기 범위)
+    const far = consecutiveDaysInOneMonth(100, 4);   // 그 뒤 달
+    assert.notEqual(far[0].slice(0, 7), next[0].slice(0, 7));
+    const property = (id, calendar) => ({ property_id: id, name: id, ical_url: null, checkout_hour: 11, cleaning_duration_hours: 3,
+      google_calendar_id: calendar, data_origin: 'REAL' });
+    const job = { id: 'j1', cleaning_start_at: start(next[0]) };
+    const { blockerCalls, updates, slack, res } = await runMonthly({
+      google: true, budgetMs: 30_000, monthDates: next, blockDates: far, checkouts: [next[0]], pendingJobs: [job],
+      properties: [property('A', 'cal-a'), property('B', 'cal-b')],
+      onBlock: () => { clock += 20_000; }, // 칸 하나에 20초 걸린다고 치면 30초 한도 안에선 두 개
+    });
+    assert.equal(res.code, 200);
+    assert.deepEqual(blockerCalls, [`A/${far[0]}`, `B/${far[0]}`], '가까운 날을 모든 숙소에서 먼저 막는다(한 숙소의 1년 치가 다른 숙소의 가까운 날을 밀어내지 않게)');
+    assert.equal(res.body.blockersLeft, far.length * 2 - 2);
+    assert.equal(updates.length, 1, '[4] 요청 시각 잡기는 그대로 돈다');
+    assert.ok(slack[0].includes(`먼 날 ${far.length * 2 - 2}칸은 아직 못 막았어요`), '운영자에게 남은 수를 알린다');
+  });
+
+  test('시간 한도는 아침 작업 시작부터 잰다 — 앞 단계가 한도를 다 써도 다음 달은 다 막고(다음 15일엔 범위 밖이라), 그 뒤 달만 남긴다', async t => {
+    const now = Date.now();
+    t.mock.method(Date, 'now', () => now);
+    const next = consecutiveDaysInOneMonth(40, 3);
+    const far = consecutiveDaysInOneMonth(100, 2);
+    const { blockerCalls, slack, res } = await runMonthly({
+      google: true, monthDates: next, blockDates: [...next, ...far], checkouts: [next[0]], pendingJobs: [], startedAt: now - 41_000,
+    });
+    assert.deepEqual(blockerCalls, [`파주201/${next[1]}`, `파주201/${next[2]}`], '다음 달의 청소 없는 날은 한도와 상관없이 막는다');
+    assert.equal(res.body.blockersLeft, 2);
+    assert.ok(slack[0].includes('먼 날 2칸은 아직 못 막았어요'));
+  });
+
+  test('구글이 칸 만들기를 거절하면 기록하지 않고 Slack 요약에 실패 수를 남긴다(절차 점검에서 열린 날 확인)', async () => {
+    const days = consecutiveDaysInOneMonth(40, 3);
+    const { blockersMade, slack, res } = await runMonthly({
+      google: true, monthDates: days, checkouts: [days[0]], pendingJobs: [], failBlockOn: [days[1]],
+    });
+    assert.deepEqual(blockersMade, [days[2]], '거절된 날은 기록하지 않는다');
+    assert.equal(res.body.blockersFailed, 1);
+    assert.ok(slack[0].includes('칸 막기 실패 1칸(로그 확인 — 절차 점검 화면에서 열린 날을 확인해 주세요)'), '운영자에게 알린다');
   });
 
   test('청소 있는 날을 못 읽으면 그 숙소는 칸을 막지 않고(청소 날을 막지 않게), 요청 시각 잡기는 계속하며 운영자에게 알린다', async () => {

@@ -6,6 +6,7 @@
 
 import { reportTokenFailure, reportTokenSuccess } from "./_tokenHealth.js";
 import { checkoutGoneSql } from "./_reservationSync.js";
+import { BLOCK_AHEAD_MONTHS } from "../../src/domain/cleaningDispatchRule.js";
 
 const GOOGLE_TOKEN_URL = "https://oauth2.googleapis.com/token";
 const CALENDAR_API = "https://www.googleapis.com/calendar/v3";
@@ -161,9 +162,10 @@ export async function saveCalendarWatchExpiration(kv, calendarId, expiration) {
  * 청소가 있는 날 = 칸(블로커)을 열어 두는 날(DEC-26, 2026-11-29) — 취소되지 않은 청소 일정이 있는 날. 막는 건 청소가 없는 날뿐이다.
  * 배정은 담당자가 예약 캘린더에서 직접 하고 요청은 알림일 뿐이라, 요청 날(청소 2주 전)을 기다리지 않고 처음부터 연다
  * (예전 DEC-07 은 요청 날 열어, 12월을 앞두고 요청 전인 퇴실 날이 막혀 보였다).
- * 단 요청 전인데 퇴실이 없어진 일정(손님 취소·날짜 변경, RF-16)은 청소가 없는 날로 본다 — 새로 열지 않고, 15일 작업이 다음 달을 막을 때
- * 그 날도 막는다. 이미 막기가 끝난 달(이번 달, 15일 뒤의 다음 달)에서 먼저 열린 칸은 자동으로 다시 막지 않는다 — 운영자가 그 일정을
- * 취소하면 막힌다(RF-16: 운영자에게 Slack). 요청이 이미 나간 날은 운영자가 정리할 때까지 그대로 연다.
+ * 단 요청 전인데 퇴실이 없어진 일정(손님 취소·날짜 변경, RF-16)은 청소가 없는 날로 본다 — 새로 열지 않고, 다음 15일 작업이 그 날을 막는다
+ * (15일 작업은 매달 다음 달부터 1년 앞까지를 다시 보고 기록 없는 청소 없는 날을 막는다, DEC-27). 15일 작업 범위를 지난 날(이번 달)에서
+ * 먼저 열린 칸은 자동으로 다시 막지 않는다 — 운영자가 그 일정을 취소하면 막힌다(RF-16: 운영자에게 Slack). 요청이 이미 나간 날은 운영자가
+ * 정리할 때까지 그대로 연다.
  * 칸을 일괄로 막는 곳(15일 월간 작업·수동 일괄 생성)과 막힌 칸을 다시 여는 매일 요청 작업이 이 한 규칙을 쓴다.
  */
 function keepOpenJobSql(j) {
@@ -216,6 +218,33 @@ export function getNextMonthDates(now = new Date()) {
   const days = new Date(Date.UTC(nmYear, nmIdx + 1, 0)).getUTCDate();
   const pad = (n) => String(n).padStart(2, "0");
   return Array.from({ length: days }, (_, i) => `${nmYear}-${pad(nmNum)}-${pad(i + 1)}`);
+}
+
+// 매월 15일 작업이 칸(블로커)을 막는 범위 — 다음 달부터 12개월(DEC-27). 예: 12/15 → 다음 해 1월~12월. 값은 화면과 공용 규칙 파일에 있다
+export { BLOCK_AHEAD_MONTHS };
+
+/**
+ * 15일 칸 막기의 시간 한도 — 아침 정기 작업 시작부터 잰다(앞 단계가 쓴 시간 포함). 처음 연결한 숙소는 1년 치(약 365개)를 만들어야 해
+ * 한 번에 다 못 끝낼 수 있다 — 가까운 날부터 막고, 남은 먼 날은 다음 달 15일 작업이 이어서 막는다(뒤의 요청 보내기·막힌 청소 날 열기가
+ * 플랫폼 제한 시간에 잘리지 않게). 평소엔 15일마다 새 달 하나(숙소당 ~31칸)라 한도 안에서 끝난다
+ */
+export const MONTHLY_BLOCK_BUDGET_MS = 40_000;
+
+/**
+ * 15일 작업이 막을 날짜 — 다음 달 1일부터 months 개월 뒤 달의 말일까지 "YYYY-MM-DD" 배열(한국 날짜).
+ * now는 테스트 주입용 (기본값: 현재 시각).
+ */
+export function getBlockAheadDates(now = new Date(), months = BLOCK_AHEAD_MONTHS) {
+  const kst = new Date(now.getTime() + 9 * 3_600_000);
+  const pad = (n) => String(n).padStart(2, "0");
+  const dates = [];
+  for (let i = 1; i <= months; i++) {
+    const first = new Date(Date.UTC(kst.getUTCFullYear(), kst.getUTCMonth() + i, 1));
+    const year = first.getUTCFullYear(), monthIdx = first.getUTCMonth();
+    const days = new Date(Date.UTC(year, monthIdx + 1, 0)).getUTCDate();
+    for (let d = 1; d <= days; d++) dates.push(`${year}-${pad(monthIdx + 1)}-${pad(d)}`);
+  }
+  return dates;
 }
 
 // ── iCal 파싱 ─────────────────────────────────────────────

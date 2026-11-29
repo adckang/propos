@@ -3,6 +3,8 @@ import MonthlyView from './MonthlyView';
 import PropertyListView from './PropertyListView';
 import PropertyDetailView from './PropertyDetailView';
 import CleaningManager from './CleaningManager';
+import SlotChangeConfirmDialog from './SlotChangeConfirmDialog';
+import { cleaningSlotChanges, cleaningSlotLabel } from '../../domain/cleaningSlotSettingsDomain.js';
 import { PROPERTIES } from '../../data/roomStateMockData';
 import { buildLiveProperty, deriveCurrentState } from '../../application/calendarSyncService';
 import { getAreaData } from '../../infrastructure/haBrowserClient';
@@ -192,6 +194,17 @@ function registerProperty(cfg, previousId = null) {
   });
 }
 
+// ⚙설정의 청소 시간대(체크아웃 시각·청소 시간)는 DB 정본(D-031) 값으로 채운다 — 청소 관리 › 숙소 설정에서 바꾼 값을 이 브라우저의
+// 옛 캐시로 조용히 되돌려 쓰지 않게. 저장 전 재확인(DEC-27)도 이 값과 비교한다
+function withSavedCleaningSlot(config, dbRow) {
+  if (!config || !dbRow) return config;
+  return {
+    ...config,
+    checkOutHour: dbRow.checkout_hour ?? config.checkOutHour,
+    cleaningDurationHours: dbRow.cleaning_duration_hours ?? config.cleaningDurationHours,
+  };
+}
+
 async function errorMessageOf(res) {
   try { return (await res.json())?.error ?? String(res.status); } catch { return String(res.status); }
 }
@@ -213,8 +226,16 @@ function SettingsModal({ config, onSave, onClose }) {
     ...initial,
     _uiDevices: formatDeviceMap(initial.devices),
   });
+  // 청소 시간대 칸은 DB 값이 늦게 도착하면(앱을 연 직후 ⚙설정을 누른 경우) 그 값으로 다시 채운다 — 사용자가 아직 손대지 않았을 때만.
+  // 안 그러면 브라우저의 옛 값이 폼에 남아, 아무것도 안 바꿨는데 "DB 값 → 옛 값" 재확인이 뜨거나 옛 값을 DB에 되돌려 쓴다(D-031)
+  const [slotTouched, setSlotTouched] = useState(false);
+  useEffect(() => {
+    if (slotTouched || !config) return;
+    setForm(f => ({ ...f, checkOutHour: config.checkOutHour, cleaningDurationHours: config.cleaningDurationHours }));
+  }, [config?.checkOutHour, config?.cleaningDurationHours]); // eslint-disable-line react-hooks/exhaustive-deps
   const [loadingServer, setLoadingServer] = useState(false);
   const [showDevices, setShowDevices] = useState(false);
+  const [slotConfirm, setSlotConfirm] = useState(null); // 체크아웃 시각·청소 시간을 바꿀 때 저장 전 재확인(DEC-27) — { payload, changes }
   const [maintenanceEntity, setMaintenanceEntity] = useState('');
   const [maintenanceHours, setMaintenanceHours] = useState(DEVICE_MAINTENANCE_HOURS[0]);
   const set = (key, val) => setForm(f => ({ ...f, [key]: val }));
@@ -321,7 +342,7 @@ function SettingsModal({ config, onSave, onClose }) {
                 <input
                   type="number"
                   value={form[key]}
-                  onChange={e => set(key, parseFloat(e.target.value))}
+                  onChange={e => { if (key !== 'checkInHour') setSlotTouched(true); set(key, parseFloat(e.target.value)); }}
                   style={{
                     width: '100%', border: '1.5px solid #e2e8f0', borderRadius: 8,
                     padding: '8px 10px', fontSize: 13, fontFamily: "'DM Mono', monospace",
@@ -423,7 +444,14 @@ function SettingsModal({ config, onSave, onClose }) {
           <button onClick={() => {
             const { _uiDevices, ...rest } = form;
             const devices = parseDeviceMap(_uiDevices);
-            onSave({ ...rest, devices, deviceMaintenanceUntil: normalizeDeviceMaintenanceUntil(rest.deviceMaintenanceUntil, devices) });
+            const payload = { ...rest, devices, deviceMaintenanceUntil: normalizeDeviceMaintenanceUntil(rest.deviceMaintenanceUntil, devices) };
+            // 이미 있는 숙소의 청소 시간대가 바뀌면 1년 치 막아 둔 칸이 옛 시간대로 남는다 — 저장 전에 한 번 더 묻는다(새 숙소는 막아 둔 칸이 없다)
+            const changes = cleaningSlotChanges(
+              config ? { checkoutHour: config.checkOutHour, cleaningDurationHours: config.cleaningDurationHours } : null,
+              { checkoutHour: form.checkOutHour, cleaningDurationHours: form.cleaningDurationHours },
+            );
+            if (changes.length) { setSlotConfirm({ payload, changes }); return; }
+            onSave(payload);
           }} style={{
             flex: 2, border: '2px solid #2563eb', borderRadius: 10, padding: '10px 0',
             background: '#2563eb', fontSize: 14, fontWeight: 700, color: '#fff',
@@ -431,6 +459,14 @@ function SettingsModal({ config, onSave, onClose }) {
           }}>저장 및 동기화</button>
         </div>
       </div>
+      {slotConfirm && (
+        <SlotChangeConfirmDialog
+          changes={slotConfirm.changes}
+          currentSlot={cleaningSlotLabel(config.checkOutHour, config.cleaningDurationHours)}
+          onCancel={() => setSlotConfirm(null)}
+          onConfirm={() => { const { payload } = slotConfirm; setSlotConfirm(null); onSave(payload); }}
+        />
+      )}
     </div>
   );
 }
@@ -840,6 +876,7 @@ export default function RoomStateApp({ onBack }) {
       try {
         const res = await registerProperty(withId, plan.previousId);
         if (res.ok) {
+          refreshDbProperties(); // 방금 저장한 청소 시간대를 다시 읽는다 — 다음에 ⚙설정을 열 때 옛 DB 값을 보여 주지 않게
           Toast.show(plan.previousId ? '숙소 이름 변경 — 이력을 새 이름으로 이전했어요' : '청소 DB 동기화 완료', 's');
         } else {
           Toast.show(`청소 DB 동기화 실패: ${await errorMessageOf(res)}`, 'e');
@@ -973,7 +1010,7 @@ export default function RoomStateApp({ onBack }) {
 
       {showSettings && (
         <SettingsModal
-          config={syncConfig}
+          config={withSavedCleaningSlot(syncConfig, liveDbRow)}
           onSave={handleSaveSettings}
           onClose={() => setShowSettings(false)}
         />

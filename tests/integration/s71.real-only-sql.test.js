@@ -116,6 +116,7 @@ test('SQL: the monthly batch blocks, polls and schedules only REAL properties an
   const res = await runCron(t, sql, 'monthly-cleaning', {
     getGoogleToken: async () => 'fixture-google-token',
     getNextMonthDates: () => days,
+    getBlockAheadDates: () => days, // 칸 막기 범위(실제는 1년 앞까지)도 같은 이틀로
     createBlockerEvent: async (calendarId, date, _h, _d, propertyId) => { blockers.push({ calendarId, date, propertyId }); return `evt-${date}`; },
     cleaningDaysToKeepOpen: (db, propertyId, dates) => cleaningDaysToKeepOpen(db, propertyId, dates), // 실제 SQL — 청소 있는 날
     calcCleaningTimes, planJobDispatch, toKstDateKey,

@@ -144,6 +144,11 @@ describe('actual PropertyPanel — the property name cannot be edited here', () 
     const save = nodes(f.render()).find(n => n?.type === 'button' && text(n) === '설정 저장');
     assert.ok(save, 'save button');
     await save.props.onClick(); await f.flush();
+    // 체크아웃 시각·청소 시간을 바꿨으므로 먼저 재확인 팝업이 뜬다(DEC-27, s159) — "그래도 변경"을 눌러야 저장한다
+    assert.equal(saved.length, 0);
+    const confirm = nodes(f.render()).find(n => n?.type === 'button' && text(n) === '그래도 변경');
+    assert.ok(confirm, 'confirm popup');
+    await confirm.props.onClick(); await f.flush();
     assert.equal(saved.length, 1);
     assert.equal(saved[0].method, 'POST'); assert.equal(saved[0].url, '/api/cleaning/properties');
     assert.equal(saved[0].body.property_id, PROPERTY);

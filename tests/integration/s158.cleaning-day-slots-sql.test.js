@@ -6,7 +6,7 @@
 // 사용자 상황: 12월을 앞두고 파주201 예약 캘린더를 보니 12/6·12/11은 열렸는데 12/14·12/20·12/27은 막혀 있었다.
 // 그때 규칙(DEC-07)은 "칸은 청소 요청을 보내는 날(청소 2주 전) 연다"여서, 요청 날이 안 된 퇴실 날은 막혀 있었다.
 // 배정은 담당자가 예약 캘린더에서 직접 하고 요청은 알림일 뿐이므로, 청소가 필요한 날은 처음부터 열려 있어야 한다.
-// 이 시험은 실제 SQL로 판단 규칙·15일 월간 작업·예약 가져오기를 돌려 본다.
+// 이 시험은 실제 SQL로 판단 규칙·15일 월간 작업(1년 앞까지 막기, DEC-27)·예약 가져오기를 돌려 본다.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -92,7 +92,7 @@ test('청소가 있는데 칸이 막힌 앞으로의 날 — 매일 요청 작�
   } finally { await h.f.close(); }
 });
 
-test('15일 월간 작업 — 다음 달 날짜 중 청소 없는 날만 막는다(퇴실 날·이미 있는 일정의 날은 막지 않는다)', { skip: !enabled }, async () => {
+test('15일 월간 작업 — 다음 달부터 1년 앞까지 청소 없는 날만 막는다(퇴실 날·이미 있는 일정의 날·이미 막힌 날은 건너뛴다, DEC-27)', { skip: !enabled }, async () => {
   const h = await fixture();
   try {
     const source = readFileSync(new URL('../../api/cron/[...slug].js', import.meta.url), 'utf8');
@@ -109,6 +109,11 @@ test('15일 월간 작업 — 다음 달 날짜 중 청소 없는 날만 막는�
     }
     await h.cleaning(existing, 'PENDING');     // 피드에는 없지만 이미 만들어진 일정(예: 앞선 예약 가져오기)
     await h.cleaning(cancelled, 'CANCELLED');  // 취소된 일정의 날은 청소가 없다
+    const range = calendar.getBlockAheadDates();
+    const [farCleaning, farGone, farBlocked] = [range[200], range[250], range[300]];
+    await h.cleaning(farCleaning, 'PENDING');  // 몇 달 뒤 예약 — 매일 예약 가져오기가 미리 만든 일정의 날은 열린 채로
+    await h.cleaning(farGone, 'PENDING', { reservation: 'CANCELLED' }); // 열려 있던 날인데 손님이 취소 — 15일 작업이 매달 다시 보므로 이번에 막는다
+    await h.block(farBlocked);                 // 이미 막힌 날(예: 지난 15일 작업)은 다시 막지 않는다
     await h.f.pool.query("UPDATE property_cleaning_config SET ical_url='https://example.invalid/feed.ics', google_calendar_id='fixture-calendar'");
 
     const made = [];
@@ -126,9 +131,12 @@ test('15일 월간 작업 — 다음 달 날짜 중 청소 없는 날만 막는�
 
     assert.equal(res.code, 200);
     assert.equal(res.body.jobsCreated, 1, '피드의 퇴실로 청소 일정을 만든다');
-    assert.deepEqual(made, days.filter(day => day !== feedOut && day !== existing), '청소 없는 날만 막는다(취소된 일정의 날은 막는다)');
+    assert.equal(range.length >= 365 && range[0], days[0], '범위는 다음 달 1일부터 1년');
+    assert.deepEqual(made, range.filter(day => ![feedOut, existing, farCleaning, farBlocked].includes(day)), '청소 없는 날만 가까운 날부터 막는다(취소된 일정의 날은 막는다)');
     assert.ok(made.includes(cancelled));
-    assert.deepEqual(await h.blocked(), made, '막은 날은 기록도 남긴다');
+    assert.ok(made.includes(farGone), '퇴실이 없어진 요청 전 일정의 먼 날은 다음 15일 작업이 막는다');
+    assert.equal(res.body.blockersLeft, 0);
+    assert.deepEqual(await h.blocked(), [...made, farBlocked].sort(), '막은 날은 기록도 남긴다');
   } finally { await h.f.close(); }
 });
 
@@ -152,7 +160,7 @@ test('15일 월간 작업 — 예약 피드를 못 받아도 칸은 막는다(�
     const res = { status(code) { this.code = code; return this; }, json(body) { this.body = body; return this; } };
     await handler(h.f.pool, res);
     assert.equal(res.code, 200);
-    assert.deepEqual(made, days.filter(day => day !== days[5]));
+    assert.deepEqual(made, calendar.getBlockAheadDates().filter(day => day !== days[5]));
   } finally { await h.f.close(); }
 });
 

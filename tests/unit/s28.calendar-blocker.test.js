@@ -9,9 +9,12 @@
 import { describe, test, mock } from "node:test";
 import assert from "node:assert/strict";
 import {
+  BLOCK_AHEAD_MONTHS,
+  getBlockAheadDates,
   getNextMonthDates,
   parseCheckoutsFromIcal,
 } from "../../server/cleaning/_calendar.js";
+import { monthShouldBeBlocked } from "../../src/domain/cleaningProcessCheckDomain.js";
 
 // ============================================================
 // getNextMonthDates — 다음 달 날짜 목록
@@ -54,6 +57,47 @@ describe("getNextMonthDates — 다음 달 날짜 전체 반환", () => {
   test("날짜 형식 YYYY-MM-DD 준수", () => {
     const dates = getNextMonthDates(new Date("2026-03-15T00:00:00Z"));
     assert.ok(dates.every((d) => /^\d{4}-\d{2}-\d{2}$/.test(d)));
+  });
+});
+
+// ============================================================
+// getBlockAheadDates — 15일 작업이 칸을 막는 범위: 다음 달부터 1년 앞까지 (DEC-27)
+// ============================================================
+
+describe("getBlockAheadDates — 다음 달부터 12개월의 날짜", () => {
+  test("12/15 → 다음 해 1월 1일 ~ 12월 31일, 빠진 날·겹친 날 없이 365일", () => {
+    const dates = getBlockAheadDates(new Date("2026-12-14T23:00:00Z")); // 한국 12/15 08:00 (아침 정기 작업)
+    assert.equal(BLOCK_AHEAD_MONTHS, 12);
+    assert.equal(dates[0], "2027-01-01");
+    assert.equal(dates.at(-1), "2027-12-31");
+    assert.equal(dates.length, 365);
+    assert.equal(new Set(dates).size, dates.length);
+    for (let i = 1; i < dates.length; i++) {
+      assert.equal(Date.parse(dates[i] + "T00:00:00Z") - Date.parse(dates[i - 1] + "T00:00:00Z"), 86_400_000, `${dates[i - 1]} 다음이 ${dates[i]}`);
+    }
+  });
+
+  test("한국 날짜 기준 — UTC로는 11월 30일이어도 한국이 12월 1일이면 다음 해 1월부터", () => {
+    assert.equal(getBlockAheadDates(new Date("2026-11-30T15:00:00Z"))[0], "2027-01-01");
+    assert.equal(getBlockAheadDates(new Date("2026-11-30T14:59:00Z"))[0], "2026-12-01");
+  });
+
+  test("윤년 2월 29일을 포함하고, 1개월이면 다음 달 날짜와 같다", () => {
+    assert.ok(getBlockAheadDates(new Date("2027-03-15T00:00:00Z")).includes("2028-02-29"));
+    const now = new Date("2026-08-15T00:00:00Z");
+    assert.deepEqual(getBlockAheadDates(now, 1), getNextMonthDates(now));
+  });
+
+  test("절차 점검 화면의 \"막혔어야 하는 달\"은 15일 작업이 막는 범위와 같다 — 막은 달은 전부 막혔어야, 그다음 달은 아직", () => {
+    for (const today of ["2026-12-15", "2026-12-31", "2027-01-20", "2027-06-15"]) {
+      const dates = getBlockAheadDates(new Date(`${today}T12:00:00+09:00`));
+      const months = [...new Set(dates.map(d => d.slice(0, 7)))];
+      assert.equal(months.length, 12);
+      for (const month of months) assert.equal(monthShouldBeBlocked(month, today), true, `${today}: ${month} 막혔어야`);
+      const [y, m] = months.at(-1).split("-").map(Number);
+      const after = `${m === 12 ? y + 1 : y}-${String(m === 12 ? 1 : m + 1).padStart(2, "0")}`;
+      assert.equal(monthShouldBeBlocked(after, today), false, `${today}: ${after} 는 아직`);
+    }
   });
 });
 

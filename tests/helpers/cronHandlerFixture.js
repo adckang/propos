@@ -33,6 +33,8 @@ export async function actualCronModule() {
         export const getGmailToken = (...args) => call('getGmailToken', args);
         export const createBlockerEvent = (...args) => call('createBlockerEvent', args);
         export const getNextMonthDates = (...args) => call('getNextMonthDates', args);
+        export const getBlockAheadDates = (...args) => call('getBlockAheadDates', args);
+        export const MONTHLY_BLOCK_BUDGET_MS = 40_000;
         export const openCleaningSlot = (...args) => call('openCleaningSlot', args);
         export const cleaningDaysToKeepOpen = (...args) => call('cleaningDaysToKeepOpen', args);
         export const listBlockedCleaningDays = (...args) => call('listBlockedCleaningDays', args);
@@ -98,6 +100,7 @@ export function installCronIO({ behavior = {}, profile = 'hybrid', silent = true
     getVipFollowupJobs: async () => ({ rows: [] }),
     getGoogleToken: async () => null,
     getNextMonthDates: () => ['2026-12-01'],
+    getBlockAheadDates: () => ['2026-12-01'],
     isRenewalDue: async () => false,
     checkStaleness: async () => {},
     queryEvents: async () => [],

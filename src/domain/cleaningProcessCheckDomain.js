@@ -3,11 +3,11 @@
  *
  * 실제 청소 절차(docs/cleaning-automation-design.md · cleaning-scenario-matrix.md · refactoring.md DEC-26/RF-20):
  *   호스트가 구글 예약 캘린더에 매일 반복 청소 칸을 만들어 둔다 → 매일 아침·밤 Airbnb 예약을 가져와 퇴실마다 청소 일정을 만들고
- *   그날 칸을 연다 → 매월 15일 다음 달 날짜 중 청소가 없는 날만 블로커로 막는다 → 청소 2주 전 1순위 담당자부터 요청(알림) →
+ *   그날 칸을 연다 → 매월 15일 다음 달부터 1년 앞까지 청소가 없는 날만 블로커로 막는다(DEC-27) → 청소 2주 전 1순위 담당자부터 요청(알림) →
  *   담당자가 열린 칸을 예약하면 캘린더 알림으로 자동 배정.
  * 이 파일은 "지금 상태가 그 절차대로인지"를 판단해 사람 말로 돌려준다. 화면은 표시만 한다.
  */
-import { planJobDispatch } from './cleaningDispatchRule.js';
+import { BLOCK_AHEAD_MONTHS, planJobDispatch } from './cleaningDispatchRule.js';
 import { toKstDateKey } from './monthlyCalendarDomain.js';
 
 const DAY_MS = 86_400_000;
@@ -56,15 +56,15 @@ export function connectionChecks(property, watch, now = Date.now()) {
 }
 
 /**
- * 그 달 칸 막기가 이미 됐어야 하는지 — 매월 15일 작업이 다음 달 날짜 중 청소 없는 날을 막는다. 이번 달·지난 달은 이미 막혔어야 하고,
- * 다음 달은 이번 달 15일부터. (막힌 기록 유무로 판단하면 15일 작업이 실패한 달이 "아직 막기 전"으로 숨는다)
+ * 그 달 칸 막기가 이미 됐어야 하는지 — 매월 15일 작업이 다음 달부터 1년 앞까지(BLOCK_AHEAD_MONTHS) 청소 없는 날을 막는다(DEC-27).
+ * 그래서 지난 15일 작업이 막은 달(이번 달부터 11개월 뒤까지)은 이미 막혔어야 하고, 12개월 뒤 달은 이번 달 15일부터.
+ * (막힌 기록 유무로 판단하면 15일 작업이 실패한 달이 "아직 막기 전"으로 숨는다)
  */
 export function monthShouldBeBlocked(month, today) {
-  const thisMonth = today.slice(0, 7);
-  if (month <= thisMonth) return true;
-  const [y, m] = thisMonth.split('-').map(Number);
-  const next = `${m === 12 ? y + 1 : y}-${String(m === 12 ? 1 : m + 1).padStart(2, '0')}`;
-  return month === next && Number(today.slice(8, 10)) >= 15;
+  const index = ym => { const [y, m] = ym.split('-').map(Number); return y * 12 + (m - 1); };
+  const ahead = index(month) - index(today.slice(0, 7));
+  if (ahead < BLOCK_AHEAD_MONTHS) return true;
+  return ahead === BLOCK_AHEAD_MONTHS && Number(today.slice(8, 10)) >= 15;
 }
 
 const SEVERITY = { ok: 0, info: 1, warn: 2, bad: 3 };
@@ -76,7 +76,7 @@ const isGonePending = job => job.status === 'PENDING' && job.checkout_gone === t
 /** 하루의 칸 판단 — 일정 하나 기준(절차 DEC-26: 청소가 있는 날은 열림, 청소가 없는 날만 막힘) */
 function judgeDay({ job, isBlocked, monthDue, now }) {
   if (!job) {
-    if (!monthDue) return { level: 'info', note: '이 달 칸은 아직 막기 전이에요(전달 15일에 막혀요)' };
+    if (!monthDue) return { level: 'info', note: '이 달 칸은 아직 막기 전이에요(매월 15일에 1년 앞까지 막아요)' };
     if (isBlocked) return { level: 'ok', note: '퇴실 없음 · 칸 막힘' };
     return { level: 'warn', note: '퇴실이 없는데 칸이 열려 있어요 — 담당자가 이 날 예약할 수 있어요' };
   }

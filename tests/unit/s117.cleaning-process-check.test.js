@@ -53,8 +53,9 @@ describe('② 날짜별 칸 상태 — 절차(DEC-26): 청소가 있는 날은 �
     assert.equal(rowOf(result, '2026-11-29').shouldBeBlocked, false);
     assert.equal(rowOf(result, '2026-12-01').level, 'ok', '요청 중인 날은 열림이 정상');
     assert.match(rowOf(result, '2026-12-01').note, /요청 중 · 칸 열림/);
-    const notYet = slotDayRows({ today: '2026-11-13', start: '2026-12-02', days: 1, blockedDays: [], jobs: [] });
-    assert.equal(notYet.rows[0].level, 'info', '다음 달은 이번 달 15일 전엔 아직 막기 전(안내)');
+    const notYet = slotDayRows({ today: '2026-11-13', start: '2027-11-02', days: 1, blockedDays: [], jobs: [] });
+    assert.equal(notYet.rows[0].level, 'info', '12개월 뒤 달은 이번 달 15일 전엔 아직 막기 전(안내)');
+    assert.match(notYet.rows[0].note, /매월 15일에 1년 앞까지 막아요/);
     assert.equal(result.summary.checkoutDays, 2);
     assert.equal(result.summary.problems, 0);
   });
@@ -99,11 +100,15 @@ describe('② 날짜별 칸 상태 — 절차(DEC-26): 청소가 있는 날은 �
     assert.match(rowOf(result, '2026-11-30').note, /배정 완료 \(김담당\)/);
   });
 
-  test('그 달 칸 막기는 날짜로 판단 — 15일 작업이 실패한 달은 숨지 않고 빨강', () => {
+  test('그 달 칸 막기는 날짜로 판단 — 15일 작업은 1년 앞까지 막는다(DEC-27), 실패한 달은 숨지 않고 빨강', () => {
     assert.equal(monthShouldBeBlocked('2026-11', '2026-11-13'), true, '이번 달');
-    assert.equal(monthShouldBeBlocked('2026-12', '2026-11-14'), false, '다음 달은 15일 전엔 아직');
-    assert.equal(monthShouldBeBlocked('2026-12', '2026-11-15'), true, '15일부터는 막혔어야');
-    assert.equal(monthShouldBeBlocked('2027-01', '2026-12-20'), true, '해 넘김');
+    assert.equal(monthShouldBeBlocked('2026-12', '2026-11-14'), true, '다음 달은 지난 15일 작업이 이미 막았다');
+    assert.equal(monthShouldBeBlocked('2027-10', '2026-11-14'), true, '11개월 뒤까지는 지난 15일 작업이 막았다');
+    assert.equal(monthShouldBeBlocked('2027-11', '2026-11-14'), false, '12개월 뒤 달은 15일 전엔 아직');
+    assert.equal(monthShouldBeBlocked('2027-11', '2026-11-15'), true, '15일부터는 막혔어야');
+    assert.equal(monthShouldBeBlocked('2027-12', '2026-11-20'), false, '13개월 뒤는 아직');
+    assert.equal(monthShouldBeBlocked('2027-12', '2026-12-20'), true, '해 넘김');
+    assert.equal(monthShouldBeBlocked('2028-01', '2026-12-20'), false, '해 넘김 — 13개월 뒤');
     const failed = slotDayRows({ today: '2026-11-20', start: '2026-12-01', days: 3, blockedDays: [], jobs: [] });
     assert.deepEqual(failed.summary.unblockedMonths, ['2026-12']);
     assert.equal(failed.rows[0].level, 'warn', '막혔어야 하는 날이 열려 있음');

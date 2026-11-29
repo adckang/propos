@@ -31,6 +31,8 @@ import {
   getGmailToken,
   createBlockerEvent,
   getNextMonthDates,
+  getBlockAheadDates,
+  MONTHLY_BLOCK_BUDGET_MS,
   openCleaningSlot,
   cleaningDaysToKeepOpen,
   listBlockedCleaningDays,
@@ -141,7 +143,8 @@ async function handleDailyResult(db, res) {
 
 // ── 월간 청소 배치 ─────────────────────────────────────────
 
-async function handleMonthlyClean(db, res) {
+// startedAt: 칸 막기 시간 한도를 재는 기준 — 아침 정기 작업은 자기가 시작한 시각을 넘긴다(앞 단계가 쓴 시간까지 셈해, 뒤의 요청 작업이 밀리지 않게)
+async function handleMonthlyClean(db, res, { startedAt = null } = {}) {
   // Google OAuth 실패해도 iCal 파트(cleaning_jobs 생성)는 계속 진행한다.
   // 실패 시 알림은 getGoogleToken(kv) 내부(_tokenHealth.js)가 Slack으로 일괄 처리한다.
   const batchNow = Date.now(); // 이번 배치의 요청 시각 계산 기준([2]·[4]가 같은 "지금"을 쓴다)
@@ -150,14 +153,19 @@ async function handleMonthlyClean(db, res) {
   catch (e) { console.error("[monthly-clean] Google OAuth 실패:", e.message); }
 
   const nextMonthDates = getNextMonthDates();
-  const targetYM = nextMonthDates[0].slice(0, 7); // "YYYY-MM"
+  const targetYM = nextMonthDates[0].slice(0, 7); // "YYYY-MM" — 청소 일정 만들기([1]·[2])·요청 시각([4])은 다음 달만
+  // 칸 막기([3])는 다음 달부터 1년 앞까지(DEC-27) — 처음 온 담당자도 예약 캘린더에서 청소가 있는 날만 열려 보이게.
+  // 몇 달 뒤 청소 날도 매일 예약 가져오기가 앞으로의 예약 전부에 일정을 미리 만들어 두므로 열린 채로 남는다
+  const blockDates = getBlockAheadDates();
+  const blockUntilYM = blockDates[blockDates.length - 1].slice(0, 7);
 
   const { rows: properties } = await db.query(
     `SELECT * FROM property_cleaning_config WHERE data_origin = 'REAL'`
   );
 
-  let blockersCreated = 0, blockersSkipped = 0, jobsCreated = 0, jobsSkipped = 0, jobsFailed = 0;
+  let blockersCreated = 0, blockersSkipped = 0, blockersLeft = 0, blockersFailed = 0, jobsCreated = 0, jobsSkipped = 0, jobsFailed = 0;
   const blockFailedProperties = [];
+  const toBlock = []; // [3]에서 숙소마다 고른 막을 날 — 모든 숙소를 고른 뒤 가까운 날부터 막는다
 
   for (const prop of properties) {
     // [1] iCal 폴링 → 다음 달 퇴실마다 청소 일정 (ical_url 있을 때만) — 칸을 막기 전에 만든다: 청소가 있는 날은 막지 않으므로(DEC-26)
@@ -212,42 +220,57 @@ async function handleMonthlyClean(db, res) {
       }
     }
 
-    // [3] 다음 달 날짜 중 청소가 없는 날만 블로커 생성 (google_calendar_id 있을 때만) — 청소가 있는 날(취소되지 않은 일정)은 막지 않는다.
+    // [3] 다음 달부터 1년 앞까지 날짜 중 청소가 없는 날만 고른다 (google_calendar_id 있을 때만) — 청소가 있는 날(취소되지 않은 일정)은 막지 않는다.
     // 배정은 담당자가 예약 캘린더에서 직접 하고 요청(청소 2주 전)은 알림이라, 청소가 필요한 날은 처음부터 열려 있어야 한다(DEC-26 —
-    // 예전 DEC-07 은 퇴실 날도 막고 요청 날 열어, 다음 달을 앞두고 요청 전인 퇴실 날이 막혀 보였다)
+    // 예전 DEC-07 은 퇴실 날도 막고 요청 날 열어, 다음 달을 앞두고 요청 전인 퇴실 날이 막혀 보였다). 이미 막힌 날은 건너뛴다
     if (gToken && prop.google_calendar_id) {
-      // 청소 있는 날을 못 읽으면 이 숙소는 막지 않는다(청소 날을 막는 것보다 안전) — 다른 숙소·[4]는 계속하고, 운영자에게 Slack 요약으로 넘긴다
-      let keepOpen;
-      try { keepOpen = await cleaningDaysToKeepOpen(db, prop.property_id, nextMonthDates); }
-      catch (e) {
-        console.error(`[monthly-clean] 청소 있는 날 조회 실패 — 칸을 막지 않음 (${prop.property_id}):`, e.code ?? e.message);
+      // 청소 있는 날·막힌 날을 못 읽으면 이 숙소는 막지 않는다(청소 날을 막는 것보다 안전) — 다른 숙소·[4]는 계속하고, 운영자에게 Slack 요약으로 넘긴다
+      let keepOpen, alreadyBlocked;
+      try {
+        keepOpen = await cleaningDaysToKeepOpen(db, prop.property_id, blockDates);
+        const { rows: blockedRows } = await db.query(
+          `SELECT block_date::text AS day FROM property_calendar_blockers WHERE property_id=$1 AND block_date = ANY($2::date[])`,
+          [prop.property_id, blockDates]
+        );
+        alreadyBlocked = new Set(blockedRows.map(row => row.day));
+      } catch (e) {
+        console.error(`[monthly-clean] 청소 있는 날·막힌 날 조회 실패 — 칸을 막지 않음 (${prop.property_id}):`, e.code ?? e.message);
         blockFailedProperties.push(prop.name ?? prop.property_id);
         continue;
       }
-      for (const date of nextMonthDates) {
-        if (keepOpen.has(date)) { blockersSkipped++; continue; }
-        const { rows: existing } = await db.query(
-          `SELECT 1 FROM property_calendar_blockers WHERE property_id=$1 AND block_date=$2`,
-          [prop.property_id, date]
-        );
-        if (existing.length) { blockersSkipped++; continue; }
-        try {
-          const eventId = await createBlockerEvent(
-            prop.google_calendar_id, date,
-            prop.checkout_hour, prop.cleaning_duration_hours,
-            prop.property_id, gToken
-          );
-          await db.query(
-            `INSERT INTO property_calendar_blockers (property_id, block_date, event_id)
-             VALUES ($1, $2, $3) ON CONFLICT DO NOTHING`,
-            [prop.property_id, date, eventId]
-          );
-          blockersCreated++;
-        } catch (e) {
-          console.error(`[monthly-clean] 블로커 생성 실패 (${prop.property_id}/${date}):`, e.message);
-          blockersSkipped++;
-        }
+      for (const date of blockDates) {
+        if (keepOpen.has(date) || alreadyBlocked.has(date)) { blockersSkipped++; continue; }
+        toBlock.push({ prop, date });
       }
+    }
+  }
+
+  // [3] 고른 날을 가까운 날부터 막는다. 다음 달은 한도 없이 다 막는다(예전 15일 작업과 같다) — 다음 15일엔 그 달이 이번 달이라 범위 밖이 돼
+  // 남기면 다시 막을 기회가 없다. 그 뒤 달은 시간 한도를 넘기면 남기고 다음 달 15일 작업이 이어서 막는다(그 날도 1년 범위 안이다).
+  // 남은 개수는 Slack 요약에 남긴다. 한도를 두는 건 처음 연결한 숙소의 1년 치가 아침 정기 작업의 요청 보내기를 밀어내지 않게
+  toBlock.sort((a, b) => a.date.localeCompare(b.date));
+  const budgetFrom = startedAt ?? batchNow;
+  for (let i = 0; i < toBlock.length; i++) {
+    const farMonth = !toBlock[i].date.startsWith(targetYM);
+    if (farMonth && Date.now() - budgetFrom > MONTHLY_BLOCK_BUDGET_MS) { blockersLeft = toBlock.length - i; break; }
+    const { prop, date } = toBlock[i];
+    try {
+      const eventId = await createBlockerEvent(
+        prop.google_calendar_id, date,
+        prop.checkout_hour, prop.cleaning_duration_hours,
+        prop.property_id, gToken
+      );
+      await db.query(
+        `INSERT INTO property_calendar_blockers (property_id, block_date, event_id)
+         VALUES ($1, $2, $3) ON CONFLICT DO NOTHING`,
+        [prop.property_id, date, eventId]
+      );
+      blockersCreated++;
+    } catch (e) {
+      // 기록을 남기지 않는다 — 그 뒤 달은 다음 15일 작업이 다시 시도하지만 다음 달 날은 범위를 벗어나므로, 실패 수를 Slack 요약에 따로 남겨
+      // 운영자가 절차 점검 화면에서 열린 날을 확인하게 한다(조용히 묻히지 않게)
+      console.error(`[monthly-clean] 블로커 생성 실패 (${prop.property_id}/${date}):`, e.message);
+      blockersFailed++;
     }
   }
 
@@ -284,11 +307,13 @@ async function handleMonthlyClean(db, res) {
   }
 
   await postSlack(
-    `[PROPOS] 🗓 월간 청소 배치 완료 — 블로커 ${blockersCreated}건 생성 · 일정 ${jobsCreated}건 생성 · 발송 스케줄링 ${scheduled}건`
+    `[PROPOS] 🗓 월간 청소 배치 완료 — 블로커 ${blockersCreated}건 생성(${blockUntilYM}까지 청소 없는 날) · 일정 ${jobsCreated}건 생성 · 발송 스케줄링 ${scheduled}건`
     + (jobsFailed ? ` · ⚠️ 일정 생성 실패 ${jobsFailed}건(로그 확인 — 다음 예약 동기화 때 다시 만들어짐)` : "")
     + (blockFailedProperties.length ? ` · ⚠️ 칸 막기 못 함: ${blockFailedProperties.join(", ")}(청소 없는 날이 열려 있어요 — 절차 점검에서 확인)` : "")
+    + (blockersFailed ? ` · ⚠️ 칸 막기 실패 ${blockersFailed}칸(로그 확인 — 절차 점검 화면에서 열린 날을 확인해 주세요)` : "")
+    + (blockersLeft ? ` · ⚠️ 시간이 모자라 먼 날 ${blockersLeft}칸은 아직 못 막았어요(다음 달 15일 작업이 이어서 막아요)` : "")
   );
-  return res.status(200).json({ ok: true, blockersCreated, jobsCreated, jobsFailed, scheduled });
+  return res.status(200).json({ ok: true, blockersCreated, blockersLeft, blockersFailed, jobsCreated, jobsFailed, scheduled });
 }
 
 // ── 후속 처리 (아침·저녁 정기 작업 안에서) ─────────────────
@@ -506,6 +531,7 @@ export default async function handler(req, res) {
 
     // Vercel Hobby 크론: /api/cron/morning (UTC 23:00 = KST 08:00)
     if (action === "morning") {
+      const morningStartedAt = Date.now(); // 15일 칸 막기의 시간 한도는 아침 작업 시작부터 잰다
       const kstNow = new Date(Date.now() + 9 * 3600000);
       const kstDay = kstNow.getUTCDate();
       const nullRes = { status: () => ({ json: () => {} }), json: () => {} };
@@ -533,10 +559,10 @@ export default async function handler(req, res) {
       try { await handleWorkerHealthCheck(db, nullRes); ran.push("worker-health-check"); }
       catch (e) { console.error("[morning] worker-health-check 실패:", e.message); }
 
-      // 15일엔 월간 작업(다음 달 일정 만들기·청소 없는 날 칸 막기)을 요청 작업보다 먼저 — 바로 뒤 요청 작업이 요청 시각이 된 일정을
+      // 15일엔 월간 작업(다음 달 일정 만들기·1년 앞까지 청소 없는 날 칸 막기)을 요청 작업보다 먼저 — 바로 뒤 요청 작업이 요청 시각이 된 일정을
       // 보내고, 청소가 있는데 막힌 날이 남았으면 연다(DEC-26)
       if (kstDay === 15) {
-        try { await handleMonthlyClean(db, nullRes); ran.push("monthly-cleaning"); }
+        try { await handleMonthlyClean(db, nullRes, { startedAt: morningStartedAt }); ran.push("monthly-cleaning"); }
         catch (e) { console.error("[morning] monthly-cleaning 실패:", e.message); }
       }
 

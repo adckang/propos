@@ -1,9 +1,12 @@
 /**
- * 청소 요청 시각 규칙 — 순수 함수(브라우저·서버 공용). server/cleaning/_dispatch.js 가 그대로 다시 내보낸다.
+ * 청소 요청 시각·칸 막기 범위 규칙 — 순수 함수(브라우저·서버 공용). server/cleaning/_dispatch.js 가 그대로 다시 내보낸다.
  */
 
 // 청소 시작까지 이만큼 이하로 남았으면 바로 요청한다(SHORT_NOTICE)
 export const SHORT_NOTICE_DAYS = 14;
+
+// 매월 15일 작업이 예약 캘린더 칸(블로커)을 막는 범위 — 다음 달부터 이만큼의 달(DEC-27). 서버(15일 작업)와 절차 점검 화면이 같은 값을 쓴다
+export const BLOCK_AHEAD_MONTHS = 12;
 const DAY_MS = 86_400_000;
 
 /**

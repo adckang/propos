@@ -96,10 +96,10 @@ describe('칸을 일괄로 막는 곳은 청소가 있는 날을 막지 않는�
   test('15일 월간 작업과 수동 일괄 생성이 같은 판단 함수를 쓰고, 막기 전에 건너뛴다', () => {
     const monthly = block(cron, 'async function handleMonthlyClean', '\n}\n');
     const bootstrap = block(api, 'async function bootstrapBlockers', '\n}\n');
-    for (const [name, text, dates] of [['15일 월간 작업', monthly, 'nextMonthDates'], ['수동 일괄 생성', bootstrap, 'targetDates']]) {
+    for (const [name, text, dates] of [['15일 월간 작업', monthly, 'blockDates'], ['수동 일괄 생성', bootstrap, 'targetDates']]) {
       const decide = text.indexOf(`keepOpen = await cleaningDaysToKeepOpen(db, prop.property_id, ${dates});`);
-      const skip = text.indexOf('if (keepOpen.has(date)) { blockersSkipped++; continue; }') >= 0
-        ? text.indexOf('if (keepOpen.has(date)) { blockersSkipped++; continue; }') : text.indexOf('if (keepOpen.has(date)) { skipped++; continue; }');
+      const monthlySkip = 'if (keepOpen.has(date) || alreadyBlocked.has(date)) { blockersSkipped++; continue; }';
+      const skip = text.indexOf(monthlySkip) >= 0 ? text.indexOf(monthlySkip) : text.indexOf('if (keepOpen.has(date)) { skipped++; continue; }');
       assert.ok(decide > 0 && skip > decide, `${name}: 판단 후 건너뛰기`);
       assert.ok(skip < text.indexOf('createBlockerEvent('), `${name}: 막기 전에`);
     }

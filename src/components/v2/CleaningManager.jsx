@@ -1,6 +1,8 @@
 import { useState, useEffect, useCallback } from 'react';
 import Toast from '../../utils/toast';
 import CleaningProcessCheck, { Line } from './CleaningProcessCheck.jsx';
+import SlotChangeConfirmDialog from './SlotChangeConfirmDialog.jsx';
+import { cleaningSlotChanges, cleaningSlotLabel } from '../../domain/cleaningSlotSettingsDomain.js';
 
 // ── 상수 ──────────────────────────────────────────────────────────────────────
 
@@ -399,6 +401,9 @@ function PropertyPanel({ syncConfig, onDataChanged, isOperator = false, demo = f
   });
   const [icalAlreadySet, setIcalAlreadySet] = useState(false);
   const [saved, setSaved] = useState(false);
+  // 저장돼 있는 청소 시간대 — 바꿔 저장하려 하면 재확인 팝업(DEC-27)을 띄운다. 불러오기 전(또는 새 숙소)엔 null 이라 묻지 않는다
+  const [savedSlot, setSavedSlot] = useState(null);
+  const [slotChanges, setSlotChanges] = useState(null);
   const [loading, setLoading] = useState(false);
   const [syncing, setSyncing] = useState(false);
 
@@ -412,6 +417,7 @@ function PropertyPanel({ syncConfig, onDataChanged, isOperator = false, demo = f
         // DB에 URL이 있어도 found.ical_url이 제거된 응답이면 수동 서버 동기화 버튼이
         // 비활성화되던 문제를 막는다. 실제 URL은 동기화 요청 때 서버가 DB에서 읽는다.
         setIcalAlreadySet(!!(found.ical_url || found.ical_configured));
+        setSavedSlot({ checkoutHour: found.checkout_hour, cleaningDurationHours: found.cleaning_duration_hours });
         setForm({
           property_id: found.property_id,
           name: found.name,
@@ -428,7 +434,15 @@ function PropertyPanel({ syncConfig, onDataChanged, isOperator = false, demo = f
 
   const set = (k, v) => setForm(f => ({ ...f, [k]: v }));
 
+  // 저장 버튼 — 청소 시간대가 바뀌면 먼저 재확인 팝업, 아니면 바로 저장
+  function requestSave() {
+    const changes = cleaningSlotChanges(savedSlot, { checkoutHour: form.checkout_hour, cleaningDurationHours: form.cleaning_duration_hours });
+    if (changes.length) { setSlotChanges(changes); return; }
+    handleSave();
+  }
+
   async function handleSave() {
+    setSlotChanges(null);
     setLoading(true);
     try {
       const nullIfEmpty = v => (v === '' || v == null) ? null : v;
@@ -448,7 +462,13 @@ function PropertyPanel({ syncConfig, onDataChanged, isOperator = false, demo = f
         }),
       });
       setSaved(true);
+      // 서버는 비었거나 숫자가 아닌 값이면 기존 값을 유지한다 — 그 경우 저장된 시간대도 그대로 둔다
+      setSavedSlot(slot => ({
+        checkoutHour: Number.isFinite(form.checkout_hour) ? form.checkout_hour : slot?.checkoutHour,
+        cleaningDurationHours: Number.isFinite(form.cleaning_duration_hours) ? form.cleaning_duration_hours : slot?.cleaningDurationHours,
+      }));
       Toast.show('숙소 청소 설정 저장 완료', 's');
+      onDataChanged?.(); // 대시보드가 들고 있는 DB 값을 새로 읽는다 — ⚙설정이 옛 청소 시간대를 보여 주지 않게
     } catch (e) {
       Toast.show('저장 실패: ' + e.message, 'e');
     } finally {
@@ -714,11 +734,19 @@ function PropertyPanel({ syncConfig, onDataChanged, isOperator = false, demo = f
           </div>
         </div>
 
-        <button onClick={handleSave} disabled={loading} style={{
+        <button onClick={requestSave} disabled={loading} style={{
           border: '1.5px solid #2563eb', borderRadius: 8, background: loading ? '#93c5fd' : '#2563eb',
           color: '#fff', padding: '9px 24px', fontSize: 13, fontWeight: 700,
           cursor: loading ? 'wait' : 'pointer', fontFamily: 'inherit',
         }}>{loading ? '저장 중...' : '설정 저장'}</button>
+        {slotChanges && (
+          <SlotChangeConfirmDialog
+            changes={slotChanges}
+            currentSlot={cleaningSlotLabel(savedSlot.checkoutHour, savedSlot.cleaningDurationHours)}
+            onCancel={() => setSlotChanges(null)}
+            onConfirm={handleSave}
+          />
+        )}
       </div>
 
       {!demo && !isOperator && <AnomalyPolicySettings propertyId={propertyId} />}

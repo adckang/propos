@@ -409,7 +409,7 @@ describe('소스 계약 — api/cron/[...slug].js의 Watch 갱신이 kv를 주�
     assert.match(src, /try \{ await handleDailyPlan\(db, nullRes\); ran\.push\("daily-plan"\); \}/);
     assert.match(src, /try \{ await handleWorkerHealthCheck\(db, nullRes\); ran\.push\("worker-health-check"\); \}/);
     assert.match(src, /try \{ await handleCleaningFollowup\(db, nullRes\); ran\.push\("cleaning-followup"\); \}/);
-    assert.match(src, /try \{ await handleMonthlyClean\(db, nullRes\); ran\.push\("monthly-cleaning"\); \}/);
+    assert.match(src, /try \{ await handleMonthlyClean\(db, nullRes, \{ startedAt: morningStartedAt \}\); ran\.push\("monthly-cleaning"\); \}/);
   });
 
   test('WATCH_STALE_MS는 7일 만료보다 짧게(여유를 두고 미리 경고)', () => {
