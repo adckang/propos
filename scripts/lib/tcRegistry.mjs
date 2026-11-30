@@ -1,0 +1,167 @@
+// 시험 목록(tests/tc-registry.yaml) 검사 규칙 — TCR-02.
+// 목록이 실제 시험 파일과 어긋나거나(빠짐·없는 파일·겹치는 id), 파일 위치로 정해지는 값(실행기·검증 단계)과
+// 다르거나, 운영에 닿는 시험이 명시적 허락 없이 도는 것처럼 적혀 있으면 문제로 돌려준다.
+import { readFileSync, readdirSync, existsSync, statSync } from 'node:fs';
+import path from 'node:path';
+import { LIVE_OPT_IN_VARS } from './verificationReport.mjs';
+
+export const DOMAINS = {
+  SCH: '스케줄', DEV: '디바이스', STA: '상태', WRK: '작업', RPT: '레포트',
+  REC: '기록', AUTH: '권한', ALR: '알림', CLK: '시계',
+  UI: '화면', DEMO: 'v1 데모', UNUSED: '쓰이지 않는 코드', RUNTIME: '실행 보조', TEST: '기반 시험', EXT: '외부 연결',
+};
+export const LEVELS = ['T0', 'T1', 'T2', 'T3', 'T4', 'T5', 'T6'];
+export const MODES = ['isolated', 'live-read', 'live-write'];
+export const TEST_DIRS = ['unit', 'functional', 'integration', 'e2e', 'smoke', 'live'];
+
+const ID = /^TC-([A-Z]+)-[A-Z0-9]+(?:-[A-Z0-9]+)*$/;
+const REQUIRED = ['id', 'file', 'title', 'domain', 'levels', 'runner', 'gate', 'mode'];
+
+// 파일 위치가 정하는 값 — package.json·Playwright 설정이 폴더 단위로 시험을 모으므로 목록과 어긋나면 안 된다.
+//   node:test 폴더(unit·functional·integration·live): npm 명령이 `tests/<폴더>/*.test.js` 로 맨 위 단계만 모은다.
+//   e2e: Playwright 가 `**/*.spec.js` 를 하위 폴더까지 모은다. smoke: Playwright 기본값 — .spec.js·.test.js 를 하위 폴더까지.
+// collected 가 false 면 어느 실행기도 그 파일을 돌리지 않는다.
+const PLAYWRIGHT_DIRS = { e2e: /\.spec\.js$/, smoke: /\.(spec|test)\.js$/ };
+
+export function locationOf(file) {
+  const parts = file.split('/');
+  const dir = parts[1];
+  const nested = parts.length > 3;
+  const playwright = PLAYWRIGHT_DIRS[dir];
+  return {
+    dir,
+    runner: playwright ? 'playwright' : 'node-test',
+    gate: dir === 'live' ? 'live' : (dir === 'integration' || dir === 'e2e') ? 'full' : 'pr',
+    collected: playwright ? playwright.test(file) : (!nested && file.endsWith('.test.js')),
+  };
+}
+
+// 폴더별로 있을 수 있는 수준
+const LEVEL_RULE = {
+  unit: { allowed: ['T0', 'T1', 'T2'] },
+  functional: { allowed: ['T0', 'T1', 'T2'] },
+  integration: { allowed: ['T0', 'T1', 'T2', 'T3', 'T6'], needsOneOf: ['T3', 'T6'] },
+  smoke: { allowed: ['T4'], needsOneOf: ['T4'] },
+  e2e: { allowed: ['T5', 'T6'], needsOneOf: ['T5'] },
+  live: { allowed: ['T6'], needsOneOf: ['T6'] },
+};
+
+// 시험 모양 파일(*.test.js·*.spec.js)을 하위 폴더까지 모은다 — 실행기가 하위 폴더를 모으는 곳(e2e·smoke)도 있다.
+export function listTestFiles(root) {
+  const files = [];
+  const walk = (rel) => {
+    for (const name of readdirSync(path.join(root, rel))) {
+      const child = `${rel}/${name}`;
+      if (statSync(path.join(root, child)).isDirectory()) walk(child);
+      else if (/\.(test|spec)\.js$/.test(name)) files.push(child);
+    }
+  };
+  for (const dir of TEST_DIRS) if (existsSync(path.join(root, 'tests', dir))) walk(`tests/${dir}`);
+  return files.sort();
+}
+
+// 파일과 그 파일이 바로 불러오는 로컬 도우미들 안에서 실연동 허락 값을 실제로 읽는지 본다.
+// 검증 명령(verify:pr·full)은 LIVE_OPT_IN_VARS 를 지우고 돌리므로, 그 이름으로 막혀 있어야 셸에 남은 값이 새지 않는다.
+const READS_LIVE_OPT_IN = new RegExp(`\\benv(?:\\.|\\[['"])(?:${LIVE_OPT_IN_VARS.join('|')})\\b`);
+
+function readsLiveOptIn(file, readSource) {
+  let own = '';
+  try { own = readSource(file); } catch { return false; }
+  const sources = [own];
+  for (const m of own.matchAll(/from\s+['"](\.{1,2}\/[^'"]+)['"]/g)) {
+    try { sources.push(readSource(path.posix.normalize(path.posix.join(path.posix.dirname(file), m[1])))); } catch { /* 없는 파일은 넘어간다 */ }
+  }
+  return sources.some(text => READS_LIVE_OPT_IN.test(text));
+}
+
+const isStringList = value => Array.isArray(value) && value.length > 0 && value.every(v => typeof v === 'string');
+
+// entries: 목록. files: 실제 시험 파일 경로들. readSource(file): 파일 내용(허락 검사 확인용).
+export function checkRegistry(entries, { files, readSource }) {
+  const problems = [];
+  if (!Array.isArray(entries)) return ['목록 최상위가 배열이 아님'];
+
+  const ids = new Map();
+  const listed = new Map();
+  for (const file of files) {
+    if (!locationOf(file).collected) problems.push(`어느 실행기도 돌리지 않는 시험 파일: ${file}`);
+  }
+  entries.forEach((entry, index) => {
+    const where = `${index + 1}번째(${entry?.id ?? entry?.file ?? '?'})`;
+    if (!entry || typeof entry !== 'object') { problems.push(`${where}: 항목이 객체가 아님`); return; }
+    const missing = REQUIRED.filter(key => entry[key] === undefined || entry[key] === '');
+    if (missing.length) { problems.push(`${where}: 빠진 칸 ${missing.join(', ')}`); return; }
+
+    const { id, file, title, domain, levels, runner, gate, mode } = entry;
+    const idMatch = typeof id === 'string' ? id.match(ID) : null;
+    if (!idMatch) problems.push(`${where}: id 모양이 TC-<영역>-<계약> 이 아님`);
+    else if (idMatch[1] !== domain) problems.push(`${where}: id 의 영역(${idMatch[1]})과 domain(${domain})이 다름`);
+    if (typeof id === 'string' && /-(?:RF|DEC|ACT|D|S|UC|IT)\d+(?:-|$)/.test(id)) {
+      problems.push(`${where}: id 에 변경 이력·옛 시나리오 번호(RF·DEC·ACT·D·S·UC·IT)가 들어 있음 — legacy_ids 로 옮긴다`);
+    }
+    if (ids.has(id)) problems.push(`${where}: id 가 ${ids.get(id)}번째와 겹침`); else ids.set(id, index + 1);
+
+    if (typeof title !== 'string' || !title.trim()) problems.push(`${where}: title 이 비어 있음`);
+    if (!(domain in DOMAINS)) problems.push(`${where}: 모르는 domain ${domain}`);
+
+    if (typeof file !== 'string' || !/^tests\/[a-z0-9]+\/(?:[^/]+\/)*[^/]+\.(test|spec)\.js$/.test(file)) {
+      problems.push(`${where}: file 이 tests/<폴더>/…/<이름>.test.js|.spec.js 꼴이 아님`);
+      return;
+    }
+    if (listed.has(file)) problems.push(`${where}: 같은 파일이 ${listed.get(file)}번째에도 있음`); else listed.set(file, index + 1);
+    if (!files.includes(file)) { problems.push(`${where}: 없는 파일 ${file}`); return; }
+
+    const location = locationOf(file);
+    if (!location.collected) problems.push(`${where}: 어느 실행기도 이 위치·이름의 파일을 돌리지 않음`);
+    if (runner !== location.runner) problems.push(`${where}: runner 는 ${location.runner} 여야 함(파일 종류)`);
+    if (gate !== location.gate) problems.push(`${where}: gate 는 ${location.gate} 여야 함(${location.dir} 폴더는 그 검증에서 돈다)`);
+
+    if (!isStringList(levels) || levels.some(l => !LEVELS.includes(l)) || new Set(levels).size !== levels.length) {
+      problems.push(`${where}: levels 는 T0~T6 중 겹치지 않는 목록이어야 함`);
+    } else {
+      const rule = LEVEL_RULE[location.dir];
+      const wrong = levels.filter(l => !rule.allowed.includes(l));
+      if (wrong.length) problems.push(`${where}: ${location.dir} 폴더에 맞지 않는 수준 ${wrong.join(', ')}`);
+      if (rule.needsOneOf && !levels.some(l => rule.needsOneOf.includes(l))) {
+        problems.push(`${where}: ${location.dir} 폴더 시험은 ${rule.needsOneOf.join(' 또는 ')} 를 포함해야 함`);
+      }
+    }
+
+    const levelList = Array.isArray(levels) ? levels : [];
+    if (!isStringList(mode) || mode.some(m => !MODES.includes(m)) || new Set(mode).size !== mode.length) {
+      problems.push(`${where}: mode 는 ${MODES.join('·')} 중 겹치지 않는 목록이어야 함`);
+    } else {
+      const live = mode.filter(m => m !== 'isolated');
+      if (location.dir === 'live' && mode.includes('isolated')) problems.push(`${where}: tests/live 시험은 isolated 일 수 없음`);
+      if (location.dir === 'live' && !live.length) problems.push(`${where}: tests/live 시험은 live-read 또는 live-write 여야 함`);
+      if (live.length && !levelList.includes('T6')) problems.push(`${where}: 운영에 닿는 mode(${live.join(', ')})면 levels 에 T6 가 있어야 함`);
+      if (levelList.includes('T6') && !live.length) problems.push(`${where}: T6(실연동)가 있으면 mode 에 live-read 또는 live-write 가 있어야 함`);
+      if (live.length && location.dir !== 'live' && !readsLiveOptIn(file, readSource)) {
+        problems.push(`${where}: 운영에 닿는 시험인데 파일(또는 바로 불러오는 도우미)이 허락 값(${LIVE_OPT_IN_VARS.join('·')})을 읽지 않음`);
+      }
+    }
+
+    const legacy = file.split('/').pop().match(/^(s\d+)\./)?.[1];
+    const legacyIds = entry.legacy_ids ?? [];
+    if (!Array.isArray(legacyIds) || legacyIds.some(v => typeof v !== 'string')) problems.push(`${where}: legacy_ids 는 글자 목록이어야 함`);
+    else if (legacy && !legacyIds.includes(legacy)) problems.push(`${where}: legacy_ids 에 파일 번호 ${legacy} 가 없음`);
+  });
+
+  for (const file of files) {
+    if (!listed.has(file)) problems.push(`목록에 없는 시험 파일: ${file}`);
+  }
+  return problems;
+}
+
+export function summarize(entries) {
+  const count = (key) => {
+    const out = {};
+    for (const entry of entries) for (const value of [].concat(entry[key])) out[value] = (out[value] ?? 0) + 1;
+    return out;
+  };
+  return { total: entries.length, domain: count('domain'), levels: count('levels'), gate: count('gate'), mode: count('mode') };
+}
+
+export function loadRegistryText(root) {
+  return readFileSync(path.join(root, 'tests', 'tc-registry.yaml'), 'utf8');
+}

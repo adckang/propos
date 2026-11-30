@@ -19,6 +19,7 @@
     "verify:full": "node scripts/run-verification.mjs full",
     "verify:all": "node scripts/run-verification.mjs full",
     "verify:scenarios": "node scripts/verify-scenarios-sync.mjs",
+    "verify:tc": "node scripts/verify-tc-registry.mjs",
     "verify:deploy": "node scripts/verify-deployment-ready.mjs",
     "sync:dist": "node scripts/sync-dist.mjs",
     "verify:dist": "node scripts/verify-dist-sync.mjs",

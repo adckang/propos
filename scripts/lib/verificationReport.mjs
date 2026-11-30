@@ -11,6 +11,7 @@ export const STEPS = {
   unit: { id: 'unit-functional', label: '단위·기능 시험', kind: 'node-test', command: 'npm', args: ['test'] },
   integration: { id: 'integration', label: '통합 시험(연습용 DB)', kind: 'node-test', command: 'npm', args: ['run', 'test:integration'] },
   scenario: { id: 'scenario-sync', label: '시나리오 연결 검사', kind: 'check', command: 'npm', args: ['run', 'verify:scenarios'] },
+  tc: { id: 'tc-registry', label: '시험 목록 검사', kind: 'check', command: 'npm', args: ['run', 'verify:tc'] },
   deploy: { id: 'deploy-ready', label: '배포 준비 검사', kind: 'check', command: 'npm', args: ['run', 'verify:deploy'] },
   dist: { id: 'dist-sync', label: '빌드 결과 일치 검사', kind: 'check', command: 'npm', args: ['run', 'verify:dist'] },
   smoke: { id: 'smoke', label: '화면 smoke(가짜 API)', kind: 'playwright', command: 'npm', args: ['run', 'test:smoke', '--', '--reporter=list,json'] },
@@ -20,8 +21,8 @@ export const STEPS = {
 // pr: 변경할 때마다 돌리는 빠른 격리 검사. full: 여기에 통합 시험과 화면 E2E 를 더한 전체 격리 검사.
 // 어느 쪽도 운영 연결 시험(tests/live)은 돌리지 않는다.
 export const PROFILES = {
-  pr: [STEPS.unit, STEPS.scenario, STEPS.deploy, STEPS.dist, STEPS.smoke],
-  full: [STEPS.unit, STEPS.integration, STEPS.scenario, STEPS.deploy, STEPS.dist, STEPS.smoke, STEPS.e2e],
+  pr: [STEPS.unit, STEPS.tc, STEPS.scenario, STEPS.deploy, STEPS.dist, STEPS.smoke],
+  full: [STEPS.unit, STEPS.integration, STEPS.tc, STEPS.scenario, STEPS.deploy, STEPS.dist, STEPS.smoke, STEPS.e2e],
 };
 
 const LIVE_SKIP_REASON = /RUN_LIVE_/;

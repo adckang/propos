@@ -46,6 +46,7 @@ npm run build        빌드 (dist/ 생성)
 npm run verify:pr    빠른 격리 검증 (유닛·기능·시나리오·배포·dist·smoke) + 로그
 npm run verify:full  전체 격리 검증 (pr + 통합 + 화면 E2E) + 로그 — verify:all 과 같음
 npm run verify:scenarios  시나리오 드리프트 확인
+npm run verify:tc    시험 목록 검사 — 새 시험 파일은 tests/tc-registry.yaml 에 한 줄 추가
 ```
 
 ## Vercel 배포 현황 (2026-08-06 확정)

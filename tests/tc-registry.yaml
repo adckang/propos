@@ -1,0 +1,1985 @@
+# PROPOS 시험 목록 (TC registry) — TCR-02, refactoring_TC.md 5.4·5.5절
+#
+# 시험 파일 하나 = 묶음(suite) 하나. 파일 이름의 sNN 은 요구사항 번호가 아니라 작성 순번이라
+# 같은 번호를 여러 파일이 나눠 쓴다(TC-R07·R08). 시험은 아래 id 로 찾는다 — 파일을 옮기거나
+# 이름을 바꿔도 id 는 바꾸지 않는다. 나중에 묶음 안의 시험 하나하나에 번호를 붙이면 `<id>-001` 꼴이 된다.
+#
+# 칸
+#   id          TC-<domain>-<계약>. 변경 이력 번호(RF·DEC·ACT·D)는 쓰지 않는다 — legacy_ids 로.
+#   file        시험 파일 경로
+#   title       무엇을 지키는 시험인지 한 줄
+#   domain      주인. 업무 매니저 SCH 스케줄 · DEV 디바이스 · STA 상태 · WRK 작업 · RPT 레포트,
+#               공통 기반 REC 기록 · AUTH 권한 · ALR 알림 · CLK 시계 (documentation_traceability.md 4절)
+#               지도 밖 UI 화면 · DEMO v1 데모 · UNUSED 쓰이지 않는 코드 · RUNTIME 실행 보조 · TEST 기반 시험 (같은 문서 7절)
+#               EXT 외부 연결 실연동 확인
+#               하위 기능(SCH.1 등)과의 연결은 여기 적지 않는다 — 매니저 지도가 코드 경로로 계산한다(TCR-07).
+#   levels      이 파일에 들어 있는 시험 수준(주된 것부터). refactoring_TC.md 5.2절
+#                 T0 소스·설정 글자 검사  T1 순수 로직  T2 실제 모듈을 가짜 I/O(fetch·DB·파일·화면)로 실행
+#                 T3 연습용 DB(PGlite)·가짜 외부 연결로 실행  T4 화면 smoke(가짜 API)  T5 화면 E2E(데모 서버)
+#                 T6 실제 운영 DB·HA·구글·Slack 등 실연동
+#   runner      node-test | playwright
+#   gate        반드시 도는 검증: pr (npm run verify:pr, CI) · full (verify:full, CI) · live (사람이 허락할 때만)
+#   mode        isolated(운영에 닿지 않음) · live-read(운영을 읽기만) · live-write(운영에 흔적을 남김)
+#               한 파일에 둘 이상이면 모두 적는다. live-* 는 RUN_LIVE_* 등 명시적 허락이 있을 때만 돈다.
+#   legacy_ids  예전 번호(sNN, RF-25 등)
+#
+# 검사: npm run verify:tc (verify:pr·verify:full 에 포함). 빠진 파일·없는 파일·겹치는 id·규칙에 맞지 않는 값이 있으면 실패한다.
+
+- id: TC-DEMO-TOMORROW-CHECKINS
+  file: tests/unit/s01.domain.test.js
+  title: "S01 데모 도메인 — 내일 체크인 예약 고르기"
+  domain: DEMO
+  levels: [T1]
+  runner: node-test
+  gate: pr
+  mode: [isolated]
+  legacy_ids: [s01, S01]
+
+- id: TC-DEMO-CHECKIN-WINDOW
+  file: tests/unit/s02.domain.test.js
+  title: "S02 데모 도메인 — 체크인 시간창 계산"
+  domain: DEMO
+  levels: [T1]
+  runner: node-test
+  gate: pr
+  mode: [isolated]
+  legacy_ids: [s02, S02]
+
+- id: TC-DEMO-SENSOR-THRESHOLDS
+  file: tests/unit/s03.domain.test.js
+  title: "S03 데모 도메인 — 센서 기본 임계값"
+  domain: DEMO
+  levels: [T1]
+  runner: node-test
+  gate: pr
+  mode: [isolated]
+  legacy_ids: [s03, S03]
+
+- id: TC-DEMO-CHECKOUT-CLEANING
+  file: tests/unit/s04.domain.test.js
+  title: "S04 데모 도메인 — 체크아웃·청소"
+  domain: DEMO
+  levels: [T1]
+  runner: node-test
+  gate: pr
+  mode: [isolated]
+  legacy_ids: [s04, S04]
+
+- id: TC-DEMO-SETTLEMENT
+  file: tests/unit/s05.domain.test.js
+  title: "S05 데모 도메인 — 수익 정산"
+  domain: DEMO
+  levels: [T1]
+  runner: node-test
+  gate: pr
+  mode: [isolated]
+  legacy_ids: [s05, S05]
+
+- id: TC-UNUSED-HAWEBSOCKET
+  file: tests/unit/s06.hawebsocket.test.js
+  title: "쓰이지 않는 HA WebSocket 클라이언트"
+  domain: UNUSED
+  levels: [T1]
+  runner: node-test
+  gate: pr
+  mode: [isolated]
+  legacy_ids: [s06]
+
+- id: TC-UNUSED-SENSOR
+  file: tests/unit/s07.sensor.test.js
+  title: "쓰이지 않는 HA 센서 클라이언트 (haClient.getSensorStates)"
+  domain: UNUSED
+  levels: [T1]
+  runner: node-test
+  gate: pr
+  mode: [isolated]
+  legacy_ids: [s07]
+
+- id: TC-DEMO-MONTHSTART
+  file: tests/unit/s08.monthstart.test.js
+  title: "S05 데모 — 월말 정산 자동 트리거"
+  domain: DEMO
+  levels: [T1]
+  runner: node-test
+  gate: pr
+  mode: [isolated]
+  legacy_ids: [s08]
+
+- id: TC-REC-PRIVATE-CONFIG
+  file: tests/unit/s09.private-config.test.js
+  title: "비공개 설정은 환경변수가 있으면 HA 설정을 덮어쓰고, 비어 있으면 파일 값을 유지한다"
+  domain: REC
+  levels: [T1]
+  runner: node-test
+  gate: pr
+  mode: [isolated]
+  legacy_ids: [s09]
+
+- id: TC-DEV-HA-API-HANDLERS
+  file: tests/unit/s10.ha-api-handlers.test.js
+  title: "HA 프록시 핸들러가 상태 조회·서비스 호출을 HA로 넘긴다"
+  domain: DEV
+  levels: [T2]
+  runner: node-test
+  gate: pr
+  mode: [isolated]
+  legacy_ids: [s10]
+
+- id: TC-WRK-CLEANING-DISPATCH
+  file: tests/unit/s11.cleaning-dispatch.test.js
+  title: "청소 자동화 — dispatch 로직 유닛 테스트"
+  domain: WRK
+  levels: [T2, T0]
+  runner: node-test
+  gate: pr
+  mode: [isolated]
+  legacy_ids: [s11]
+
+- id: TC-STA-ROOM-STATE
+  file: tests/unit/s11.room-state.test.js
+  title: "객실 상태 머신의 초기 상태와 상태별 전환"
+  domain: STA
+  levels: [T1]
+  runner: node-test
+  gate: pr
+  mode: [isolated]
+  legacy_ids: [s11]
+
+- id: TC-WRK-CLEANING-TOKEN-PHONE
+  file: tests/unit/s12.cleaning-token-phone.test.js
+  title: "청소 자동화 — 토큰 & 전화번호 정규화 유닛 테스트"
+  domain: WRK
+  levels: [T2, T1]
+  runner: node-test
+  gate: pr
+  mode: [isolated]
+  legacy_ids: [s12]
+
+- id: TC-SCH-ICAL-API-HANDLERS
+  file: tests/unit/s12.ical-api-handlers.test.js
+  title: "iCal 프록시 핸들러가 원격 iCal을 넘기고 허용되지 않은 프로토콜은 거절한다"
+  domain: SCH
+  levels: [T2]
+  runner: node-test
+  gate: pr
+  mode: [isolated]
+  legacy_ids: [s12]
+
+- id: TC-SCH-CALENDAR-SYNC
+  file: tests/unit/s13.calendar-sync.test.js
+  title: "예약으로 계산한 현재 숙소 상태 (입실 1시간 전 준비 시작 등)"
+  domain: SCH
+  levels: [T1]
+  runner: node-test
+  gate: pr
+  mode: [isolated]
+  legacy_ids: [s13]
+
+- id: TC-WRK-CLEANING-DECLINE
+  file: tests/unit/s13.cleaning-decline.test.js
+  title: "실제 청소 API의 거절 링크 요청·응답 계약."
+  domain: WRK
+  levels: [T2]
+  runner: node-test
+  gate: pr
+  mode: [isolated]
+  legacy_ids: [s13]
+
+- id: TC-WRK-CLEANING-CALENDAR-WEBHOOK
+  file: tests/unit/s14.cleaning-calendar-webhook.test.js
+  title: "실제 Calendar Webhook API 계약."
+  domain: WRK
+  levels: [T2]
+  runner: node-test
+  gate: pr
+  mode: [isolated]
+  legacy_ids: [s14]
+
+- id: TC-STA-OCCUPANCY-MONITOR
+  file: tests/unit/s14.occupancy-monitor.test.js
+  title: "OccupancyMonitor 단위 테스트"
+  domain: STA
+  levels: [T1]
+  runner: node-test
+  gate: pr
+  mode: [isolated]
+  legacy_ids: [s14]
+
+- id: TC-STA-SENSOR-EVENT
+  file: tests/unit/s15.sensor-event.test.js
+  title: "SensorEventGenerator 단위 테스트"
+  domain: STA
+  levels: [T1]
+  runner: node-test
+  gate: pr
+  mode: [isolated]
+  legacy_ids: [s15]
+
+- id: TC-STA-SUSPICION-TRACKER
+  file: tests/unit/s16.suspicion-tracker.test.js
+  title: "SuspicionTracker 단위 테스트"
+  domain: STA
+  levels: [T1]
+  runner: node-test
+  gate: pr
+  mode: [isolated]
+  legacy_ids: [s16]
+
+- id: TC-DEV-DEVICE-ROLES
+  file: tests/unit/s17.device-roles.test.js
+  title: "기기 역할 상수는 고정돼 있고 값이 자기 키와 같다"
+  domain: DEV
+  levels: [T1]
+  runner: node-test
+  gate: pr
+  mode: [isolated]
+  legacy_ids: [s17]
+
+- id: TC-REC-EVENT-TYPES
+  file: tests/unit/s17.event-types.test.js
+  title: "이벤트 종류 상수 (Pi·서버 공용)"
+  domain: REC
+  levels: [T1]
+  runner: node-test
+  gate: pr
+  mode: [isolated]
+  legacy_ids: [s17]
+
+- id: TC-REC-EVENT-VALIDATION
+  file: tests/unit/s18.event-validation.test.js
+  title: "이벤트 입력 검증"
+  domain: REC
+  levels: [T1]
+  runner: node-test
+  gate: pr
+  mode: [isolated]
+  legacy_ids: [s18]
+
+- id: TC-DEV-STATE-ACTIONS
+  file: tests/unit/s18.state-actions.test.js
+  title: "상태별 기기 동작 표의 구조"
+  domain: DEV
+  levels: [T1]
+  runner: node-test
+  gate: pr
+  mode: [isolated]
+  legacy_ids: [s18]
+
+- id: TC-DEV-DEVICE-ACTION-EXECUTOR
+  file: tests/unit/s19.device-action-executor.test.js
+  title: "상태별 기기 동작 실행기"
+  domain: DEV
+  levels: [T2]
+  runner: node-test
+  gate: pr
+  mode: [isolated]
+  legacy_ids: [s19]
+
+- id: TC-RPT-PERIOD-CALCULATION
+  file: tests/unit/s19.period-calculation.test.js
+  title: "레포트 기간 범위 계산"
+  domain: RPT
+  levels: [T1]
+  runner: node-test
+  gate: pr
+  mode: [isolated]
+  legacy_ids: [s19]
+
+- id: TC-RPT-KPI-CALCULATION
+  file: tests/unit/s20.kpi-calculation.test.js
+  title: "실시간 KPI 집계"
+  domain: RPT
+  levels: [T1]
+  runner: node-test
+  gate: pr
+  mode: [isolated]
+  legacy_ids: [s20]
+
+- id: TC-STA-OCCUPANCY-WATCHER
+  file: tests/unit/s20.occupancy-watcher.test.js
+  title: "단위 테스트 — OccupancyWatcher (WebSocket 방식)"
+  domain: STA
+  levels: [T2]
+  runner: node-test
+  gate: pr
+  mode: [isolated]
+  legacy_ids: [s20]
+
+- id: TC-RPT-SUMMARY-SENTENCE
+  file: tests/unit/s21.summary-sentence.test.js
+  title: "레포트 요약 문장"
+  domain: RPT
+  levels: [T1]
+  runner: node-test
+  gate: pr
+  mode: [isolated]
+  legacy_ids: [s21]
+
+- id: TC-UI-MOBILE-UI-LOGIC
+  file: tests/unit/s22.mobile-ui-logic.test.js
+  title: "모바일 화면의 실제 구현 회귀 테스트"
+  domain: UI
+  levels: [T2]
+  runner: node-test
+  gate: pr
+  mode: [isolated]
+  legacy_ids: [s22]
+
+- id: TC-REC-OUTBOX-NDJSON
+  file: tests/unit/s22.outbox-ndjson.test.js
+  title: "outbox.mjs — appendToQueue / readQueue"
+  domain: REC
+  levels: [T2]
+  runner: node-test
+  gate: pr
+  mode: [isolated]
+  legacy_ids: [s22]
+
+- id: TC-RPT-STATS-SERVICE
+  file: tests/unit/s23.stats-service.test.js
+  title: "기간별 통계 서비스"
+  domain: RPT
+  levels: [T2, T1]
+  runner: node-test
+  gate: pr
+  mode: [isolated]
+  legacy_ids: [s23]
+
+- id: TC-REC-EVENT-SERVICE
+  file: tests/unit/s24.event-service.test.js
+  title: "이벤트 처리 — 캐시(KV) 실패를 격리한다"
+  domain: REC
+  levels: [T2, T1]
+  runner: node-test
+  gate: pr
+  mode: [isolated]
+  legacy_ids: [s24]
+
+- id: TC-WRK-CLEANING-FCM-PUSH
+  file: tests/unit/s25.cleaning-fcm-push.test.js
+  title: "실제 FCM 발송·수신자 처리·메시지 생성 계약."
+  domain: WRK
+  levels: [T2]
+  runner: node-test
+  gate: pr
+  mode: [isolated]
+  legacy_ids: [s25]
+
+- id: TC-WRK-CLEANING-NOTIFY-CHANNEL
+  file: tests/unit/s26.cleaning-notify-channel.test.js
+  title: "실제 NotificationService 채널·실패 처리·완료 알림 계약."
+  domain: WRK
+  levels: [T2]
+  runner: node-test
+  gate: pr
+  mode: [isolated]
+  legacy_ids: [s26]
+
+- id: TC-WRK-WORKER-HEALTH
+  file: tests/unit/s27.worker-health.test.js
+  title: "Worker 앱 헬스체크 실제 크론 핸들러 테스트"
+  domain: WRK
+  levels: [T2]
+  runner: node-test
+  gate: pr
+  mode: [isolated]
+  legacy_ids: [s27]
+
+- id: TC-SCH-CALENDAR-BLOCKER
+  file: tests/unit/s28.calendar-blocker.test.js
+  title: "청소 자동화 — Calendar Blocker 메커니즘 유닛 테스트"
+  domain: SCH
+  levels: [T2, T1]
+  runner: node-test
+  gate: pr
+  mode: [isolated]
+  legacy_ids: [s28]
+
+- id: TC-SCH-GMAIL-ICAL-REPOLL
+  file: tests/unit/s29.gmail-ical-repoll.test.js
+  title: "청소 자동화 — Gmail 웹훅 iCal 재폴링 + SHORT_NOTICE 즉시 처리 유닛 테스트"
+  domain: SCH
+  levels: [T2]
+  runner: node-test
+  gate: pr
+  mode: [isolated]
+  legacy_ids: [s29]
+
+- id: TC-WRK-JOB-CANCELLATION
+  file: tests/unit/s30.job-cancellation.test.js
+  title: "청소 일정 수동 취소의 실제 API 계약."
+  domain: WRK
+  levels: [T2]
+  runner: node-test
+  gate: pr
+  mode: [isolated]
+  legacy_ids: [s30]
+
+- id: TC-WRK-WORKER-APP-FLOW
+  file: tests/unit/s31.worker-app-flow.test.js
+  title: "Worker App 흐름의 실제 구현 계약."
+  domain: WRK
+  levels: [T2]
+  runner: node-test
+  gate: pr
+  mode: [isolated]
+  legacy_ids: [s31]
+
+- id: TC-WRK-CLEANING-API-ROUTING
+  file: tests/unit/s32.cleaning-api-routing.test.js
+  title: "실제 청소 API 라우터(`api/cleaning/[...slug].js` default handler)."
+  domain: WRK
+  levels: [T2]
+  runner: node-test
+  gate: pr
+  mode: [isolated]
+  legacy_ids: [s32]
+
+- id: TC-WRK-WORKER-API
+  file: tests/unit/s33.worker-api.test.js
+  title: "Worker App API 실제 핸들러 계약."
+  domain: WRK
+  levels: [T2]
+  runner: node-test
+  gate: pr
+  mode: [isolated]
+  legacy_ids: [s33]
+
+- id: TC-CLK-CRON-TICK
+  file: tests/unit/s34.cron-tick.test.js
+  title: "정기 작업 핸들러 — 경로와 보호 장치"
+  domain: CLK
+  levels: [T2]
+  runner: node-test
+  gate: pr
+  mode: [isolated]
+  legacy_ids: [s34]
+
+- id: TC-WRK-WORKER-APPROVAL
+  file: tests/unit/s35.worker-approval.test.js
+  title: "직원 승인 화면과 cleaners API의 실제 구현 계약."
+  domain: WRK
+  levels: [T2]
+  runner: node-test
+  gate: pr
+  mode: [isolated]
+  legacy_ids: [s35]
+
+- id: TC-WRK-CLEANING-INTEGRATION
+  file: tests/unit/s36.cleaning-integration.test.js
+  title: "옛 통합 s36의 복사본 대신 실제 구현을 실행한다."
+  domain: WRK
+  levels: [T2]
+  runner: node-test
+  gate: pr
+  mode: [isolated]
+  legacy_ids: [s36]
+
+- id: TC-RPT-METRIC-DRILLDOWN
+  file: tests/unit/s38.metric-drilldown.test.js
+  title: "지표 드릴다운 — 실패 건 목록 조회"
+  domain: RPT
+  levels: [T2, T1]
+  runner: node-test
+  gate: pr
+  mode: [isolated]
+  legacy_ids: [s38]
+
+- id: TC-UNUSED-FUTURE-REPORT
+  file: tests/unit/s39.future-report.test.js
+  title: "쓰이지 않는 미래 레포트 도메인 (D-019 보류)"
+  domain: UNUSED
+  levels: [T1]
+  runner: node-test
+  gate: pr
+  mode: [isolated]
+  legacy_ids: [s39]
+
+- id: TC-RPT-SHARED-COMPONENTS
+  file: tests/unit/s40.shared-components.test.js
+  title: "공유 컴포넌트 도메인 로직 TC"
+  domain: RPT
+  levels: [T1]
+  runner: node-test
+  gate: pr
+  mode: [isolated]
+  legacy_ids: [s40]
+
+- id: TC-RPT-EVENTMATRIX-FIXES
+  file: tests/unit/s41.eventmatrix-fixes.test.js
+  title: "EventMatrixPanel 버그 픽스 TC"
+  domain: RPT
+  levels: [T1]
+  runner: node-test
+  gate: pr
+  mode: [isolated]
+  legacy_ids: [s41]
+
+- id: TC-RPT-ACTIVE-MATRIX
+  file: tests/unit/s42.active-matrix.test.js
+  title: "ActiveMatrixPanel 뼈대 TC"
+  domain: RPT
+  levels: [T1]
+  runner: node-test
+  gate: pr
+  mode: [isolated]
+  legacy_ids: [s42]
+
+- id: TC-RPT-MULTI-PROPERTY-STATS
+  file: tests/unit/s43.multi-property-stats.test.js
+  title: "복수 숙소 stats 필터링 TC"
+  domain: RPT
+  levels: [T1]
+  runner: node-test
+  gate: pr
+  mode: [isolated]
+  legacy_ids: [s43]
+
+- id: TC-RPT-FUTURE-WEEK-REPORT
+  file: tests/unit/s44.future-week-report.test.js
+  title: "다음주 레포트 도메인 함수 (futureWeekDomain.js)"
+  domain: RPT
+  levels: [T1]
+  runner: node-test
+  gate: pr
+  mode: [isolated]
+  legacy_ids: [s44]
+
+- id: TC-RPT-REPORT-SCOPE-AUDIT
+  file: tests/unit/s45.report-scope-audit.test.js
+  title: "레포트 집계 범위·모수 감사 TC (2026-09-19 감사 결과 기반)"
+  domain: RPT
+  levels: [T2, T1, T0]
+  runner: node-test
+  gate: pr
+  mode: [isolated]
+  legacy_ids: [s45]
+
+- id: TC-RPT-SELECTION-SCOPE
+  file: tests/unit/s46.selection-scope.test.js
+  title: "ListView 숙소 선택 → 레포트 집계 범위 TC"
+  domain: RPT
+  levels: [T2, T1, T0]
+  runner: node-test
+  gate: pr
+  mode: [isolated]
+  legacy_ids: [s46]
+
+- id: TC-REC-PROPERTY-IDENTITY
+  file: tests/unit/s47.property-identity.test.js
+  title: "숙소 식별자 = 표시 이름 (D-016) TC"
+  domain: REC
+  levels: [T2, T1, T0]
+  runner: node-test
+  gate: pr
+  mode: [isolated]
+  legacy_ids: [s47]
+
+- id: TC-STA-CURRENT-STATE-FROM-EVENTS
+  file: tests/unit/s48.current-state-from-events.test.js
+  title: "\"현재 상태\"는 이벤트 기록에서 계산한다 (임시 저장소 5분 만료 문제 해소)"
+  domain: STA
+  levels: [T1, T0]
+  runner: node-test
+  gate: pr
+  mode: [isolated]
+  legacy_ids: [s48]
+
+- id: TC-RPT-PERIOD-OFFSETS
+  file: tests/unit/s49.period-offsets.test.js
+  title: "레포트 기간이 타임라인 위치를 그대로 따른다 (몇 주·며칠 뒤/전)"
+  domain: RPT
+  levels: [T2, T1, T0]
+  runner: node-test
+  gate: pr
+  mode: [isolated]
+  legacy_ids: [s49]
+
+- id: TC-TEST-DATA-ISOLATION
+  file: tests/unit/s50.test-data-isolation.test.js
+  title: "테스트가 실제 운영 기록(data/)을 덮어쓰지 않는다"
+  domain: TEST
+  levels: [T2]
+  runner: node-test
+  gate: pr
+  mode: [isolated]
+  legacy_ids: [s50]
+
+- id: TC-RPT-MONTHLY-CALENDAR
+  file: tests/unit/s51.monthly-calendar.test.js
+  title: "월간 문제 아이템은 감지 이벤트를 분류하고 해결 시각을 연결한다"
+  domain: RPT
+  levels: [T1]
+  runner: node-test
+  gate: pr
+  mode: [isolated]
+  legacy_ids: [s51]
+
+- id: TC-RPT-NOW-MARKER
+  file: tests/unit/s52.now-marker.test.js
+  title: "월간 캘린더(대시보드)의 \"지금\" 표시"
+  domain: RPT
+  levels: [T1, T0]
+  runner: node-test
+  gate: pr
+  mode: [isolated]
+  legacy_ids: [s52]
+
+- id: TC-RPT-PROPERTY-NAME-DISPLAY
+  file: tests/unit/s53.property-name-display.test.js
+  title: "레포트 상세 목록의 숙소 이름 표시"
+  domain: RPT
+  levels: [T1, T0]
+  runner: node-test
+  gate: pr
+  mode: [isolated]
+  legacy_ids: [s53]
+
+- id: TC-RPT-VIOLATION-DETAIL
+  file: tests/unit/s54.violation-detail.test.js
+  title: "레포트 위반·문제 목록의 한 줄: \"숙소 이름 · 무슨 문제가 어떻게 있었는지 구어체 한 줄 · 시간\""
+  domain: RPT
+  levels: [T2, T1, T0]
+  runner: node-test
+  gate: pr
+  mode: [isolated]
+  legacy_ids: [s54]
+
+- id: TC-RPT-FUTURE-PANEL-COLLAPSE
+  file: tests/unit/s55.future-panel-collapse.test.js
+  title: "미래 레포트(FutureMatrixPanel)를 3줄로 접기 + 세부는 팝업으로"
+  domain: RPT
+  levels: [T1, T0]
+  runner: node-test
+  gate: pr
+  mode: [isolated]
+  legacy_ids: [s55]
+
+- id: TC-RPT-CALENDAR-DAY-ACTIONS
+  file: tests/unit/s56.calendar-day-actions.test.js
+  title: "대시보드 캘린더(다음달) 칸의 체류/공실/입실/퇴실/청소배정을 각각 클릭 가능하게"
+  domain: RPT
+  levels: [T1, T0]
+  runner: node-test
+  gate: pr
+  mode: [isolated]
+  legacy_ids: [s56]
+
+- id: TC-RPT-CALENDAR-THIS-MONTH-MIXED
+  file: tests/unit/s57.calendar-this-month-mixed.test.js
+  title: "대시보드 캘린더 \"이번달\"에서 지금 이후 날짜는 \"다음달\"과 같은 포맷으로"
+  domain: RPT
+  levels: [T2, T1, T0]
+  runner: node-test
+  gate: pr
+  mode: [isolated]
+  legacy_ids: [s57]
+
+- id: TC-RPT-PERIOD-HIGHLIGHT
+  file: tests/unit/s58.period-highlight.test.js
+  title: "ListView 타임라인에 \"지금 레포트가 가리키는 구간\"을 하이라이트 박스로 표시"
+  domain: RPT
+  levels: [T1, T0]
+  runner: node-test
+  gate: pr
+  mode: [isolated]
+  legacy_ids: [s58]
+
+- id: TC-RPT-DETAIL-PERIOD-HIGHLIGHT
+  file: tests/unit/s59.detail-period-highlight.test.js
+  title: "PropertyDetailView 세로 타임라인에도 ListView(s58/D-022)와 같은 레포트 기간 하이라이트"
+  domain: RPT
+  levels: [T1, T0]
+  runner: node-test
+  gate: pr
+  mode: [isolated]
+  legacy_ids: [s59]
+
+- id: TC-UI-LIST-NAV-ABOVE-REPORT
+  file: tests/unit/s60.list-nav-above-report.test.js
+  title: "목록 화면 배치: 상태 필터 → 네비게이터 → 레포트 → 타임라인의 레포트 기간 박스 (D-024)"
+  domain: UI
+  levels: [T2]
+  runner: node-test
+  gate: pr
+  mode: [isolated]
+  legacy_ids: [s60]
+
+- id: TC-UI-MONTHLY-NAV-STYLE-REORDER
+  file: tests/unit/s61.monthly-nav-style-reorder.test.js
+  title: "대시보드 \"지난달/이번달/다음달\" 버튼을 ListView \"지난주/이번주/다음주\"와 같은"
+  domain: UI
+  levels: [T2, T0]
+  runner: node-test
+  gate: pr
+  mode: [isolated]
+  legacy_ids: [s61]
+
+- id: TC-RPT-OPERATIONAL-METRICS-SUMMARY
+  file: tests/unit/s62.operational-metrics-summary.test.js
+  title: "7개 운영 지표(\"완료\" 섹션) 요약 문장 + 표를 \"담당자가 보고하는 느낌\"으로 (D-026)"
+  domain: RPT
+  levels: [T1, T0]
+  runner: node-test
+  gate: pr
+  mode: [isolated]
+  legacy_ids: [s62]
+
+- id: TC-RPT-MONTHLY-INSIGHTS
+  file: tests/unit/s63.monthly-insights.test.js
+  title: "월간 레포트 \"발견된 패턴\" (Insight, D-027)"
+  domain: RPT
+  levels: [T2, T1, T0]
+  runner: node-test
+  gate: pr
+  mode: [isolated]
+  legacy_ids: [s63]
+
+- id: TC-RPT-INSIGHT-DRILLDOWN
+  file: tests/unit/s64.insight-drilldown.test.js
+  title: "\"발견된 패턴\"(insightDomain) 상세 팝업 + 디테일뷰 연결 (D-028)"
+  domain: RPT
+  levels: [T1, T0]
+  runner: node-test
+  gate: pr
+  mode: [isolated]
+  legacy_ids: [s64]
+
+- id: TC-RPT-WEEKLY-INSIGHTS
+  file: tests/unit/s65.weekly-insights.test.js
+  title: "\"발견된 패턴\"을 ListView(주간)에도 적용 (D-029)"
+  domain: RPT
+  levels: [T2, T1]
+  runner: node-test
+  gate: pr
+  mode: [isolated]
+  legacy_ids: [s65]
+
+- id: TC-UI-MOBILE-REPORT-LAYOUT
+  file: tests/unit/s66.mobile-report-layout.test.js
+  title: "모바일에서 운영 지표 표가 세로쓰기처럼 깨지던 문제 (D-030, 2026-09-28 사용자 지적)"
+  domain: UI
+  levels: [T2]
+  runner: node-test
+  gate: pr
+  mode: [isolated]
+  legacy_ids: [s66]
+
+- id: TC-RPT-REVIEW-FIXES
+  file: tests/unit/s67.review-fixes.test.js
+  title: "D-027~D-029 코드 리뷰(/code-review xhigh)로 발견된 버그·개선사항 수정 확인 (2026-09-28)"
+  domain: RPT
+  levels: [T1, T0]
+  runner: node-test
+  gate: pr
+  mode: [isolated]
+  legacy_ids: [s67]
+
+- id: TC-REC-PROPERTY-CLOUD-FALLBACK
+  file: tests/unit/s68.property-cloud-fallback.test.js
+  title: "대시보드가 숙소를 불러오는 길: 예약·청소 일정의 정본은 운영 DB(Postgres) 하나 (2026-10-12, D-031 무결성 2026-09-29)"
+  domain: REC
+  levels: [T2]
+  runner: node-test
+  gate: pr
+  mode: [isolated]
+  legacy_ids: [s68]
+
+- id: TC-REC-PROPERTY-IDENTITY-INTEGRITY
+  file: tests/unit/s69.property-identity-integrity.test.js
+  title: "숙소 이름 중복 방지와 \"이름은 한 화면에서만 바꾼다\"(D-031·D-016)."
+  domain: REC
+  levels: [T2]
+  runner: node-test
+  gate: pr
+  mode: [isolated]
+  legacy_ids: [s69]
+
+- id: TC-REC-DATA-PROFILE-INTEGRITY
+  file: tests/unit/s70.data-profile-integrity.test.js
+  title: "demo/real 데이터 프로필 경계와 공통 데모 데이터 무결성."
+  domain: REC
+  levels: [T2, T1, T0]
+  runner: node-test
+  gate: pr
+  mode: [isolated]
+  legacy_ids: [s70]
+
+- id: TC-REC-SOURCE-AWARE-DATA-CONTRACT
+  file: tests/unit/s71.source-aware-data-contract.test.js
+  title: "가상 숙소·일정에는 실제 담당자 요청·재안내·Slack이 나가지 않는다"
+  domain: REC
+  levels: [T2]
+  runner: node-test
+  gate: pr
+  mode: [isolated]
+  legacy_ids: [s71]
+
+- id: TC-REC-DATA-SIMULATOR
+  file: tests/unit/s72.data-simulator.test.js
+  title: "데이터 시뮬레이터 — 데모 예약 날짜 유효성과 결정적 생성 결과"
+  domain: REC
+  levels: [T1]
+  runner: node-test
+  gate: pr
+  mode: [isolated]
+  legacy_ids: [s72]
+
+- id: TC-REC-DATA-SOURCE-UNIFICATION
+  file: tests/unit/s73.data-source-unification.test.js
+  title: "Pi/로컬/Vercel 데이터 경계 (2026-10-12): 예약·청소 일정의 정본은 Postgres 하나다."
+  domain: REC
+  levels: [T2]
+  runner: node-test
+  gate: pr
+  mode: [isolated]
+  legacy_ids: [s73]
+
+- id: TC-REC-PROPERTY-RENAME-INTEGRITY
+  file: tests/unit/s74.property-rename-integrity.test.js
+  title: "숙소 이름 변경 시 이력이 한 번에 따라온다 (D-031 후속)"
+  domain: REC
+  levels: [T2]
+  runner: node-test
+  gate: pr
+  mode: [isolated]
+  legacy_ids: [s74]
+
+- id: TC-TEST-ERD-GENERATOR
+  file: tests/unit/s75.erd-generator.test.js
+  title: "ERD 생성기 — 카디널리티는 규칙으로 도출"
+  domain: TEST
+  levels: [T1]
+  runner: node-test
+  gate: pr
+  mode: [isolated]
+  legacy_ids: [s75]
+
+- id: TC-AUTH-OPERATOR-AUTH
+  file: tests/unit/s76.operator-auth.test.js
+  title: "운영자 로그인 단계(off·log·enforce)·서명 쿠키·로그인 시도 제한"
+  domain: AUTH
+  levels: [T2, T0]
+  runner: node-test
+  gate: pr
+  mode: [isolated]
+  legacy_ids: [s76]
+
+- id: TC-AUTH-OPERATOR-ACCOUNTS
+  file: tests/unit/s77.operator-accounts.test.js
+  title: "운영자 계정 — 비밀번호 해시·계정 확인·숙소 범위 계산"
+  domain: AUTH
+  levels: [T2]
+  runner: node-test
+  gate: pr
+  mode: [isolated]
+  legacy_ids: [s77]
+
+- id: TC-AUTH-OPERATOR-SCOPE-HANDLERS
+  file: tests/unit/s78.operator-scope-handlers.test.js
+  title: "운영자 숙소 격리를 \"실제 핸들러\"로 검증한다 (가짜 DB 주입). 소스 정규식이 아니라 실행 결과를 본다."
+  domain: AUTH
+  levels: [T2]
+  runner: node-test
+  gate: pr
+  mode: [isolated]
+  legacy_ids: [s78]
+
+- id: TC-AUTH-OPERATOR-DEVICE-SCOPE
+  file: tests/unit/s79.operator-device-scope.test.js
+  title: "운영자의 스마트홈·모니터링·CCTV 접근을 자기 숙소로 제한한다 (D-035). 순수 규칙 + 실제 핸들러 실행."
+  domain: AUTH
+  levels: [T2, T1, T0]
+  runner: node-test
+  gate: pr
+  mode: [isolated]
+  legacy_ids: [s79]
+
+- id: TC-AUTH-TOKEN-HEALTH
+  file: tests/unit/s80.token-health.test.js
+  title: "토큰 매니저 레이어 (_tokenHealth.js) — 2026-10-27"
+  domain: AUTH
+  levels: [T2, T0]
+  runner: node-test
+  gate: pr
+  mode: [isolated]
+  legacy_ids: [s80]
+
+- id: TC-UI-DETAIL-VIEW-REFRESH
+  file: tests/unit/s81.detail-view-refresh.test.js
+  title: "디테일뷰를 열 때마다 청소 배정을 운영 DB에서 다시 읽는다 (2026-10-30 실사용 중 발견)"
+  domain: UI
+  levels: [T2]
+  runner: node-test
+  gate: pr
+  mode: [isolated]
+  legacy_ids: [s81]
+
+- id: TC-WRK-PROPERTY-CLEANING-STATUS-MATCH
+  file: tests/unit/s82.property-cleaning-status-match.test.js
+  title: "숙소 목록 API(GET /api/cleaning/properties)의 예약별 청소 상태(reservations[].cleaningStatus)."
+  domain: WRK
+  levels: [T2]
+  runner: node-test
+  gate: pr
+  mode: [isolated]
+  legacy_ids: [s82]
+
+- id: TC-SCH-DETAIL-CLEANING-STATUS-TIMEWINDOW
+  file: tests/unit/s83.detail-cleaning-status-timewindow.test.js
+  title: "디테일뷰 \"청소 미배정\" 표시가 11월 전체에서 틀렸던 더 큰 원인"
+  domain: SCH
+  levels: [T1, T0]
+  runner: node-test
+  gate: pr
+  mode: [isolated]
+  legacy_ids: [s83]
+
+- id: TC-SCH-ICAL-KST-TIMEZONE
+  file: tests/unit/s84.ical-kst-timezone.test.js
+  title: "airbnbEventsToReservations가 서버 실행 시간대에 의존하지 않고 항상 KST로 변환한다"
+  domain: SCH
+  levels: [T1, T0]
+  runner: node-test
+  gate: pr
+  mode: [isolated]
+  legacy_ids: [s84]
+
+- id: TC-WRK-CALENDAR-ASSIGNMENT-MATCHING
+  file: tests/unit/s86.calendar-assignment-matching.test.js
+  title: "Google Calendar 참석자 → 청소자 매칭 및 기존 ASSIGNED(NULL) 복구 계약"
+  domain: WRK
+  levels: [T1, T0]
+  runner: node-test
+  gate: pr
+  mode: [isolated]
+  legacy_ids: [s86]
+
+- id: TC-WRK-ICAL-SYNC-ASSIGNMENT-REPAIR
+  file: tests/unit/s87.ical-sync-assignment-repair.test.js
+  title: "iCal 수동 동기화 — 기존 Calendar 담당자 복구 연결"
+  domain: WRK
+  levels: [T2, T1, T0]
+  runner: node-test
+  gate: pr
+  mode: [isolated]
+  legacy_ids: [s87]
+
+- id: TC-WRK-CALENDAR-CLEANING-TIMES
+  file: tests/unit/s88.calendar-cleaning-times.test.js
+  title: "구글 캘린더 청소 예약 시각 — 원본 시각 보존과 체크아웃 제약"
+  domain: WRK
+  levels: [T2, T1, T0]
+  runner: node-test
+  gate: pr
+  mode: [isolated]
+  legacy_ids: [s88]
+
+- id: TC-SCH-BOOKED-CLEANING-TIMELINE
+  file: tests/unit/s90.booked-cleaning-timeline.test.js
+  title: "예약된 청소 타임라인 — 11시 체크아웃, 12–15시 청소"
+  domain: SCH
+  levels: [T1, T0]
+  runner: node-test
+  gate: pr
+  mode: [isolated]
+  legacy_ids: [s90]
+
+- id: TC-SCH-RESERVATION-HISTORY-TIMELINE
+  file: tests/unit/s91.reservation-history-timeline.test.js
+  title: "지난 예약 일정이 타임라인에서 사라지던 버그 (2026-11-04 실사용 중 발견)"
+  domain: SCH
+  levels: [T1, T0]
+  runner: node-test
+  gate: pr
+  mode: [isolated]
+  legacy_ids: [s91]
+
+- id: TC-RPT-REPORT-CONTRACT
+  file: tests/unit/s92.report-contract.test.js
+  title: "레포트 계약 (주간·월간·일간·시간 레포트가 지켜야 하는 공통 규칙)"
+  domain: RPT
+  levels: [T2, T1]
+  runner: node-test
+  gate: pr
+  mode: [isolated]
+  legacy_ids: [s92]
+
+- id: TC-REC-EVENT-PROVENANCE
+  file: tests/unit/s93.event-provenance.test.js
+  title: "이벤트 출처 — 검증과 실제 저장(INSERT)"
+  domain: REC
+  levels: [T2, T1, T0]
+  runner: node-test
+  gate: pr
+  mode: [isolated]
+  legacy_ids: [s93]
+
+- id: TC-RPT-PRE-STAY-CONSISTENCY
+  file: tests/unit/s94.pre-stay-consistency.test.js
+  title: "입실 전 준비 지표와 드릴다운이 같은 판정을 쓴다"
+  domain: RPT
+  levels: [T2, T1]
+  runner: node-test
+  gate: pr
+  mode: [isolated]
+  legacy_ids: [s94]
+
+- id: TC-DEV-SENSOR-PREPARATION
+  file: tests/unit/s96.sensor-preparation.test.js
+  title: "센서 기반 입실 준비 — 실제 제어기, 외부 기기 쓰기 없음"
+  domain: DEV
+  levels: [T1]
+  runner: node-test
+  gate: pr
+  mode: [isolated]
+  legacy_ids: [s96]
+
+- id: TC-DEV-PREPARATION-WATCHER
+  file: tests/unit/s97.preparation-watcher.test.js
+  title: "입실 20분 전까지 센서·설정이 없으면 준비 완료를 내지 않는다 (DEC-01 회귀)"
+  domain: DEV
+  levels: [T2]
+  runner: node-test
+  gate: pr
+  mode: [isolated]
+  legacy_ids: [s97]
+
+- id: TC-RPT-SENSOR-PREPARATION-REPORT
+  file: tests/unit/s98.sensor-preparation-report.test.js
+  title: "센서 입실 준비 레포트 — 일찍 도착·실패 원인·취소 처리"
+  domain: RPT
+  levels: [T2, T1]
+  runner: node-test
+  gate: pr
+  mode: [isolated]
+  legacy_ids: [s98]
+
+- id: TC-DEV-PREPARATION-ADAPTERS
+  file: tests/unit/s99.preparation-adapters.test.js
+  title: "입실 준비 어댑터 — HA 날씨 값 보존, 운영자 알림 서비스 존재 확인"
+  domain: DEV
+  levels: [T2]
+  runner: node-test
+  gate: pr
+  mode: [isolated]
+  legacy_ids: [s99]
+
+- id: TC-TEST-SHARED-RUNTIME
+  file: tests/unit/s100.shared-runtime.test.js
+  title: "로컬 개발·미리보기 서버가 운영과 같은 API를 쓰고, 데모만 가짜 데이터를 쓴다"
+  domain: TEST
+  levels: [T1]
+  runner: node-test
+  gate: pr
+  mode: [isolated]
+  legacy_ids: [s100]
+
+- id: TC-DEV-MANUAL-WATCHER-EVENTS
+  file: tests/unit/s101.manual-watcher-events.test.js
+  title: "Pi 이벤트 입구가 잘못된 입력·지어낸 완료 이벤트를 거절하고 수동 청소를 처리한다"
+  domain: DEV
+  levels: [T2]
+  runner: node-test
+  gate: pr
+  mode: [isolated]
+  legacy_ids: [s101]
+
+- id: TC-DEV-MONITORING-CLIENT
+  file: tests/unit/s102.monitoring-client.test.js
+  title: "모니터링 화면은 Pi가 확인한 상태만 성공으로 보여 준다"
+  domain: DEV
+  levels: [T1, T0]
+  runner: node-test
+  gate: pr
+  mode: [isolated]
+  legacy_ids: [s102]
+
+- id: TC-STA-OCCUPIED-ROLLOUT
+  file: tests/unit/s103.occupied-rollout.test.js
+  title: "체류 중 Pi 재시작은 준비·기기 명령·알림 없이 체류를 유지한다"
+  domain: STA
+  levels: [T2]
+  runner: node-test
+  gate: pr
+  mode: [isolated]
+  legacy_ids: [s103]
+
+- id: TC-STA-WATCHER-SHUTDOWN
+  file: tests/unit/s104.watcher-shutdown.test.js
+  title: "Pi 워처를 멈춘 뒤에는 늦게 온 연결 이벤트로 다시 붙지 않는다"
+  domain: STA
+  levels: [T2]
+  runner: node-test
+  gate: pr
+  mode: [isolated]
+  legacy_ids: [s104]
+
+- id: TC-REC-EVENT-INGESTION-CONTRACT
+  file: tests/unit/s105.event-ingestion-contract.test.js
+  title: "이벤트 쓰기는 저장 전에 입력을 검증하고, 기존 Pi 계약을 유지한다 (RF-06)"
+  domain: REC
+  levels: [T2]
+  runner: node-test
+  gate: pr
+  mode: [isolated]
+  legacy_ids: [s105]
+
+- id: TC-REC-EVENT-DELIVERY
+  file: tests/unit/s106.event-delivery.test.js
+  title: "Pi 이벤트 전송 — 대체 주소 없이, 실패하면 보관했다가 그대로 다시 보낸다"
+  domain: REC
+  levels: [T2]
+  runner: node-test
+  gate: pr
+  mode: [isolated]
+  legacy_ids: [s106]
+
+- id: TC-REC-EVENT-INGESTION-AUTH
+  file: tests/unit/s107.event-ingestion-auth.test.js
+  title: "Pi가 이벤트를 보내는 두 입구 모두 Pi 공유키를 요구한다 (RF-06.1)"
+  domain: REC
+  levels: [T2]
+  runner: node-test
+  gate: pr
+  mode: [isolated]
+  legacy_ids: [s107]
+
+- id: TC-WRK-CLEANING-DELIVERY-RESULTS
+  file: tests/unit/s108.cleaning-delivery-results.test.js
+  title: "첫 청소 요청 문자 — 답을 못 받으면 \"모름\"으로 두고 무작정 다시 보내지 않는다"
+  domain: WRK
+  levels: [T2, T0]
+  runner: node-test
+  gate: pr
+  mode: [isolated]
+  legacy_ids: [s108]
+
+- id: TC-WRK-WORKER-TOKEN-RECOVERY
+  file: tests/unit/s110.worker-token-recovery.test.js
+  title: "담당자 앱 토큰 교체 — 서버 확인 없이 성공으로 처리하지 않는다"
+  domain: WRK
+  levels: [T2]
+  runner: node-test
+  gate: pr
+  mode: [isolated]
+  legacy_ids: [s110]
+
+- id: TC-RPT-CLEANING-PLAN-UNIFIED
+  file: tests/unit/s112.cleaning-plan-unified.test.js
+  title: "레포트·캘린더의 청소 미배정 기준 통일 (ACT-14)"
+  domain: RPT
+  levels: [T2, T1, T0]
+  runner: node-test
+  gate: pr
+  mode: [isolated]
+  legacy_ids: [s112]
+
+- id: TC-SCH-VANISHED-RESERVATIONS
+  file: tests/unit/s113.vanished-reservations.test.js
+  title: "Airbnb 피드에서 사라진 예약 정리 (RF-16)"
+  domain: SCH
+  levels: [T2, T0]
+  runner: node-test
+  gate: pr
+  mode: [isolated]
+  legacy_ids: [s113]
+
+- id: TC-WRK-JOB-DISPATCH-TIME
+  file: tests/unit/s114.job-dispatch-time.test.js
+  title: "새 청소 작업의 첫 요청 시각 (RF-12)"
+  domain: WRK
+  levels: [T2, T1, T0]
+  runner: node-test
+  gate: pr
+  mode: [isolated]
+  legacy_ids: [s114]
+
+- id: TC-SCH-DAILY-RESERVATION-SYNC
+  file: tests/unit/s115.daily-reservation-sync.test.js
+  title: "매일 Airbnb 예약 가져오기와, 청소가 있는 날은 칸이 열려 있다는 연결 계약 (RF-20·DEC-26)"
+  domain: SCH
+  levels: [T2, T0]
+  runner: node-test
+  gate: pr
+  mode: [isolated]
+  legacy_ids: [s115]
+
+- id: TC-TEST-SERVER-UNBOUND-CALLS
+  file: tests/unit/s116.server-unbound-calls.test.js
+  title: "운영 API·청소 공용 모듈이 호출하는 함수는 모두 정의돼 있거나 가져와져 있어야 한다"
+  domain: TEST
+  levels: [T1]
+  runner: node-test
+  gate: pr
+  mode: [isolated]
+  legacy_ids: [s116]
+
+- id: TC-WRK-CLEANING-PROCESS-CHECK
+  file: tests/unit/s117.cleaning-process-check.test.js
+  title: "청소 관리 › 절차 점검(RF-18): 실제 청소 절차를 순서대로 확인하는 화면"
+  domain: WRK
+  levels: [T2, T1, T0]
+  runner: node-test
+  gate: pr
+  mode: [isolated]
+  legacy_ids: [s117]
+
+- id: TC-SCH-MONTHLY-RESERVATION-CONTRACT
+  file: tests/unit/s118.monthly-reservation-contract.test.js
+  title: "월간 배치 — 공통 예약 판정·식별키·출처 계약 (RF-14)"
+  domain: SCH
+  levels: [T2, T1, T0]
+  runner: node-test
+  gate: pr
+  mode: [isolated]
+  legacy_ids: [s118]
+
+- id: TC-TEST-INTEGRATION-ISOLATION
+  file: tests/unit/s120.integration-isolation.test.js
+  title: "통합 워처 helper는 상속받은 저장 경로와 운영 인증값을 격리한다"
+  domain: TEST
+  levels: [T2]
+  runner: node-test
+  gate: pr
+  mode: [isolated]
+  legacy_ids: [s120]
+
+- id: TC-REC-SIMULATED-SEED-TRANSACTION
+  file: tests/unit/s121.simulated-seed-transaction.test.js
+  title: "가상 데이터 넣기 CLI — 한 연결·한 거래 안에서 쓰고 실패하면 되돌린다"
+  domain: REC
+  levels: [T2]
+  runner: node-test
+  gate: pr
+  mode: [isolated]
+  legacy_ids: [s121]
+
+- id: TC-AUTH-WATCHER-AUTH
+  file: tests/unit/s122.watcher-auth.test.js
+  title: "서버가 Pi 워처를 부를 때 공유키를 붙이고, 워처는 공유키 없는 요청을 거절한다 (RF-21)"
+  domain: AUTH
+  levels: [T2]
+  runner: node-test
+  gate: pr
+  mode: [isolated]
+  legacy_ids: [s122]
+
+- id: TC-TEST-NO-PRODUCTION-NETWORK
+  file: tests/unit/s123.no-production-network.test.js
+  title: "단위·기능 시험은 운영 쪽 주소로 요청하지 못한다 (RF-23)"
+  domain: TEST
+  levels: [T2]
+  runner: node-test
+  gate: pr
+  mode: [isolated]
+  legacy_ids: [s123]
+
+- id: TC-RPT-RATE-ELIGIBILITY
+  file: tests/unit/s124.rf26-rate-eligibility.test.js
+  title: "판정 기록이 없는 4개 지표는 성공률·안심지수 계산에서 뺀다 (RF-26)"
+  domain: RPT
+  levels: [T2, T1, T0]
+  runner: node-test
+  gate: pr
+  mode: [isolated]
+  legacy_ids: [s124, RF-26]
+
+- id: TC-SCH-WATCHER-RESERVATION-SYNC
+  file: tests/unit/s125.rf27-watcher-reservation-sync.test.js
+  title: "대시보드를 열지 않아도 서버 정기 작업이 Pi 워처의 예약을 최신으로 맞춘다 (RF-27)"
+  domain: SCH
+  levels: [T2, T1, T0]
+  runner: node-test
+  gate: pr
+  mode: [isolated]
+  legacy_ids: [s125, RF-27]
+
+- id: TC-REC-EVENTS-HISTORY-PERIOD
+  file: tests/unit/s126.events-history-period.test.js
+  title: "이벤트 조회(GET /api/events/history)의 기간을 레포트와 같은 규칙으로."
+  domain: REC
+  levels: [T2]
+  runner: node-test
+  gate: pr
+  mode: [isolated]
+  legacy_ids: [s126]
+
+- id: TC-REC-CLEANING-DEMO-CONTRACT
+  file: tests/unit/s127.cleaning-demo-contract.test.js
+  title: "청소 API의 데모 응답이 운영과 같은 규칙을 따른다 (ACT-08 QA-06, 2026-11-19)"
+  domain: REC
+  levels: [T2]
+  runner: node-test
+  gate: pr
+  mode: [isolated]
+  legacy_ids: [s127]
+
+- id: TC-TEST-RUNNER-CLASSIFICATION
+  file: tests/unit/s128.test-runner-classification.test.js
+  title: "시험 실행기끼리 섞이지 않고, 실제 외부 서비스·집 HA를 건드리는 시험은 명시적 허락 때만 돈다"
+  domain: TEST
+  levels: [T2, T0]
+  runner: node-test
+  gate: pr
+  mode: [isolated]
+  legacy_ids: [s128]
+
+- id: TC-AUTH-SECRET-COMPARE
+  file: tests/unit/s129.secret-compare.test.js
+  title: "서버가 받는 비밀값(Pi 공유키·구글 웹훅·정기 작업)은 같은 방식으로, 비교 시간으로 값이 새지 않게 비교한다."
+  domain: AUTH
+  levels: [T2, T0]
+  runner: node-test
+  gate: pr
+  mode: [isolated]
+  legacy_ids: [s129]
+
+- id: TC-REC-NO-HARDCODED-ENTITY-IDS
+  file: tests/unit/s130.no-hardcoded-entity-ids.test.js
+  title: "화면·로직 코드는 실제 기기 ID(HA entity_id)를 직접 쓰지 않고 공개 설정(src/config/publicConfig.js)에서 읽는다."
+  domain: REC
+  levels: [T1, T0]
+  runner: node-test
+  gate: pr
+  mode: [isolated]
+  legacy_ids: [s130]
+
+- id: TC-RUNTIME-WATCHER-LOG-TIMESTAMPS
+  file: tests/unit/s131.watcher-log-timestamps.test.js
+  title: "Pi 워처 기록(watcher.log) 줄마다 한국 시각을 붙인다 (RF-30)."
+  domain: RUNTIME
+  levels: [T2]
+  runner: node-test
+  gate: pr
+  mode: [isolated]
+  legacy_ids: [s131]
+
+- id: TC-UI-V1-ICAL-RELAY
+  file: tests/unit/s132.v1-ical-relay.test.js
+  title: "v1 D-1 자동화 화면의 \"iCal 동기화\"가 예약 캘린더 주소를 외부 공개 중계(api.allorigins.win)로 보내던 것."
+  domain: UI
+  levels: [T2]
+  runner: node-test
+  gate: pr
+  mode: [isolated]
+  legacy_ids: [s132]
+
+- id: TC-TEST-CSP-POLICY
+  file: tests/unit/s133.csp-policy.test.js
+  title: "운영 응답의 CSP(콘텐츠 보안 정책, vercel.json). Report-Only 관찰 뒤 2026-11-21 RF-47에서 차단으로 전환."
+  domain: TEST
+  levels: [T1]
+  runner: node-test
+  gate: pr
+  mode: [isolated]
+  legacy_ids: [s133]
+
+- id: TC-STA-SCHEDULED-CHECKOUT
+  file: tests/unit/s134.rf29-scheduled-checkout.test.js
+  title: "객실 상태는 예약 체크아웃 시각을 기준으로 청소 대기로 넘어간다(DEC-08)."
+  domain: STA
+  levels: [T2, T1]
+  runner: node-test
+  gate: pr
+  mode: [isolated]
+  legacy_ids: [s134, RF-29]
+
+- id: TC-STA-CLEANING-PROBLEMS
+  file: tests/unit/s136.rf32-cleaning-problems.test.js
+  title: "청소 상태는 되돌리지 않고 문제로 남긴다."
+  domain: STA
+  levels: [T2, T1]
+  runner: node-test
+  gate: pr
+  mode: [isolated]
+  legacy_ids: [s136, RF-32]
+
+- id: TC-WRK-KOREAN-DATES
+  file: tests/unit/s138.rf49-korean-dates.test.js
+  title: "사람에게 보이는 청소 날짜는 한국 날짜 하나의 규칙."
+  domain: WRK
+  levels: [T1, T0]
+  runner: node-test
+  gate: pr
+  mode: [isolated]
+  legacy_ids: [s138, RF-49]
+
+- id: TC-WRK-DAY-BEFORE-REMINDER
+  file: tests/unit/s139.act18-day-before-reminder.test.js
+  title: "담당자 청소 \"하루 전\" 알림."
+  domain: WRK
+  levels: [T2]
+  runner: node-test
+  gate: pr
+  mode: [isolated]
+  legacy_ids: [s139, ACT-18]
+
+- id: TC-STA-SCHEDULED-CHECKIN
+  file: tests/unit/s141.scheduled-checkin.test.js
+  title: "입실도 퇴실과 같은 원칙 (DEC-10·11·16)"
+  domain: STA
+  levels: [T1]
+  runner: node-test
+  gate: pr
+  mode: [isolated]
+  legacy_ids: [s141]
+
+- id: TC-DEV-SENSOR-PRECHECK
+  file: tests/unit/s142.sensor-precheck.test.js
+  title: "감지 센서 사전 점검과 운영자에게 넘기기 (DEC-11·12·16)"
+  domain: DEV
+  levels: [T2, T1]
+  runner: node-test
+  gate: pr
+  mode: [isolated]
+  legacy_ids: [s142]
+
+- id: TC-RPT-SCREEN-WORDING
+  file: tests/unit/s143.dec17-screen-wording.test.js
+  title: "화면 문구 (DEC-17)"
+  domain: RPT
+  levels: [T1, T0]
+  runner: node-test
+  gate: pr
+  mode: [isolated]
+  legacy_ids: [s143, DEC-17]
+
+- id: TC-STA-SCHEDULED-CLEANING
+  file: tests/unit/s144.scheduled-cleaning.test.js
+  title: "청소도 스케줄로"
+  domain: STA
+  levels: [T2, T1]
+  runner: node-test
+  gate: pr
+  mode: [isolated]
+  legacy_ids: [s144]
+
+- id: TC-RPT-SCREEN-CRITERIA-FIXES
+  file: tests/unit/s145.screen-criteria-fixes.test.js
+  title: "화면 기준 4건 (사용자 결정 2026-11-23, 네 건 모두 추천안)"
+  domain: RPT
+  levels: [T1, T0]
+  runner: node-test
+  gate: pr
+  mode: [isolated]
+  legacy_ids: [s145]
+
+- id: TC-UI-DEMO-TAB-NOTICE
+  file: tests/unit/s146.demo-tab-notice.test.js
+  title: "데모의 청소 관리 탭(직원 승인·청소자·청소 일정)은 영어 오류 대신 안내 줄"
+  domain: UI
+  levels: [T2, T0]
+  runner: node-test
+  gate: pr
+  mode: [isolated]
+  legacy_ids: [s146]
+
+- id: TC-STA-ANOMALY-POLICY
+  file: tests/unit/s147.rf25-anomaly-policy.test.js
+  title: "자동화 개선율 정책 계약 (RF-25)"
+  domain: STA
+  levels: [T1]
+  runner: node-test
+  gate: pr
+  mode: [isolated]
+  legacy_ids: [s147, RF-25]
+
+- id: TC-STA-ANOMALY-RECORDING
+  file: tests/unit/s149.rf25-anomaly-recording.test.js
+  title: "이상 사건 열쇠 (RF-25)"
+  domain: STA
+  levels: [T2]
+  runner: node-test
+  gate: pr
+  mode: [isolated]
+  legacy_ids: [s149, RF-25]
+
+- id: TC-STA-CLEANING-UNASSIGNED-DETECTOR
+  file: tests/unit/s152.rf25-cleaning-unassigned-detector.test.js
+  title: "체크인 임박 청소 미배정 알림은 발생 기준과 실제 해결 기준을 함께 표시한다"
+  domain: STA
+  levels: [T2]
+  runner: node-test
+  gate: pr
+  mode: [isolated]
+  legacy_ids: [s152, RF-25]
+
+- id: TC-STA-NOISE-DETECTOR
+  file: tests/unit/s153.rf25-noise-detector.test.js
+  title: "65dB 초과가 연속 3분일 때만 한 번 발생하고 짧은 스파이크는 제외한다"
+  domain: STA
+  levels: [T2, T1]
+  runner: node-test
+  gate: pr
+  mode: [isolated]
+  legacy_ids: [s153, RF-25]
+
+- id: TC-STA-VACANT-ENERGY-DETECTOR
+  file: tests/unit/s154.rf25-vacant-energy-detector.test.js
+  title: "매핑 장치가 연속 30분 켜졌을 때만 기존 감지 이벤트를 한 번 낸다"
+  domain: STA
+  levels: [T2, T1]
+  runner: node-test
+  gate: pr
+  mode: [isolated]
+  legacy_ids: [s154, RF-25]
+
+- id: TC-STA-DEVICE-OFFLINE-DETECTOR
+  file: tests/unit/s155.rf25-device-offline-detector.test.js
+  title: "매핑 기기 unavailable이 연속 30분일 때만 발생한다"
+  domain: STA
+  levels: [T2, T1]
+  runner: node-test
+  gate: pr
+  mode: [isolated]
+  legacy_ids: [s155, RF-25]
+
+- id: TC-STA-GUEST-COMPLAINT-SENSOR
+  file: tests/unit/s156.rf25-guest-complaint-sensor.test.js
+  title: "Airbnb 새 답장 블록의 온도·습도 주제와 숙소·대화 ID만 추출한다"
+  domain: STA
+  levels: [T1]
+  runner: node-test
+  gate: pr
+  mode: [isolated]
+  legacy_ids: [s156, RF-25]
+
+- id: TC-SCH-SLOT-CHANGE-CONFIRM
+  file: tests/unit/s159.slot-change-confirm.test.js
+  title: "체크아웃 시각·청소 시간을 바꿀 때 저장 전 재확인 팝업 (DEC-27, 2026-11-29 사용자 요청)"
+  domain: SCH
+  levels: [T2, T1]
+  runner: node-test
+  gate: pr
+  mode: [isolated]
+  legacy_ids: [s159]
+
+- id: TC-TEST-INTEGRATION-NETWORK-GUARD
+  file: tests/unit/s161.integration-network-guard.test.js
+  title: "통합 시험(npm run test:integration)에도 운영 주소 차단 장치가 걸린다(TC-R06)."
+  domain: TEST
+  levels: [T2]
+  runner: node-test
+  gate: pr
+  mode: [isolated]
+  legacy_ids: [s161]
+
+- id: TC-TEST-VERIFICATION-REPORT
+  file: tests/unit/s162.verification-report.test.js
+  title: "검증 명령(verify:pr · verify:full)이 \"종료 코드 0\"만 보고 통과라고 하지 않는다(TCR-06, TC-R04·R05)."
+  domain: TEST
+  levels: [T2]
+  runner: node-test
+  gate: pr
+  mode: [isolated]
+  legacy_ids: [s162]
+
+- id: TC-TEST-TC-REGISTRY
+  file: tests/unit/s163.tc-registry.test.js
+  title: "시험 목록이 실제 시험 파일과 맞고, 목록 규칙이 어긋남을 잡는다"
+  domain: TEST
+  levels: [T1]
+  runner: node-test
+  gate: pr
+  mode: [isolated]
+  legacy_ids: [s163]
+
+- id: TC-DEMO-DAY-BEFORE-FLOW
+  file: tests/functional/s01.functional.test.js
+  title: "UC-001 기능 테스트 (S01 D-1 자동화)"
+  domain: DEMO
+  levels: [T1]
+  runner: node-test
+  gate: pr
+  mode: [isolated]
+  legacy_ids: [s01, S01]
+
+- id: TC-DEMO-CHECKIN-DAY-FLOW
+  file: tests/functional/s02.functional.test.js
+  title: "UC-002 기능 테스트 (S02 체크인 당일 자동화)"
+  domain: DEMO
+  levels: [T1]
+  runner: node-test
+  gate: pr
+  mode: [isolated]
+  legacy_ids: [s02, S02]
+
+- id: TC-DEMO-STAY-MONITORING-FLOW
+  file: tests/functional/s03.functional.test.js
+  title: "기능 테스트 — 체류 중 모니터링"
+  domain: DEMO
+  levels: [T1]
+  runner: node-test
+  gate: pr
+  mode: [isolated]
+  legacy_ids: [s03, S03]
+
+- id: TC-DEMO-CHECKOUT-CLEANING-FLOW
+  file: tests/functional/s04.functional.test.js
+  title: "기능 테스트 — 체크아웃 & 청소 자동화"
+  domain: DEMO
+  levels: [T1]
+  runner: node-test
+  gate: pr
+  mode: [isolated]
+  legacy_ids: [s04, S04]
+
+- id: TC-DEMO-SETTLEMENT-FLOW
+  file: tests/functional/s05.functional.test.js
+  title: "기능 테스트 — 수익 정산 오케스트레이션"
+  domain: DEMO
+  levels: [T1]
+  runner: node-test
+  gate: pr
+  mode: [isolated]
+  legacy_ids: [s05, S05]
+
+- id: TC-STA-WATCHER-HA
+  file: tests/integration/s30.watcher-ha.test.js
+  title: "Pi 워처 ↔ Home Assistant — 가짜 HA 시험 + 명시적 허락 시 실제 HA"
+  domain: STA
+  levels: [T3, T6]
+  runner: node-test
+  gate: full
+  mode: [isolated, live-write]
+  legacy_ids: [s30]
+
+- id: TC-REC-PROPERTY-NAME-UNIQUE-SQL
+  file: tests/integration/s69.property-name-unique-sql.test.js
+  title: "숙소 이름은 DB 규칙으로도 겹치지 않고, 겹치면 409로 거절된다"
+  domain: REC
+  levels: [T3]
+  runner: node-test
+  gate: full
+  mode: [isolated]
+  legacy_ids: [s69]
+
+- id: TC-REC-REAL-ONLY-SQL
+  file: tests/integration/s71.real-only-sql.test.js
+  title: "실제 숙소·작업에만 담당자 요청·재안내·Slack이 나가고, 모든 표는 REAL/SIMULATED만 받는다"
+  domain: REC
+  levels: [T3]
+  runner: node-test
+  gate: full
+  mode: [isolated]
+  legacy_ids: [s71]
+
+- id: TC-WRK-PROPERTY-CLEANING-STATUS-SQL
+  file: tests/integration/s82.property-cleaning-status-sql.test.js
+  title: "숙소 목록의 예약별 청소 상태가 한국 날짜 기준으로 맞는 청소 작업을 찾는다"
+  domain: WRK
+  levels: [T3]
+  runner: node-test
+  gate: full
+  mode: [isolated]
+  legacy_ids: [s82]
+
+- id: TC-WRK-REAL-CLEANER-ASSIGNMENT
+  file: tests/integration/s85.real-cleaner-assignment.test.js
+  title: "운영 DB의 파주201 청소 배정·담당자 연결 진단 (명시적 허락 시만)"
+  domain: WRK
+  levels: [T6]
+  runner: node-test
+  gate: full
+  mode: [live-read]
+  legacy_ids: [s85]
+
+- id: TC-WRK-CALENDAR-CLEANING-TIMES-SQL
+  file: tests/integration/s89.calendar-cleaning-times.test.js
+  title: "구글 캘린더 청소 예약 시각의 조건부 갱신 — 실제 SQL"
+  domain: WRK
+  levels: [T3, T0]
+  runner: node-test
+  gate: full
+  mode: [isolated]
+  legacy_ids: [s89]
+
+- id: TC-RPT-PRE-STAY-CONTEXT
+  file: tests/integration/s95.pre-stay-context.test.js
+  title: "입실 전 준비 맥락 조회 — 운영 DB 읽기 전용 확인"
+  domain: RPT
+  levels: [T6]
+  runner: node-test
+  gate: full
+  mode: [live-read]
+  legacy_ids: [s95]
+
+- id: TC-WRK-CLEANING-INITIAL-DELIVERY
+  file: tests/integration/s109.cleaning-initial-delivery.test.js
+  title: "첫 청소 요청 발송이 실제 SQL에서 한 번만, 결과대로 기록된다"
+  domain: WRK
+  levels: [T3, T0]
+  runner: node-test
+  gate: full
+  mode: [isolated]
+  legacy_ids: [s109]
+
+- id: TC-WRK-WORKER-TOKEN-SQL
+  file: tests/integration/s111.worker-token-sql.test.js
+  title: "담당자 앱 토큰 — 주인 확인은 읽기 전용, 교체 응답을 잃어도 복구 — 실제 SQL"
+  domain: WRK
+  levels: [T3]
+  runner: node-test
+  gate: full
+  mode: [isolated]
+  legacy_ids: [s111]
+
+- id: TC-SCH-VANISHED-RESERVATIONS-SQL
+  file: tests/integration/s113.vanished-reservations-sql.test.js
+  title: "피드에서 사라진 예약 정리 — 실제 SQL"
+  domain: SCH
+  levels: [T3]
+  runner: node-test
+  gate: full
+  mode: [isolated]
+  legacy_ids: [s113]
+
+- id: TC-SCH-RESERVATION-CHANGES-SQL
+  file: tests/integration/s115.reservation-changes-sql.test.js
+  title: "예약 날짜·시각이 바뀌면 청소 작업이 따라 바뀐다 — 실제 SQL"
+  domain: SCH
+  levels: [T3]
+  runner: node-test
+  gate: full
+  mode: [isolated]
+  legacy_ids: [s115]
+
+- id: TC-SCH-MONTHLY-RESERVATION-SQL
+  file: tests/integration/s118.monthly-reservation-sql.test.js
+  title: "월간 배치의 예약 판정·식별키·출처 — 실제 SQL"
+  domain: SCH
+  levels: [T3, T0]
+  runner: node-test
+  gate: full
+  mode: [isolated]
+  legacy_ids: [s118]
+
+- id: TC-RPT-MAINTENANCE-STATE-SQL
+  file: tests/integration/s119.maintenance-state-sql.test.js
+  title: "정비 상태 기록과 레포트 반영 — 실제 SQL"
+  domain: RPT
+  levels: [T3]
+  runner: node-test
+  gate: full
+  mode: [isolated]
+  legacy_ids: [s119]
+
+- id: TC-REC-SIMULATED-SEED-TRANSACTION-SQL
+  file: tests/integration/s121.simulated-seed-transaction.test.js
+  title: "가상 데이터 넣기 CLI와 격리된 거래 — 실제 SQL"
+  domain: REC
+  levels: [T3]
+  runner: node-test
+  gate: full
+  mode: [isolated]
+  legacy_ids: [s121]
+
+- id: TC-REC-CLEANING-DEMO-CONTRACT-SQL
+  file: tests/integration/s127.cleaning-demo-contract-sql.test.js
+  title: "청소 API 데모 응답이 운영과 같은 규칙을 따른다 — 실제 SQL"
+  domain: REC
+  levels: [T3]
+  runner: node-test
+  gate: full
+  mode: [isolated]
+  legacy_ids: [s127]
+
+- id: TC-WRK-WORKER-REGISTER-GUARD-SQL
+  file: tests/integration/s137.worker-register-guard-sql.test.js
+  title: "담당자 앱 등록이 살아 있는 토큰·이메일을 덮어쓰지 않는다 — 실제 SQL"
+  domain: WRK
+  levels: [T3, T0]
+  runner: node-test
+  gate: full
+  mode: [isolated]
+  legacy_ids: [s137]
+
+- id: TC-WRK-DAY-BEFORE-REMINDER-SQL
+  file: tests/integration/s139.day-before-reminder-sql.test.js
+  title: "담당자 청소 하루 전 알림 — 실제 SQL"
+  domain: WRK
+  levels: [T3]
+  runner: node-test
+  gate: full
+  mode: [isolated]
+  legacy_ids: [s139]
+
+- id: TC-WRK-SAME-DAY-KOREAN-DATE-SQL
+  file: tests/integration/s140.same-day-korean-date-sql.test.js
+  title: "같은 날 판정은 한국 날짜 하나의 규칙 — 실제 SQL"
+  domain: WRK
+  levels: [T3]
+  runner: node-test
+  gate: full
+  mode: [isolated]
+  legacy_ids: [s140]
+
+- id: TC-STA-ANOMALY-SCHEMA-SQL
+  file: tests/integration/s147.rf25-anomaly-schema-sql.test.js
+  title: "이상 사건 기록 표의 규칙 — 실제 SQL"
+  domain: STA
+  levels: [T3]
+  runner: node-test
+  gate: full
+  mode: [isolated]
+  legacy_ids: [s147, RF-25]
+
+- id: TC-SCH-RESERVATION-IDENTITY-SQL
+  file: tests/integration/s148.rf25-reservation-identity-sql.test.js
+  title: "예약마다 내부 숙박 ID·청소 의무 발급 — 실제 SQL"
+  domain: SCH
+  levels: [T3]
+  runner: node-test
+  gate: full
+  mode: [isolated]
+  legacy_ids: [s148, RF-25]
+
+- id: TC-STA-ANOMALY-RECORDING-SQL
+  file: tests/integration/s149.rf25-anomaly-recording-sql.test.js
+  title: "이상 사건 기록·해결 — 실제 SQL"
+  domain: STA
+  levels: [T3]
+  runner: node-test
+  gate: full
+  mode: [isolated]
+  legacy_ids: [s149, RF-25]
+
+- id: TC-STA-POLICY-SETTINGS-SQL
+  file: tests/integration/s150.rf25-policy-settings-sql.test.js
+  title: "이상 감지 정책 설정 저장 — 실제 SQL"
+  domain: STA
+  levels: [T3]
+  runner: node-test
+  gate: full
+  mode: [isolated]
+  legacy_ids: [s150, RF-25]
+
+- id: TC-WRK-CLEANING-ASSIGNMENT-HISTORY-SQL
+  file: tests/integration/s151.rf32-cleaning-assignment-history-sql.test.js
+  title: "청소 배정 이력은 기준선 이후 상태 변경을 시각·주체와 함께 쌓는다 — 실제 SQL"
+  domain: WRK
+  levels: [T3]
+  runner: node-test
+  gate: full
+  mode: [isolated]
+  legacy_ids: [s151, RF-32]
+
+- id: TC-STA-CLEANING-UNASSIGNED-DETECTOR-SQL
+  file: tests/integration/s152.rf25-cleaning-unassigned-detector-sql.test.js
+  title: "체크인 임박 청소 미배정 감지 — 실제 SQL"
+  domain: STA
+  levels: [T3]
+  runner: node-test
+  gate: full
+  mode: [isolated]
+  legacy_ids: [s152, RF-25]
+
+- id: TC-STA-NOISE-DETECTOR-SQL
+  file: tests/integration/s153.rf25-noise-detector-sql.test.js
+  title: "소음 감지 — 실제 SQL"
+  domain: STA
+  levels: [T3]
+  runner: node-test
+  gate: full
+  mode: [isolated]
+  legacy_ids: [s153, RF-25]
+
+- id: TC-STA-VACANT-ENERGY-DETECTOR-SQL
+  file: tests/integration/s154.rf25-vacant-energy-detector-sql.test.js
+  title: "빈방 에너지 감지 — 실제 SQL"
+  domain: STA
+  levels: [T3]
+  runner: node-test
+  gate: full
+  mode: [isolated]
+  legacy_ids: [s154, RF-25]
+
+- id: TC-STA-DEVICE-OFFLINE-DETECTOR-SQL
+  file: tests/integration/s155.rf25-device-offline-detector-sql.test.js
+  title: "기기 오프라인 감지 — 실제 SQL"
+  domain: STA
+  levels: [T3]
+  runner: node-test
+  gate: full
+  mode: [isolated]
+  legacy_ids: [s155, RF-25]
+
+- id: TC-STA-GUEST-COMPLAINT-SENSOR-SQL
+  file: tests/integration/s156.rf25-guest-complaint-sensor-sql.test.js
+  title: "게스트 불만(온도·습도) 메일 감지 — 실제 SQL"
+  domain: STA
+  levels: [T3]
+  runner: node-test
+  gate: full
+  mode: [isolated]
+  legacy_ids: [s156, RF-25]
+
+- id: TC-WRK-WORKER-REQUEST-HISTORY
+  file: tests/integration/s157.worker-request-history.test.js
+  title: "담당자 앱 요청 이력은 연결된 담당자에게 보낸 것만 보여 준다 — 실제 SQL"
+  domain: WRK
+  levels: [T3]
+  runner: node-test
+  gate: full
+  mode: [isolated]
+  legacy_ids: [s157]
+
+- id: TC-SCH-CLEANING-DAY-SLOTS-SQL
+  file: tests/integration/s158.cleaning-day-slots-sql.test.js
+  title: "청소가 있는 날의 칸은 1년 앞까지 열리고, 칸 변경은 확인 후 반영된다 — 실제 SQL"
+  domain: SCH
+  levels: [T3, T0]
+  runner: node-test
+  gate: full
+  mode: [isolated]
+  legacy_ids: [s158]
+
+- id: TC-SCH-CHECKOUT-TIME-CHANGE-SQL
+  file: tests/integration/s160.checkout-time-change-sql.test.js
+  title: "체크아웃 시각이 바뀌어도 퇴실 하나에 청소 작업 하나 — 실제 SQL"
+  domain: SCH
+  levels: [T3]
+  runner: node-test
+  gate: full
+  mode: [isolated]
+  legacy_ids: [s160]
+
+- id: TC-UI-DASHBOARD
+  file: tests/e2e/s40.dashboard.spec.js
+  title: "대시보드 화면 흐름 — 데모 서버, 실제 HA 시험(E2E-003)은 명시적 허락 시만"
+  domain: UI
+  levels: [T5, T6]
+  runner: playwright
+  gate: full
+  mode: [isolated, live-write]
+  legacy_ids: [s40]
+
+- id: TC-UI-APP-SMOKE
+  file: tests/smoke/app.smoke.spec.js
+  title: "주요 화면이 런타임 오류 없이 뜨고 CSP를 지킨다 (가짜 API)"
+  domain: UI
+  levels: [T4]
+  runner: playwright
+  gate: pr
+  mode: [isolated]
+
+- id: TC-EXT-LIVE-READ
+  file: tests/live/s37.live-read.test.js
+  title: "외부 서비스 실제 연결 확인 — 운영에 흔적을 남기지 않는 읽기만"
+  domain: EXT
+  levels: [T6]
+  runner: node-test
+  gate: live
+  mode: [live-read]
+  legacy_ids: [s37]
+
+- id: TC-EXT-LIVE-WRITE
+  file: tests/live/s37.live-write.test.js
+  title: "외부 서비스 실제 연결 확인 — 운영 캐시·Slack·운영 웹훅에 흔적을 남기는 쓰기"
+  domain: EXT
+  levels: [T6]
+  runner: node-test
+  gate: live
+  mode: [live-write]
+  legacy_ids: [s37]

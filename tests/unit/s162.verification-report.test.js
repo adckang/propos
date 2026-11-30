@@ -105,8 +105,8 @@ test('판정: 종료 코드 0 이어도 실행 0개·예상 밖 건너뜀·요�
 });
 
 test('verify:pr 은 빠른 격리 검사, verify:full 은 여기에 통합 시험·화면 E2E 를 더하고, 어느 쪽도 운영 연결 시험은 돌리지 않는다', () => {
-  assert.deepEqual(PROFILES.pr.map(s => s.id), ['unit-functional', 'scenario-sync', 'deploy-ready', 'dist-sync', 'smoke']);
-  assert.deepEqual(PROFILES.full.map(s => s.id), ['unit-functional', 'integration', 'scenario-sync', 'deploy-ready', 'dist-sync', 'smoke', 'e2e']);
+  assert.deepEqual(PROFILES.pr.map(s => s.id), ['unit-functional', 'tc-registry', 'scenario-sync', 'deploy-ready', 'dist-sync', 'smoke']);
+  assert.deepEqual(PROFILES.full.map(s => s.id), ['unit-functional', 'integration', 'tc-registry', 'scenario-sync', 'deploy-ready', 'dist-sync', 'smoke', 'e2e']);
   for (const step of Object.values(STEPS)) {
     assert.doesNotMatch(step.args.join(' '), /live|connectivity/, step.id);
   }

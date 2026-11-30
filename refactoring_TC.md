@@ -72,6 +72,7 @@ TC를 다음 순서로 추적할 수 있게 만든다.
 | `tests/live/` | 운영 연결 시험(T6) — s37 읽기·쓰기. 일반 명령·CI가 수집하지 않음 |
 | `tests/smoke/` | fixture API를 사용한 preview 브라우저 smoke |
 | `tests/helpers/`·`tests/integration/helpers/` | API 호출, fixture, 시간, 저장 경로, 네트워크·HA 격리 |
+| [tests/tc-registry.yaml](tests/tc-registry.yaml) | 시험 목록 — 파일마다 바뀌지 않는 id·주인 매니저·수준(T0~T6)·실행기·검증 단계·실연동 여부·옛 번호. `npm run verify:tc` 가 실제 파일과 대조 |
 
 파일 수는 시점마다 달라 적지 않는다. 필요하면 `find tests -name '*.test.js' -o -name '*.spec.js' | wc -l`로 다시 센다(TCR-00).
 
@@ -128,8 +129,8 @@ TC를 다음 순서로 추적할 수 있게 만든다.
 
 | ID | 발견 | 영향 | 목표 |
 | --- | --- | --- | --- |
-| TC-R07 | 숫자 `sNN`이 시나리오·작성 순번·관련 unit/integration 묶음으로 동시에 사용됨 | 파일 번호만으로 요구사항·수준을 알 수 없음 | 안정적 TC ID와 파일명을 분리 |
-| TC-R08 | 서로 다른 파일이 같은 숫자를 쓰는 묶음이 여럿 있음(unit과 integration이 같은 번호를 나눠 쓰는 경우 포함) | 링크·대화에서 `s30`, `s40`만 말하면 모호함 | 전체 경로 또는 TC ID로 식별 |
+| TC-R07 | 숫자 `sNN`이 시나리오·작성 순번·관련 unit/integration 묶음으로 동시에 사용됨 | 파일 번호만으로 요구사항·수준을 알 수 없음 | 안정적 TC ID와 파일명을 분리 — 해결(TCR-02, 파일 단위 id) |
+| TC-R08 | 서로 다른 파일이 같은 숫자를 쓰는 묶음이 여럿 있음(unit과 integration이 같은 번호를 나눠 쓰는 경우 포함) | 링크·대화에서 `s30`, `s40`만 말하면 모호함. 매니저 지도의 "닿는 시험"도 번호로만 적어 같은 번호의 두 파일을 한데 묶는다(예: `s13`의 거절 링크 시험이 예약 가져오기 SCH.1에 닿는 것으로 나옴) | 전체 경로 또는 TC ID로 식별 — 시험 목록은 해결(TCR-02). 지도 칸은 TCR-07에서 경로 기준으로 다시 계산 |
 | TC-R09 | unit 안에 순수 계산, source text 검사, handler+fake DB, component 구조 검사가 혼재 | 실행 비용·신뢰 수준·실패 원인을 구분하기 어려움 | contract/unit/handler 분류를 메타데이터로 먼저 부여 |
 | TC-R10 | `tests/e2e`에 browser E2E와 live connectivity가 혼재 | runner와 안전 정책 충돌 | browser와 live 디렉터리·명령 분리 — s37은 TCR-01에서 분리됨. integration 안의 live 시험(s85·s95·s30 IT-001/002)은 TCR-03 |
 | TC-R11 | 큰 테스트 파일이 여러 업무 계약을 함께 소유 | 한 변경이 넓은 fixture와 긴 파일 탐색을 요구 | 계약 경계에 따라 점진 분리 |
@@ -159,8 +160,8 @@ TC를 다음 순서로 추적할 수 있게 만든다.
 | TC-R13 | [scenarios.yaml](docs/scenarios.yaml)은 S01~S05만 registry로 관리 | 현재 SCN-01~07, auth, Room State, Worker, system flow까지 연결 범위 확장 |
 | TC-R14 | [documentation_traceability.md](documentation_traceability.md)는 대표 테스트만 연결 | 대표 근거와 전체 TC catalog의 역할 분리 |
 | TC-R15 | [ui-test-guide.md](docs/ui-test-guide.md)는 2026-04 수동 TC와 당시 UI gap을 누적 | 현재 UI 구조와 대조해 active/manual/history 상태 구분 |
-| TC-R16 | 테스트 파일에 RF·DEC·IT·E2E·UC·S 번호가 혼재 | requirement ID와 TC ID를 별도 필드로 관리 |
-| TC-R17 | 공통 TC registry가 없음 | 파일·제목·level·환경·gate·근거를 한곳에서 검색 |
+| TC-R16 | 테스트 파일에 RF·DEC·IT·E2E·UC·S 번호가 혼재 | requirement ID와 TC ID를 별도 필드로 관리 — 시험 목록은 id 에 이력 번호를 쓰지 않고 `legacy_ids`로 (TCR-02) |
+| TC-R17 | 공통 TC registry가 없음 | 파일·제목·level·환경·gate·근거를 한곳에서 검색 — 해결(TCR-02, [tests/tc-registry.yaml](tests/tc-registry.yaml)) |
 
 ### 4.4 P2 · 결과 품질·운영 문제
 
@@ -353,6 +354,8 @@ TCR-02에서 별도 승인을 받아 machine-readable registry를 만든다. 이
 
 목표: 파일명과 무관한 TC 식별자를 만든다.
 
+**상태(2026-11-30): 파일 단위로 끝남.** [tests/tc-registry.yaml](tests/tc-registry.yaml)에 시험 파일마다 한 줄 — id(`TC-<주인>-<계약>`), 제목, 주인(매니저 지도의 SCH·DEV·STA·WRK·RPT·REC·AUTH·ALR·CLK, 지도 밖 UI·DEMO·UNUSED·RUNTIME·TEST, 실연동 EXT), 수준, 실행기, 검증 단계, 실연동 여부, 옛 번호. `npm run verify:tc`(verify:pr·full에 포함)와 [s163](tests/unit/s163.tc-registry.test.js)이 빠진 파일·없는 파일·겹치는 id·위치와 맞지 않는 값·허락 검사 없는 실연동을 잡는다. 새 시험 파일은 목록에 한 줄을 넣어야 `npm test`가 통과한다. 하위 기능(SCH.1 등) 연결은 목록에 적지 않는다 — 지도의 "닿는 시험"이 같은 번호의 파일을 섞어 두어 그대로 옮기면 틀린 연결이 생긴다(TC-R08). 경로 기준 계산은 TCR-07. 남은 것: 2번의 묶음 안 시험별 id(`<id>-001`) — 필요한 영역부터.
+
 작업:
 
 1. 모든 테스트 파일을 domain·level·mode·gate로 분류한다.
@@ -494,7 +497,7 @@ TCR-02에서 별도 승인을 받아 machine-readable registry를 만든다. 이
 | ---: | --- | --- | --- |
 | 1 | ~~TC-R01~03 · s37 discovery 격리~~ — 해결(RF-42, TCR-01) | 목록 조회만으로 외부 호출 가능했음 | — |
 | 2 | ~~TC-R04~06 · gate·skip·network 정책 확정~~ — 해결 | “전체 통과” 의미부터 고정해야 함 | 현재 명령 baseline |
-| 3 | TC-R07~10 · ID와 level 부여 | 이후 이동·분리의 기준 | registry schema 승인 |
+| 3 | ~~TC-R07~10 · ID와 level 부여~~ — 파일 단위로 해결(TCR-02). R10의 integration 안 live 시험 분리는 TCR-03 | 이후 이동·분리의 기준 | — |
 | 4 | env/network/DB helper 통합 | 순서 의존·운영 접근 예방 | level 분류 |
 | 5 | 대형 suite·중복 TC 정리 | 안전한 분류 뒤에 해야 회귀 손실을 막음 | TC ID와 대체 근거 |
 | 6 | CI·artifact·문서 연결 | 구조가 안정된 뒤 최종 gate 적용 | 명령과 registry 완성 |
@@ -525,14 +528,14 @@ TCR-02에서 별도 승인을 받아 machine-readable registry를 만든다. 이
 
 ## 10. 최종 완료 기준
 
-- [ ] 모든 테스트 파일이 owner domain과 test level을 가진다.
-- [ ] 모든 active suite가 안정적인 TC/suite ID를 가진다.
-- [ ] 같은 TC ID가 둘 이상 존재하지 않는다.
+- [x] 모든 테스트 파일이 owner domain과 test level을 가진다. (TCR-02)
+- [x] 모든 active suite가 안정적인 TC/suite ID를 가진다. (TCR-02, 파일 단위)
+- [x] 같은 TC ID가 둘 이상 존재하지 않는다. (`verify:tc`)
 - [ ] `S01~S05`와 일반 `sNN` 파일 번호를 혼동하지 않는다.
-- [ ] PR·full·live gate의 포함 범위가 명확하다.
-- [ ] `verify:full` 또는 동등 명령이 모든 격리 test level을 실행한다.
-- [ ] 일반 discovery·list·PR·CI의 외부 네트워크와 운영 쓰기가 0이다.
-- [ ] live read/write가 분리되고 write에는 승인·cleanup 근거가 있다.
+- [x] PR·full·live gate의 포함 범위가 명확하다. (TCR-06)
+- [x] `verify:full` 또는 동등 명령이 모든 격리 test level을 실행한다. (TCR-06)
+- [x] 일반 discovery·list·PR·CI의 외부 네트워크와 운영 쓰기가 0이다. (RF-42·43, TC-R06, TCR-06)
+- [x] live read/write가 분리되고 write에는 승인·cleanup 근거가 있다. (TCR-01)
 - [ ] pass·fail·skip·quarantine이 별도로 보고된다.
 - [ ] 단독 실행과 전체 실행의 결과가 같다.
 - [ ] SCN/TR/IF/ERR에서 관련 TC와 결과 근거로 이동할 수 있다.
@@ -554,6 +557,6 @@ TCR-02에서 별도 승인을 받아 machine-readable registry를 만든다. 이
 | 3 | TC registry 형식 | YAML |
 | 4 | `verify:all` 정리 | `verify:pr`(빠른 격리 검사)와 `verify:full`(+ 통합·화면 E2E)로 나누고 `verify:all`은 `verify:full`을 가리킨다. 통합 시험용 PGlite는 개발용 의존성으로 추가한다 |
 
-다음 단계: ~~TC-R06~~ · ~~TCR-06 일부(`verify:pr`/`verify:full`)~~ 끝남 → TCR-02(YAML registry).
+다음 단계: ~~TC-R06~~ · ~~TCR-06 일부~~ · ~~TCR-02(파일 단위)~~ 끝남 → TCR-03(수준별 폴더·명령 — 파일 이동이라 승인 필요) 또는 TCR-04(env·fetch·DB 복원 도우미 통합) 또는 TCR-07(지도의 "닿는 시험"을 경로 기준으로 계산).
 
 추가 결정(2026-11-30): CI는 push·PR마다 `verify:full`을 돌린다.
