@@ -17,10 +17,11 @@ test('npm test 는 모든 테스트 파일보다 먼저 운영 주소 차단 장
 
 test('막는 주소: 운영 사이트·Pi 워처·Vercel·Slack·DB·KV·Google·집 HA / 그 밖(테스트용 가짜 주소·로컬)은 막지 않는다', () => {
   for (const host of ['proposonline.com', 'www.proposonline.com', 'watcher.proposonline.com', 'propos-project-v2.vercel.app', 'hooks.slack.com',
-    'ep-x.ap-southeast-1.aws.neon.tech', 'x.upstash.io', 'fcm.googleapis.com', 'www.googleapis.com', '192.168.45.76', 'WWW.PROPOSONLINE.COM']) {
+    'ep-x.ap-southeast-1.aws.neon.tech', 'x.upstash.io', 'fcm.googleapis.com', 'www.googleapis.com', '192.168.45.76', 'WWW.PROPOSONLINE.COM',
+    'www.proposonline.com.', 'hooks.slack.com.']) {
     assert.equal(isProductionHost(host), true, host);
   }
-  for (const host of ['ha.test', 'localhost', '127.0.0.1', 'example.com', 'evilproposonline.com', 'proposonline.com.example', '', undefined]) {
+  for (const host of ['ha.test', 'localhost', '127.0.0.1', 'example.com', 'evilproposonline.com', 'proposonline.com.example', 'proposonline.com..', '.', '', undefined]) {
     assert.equal(isProductionHost(host), false, String(host));
   }
 });

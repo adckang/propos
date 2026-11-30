@@ -82,7 +82,7 @@ TC를 다음 순서로 추적할 수 있게 만든다.
 | 명령·gate | 실제 포함 범위 | 현재 제외·주의 |
 | --- | --- | --- |
 | `npm test` | unit + functional, Node test runner, production fetch trap | integration·browser·live 제외 |
-| `npm run test:integration` | `tests/integration/*.test.js` | 환경이 없으면 일부 suite skip; CI 기본 gate 아님 |
+| `npm run test:integration` | `tests/integration/*.test.js` + 운영 주소 차단 장치(실연동을 고른 대상만 예외) | 환경이 없으면 일부 suite skip; CI 기본 gate 아님 |
 | `npm run test:smoke` | Playwright + preview server + fixture API | CI와 `verify:all`에 포함 |
 | `npm run test:e2e` | Playwright + 데모 전용 dev server(5174, 기존 서버 재사용 안 함) + `tests/e2e/*.spec.js` | CI와 `verify:all`에 미포함. 실제 HA 시험(E2E-003)은 `RUN_LIVE_HA=1` 등을 명시할 때만 |
 | `npm run test:live:read` | s37 읽기 — 운영 DB(읽기 전용 거래)·Google·SMS·FCM·운영 API GET | `RUN_LIVE_CONNECTIVITY=1` 없으면 요청 없이 이유를 단 skip. CI·`verify:all` 미포함 |
@@ -100,7 +100,7 @@ TC를 다음 순서로 추적할 수 있게 만든다.
 - smoke는 모든 `/api/*` 요청을 fixture 응답 또는 read-only 403으로 가로챈다.
 - e2e 화면 시험은 데모 전용 dev 서버에서 돌고, 브라우저에서도 운영 주소·쓰기 요청을 막는다(RF-43 `86afce1`).
 - s37 운영 연결 시험과 실제 HA 화면 시험은 명시적 허락 변수 없이는 켜지지 않고, s37 쓰기는 `LIVE_WRITE_CONFIRM=yes`가 더 필요하다. [s128](tests/unit/s128.test-runner-classification.test.js)이 실행기가 섞이지 않는지, 읽기 파일이 쓰는 요청을 보내지 않는지, 쓰기 파일이 정리 결과를 남기는지 실제로 실행해 확인한다(RF-42 `c58fbdd`, TCR-01).
-- 다만 `npm run test:integration`에는 운영 주소 차단 장치가 걸리지 않는 등, 모든 runner에 같은 정책이 적용되는 것은 아니다(TC-R06).
+- `npm run test:integration`도 운영 주소 차단 장치를 건다. `RUN_LIVE_HA=1`이면 집 HA만, `RUN_LIVE_DB=1`과 `RUN_LIVE_GOOGLE=1`을 함께 주면 구글만 열린다. [s161](tests/unit/s161.integration-network-guard.test.js)이 실제로 요청을 보내 확인한다(TC-R06).
 
 ---
 
@@ -117,7 +117,7 @@ TC를 다음 순서로 추적할 수 있게 만든다.
 | TC-R03 | s37은 “읽기 전용”이라고 설명하지만 KV SET/DEL, Slack POST, webhook POST가 포함됨 | 문서와 실제 외부 효과가 다름 | read-only probe와 write probe를 분리하고 write는 별도 승인·cleanup 필요 | 해결 · TCR-01 — 읽기·쓰기 파일 분리, 쓰기는 `LIVE_WRITE_CONFIRM=yes` 추가 필요, 남긴 것·정리 결과 출력 |
 | TC-R04 | `verify:all`과 CI가 integration·E2E를 실행하지 않음 | 전체 검증 통과가 전체 테스트 통과로 오해됨 | gate 이름과 실제 범위를 일치시키거나 `verify:full` 신설 | 유효 |
 | TC-R05 | integration은 환경이 없으면 여러 suite가 skip됨 | exit 0만 보고 실제 SQL·실연동 검증이 실행됐다고 오해 | 실행·통과·skip 수와 이유를 gate 결과에 표시 | 유효 |
-| TC-R06 | production fetch trap은 `npm test`에만 적용됨 | runner별 외부 호출 정책이 다르고 신규 테스트가 잘못된 gate에 들어갈 수 있음 | isolated gate 공통 network deny, live만 allowlist | 부분 · e2e는 브라우저 차단 추가(RF-43). integration은 차단 없음 |
+| TC-R06 | production fetch trap은 `npm test`에만 적용됨 | runner별 외부 호출 정책이 다르고 신규 테스트가 잘못된 gate에 들어갈 수 있음 | isolated gate 공통 network deny, live만 allowlist | 해결 · e2e는 브라우저 차단(RF-43), integration은 차단 장치 + 실연동 대상만 예외(TC-R06 커밋) |
 
 #### 2026-11-17 관측 (과거 — RF-42에서 해결)
 
@@ -551,6 +551,6 @@ TCR-02에서 별도 승인을 받아 machine-readable registry를 만든다. 이
 | 3 | TC registry 형식 | YAML |
 | 4 | `verify:all` 정리 | `verify:pr`(빠른 격리 검사)와 `verify:full`(+ 통합·화면 E2E)로 나누고 `verify:all`은 `verify:full`을 가리킨다. 통합 시험용 PGlite는 개발용 의존성으로 추가한다 |
 
-다음 단계: TC-R06(통합 시험에도 운영 주소 차단) → TCR-06 일부(`verify:pr`/`verify:full`, 0개 실행·예상 밖 skip을 실패로) → TCR-02(YAML registry).
+다음 단계: ~~TC-R06(통합 시험에도 운영 주소 차단)~~ 끝남 → TCR-06 일부(`verify:pr`/`verify:full`, 0개 실행·예상 밖 skip을 실패로) → TCR-02(YAML registry).
 
 CI 변경(`verify:full`을 main/nightly에 넣을지)은 4번 결정에 포함되지 않았다 — 구현 전에 따로 확인한다.
