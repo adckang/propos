@@ -60,7 +60,7 @@ design_overview.md                         ← 모든 독자의 단일 시작점
 ├─ actor_ui_scenarios.md                   누가·왜·어떤 화면에서 무엇을 하는가
 ├─ runtime_interfaces_and_collaboration.md API·외부 시스템·컴포넌트가 어떻게 협업하는가
 ├─ error_observability.md                  실패·예외·재시도·로그·Slack은 어떻게 처리되는가
-├─ documentation_traceability.md           정책부터 코드·데이터·테스트·운영 근거까지의 연결
+├─ documentation_traceability.md           매니저 지도 — 매니저·하위 기능·인터페이스 키 → 코드·시험
 ├─ refactoring_mdfile.md                   Markdown 중복·충돌·모호성·정리 순서
 ├─ refactoring_TC.md                       TC 구조·안전·ID·gate 리팩터링 계획
 ├─ doc_plan.md                             통합 문서 소유권·유지보수 계획
@@ -200,7 +200,7 @@ propos-project-v2/
 ├─ actor_ui_scenarios.md   액터·권한·UI·사용 시나리오
 ├─ runtime_interfaces_and_collaboration.md  API·외부 인터페이스·협업
 ├─ error_observability.md  오류·재시도·로그·운영 알림
-├─ documentation_traceability.md  정책·문서·코드·데이터·테스트 연결
+├─ documentation_traceability.md  매니저 지도 (SCH·DEV·STA·WRK·RPT + REC·AUTH·ALR·CLK)
 ├─ refactoring_mdfile.md   문서 정합성 리뷰와 정리 제안
 ├─ refactoring_TC.md       TC 구조·안전·추적성 리팩터링 계획
 └─ doc_plan.md             통합 문서 작업 단계·검증 계획
@@ -556,7 +556,7 @@ S01~S05는 기존 단계별 제품·데모 시나리오다. 세부 경로·서�
 | `SEC-02` | 최신 작업 상태 |
 | `D-0` / `DEC-0` | 과거 결정 / 후속 결정 |
 | `RF-` / `ACT-` | 감사 항목 / 실행 작업 |
-| `TR-01`~`TR-13` | 정책·문서·코드·데이터·테스트 추적 |
+| `SCH` `DEV` `STA` `WRK` `RPT` / `REC` `AUTH` `ALR` `CLK` / `A>B` | 업무 매니저 / 공통 기반 / 매니저 사이 인터페이스 ([매니저 지도](documentation_traceability.md)). 옛 `TR-01`~`TR-13`은 [8절](documentation_traceability.md#tr-01) |
 | `MD-R01`~`MD-R29` | 문서 충돌·중복·형식 검토 항목 |
 | `SCN-01`~`SCN-07` | 현재 액터·UI·시스템 사용 시나리오 |
 | `AC-01`~`AC-05` / `AC-S01`~`AC-S08` | 사람 액터 / 시스템 액터 ([actor_ui_scenarios.md](actor_ui_scenarios.md#actor-catalog)). `ACT-`는 `docs/refactoring.md`의 실행 작업 번호 |

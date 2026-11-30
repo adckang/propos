@@ -34,7 +34,7 @@
 | 액터·권한·UI·사용 시나리오 | [actor_ui_scenarios.md](actor_ui_scenarios.md) | 시나리오 ID와 링크만 제공 |
 | API·외부 인터페이스·Sequence·cron | [runtime_interfaces_and_collaboration.md](runtime_interfaces_and_collaboration.md) | 상위 경계와 링크만 제공 |
 | 예외·재시도·로그·Slack·마스킹 | [error_observability.md](error_observability.md) | 오류 계약 링크만 제공 |
-| 정책→코드→데이터→테스트 근거 | [documentation_traceability.md](documentation_traceability.md) | TR ID와 링크만 제공 |
+| 매니저 → 하위 기능 → 코드·테스트, 인터페이스 | [documentation_traceability.md](documentation_traceability.md) | 매니저·인터페이스 키와 링크만 제공 |
 | 문서 충돌·중복·모호성 | [refactoring_mdfile.md](refactoring_mdfile.md) | MD-R ID와 링크만 제공 |
 | 문서 작업 단계·검증 이력 | [doc_plan.md](doc_plan.md) | 진행 상태를 다른 문서에 복제하지 않음 |
 | 소스 리팩터링 작업 상태 | `docs/refactoring.md` | 통합 문서는 링크만 제공 |
@@ -133,7 +133,7 @@
 ```text
 변경 사실 확인
   → 상세 소유 문서 1개 수정
-    → documentation_traceability.md의 관련 TR 갱신
+    → documentation_traceability.md의 관련 매니저·인터페이스 줄 갱신
       → 충돌이 생긴 경우에만 refactoring_mdfile.md에 MD-R 추가
         → design_overview.md 메뉴·링크 검증
 ```

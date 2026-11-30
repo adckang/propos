@@ -502,4 +502,4 @@ flowchart TD
 
 ## 9. 근거와 검증
 
-오류·재시도·로그→코드·API·테스트 근거는 [TR-12](documentation_traceability.md#tr-12)가 소유한다. 현재 구현의 문서 충돌·모호성은 [refactoring_mdfile.md](refactoring_mdfile.md)에만 기록하고, 실제 소스 리팩터링 작업 상태는 복제하지 않는다.
+운영자 알림 출구와 코드·테스트 매핑은 [매니저 지도의 `ALR`](documentation_traceability.md#alr)과 [`*>ALR` 인터페이스](documentation_traceability.md#i-alr)가 소유한다. 현재 구현의 문서 충돌·모호성은 [refactoring_mdfile.md](refactoring_mdfile.md)에만 기록하고, 실제 소스 리팩터링 작업 상태는 복제하지 않는다.
