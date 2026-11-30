@@ -21,20 +21,27 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: Run unit and functional tests
-        run: npm test
-
-      - name: Verify scenario sync
-        run: npm run verify:scenarios
-
-      - name: Verify deployment readiness
-        run: npm run verify:deploy
-
-      - name: Verify dist sync
-        run: npm run verify:dist
-
       - name: Install Playwright Chromium
         run: npx playwright install --with-deps chromium
 
-      - name: Run smoke tests
-        run: npm run test:smoke
+      # 전체 격리 검증(TCR-06): 단위·기능 + 통합(PGlite) + 시나리오·배포·dist + 화면 smoke·E2E.
+      # 운영 연결 시험(tests/live)은 돌리지 않고 운영 비밀값도 쓰지 않는다.
+      # 0개 실행이나 RUN_LIVE_* 가 아닌 이유의 건너뜀도 실패로 판정한다(scripts/lib/verificationReport.mjs).
+      - name: Run full isolated verification
+        run: npm run verify:full
+
+      - name: Show verification summary
+        if: always()
+        run: |
+          if [ -f artifacts/verification/latest/summary.md ]; then
+            cat artifacts/verification/latest/summary.md >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Upload verification results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: verification-${{ github.run_id }}-${{ github.run_attempt }}
+          path: artifacts/verification/
+          if-no-files-found: warn
+          retention-days: 14

@@ -91,7 +91,7 @@ TC를 다음 순서로 추적할 수 있게 만든다.
 | `npm run verify:scenarios` | S01~S05 registry→컴포넌트·서비스·UML·functional·smoke 연결 | 현재 SCN-01~07 전체를 포괄하지 않음 |
 | `npm run verify:pr` | unit+functional, scenario, deploy, dist, smoke | 결과 요약에 실행·통과·실패·skip 이유. 0개 실행·예상 밖 skip은 실패 |
 | `npm run verify:full` (= `verify:all`) | `verify:pr` + integration(PGlite) + browser E2E | live(`tests/live`)는 포함하지 않음. 셸에 남은 `RUN_LIVE_*`·`LIVE_WRITE_CONFIRM`·`PROPOS_DATA_PROFILE`은 빼고 실행 |
-| GitHub CI | `npm test`, scenario, deploy, dist, smoke | integration·E2E 실행 없음 |
+| GitHub CI | push·PR마다 `npm run verify:full` | 결과 요약을 작업 요약 화면에 표시, `artifacts/verification`을 14일 보관. live 실행 없음 |
 
 ### 3.3 현재 안전장치
 
@@ -116,7 +116,7 @@ TC를 다음 순서로 추적할 수 있게 만든다.
 | TC-R01 | s37(현재 [tests/live/](tests/live/))은 Node `node:test` 기반 live probe인데 Playwright `testDir` 안에 있음 | Playwright discovery가 파일을 import하면서 외부 검사를 실행할 수 있음 | live probe를 일반 discovery에서 완전히 분리 | 해결 · RF-42 `c58fbdd` — Playwright는 `*.spec.js`만 수집. TCR-01에서 `tests/live`로 이동 |
 | TC-R02 | `npx playwright test --list --config playwright.e2e.config.mjs` 실행만으로 s37 suite가 로드되어 프로덕션 GET/POST를 시도함 | 목록 조회가 side effect를 일으키며 안전한 dry-run이 아님 | `--list`·test discovery는 외부 I/O 0 보장 | 해결 · RF-42 — s128이 실제 실행으로 확인 |
 | TC-R03 | s37은 “읽기 전용”이라고 설명하지만 KV SET/DEL, Slack POST, webhook POST가 포함됨 | 문서와 실제 외부 효과가 다름 | read-only probe와 write probe를 분리하고 write는 별도 승인·cleanup 필요 | 해결 · TCR-01 — 읽기·쓰기 파일 분리, 쓰기는 `LIVE_WRITE_CONFIRM=yes` 추가 필요, 남긴 것·정리 결과 출력 |
-| TC-R04 | `verify:all`과 CI가 integration·E2E를 실행하지 않음 | 전체 검증 통과가 전체 테스트 통과로 오해됨 | gate 이름과 실제 범위를 일치시키거나 `verify:full` 신설 | 부분 · `verify:pr`/`verify:full` 분리, `verify:all` = full (`9a7667f`). CI는 아직 pr 범위 |
+| TC-R04 | `verify:all`과 CI가 integration·E2E를 실행하지 않음 | 전체 검증 통과가 전체 테스트 통과로 오해됨 | gate 이름과 실제 범위를 일치시키거나 `verify:full` 신설 | 해결 · `verify:pr`/`verify:full` 분리, `verify:all` = full (`9a7667f`). CI도 push마다 full (TCR-06 CI 커밋) |
 | TC-R05 | integration은 환경이 없으면 여러 suite가 skip됨 | exit 0만 보고 실제 SQL·실연동 검증이 실행됐다고 오해 | 실행·통과·skip 수와 이유를 gate 결과에 표시 | 해결 · PGlite 기본 설치, 검증 요약에 실행·skip 이유, 0개 실행·예상 밖 skip은 실패 (`9a7667f`) |
 | TC-R06 | production fetch trap은 `npm test`에만 적용됨 | runner별 외부 호출 정책이 다르고 신규 테스트가 잘못된 gate에 들어갈 수 있음 | isolated gate 공통 network deny, live만 allowlist | 해결 · e2e는 브라우저 차단(RF-43), integration은 차단 장치 + 실연동 대상만 예외(`ef0fa6e`) |
 
@@ -429,7 +429,7 @@ TCR-02에서 별도 승인을 받아 machine-readable registry를 만든다. 이
 
 목표: 명령 이름과 실제 검증 범위를 일치시킨다.
 
-**상태(2026-11-30): 일부 끝남.** 2번(`verify:pr`/`verify:full`, `verify:all` = full)과 6번(실행·통과·실패·skip 이유를 `artifacts/verification`에 md·json으로 저장, 0개 실행·예상 밖 skip은 실패)은 `9a7667f`, 5번(live 분리)은 TCR-01. 남은 것: 1번 중 contract/unit/handler 명령 분리(TCR-03 뒤), 3·4번 CI 반영(사용자 확인 필요).
+**상태(2026-11-30): 일부 끝남.** 2번(`verify:pr`/`verify:full`, `verify:all` = full)과 6번(실행·통과·실패·skip 이유를 `artifacts/verification`에 md·json으로 저장, 0개 실행·예상 밖 skip은 실패)은 `9a7667f`, 5번(live 분리)은 TCR-01. 3·4번은 사용자 결정(2026-11-30)에 따라 PR/nightly로 나누지 않고 CI가 push·PR마다 `verify:full`을 돌린다(main에 직접 푸시하는 방식이라 나눌 이점이 없음). 남은 것: 1번 중 contract/unit/handler 명령 분리(TCR-03 뒤).
 
 작업:
 
@@ -493,7 +493,7 @@ TCR-02에서 별도 승인을 받아 machine-readable registry를 만든다. 이
 | 순서 | 항목 | 이유 | 선행 조건 |
 | ---: | --- | --- | --- |
 | 1 | ~~TC-R01~03 · s37 discovery 격리~~ — 해결(RF-42, TCR-01) | 목록 조회만으로 외부 호출 가능했음 | — |
-| 2 | ~~TC-R04~06 · gate·skip·network 정책 확정~~ — R05·R06 해결, R04는 CI 반영만 남음 | “전체 통과” 의미부터 고정해야 함 | 현재 명령 baseline |
+| 2 | ~~TC-R04~06 · gate·skip·network 정책 확정~~ — 해결 | “전체 통과” 의미부터 고정해야 함 | 현재 명령 baseline |
 | 3 | TC-R07~10 · ID와 level 부여 | 이후 이동·분리의 기준 | registry schema 승인 |
 | 4 | env/network/DB helper 통합 | 순서 의존·운영 접근 예방 | level 분류 |
 | 5 | 대형 suite·중복 TC 정리 | 안전한 분류 뒤에 해야 회귀 손실을 막음 | TC ID와 대체 근거 |
@@ -556,4 +556,4 @@ TCR-02에서 별도 승인을 받아 machine-readable registry를 만든다. 이
 
 다음 단계: ~~TC-R06~~ · ~~TCR-06 일부(`verify:pr`/`verify:full`)~~ 끝남 → TCR-02(YAML registry).
 
-CI 변경(`verify:full`을 main/nightly에 넣을지)은 4번 결정에 포함되지 않았다 — 구현 전에 따로 확인한다.
+추가 결정(2026-11-30): CI는 push·PR마다 `verify:full`을 돌린다.
