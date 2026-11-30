@@ -1588,6 +1588,16 @@
   mode: [isolated]
   legacy_ids: [s163]
 
+- id: TC-TEST-TRACE-TESTS
+  file: tests/unit/s164.trace-tests.test.js
+  title: "매니저 지도의 \"닿는 시험\" 칸은 계산한 값이고, 지금 문서가 계산과 같다"
+  domain: TEST
+  levels: [T1]
+  runner: node-test
+  gate: pr
+  mode: [isolated]
+  legacy_ids: [s164]
+
 - id: TC-DEMO-DAY-BEFORE-FLOW
   file: tests/functional/s01.functional.test.js
   title: "UC-001 기능 테스트 (S01 D-1 자동화)"

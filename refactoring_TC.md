@@ -460,6 +460,8 @@ TCR-02에서 별도 승인을 받아 machine-readable registry를 만든다. 이
 
 목표: TC catalog를 현재 문서 뼈대에 연결한다.
 
+**상태(2026-11-30): 일부 끝남.** 매니저 지도의 "닿는 시험"(4절 하위 기능, 7절 지도 밖, 표 밖 "닿는 시험:" 목록)을 `npm run trace:tests`가 계산해 [시험 목록](tests/tc-registry.yaml) id로 쓰고, `npm run verify:trace`(verify:pr·full·CI)와 [s164](tests/unit/s164.trace-tests.test.js)가 계산과 다르면 실패한다(사용자 결정: 시험 목록 id로 표시). 닿는다 = 시험 파일이 그 코드를 직접 불러오거나 경로로 가리킨다(지도의 정의). 시험 도우미를 거쳐서만 실행하는 시험은 세지 않는다 — 공용 도우미가 여러 모듈을 함께 불러와 칸이 잡음이 되기 때문(예: 담당자 앱 API 시험은 도우미를 거쳐 WRK.1에서 빠진다). 같은 번호로 섞였던 칸(TC-R08)은 바로잡혔다. 1·2번 끝남, 3번은 6절 경로 → 4절 키 → 닿는 시험으로 이어진다. 남은 것: 4번(IF/SEQ ↔ 시험), 5번(ERR ↔ 실패·재시도 시험), 6번(`docs/ui-test-guide.md` 분류). 도우미를 거친 실행까지 정확히 세려면 시험을 돌려 실행된 코드를 재는 방식(커버리지)이 필요하다 — 사용자 확인 필요.
+
 작업:
 
 1. `documentation_traceability.md`에는 기능별 대표 TC와 registry 링크만 둔다.
@@ -507,7 +509,7 @@ TCR-02에서 별도 승인을 받아 machine-readable registry를 만든다. 이
 | 3 | ~~TC-R07~10 · ID와 level 부여~~ — 파일 단위로 해결(TCR-02). R10의 integration 안 live 시험 분리는 TCR-03 | 이후 이동·분리의 기준 | — |
 | 4 | env/network/DB helper 통합 | 순서 의존·운영 접근 예방 | level 분류 |
 | 5 | 대형 suite·중복 TC 정리 | 안전한 분류 뒤에 해야 회귀 손실을 막음 | TC ID와 대체 근거 |
-| 6 | CI·artifact·문서 연결 | 구조가 안정된 뒤 최종 gate 적용 | 명령과 registry 완성 |
+| 6 | ~~CI·artifact~~(TCR-06)·문서 연결(TCR-07 일부) | 구조가 안정된 뒤 최종 gate 적용 | 명령과 registry 완성 |
 
 첫 구현 단위는 **TCR-00 + TCR-01의 남은 부분(s37 읽기/쓰기 분리)**이 적절하다. 파일 전체 이름 변경이나 전체 TC 재배치는 첫 작업으로 하지 않는다.
 
@@ -545,7 +547,7 @@ TCR-02에서 별도 승인을 받아 machine-readable registry를 만든다. 이
 - [x] live read/write가 분리되고 write에는 승인·cleanup 근거가 있다. (TCR-01)
 - [ ] pass·fail·skip·quarantine이 별도로 보고된다.
 - [ ] 단독 실행과 전체 실행의 결과가 같다.
-- [ ] SCN/TR/IF/ERR에서 관련 TC와 결과 근거로 이동할 수 있다.
+- [ ] SCN/TR/IF/ERR에서 관련 TC와 결과 근거로 이동할 수 있다. (매니저 키 → 시험 목록 id는 TCR-07에서 연결. IF/ERR은 남음)
 - [ ] 기존 링크와 legacy ID의 이전표가 있다.
 - [ ] 제품 소스 동작을 바꾸지 않고 테스트 구조만 정리했음을 확인한다.
 
@@ -564,6 +566,6 @@ TCR-02에서 별도 승인을 받아 machine-readable registry를 만든다. 이
 | 3 | TC registry 형식 | YAML |
 | 4 | `verify:all` 정리 | `verify:pr`(빠른 격리 검사)와 `verify:full`(+ 통합·화면 E2E)로 나누고 `verify:all`은 `verify:full`을 가리킨다. 통합 시험용 PGlite는 개발용 의존성으로 추가한다 |
 
-다음 단계: ~~TC-R06~~ · ~~TCR-06 일부~~ · ~~TCR-02(파일 단위)~~ · ~~TCR-03~~ 끝남 → TCR-07(지도의 "닿는 시험"을 경로 기준으로 계산해 시험 목록 id로 표시 — 2026-11-30 결정). 그 뒤 TCR-04(env·fetch·DB 복원 도우미 통합)·TCR-05(T0 떼어 내기·중복 정리·큰 파일 나누기).
+다음 단계: ~~TC-R06~~ · ~~TCR-06 일부~~ · ~~TCR-02(파일 단위)~~ · ~~TCR-03~~ 끝남 · ~~TCR-07 "닿는 시험" 계산~~ 끝남 → TCR-04(env·fetch·DB 복원 도우미 통합)·TCR-05(T0 떼어 내기·중복 정리·큰 파일 나누기)·TCR-07 나머지(IF/SEQ·ERR 연결, ui-test-guide 분류)·TCR-08(최종 확인).
 
 추가 결정(2026-11-30): CI는 push·PR마다 `verify:full`을 돌린다. TCR-03은 계획서대로 수준별 폴더로 전부 재배치한다. TCR-07의 매니저 지도 "닿는 시험" 칸은 시험 목록 id로 표시한다.
