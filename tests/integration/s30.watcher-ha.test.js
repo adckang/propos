@@ -19,7 +19,15 @@ import {
   waitForWatcherState,
 } from './helpers/watcherHelper.js';
 
+import { THRESHOLDS } from '../../src/config/monitoringThresholds.js';
+
 let fixtureSequence = 0;
+
+// "입실 시각이 지났지만 아직 손님을 기다리는 중"을 만드는 입실 시각.
+// 기다림 기한은 max(입실 시각 + NO_SHOW_WINDOW, 입실 날 한국 자정)이다(DEC-16). 예전처럼 "2시간 전"으로 잡으면
+// 한국 시각 0~2시에 돌릴 때 입실 시각이 전날이 되어 기한(전날 자정)이 이미 지나 시험이 실패했다 — 시각과 무관하게
+// 기한의 절반만큼 전으로 잡는다.
+const WAITING_CHECKIN_AGO_MS = THRESHOLDS.NO_SHOW_WINDOW_MIN * 60_000 / 2;
 
 function preparationFixture(t, { temperatureAvailable = true, detectionSensors = false } = {}) {
   const suffix = ++fixtureSequence;
@@ -98,7 +106,7 @@ describe('IT-003 캘린더 이벤트 — 예약 유효기간', () => {
     const fixture = preparationFixture(t, { detectionSensors: true });
     await resetWatcher();
     setMonitoringConfig({ ...fixture.config, reservation: {
-      uid: 'late-arrival', checkIn: new Date(Date.now() - 2 * 60 * 60_000).toISOString(),
+      uid: 'late-arrival', checkIn: new Date(Date.now() - WAITING_CHECKIN_AGO_MS).toISOString(),
       checkOut: new Date(Date.now() + 24 * 60 * 60_000).toISOString(),
     } });
     const state = await waitForWatcherState(s => s.preparation.run?.status === 'PREPARING' && s.preparation.run.preflightPassed);
