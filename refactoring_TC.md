@@ -116,7 +116,7 @@ TC를 다음 순서로 추적할 수 있게 만든다.
 | TC-R01 | s37(현재 [tests/live/](tests/live/))은 Node `node:test` 기반 live probe인데 Playwright `testDir` 안에 있음 | Playwright discovery가 파일을 import하면서 외부 검사를 실행할 수 있음 | live probe를 일반 discovery에서 완전히 분리 | 해결 · RF-42 `c58fbdd` — Playwright는 `*.spec.js`만 수집. TCR-01에서 `tests/live`로 이동 |
 | TC-R02 | `npx playwright test --list --config playwright.e2e.config.mjs` 실행만으로 s37 suite가 로드되어 프로덕션 GET/POST를 시도함 | 목록 조회가 side effect를 일으키며 안전한 dry-run이 아님 | `--list`·test discovery는 외부 I/O 0 보장 | 해결 · RF-42 — s128이 실제 실행으로 확인 |
 | TC-R03 | s37은 “읽기 전용”이라고 설명하지만 KV SET/DEL, Slack POST, webhook POST가 포함됨 | 문서와 실제 외부 효과가 다름 | read-only probe와 write probe를 분리하고 write는 별도 승인·cleanup 필요 | 해결 · TCR-01 — 읽기·쓰기 파일 분리, 쓰기는 `LIVE_WRITE_CONFIRM=yes` 추가 필요, 남긴 것·정리 결과 출력 |
-| TC-R04 | `verify:all`과 CI가 integration·E2E를 실행하지 않음 | 전체 검증 통과가 전체 테스트 통과로 오해됨 | gate 이름과 실제 범위를 일치시키거나 `verify:full` 신설 | 해결 · `verify:pr`/`verify:full` 분리, `verify:all` = full (`9a7667f`). CI도 push마다 full (TCR-06 CI 커밋) |
+| TC-R04 | `verify:all`과 CI가 integration·E2E를 실행하지 않음 | 전체 검증 통과가 전체 테스트 통과로 오해됨 | gate 이름과 실제 범위를 일치시키거나 `verify:full` 신설 | 해결 · `verify:pr`/`verify:full` 분리, `verify:all` = full (`9a7667f`). CI도 push마다 full (`ea2f47e`) |
 | TC-R05 | integration은 환경이 없으면 여러 suite가 skip됨 | exit 0만 보고 실제 SQL·실연동 검증이 실행됐다고 오해 | 실행·통과·skip 수와 이유를 gate 결과에 표시 | 해결 · PGlite 기본 설치, 검증 요약에 실행·skip 이유, 0개 실행·예상 밖 skip은 실패 (`9a7667f`) |
 | TC-R06 | production fetch trap은 `npm test`에만 적용됨 | runner별 외부 호출 정책이 다르고 신규 테스트가 잘못된 gate에 들어갈 수 있음 | isolated gate 공통 network deny, live만 allowlist | 해결 · e2e는 브라우저 차단(RF-43), integration은 차단 장치 + 실연동 대상만 예외(`ef0fa6e`) |
 
