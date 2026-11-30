@@ -143,7 +143,7 @@ propos-project-v2/
   - 서버는 건마다 짝을 붙여 내려준다: `detail.limit_hours`(청소), `detail.resolved_at`(공실 꺼짐), `detail.anchor_at`(퇴실·청소 완료 시각), `detail.reason`. 짝을 못 찾으면 키를 넣지 않는다
   - 공실 에너지낭비는 기간이 끝난 뒤에 꺼진 건도 짝지으려고 기간 끝~지금의 "꺼짐" 기록만 한 번 더 조회한다 (`reportingService.queryLateEvents`)
   - 한계: `post_checkout_*`·`post_cleaning_*` 이벤트는 아직 Pi 감시 프로그램이 보내지 않는다(타입만 정의) — 실데이터가 쌓이면 그때 문장이 채워진다. 행을 누르면 그 숙소로 이동
-- 결함 감사 이력과 잔여 없음 상태는 `tests/unit/s45.report-scope-audit.test.js` 헤더 (R1~R12 전부 [수정])
+- 결함 감사 이력과 잔여 없음 상태는 `tests/handler/s45.report-scope-audit.test.js` 헤더 (R1~R12 전부 [수정])
 
 ### 2-4. 테스트 (현재 **2153 tests / 0 fail**, `npm test` 로 실행)
 
@@ -249,7 +249,7 @@ ListView 체크박스/타임라인 → (selectionScopeDomain, periodForOffset) �
 cd ~/Downloads/propos-project-v2
 npm run dev            # http://localhost:5173 (strictPort). 서버 워처(HA WebSocket) 도 함께 시작됨
 npm test               # 단위+기능 2153 tests (실제 data/ 를 건드리지 않음)
-AUDIT_STRICT=1 node --test tests/unit/s45.report-scope-audit.test.js   # bug() todo 를 실제 실패로
+AUDIT_STRICT=1 node --test tests/handler/s45.report-scope-audit.test.js   # bug() todo 를 실제 실패로
 npm run build          # dist 생성 (커밋 훅이 자동 실행)
 ```
 - 개발 서버는 포트 5173 을 점유한다. 다른 곳에서 이미 떠 있으면 `strictPort` 때문에 실패 — 기존 서버를 재사용하거나 종료.

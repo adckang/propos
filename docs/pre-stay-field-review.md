@@ -176,7 +176,7 @@ Node의 주소별 연결 대기는 기본 250ms였다. 별도 진단 프로세�
 - 실제 `api/events/[...slug].js`의 handler·응답·본문 함수를 추출 호출하고 I/O만 가짜로 대체한 추가 진단 3개: 서버 secret 없음→401, 다른 secret→401, 같은 secret·빈 본문→400. 세 경우 모두 DB 쿼리 0개·외부 요청 0개를 확인했다. 업무 로직을 별도 복사해 판정하지 않았다. 이 진단은 임시 조사 파일이며 저장소의 새 회귀 테스트로 등록한 것은 아니다.
 - 발행 URL의 HEAD 조회: `proposonline.com/api/events/write`→308→`www.proposonline.com/api/events/write`, 최종 HEAD 405. 메서드 제한과 도메인 이동의 확인이며 인증된 POST 전달 성공·실패를 증명하지 않는다. URL이나 리다이렉트 로직은 변경하지 않았다.
 - 운영 인증 확인은 처음 자동 승인 검토에서 읽기 전용 범위의 운영 POST라는 이유로 차단돼 실행되지 않았다. 사용자가 해당 요청 1회를 명시 승인한 뒤 `https://www.proposonline.com/api/events/write`에 `{}`를 한 번만 보냈다. 응답은 400·필수 이벤트 값 누락으로, 인증을 통과한 뒤 저장 전 검사에 도달했음을 확인했다. 리다이렉트·재시도·실제 이벤트 필드 전송·비밀값 출력은 없었다. 이는 보관 인증값의 운영 일치 확인이며 실제 업무 이벤트 저장 검증은 아니다.
-- 코드 근거: [발행 환경변수·헤더·재전송](../server/occupancyWatcher.js#L45), [수신 인증과 필수값 검사](../api/events/%5B...slug%5D.js#L81), [인증 회귀](../tests/unit/s93.event-provenance.test.js#L156), [재전송 회귀](../tests/unit/s97.preparation-watcher.test.js#L78).
+- 코드 근거: [발행 환경변수·헤더·재전송](../server/occupancyWatcher.js#L45), [수신 인증과 필수값 검사](../api/events/%5B...slug%5D.js#L81), [인증 회귀](../tests/handler/s93.event-provenance.test.js#L156), [재전송 회귀](../tests/handler/s97.preparation-watcher.test.js#L78).
 
 ### 2026-11-07 기동 복구 · 승인해 반영한 설정 비교
 

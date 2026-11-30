@@ -189,13 +189,13 @@
 | 단위·기능 전체 | **총 2,769개 중 통과 2,767·일반 실패 0·기존 TODO 2 유지**. 초기 샌드박스의 localhost listen EPERM은 허용 환경 재실행으로 통과. 기존 권한 API의 SQL 계약도 유지해 재검증 |
 | 준비 검사·빌드 | 시나리오·배포 준비 검사·임시 출력 폴더 빌드 통과. 저장소 dist·환경파일·package.json/lockfile 변경 없음 |
 
-회귀: [s108 실제 전송/결과/API](../tests/unit/s108.cleaning-delivery-results.test.js), [s109 실제 SQL](../tests/integration/s109.cleaning-initial-delivery.test.js), [fixture](../tests/helpers/cleaningDeliveryFixture.js). 테스트는 실제 서비스·저장 SQL을 호출하고 외부 SMS/FCM/Slack만 가짜로 대체한다. 테스트용 바이너리·WASM 엔진은 임시 폴더에만 두고 프로젝트 의존성에 넣지 않았다.
+회귀: [s108 실제 전송/결과/API](../tests/handler/s108.cleaning-delivery-results.test.js), [s109 실제 SQL](../tests/integration/s109.cleaning-initial-delivery.test.js), [fixture](../tests/helpers/cleaningDeliveryFixture.js). 테스트는 실제 서비스·저장 SQL을 호출하고 외부 SMS/FCM/Slack만 가짜로 대체한다. 테스트용 바이너리·WASM 엔진은 임시 폴더에만 두고 프로젝트 의존성에 넣지 않았다.
 
 SQL TC 실행은 **전용 loopback 테스트 DB**에 한정한다. fixture는 POSTGRES_URL·앱 환경파일을 읽지 않고 `127.0.0.1`의 `propos_delivery_test` 이외 DB URL을 거부하며, 매 사례 별도 스키마를 생성·정리한다.
 
 ```sh
 CLEANING_TEST_DATABASE_URL=postgresql://postgres@127.0.0.1:PORT/propos_delivery_test node --test tests/integration/s109.cleaning-initial-delivery.test.js
-node --test tests/unit/s108.cleaning-delivery-results.test.js
+node --test tests/handler/s108.cleaning-delivery-results.test.js
 ```
 
 ### ACT11-05 · 아직 운영에 적용되지 않은 부분과 반영 조건
@@ -262,7 +262,7 @@ node --test tests/unit/s108.cleaning-delivery-results.test.js
 
 1. **문자 없는 FCM 정상 경로:** 실제 `advanceJob`·저장 SQL을 호출하되 Firebase 응답만 가짜로 대체했다. SMS 설정을 모두 제거해도 FCM 호출 1회·SMS 0회, 접수 ID/시각 저장·NOTIFYING_VIP_1 전환을 확인했다. [회귀 TC](../tests/integration/s109.cleaning-initial-delivery.test.js#L28)를 추가했고, 실제 격리 PostgreSQL의 기존 35개와 함께 **36개 모두 통과**했다. 실제 기기로 보낸 시험은 아니다.
 2. **수정 전 앱 갱신 실패 재현:** 당시 [updateFcmToken](https://github.com/adckang/propos/blob/eda08ee44da53d77d1ee676af14fc77b64ff49e5/worker-app/src/services/api.ts#L21)은 HTTP 성공 여부를 확인하지 않았고 [initFcm](https://github.com/adckang/propos/blob/eda08ee44da53d77d1ee676af14fc77b64ff49e5/worker-app/src/services/fcm.ts#L19)은 서버 전송 오류를 무시한 뒤 새 토큰을 휴대폰 저장소에 기록했다. 실제 TypeScript 모듈을 실행해 **HTTP 500·네트워크 오류** 각각에서 서버 저장 실패에도 로컬이 새 토큰으로 바뀌고, 다음 initFcm에서 저장 요청을 **0회** 수행하는 것을 재현했다. 다음 실행에서는 로컬 값과 SDK 토큰이 같아 실패한 갱신을 다시 시도하지 않았다. 당시 갱신 리스너에도 같은 저장 순서가 있었다. 승인 후 수정 결과는 [ACT11-08](#act11-fcm-recovery)이다.
-3. **운영 원인과의 구분:** 위 2번은 코드 결함 재현이다. 운영 담당자의 inactive 상태가 이 결함으로 생겼다는 증거는 아직 없다. 기기·요청 이력·설치 앱 버전은 미확인이다. [기존 s33](../tests/unit/s33.worker-api.test.js#L13)은 복사한 순수 로직 위주이며 실제 앱 TypeScript 모듈의 HTTP 오류·재시작 복구를 검증하지 않는다.
+3. **운영 원인과의 구분:** 위 2번은 코드 결함 재현이다. 운영 담당자의 inactive 상태가 이 결함으로 생겼다는 증거는 아직 없다. 기기·요청 이력·설치 앱 버전은 미확인이다. [기존 s33](../tests/handler/s33.worker-api.test.js#L13)은 복사한 순수 로직 위주이며 실제 앱 TypeScript 모듈의 HTTP 오류·재시작 복구를 검증하지 않는다.
 
 이전 진단 단계에서는 SDK·휴대폰 저장소·HTTP만 가짜로 대체했고 앱 업무 로직을 복사하지 않았다. 진단 2건은 **결함 재현**이며 수정 후 회귀 통과 수에 넣지 않는다. 그 단계에서는 운영 POST·실제 알림·앱/서버 제품 코드 수정·DB/설정 변경을 하지 않았다.
 
@@ -306,7 +306,7 @@ node --test tests/unit/s108.cleaning-delivery-results.test.js
 | --- | --- |
 | 수정 전 재현 | 신규 단위 15개 중 **12개 실패**, 초기 SQL 7개 중 **5개 실패**. 실제 앱 TypeScript·서버 핸들러·SQL을 호출해 HTTP 오류·재시작·응답 유실·다른 담당자 보호 문제를 확인 |
 | 수정 후 및 리뷰 | 위 17개 실패 모두 통과. 동시 리스너·최신 SDK 토큰·손상된 응답·10초 timeout 보강. UUID 대소문자 비교 오류 1개를 추가로 먼저 재현한 뒤 PostgreSQL 표기와 일치시켜 해결. 기대값 완화 없음 |
-| 신규 단위 | [s110](../tests/unit/s110.worker-token-recovery.test.js) **19개 통과·실패 0**. 실제 앱 모듈을 재로딩해 프로세스 재시작을 모의하고 SDK·저장소·HTTP만 가짜로 대체 |
+| 신규 단위 | [s110](../tests/handler/s110.worker-token-recovery.test.js) **19개 통과·실패 0**. 실제 앱 모듈을 재로딩해 프로세스 재시작을 모의하고 SDK·저장소·HTTP만 가짜로 대체 |
 | 실제 PostgreSQL 통합 | [s111](../tests/integration/s111.worker-token-sql.test.js) **11개** + 기존 최초 요청 s109 **36개**, PostgreSQL 18.6의 실제 pg.Pool 다중 연결로 **47개 모두 통과**. 서버 커밋 뒤 응답 유실·기존 요청·소유자 충돌·동시 선점·롤백·오류 내 비밀값 보호 확인. 임시 loopback DB는 검증 후 종료 |
 | 전체 회귀 | **총 2,788개 중 통과 2,786·일반 실패 0·기존 TODO 2 유지**. 이전 전체 회귀 대비 신규 단위 19개 추가. 기존 실패를 기대값 변경이나 TODO 삭제로 숨기지 않음 |
 | 준비 검사·빌드 | 시나리오·배포 준비 검사·임시 폴더 웹 빌드 통과. 모바일 네이티브 빌드/APK 설치 검증을 웹 빌드로 대신했다고 해석하지 않음 |
@@ -314,7 +314,7 @@ node --test tests/unit/s108.cleaning-delivery-results.test.js
 [테스트 fixture](../tests/helpers/workerFcmFixture.js)는 실제 소스를 esbuild로 로드하고 외부 I/O만 주입한다. 서버 SQL 판단을 fixture에 복사하지 않았고 실제 운영 토큰·전화번호·환경파일을 읽지 않았다. 전체 테스트와 통합 SQL은 분리된 실행이며 47개를 전체 2,788개에 포함시켜 계산하지 않는다.
 
 ```sh
-node --test tests/unit/s110.worker-token-recovery.test.js
+node --test tests/handler/s110.worker-token-recovery.test.js
 CLEANING_TEST_DATABASE_URL=postgresql://postgres@127.0.0.1:PORT/propos_delivery_test node --test tests/integration/s109.cleaning-initial-delivery.test.js tests/integration/s111.worker-token-sql.test.js
 npm test
 ```

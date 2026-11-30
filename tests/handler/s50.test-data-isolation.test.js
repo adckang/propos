@@ -75,7 +75,7 @@ describe('폴더를 바꾸면 실제 data/ 는 변하지 않는다 (L1 — 별�
 });
 
 describe('격리 헬퍼 사용 강제 (L2 — 모든 테스트 파일)', () => {
-  const dirs = ['tests/unit', 'tests/functional', 'tests/integration'];
+  const dirs = ['tests/contract', 'tests/unit', 'tests/handler', 'tests/functional', 'tests/integration', 'tests/live'];
   const files = dirs.flatMap(d => {
     const abs = path.join(ROOT, d);
     return existsSync(abs) ? readdirSync(abs).filter(f => f.endsWith('.js')).map(f => `${d}/${f}`) : [];
@@ -83,12 +83,12 @@ describe('격리 헬퍼 사용 강제 (L2 — 모든 테스트 파일)', () => {
   const TOUCHES_DATA = /occupancyWatcher|propertiesStore/;
 
   test('감시 프로그램/숙소 저장소를 가져오는 테스트를 하나 이상 찾는다 (가드 자체 검증)', () => {
-    const users = files.filter(f => f !== 'tests/unit/s50.test-data-isolation.test.js' && TOUCHES_DATA.test(read(f)));
+    const users = files.filter(f => f !== 'tests/handler/s50.test-data-isolation.test.js' && TOUCHES_DATA.test(read(f)));
     assert.ok(users.length >= 1);
   });
 
   for (const f of files) {
-    if (f === 'tests/unit/s50.test-data-isolation.test.js') continue;
+    if (f === 'tests/handler/s50.test-data-isolation.test.js') continue;
     const src = read(f);
     if (!TOUCHES_DATA.test(src)) continue;
     test(`${f}: 저장 폴더 격리 헬퍼를 먼저 가져온다`, () => {

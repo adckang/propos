@@ -83,9 +83,10 @@ for (const enabled of [false, true]) test(`HA 통합시험은 명시적 실행�
   assert.equal(result.status, 0, result.stderr);
 });
 
-const liveTestSource = readFileSync(new URL('../integration/s30.watcher-ha.test.js', import.meta.url), 'utf8');
+// 실제 집 HA 를 쓰는 IT-002 는 TCR-03 에서 tests/live 로 나눴다(허락이 없으면 이유를 단 건너뜀으로 등록하는 liveDescribe).
+const liveTestSource = readFileSync(new URL('../live/s30.watcher-ha-live.test.js', import.meta.url), 'utf8');
 const liveSuite = parse(liveTestSource, { sourceType: 'module' }).program.body.find(node =>
-  node.expression?.callee?.name === 'describe' && node.expression.arguments[0]?.value?.startsWith('IT-002'));
+  ['describe', 'liveDescribe'].includes(node.expression?.callee?.name) && node.expression.arguments[0]?.value?.startsWith('IT-002'));
 assert.ok(liveSuite, 'Actual IT-002 suite must exist');
 const liveTest = liveSuite.expression.arguments.at(-1).body.body.find(node => node.expression?.callee?.name === 'test');
 assert.ok(liveTest, 'Actual switch test must exist');

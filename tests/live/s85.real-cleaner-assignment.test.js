@@ -16,6 +16,10 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import pg from 'pg';
 import { calendarCleaningTimes, attendeeEmailsForCleaner } from '../../src/domain/calendarAssignmentDomain.js';
+import { googleCalendarRead, restrictFetch } from './liveFetchGuard.js';
+
+// 운영 DB 와 구글 캘린더를 읽기만 하는 진단 — 구글에는 토큰 발급과 캘린더 일정 읽기만 보낼 수 있다(TCR-03).
+restrictFetch(googleCalendarRead, 's85');
 
 function loadLocalEnv() {
   try {

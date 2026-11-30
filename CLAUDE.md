@@ -40,7 +40,7 @@
 ## 명령어
 ```
 npm run dev          개발 서버 (port 5173)
-npm test             유닛 + 기능 테스트
+npm test             정적 계약·유닛·핸들러·기능 테스트 (폴더별: test:contract·test:unit·test:handler·test:functional)
 npm run test:integration  통합 테스트 (PGlite 연습 DB, 운영 주소 차단)
 npm run build        빌드 (dist/ 생성)
 npm run verify:pr    빠른 격리 검증 (유닛·기능·시나리오·배포·dist·smoke) + 로그

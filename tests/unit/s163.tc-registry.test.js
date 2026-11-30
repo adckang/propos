@@ -36,20 +36,20 @@ test('같은 sNN 번호를 쓰는 파일들도 서로 다른 id 로 구분된다
 test('운영에 닿는 시험은 tests/live 이거나 명시적 허락이 있는 파일뿐이고, 일반 검증(pr·full)에서는 허락 없이 돌지 않는다', () => {
   const live = registry.filter(entry => entry.mode.some(m => m !== 'isolated'));
   assert.deepEqual(live.map(entry => entry.file).sort(), [
-    'tests/e2e/s40.dashboard.spec.js',
-    'tests/integration/s30.watcher-ha.test.js',
-    'tests/integration/s85.real-cleaner-assignment.test.js',
-    'tests/integration/s95.pre-stay-context.test.js',
+    'tests/browser/e2e/s40.dashboard.spec.js',
+    'tests/live/s30.watcher-ha-live.test.js',
     'tests/live/s37.live-read.test.js',
     'tests/live/s37.live-write.test.js',
+    'tests/live/s85.real-cleaner-assignment.test.js',
+    'tests/live/s95.pre-stay-context.test.js',
   ]);
   for (const entry of registry.filter(e => e.gate === 'live')) assert.ok(entry.file.startsWith('tests/live/'), entry.id);
 });
 
 // ── 규칙이 어긋남을 실제로 잡는지 — 작은 가짜 목록으로 ──
 
-const FILES = ['tests/unit/s01.a.test.js', 'tests/integration/s02.b-sql.test.js', 'tests/live/s03.c.test.js', 'tests/e2e/s04.d.spec.js'];
-const SOURCES = { 'tests/e2e/s04.d.spec.js': "const LIVE = process.env.RUN_LIVE_HA === '1';" };
+const FILES = ['tests/unit/s01.a.test.js', 'tests/integration/s02.b-sql.test.js', 'tests/live/s03.c.test.js', 'tests/browser/e2e/s04.d.spec.js'];
+const SOURCES = { 'tests/browser/e2e/s04.d.spec.js': "const LIVE = process.env.RUN_LIVE_HA === '1';" };
 const readFake = f => { if (!(f in SOURCES)) throw new Error('no file'); return SOURCES[f]; };
 const base = () => [
   { id: 'TC-WRK-A', file: FILES[0], title: '가', domain: 'WRK', levels: ['T1'], runner: 'node-test', gate: 'pr', mode: ['isolated'], legacy_ids: ['s01'] },
@@ -65,8 +65,12 @@ test('가짜 목록 기준선은 문제가 없다', () => {
 });
 
 test('파일과 목록이 어긋나면 잡는다 — 목록에 없는 파일, 없는 파일, 같은 파일 두 번, 아무도 돌리지 않는 파일', () => {
-  assert.match(check(base(), [...FILES, 'tests/e2e/reports/monthly.spec.js']).join('\n'), /목록에 없는 시험 파일: tests\/e2e\/reports\/monthly\.spec\.js/);
+  assert.match(check(base(), [...FILES, 'tests/browser/e2e/reports/monthly.spec.js']).join('\n'), /목록에 없는 시험 파일: tests\/browser\/e2e\/reports\/monthly\.spec\.js/);
   assert.match(check(base(), [...FILES, 'tests/unit/stray.spec.js']).join('\n'), /어느 실행기도 돌리지 않는 시험 파일: tests\/unit\/stray\.spec\.js/);
+  // 예전 폴더(tests/e2e)에 남은 파일을 가리키는 항목도 검사기가 죽지 않고 문제로 알린다
+  const stale = check([...base(), { id: 'TC-UI-OLD', file: 'tests/e2e/s40.old.spec.js', title: '옛', domain: 'UI', levels: ['T5'], runner: 'playwright',
+    gate: 'full', mode: ['isolated'], legacy_ids: ['s40'] }], [...FILES, 'tests/e2e/s40.old.spec.js']).join('\n');
+  assert.match(stale, /TC-UI-OLD\): 어느 실행기도 이 위치·이름의 파일을 돌리지 않음\(e2e 폴더\)/);
   assert.deepEqual(check(base(), [...FILES, 'tests/unit/s05.new.test.js']), ['목록에 없는 시험 파일: tests/unit/s05.new.test.js']);
   assert.match(broken(e => { e[0].file = 'tests/unit/s09.gone.test.js'; }).join('\n'), /없는 파일 tests\/unit\/s09\.gone/);
   assert.match(broken(e => { e.push({ ...e[0], id: 'TC-WRK-A2' }); }).join('\n'), /같은 파일이 1번째에도 있음/);
@@ -85,19 +89,30 @@ test('파일 위치가 정하는 값: 실행기와 검증 단계', () => {
   assert.match(broken(e => { e[3].runner = 'node-test'; }).join('\n'), /runner 는 playwright/);
   assert.match(broken(e => { e[1].gate = 'pr'; }).join('\n'), /gate 는 full 여야 함\(integration 폴더/);
   assert.match(broken(e => { e[2].gate = 'full'; }).join('\n'), /gate 는 live/);
-  assert.deepEqual(locationOf('tests/smoke/app.smoke.spec.js'), { dir: 'smoke', runner: 'playwright', gate: 'pr', collected: true });
+  assert.deepEqual(locationOf('tests/browser/smoke/app.smoke.spec.js'), { dir: 'browser/smoke', runner: 'playwright', gate: 'pr', collected: true });
+  assert.deepEqual(locationOf('tests/handler/s79.x.test.js'), { dir: 'handler', runner: 'node-test', gate: 'pr', collected: true });
+  assert.equal(locationOf('tests/contract/s130.x.test.js').gate, 'pr');
+  // 예전 위치(tests/e2e·tests/smoke)나 모르는 폴더에 남은 파일은 아무 실행기도 돌리지 않는다
+  for (const file of ['tests/e2e/s40.old.spec.js', 'tests/smoke/app.smoke.spec.js', 'tests/misc/x.test.js']) {
+    assert.equal(locationOf(file).collected, false, file);
+  }
   // 어느 실행기도 돌리지 않는 위치 — npm 명령은 맨 위 단계의 .test.js 만, e2e 는 .spec.js 만 모은다
-  for (const file of ['tests/unit/x.spec.js', 'tests/unit/sub/x.test.js', 'tests/e2e/x.test.js', 'tests/integration/sub/x.test.js']) {
+  for (const file of ['tests/unit/x.spec.js', 'tests/unit/sub/x.test.js', 'tests/browser/e2e/x.test.js', 'tests/integration/sub/x.test.js']) {
     assert.equal(locationOf(file).collected, false, file);
   }
   // Playwright 폴더는 하위 폴더도 모은다
-  assert.equal(locationOf('tests/e2e/reports/monthly.spec.js').collected, true);
-  assert.equal(locationOf('tests/smoke/sub/x.test.js').runner, 'playwright');
+  assert.equal(locationOf('tests/browser/e2e/reports/monthly.spec.js').collected, true);
+  assert.equal(locationOf('tests/browser/smoke/sub/x.test.js').runner, 'playwright');
 });
 
-test('수준 규칙: 폴더에 맞는 수준만, 통합은 T3 또는 T6, 실연동이면 T6 와 live mode 가 함께', () => {
+test('수준 규칙: 폴더에 맞는 수준만, 통합은 T3, 실연동이면 T6 와 live mode 가 함께', () => {
   assert.match(broken(e => { e[0].levels = ['T3']; }).join('\n'), /unit 폴더에 맞지 않는 수준 T3/);
-  assert.match(broken(e => { e[1].levels = ['T1']; }).join('\n'), /T3 또는 T6 를 포함해야 함/);
+  // 폴더 이름이 그 파일의 가장 무거운 일을 말한다 — 가짜 I/O(T2)를 쓰면 handler, 글자 검사(T0)만이면 contract
+  assert.match(broken(e => { e[0].levels = ['T2', 'T1']; }).join('\n'), /unit 폴더에 맞지 않는 수준 T2/);
+  assert.match(broken(e => { e[0].levels = ['T0']; }).join('\n'), /unit 폴더 시험은 T1 를 포함해야 함/);
+  assert.match(broken(e => { e[1].levels = ['T1']; }).join('\n'), /integration 폴더 시험은 T3 를 포함해야 함/);
+  // 운영에 닿는 시험(T6)은 통합 폴더에 둘 수 없다 — tests/live 로(TCR-03)
+  assert.match(broken(e => { e[1].levels = ['T3', 'T6']; e[1].mode = ['isolated', 'live-read']; }).join('\n'), /integration 폴더에 맞지 않는 수준 T6/);
   assert.match(broken(e => { e[0].levels = ['T1', 'T1']; }).join('\n'), /겹치지 않는 목록/);
   assert.match(broken(e => { e[3].mode = ['isolated']; }).join('\n'), /T6\(실연동\)가 있으면 mode 에/);
 });
@@ -105,7 +120,7 @@ test('수준 규칙: 폴더에 맞는 수준만, 통합은 T3 또는 T6, 실연�
 test('운영에 닿는 mode 규칙: tests/live 는 isolated 불가, 그 밖에서는 파일에 RUN_LIVE_* 허락 검사가 있어야 한다', () => {
   assert.match(broken(e => { e[2].mode = ['isolated', 'live-read']; }).join('\n'), /tests\/live 시험은 isolated 일 수 없음/);
   const withSource = (text, extra = {}) => checkRegistry(base(), { files: FILES, readSource: f => {
-    if (f === 'tests/e2e/s04.d.spec.js') return text;
+    if (f === 'tests/browser/e2e/s04.d.spec.js') return text;
     if (f in extra) return extra[f];
     throw new Error('no file');
   } }).join('\n');
@@ -115,7 +130,7 @@ test('운영에 닿는 mode 규칙: tests/live 는 isolated 불가, 그 밖에�
   assert.match(withSource('// RUN_LIVE_HA=1 일 때만 실제 HA'), NO_GATE);
   assert.match(withSource("const on = process.env.RUN_LIVE_SLACK === '1';"), NO_GATE);
   // 바로 불러오는 도우미가 허락 값을 읽으면 된다(통합 s30 의 helpers/setup.js 처럼)
-  assert.doesNotMatch(withSource("import { HA } from './helpers/setup.js';", { 'tests/e2e/helpers/setup.js': "const live = process.env.RUN_LIVE_HA === '1';" }), NO_GATE);
+  assert.doesNotMatch(withSource("import { HA } from './helpers/setup.js';", { 'tests/browser/e2e/helpers/setup.js': "const live = process.env.RUN_LIVE_HA === '1';" }), NO_GATE);
   assert.match(broken(e => { e[0].mode = ['live-write']; e[0].levels = ['T1']; }).join('\n'), /levels 에 T6 가 있어야 함/);
 });
 
@@ -129,12 +144,12 @@ test('빠진 칸·옛 번호 누락·형식 오류를 잡는다', () => {
 test('시험 파일 찾기는 하위 폴더까지 보고, 도우미 파일(.js)은 시험으로 치지 않는다', () => {
   const root = mkdtempSync(path.join(tmpdir(), 's163-'));
   try {
-    for (const rel of ['tests/unit/s01.a.test.js', 'tests/e2e/reports/monthly.spec.js', 'tests/integration/helpers/setup.js',
-      'tests/smoke/app.smoke.spec.js', 'tests/helpers/x.test.js']) {
+    for (const rel of ['tests/unit/s01.a.test.js', 'tests/browser/e2e/reports/monthly.spec.js', 'tests/integration/helpers/setup.js',
+      'tests/browser/smoke/app.smoke.spec.js', 'tests/helpers/x.test.js']) {
       mkdirSync(path.dirname(path.join(root, rel)), { recursive: true });
       writeFileSync(path.join(root, rel), '');
     }
-    assert.deepEqual(listTestFiles(root), ['tests/e2e/reports/monthly.spec.js', 'tests/smoke/app.smoke.spec.js', 'tests/unit/s01.a.test.js']);
+    assert.deepEqual(listTestFiles(root), ['tests/browser/e2e/reports/monthly.spec.js', 'tests/browser/smoke/app.smoke.spec.js', 'tests/unit/s01.a.test.js']);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

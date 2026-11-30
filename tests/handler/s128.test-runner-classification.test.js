@@ -133,6 +133,65 @@ test('쓰기 시험의 시작 안내는 실제로 돌 대상만 적는다', () =
   assert.ok(!r.fetches.some(line => line.includes('/slack')), r.output);
 });
 
+// ── tests/live 의 다른 실연동 시험(TCR-03 에서 통합 폴더에서 옮김) — 운영 주소 차단 장치 없이 도므로 파일마다 좁힌다 ──
+
+const LIVE_HA = 'tests/live/s30.watcher-ha-live.test.js';
+
+function runFile(file, env, extra = []) {
+  const r = spawnSync(process.execPath, ['--import', FAKE_FETCH, '--test-reporter=tap', ...extra, file], {
+    cwd: ROOT, env: { PATH: process.env.PATH, HOME: process.env.HOME, ...env }, encoding: 'utf8', timeout: 30_000,
+  });
+  return { stdout: r.stdout, fetches: r.stderr.match(/^FETCH_ATTEMPT .*$/gm) ?? [], output: `${r.stdout}\n${r.stderr}`.slice(-3000) };
+}
+
+test('실제 HA 시험: HA 주소가 집 HA 가 아닌 운영 쪽 주소면 허락이 있어도 건너뛰고 아무 요청도 보내지 않는다', () => {
+  for (const target of ['https://www.proposonline.com', 'https://watcher.proposonline.com', 'https://propos-project-v2.vercel.app']) {
+    const r = runFile(LIVE_HA, { RUN_LIVE_HA: '1', LIVE_WRITE_CONFIRM: 'yes', PROPOS_HA_BASE_URL: target, PROPOS_HA_TOKEN: 's128' });
+    assert.match(r.stdout, /# SKIP HA 주소가 집 HA 가 아닌 운영 쪽 주소/, r.output);
+    assert.doesNotMatch(r.stdout, /^ok \d+ - IT-00\d(?! .*# SKIP)/m, `실제 HA 시험이 돌았다:\n${r.output}`);
+    assert.deepEqual(r.fetches, [], r.output);
+  }
+});
+
+test('실제 HA 시험: 시험 스위치를 바꾸는 IT-002 는 RUN_LIVE_HA=1 만으로는 돌지 않는다 — LIVE_WRITE_CONFIRM=yes 까지', () => {
+  // 연결 확인(IT-001)은 실제로 연결을 시도하므로 이름 거르기로 IT-002 만 본다. 대상은 닫힌 로컬 포트라 새도 밖으로 가지 않는다.
+  const env = { RUN_LIVE_HA: '1', PROPOS_HA_BASE_URL: 'http://127.0.0.1:1', PROPOS_HA_TOKEN: 's128' };
+  for (const confirm of [undefined, '1', 'true']) {
+    const r = runFile(LIVE_HA, { ...env, ...(confirm ? { LIVE_WRITE_CONFIRM: confirm } : {}) }, ['--test-name-pattern=IT-002']);
+    assert.match(r.stdout, /ok \d+ - IT-002 HA 이벤트 수신 → 처리 # SKIP LIVE_WRITE_CONFIRM=yes 미설정/, r.output);
+    assert.deepEqual(r.fetches, [], r.output);
+  }
+});
+
+function importAndFetch(file, requests) {
+  // 시험 파일을 불러오면(허락 값이 없어 시험은 건너뜀) 그 파일이 건 좁히기 장치가 남는다 — 그 상태로 요청을 보내 본다.
+  const script = `await import(${JSON.stringify('./' + file)});
+for (const [method, url] of ${JSON.stringify(requests)}) {
+  try { await fetch(url, { method }); console.log('SENT ' + method + ' ' + url); }
+  catch (e) { console.log('REFUSED ' + method + ' ' + url + ' :: ' + e.message); }
+}`;
+  const r = spawnSync(process.execPath, ['--import', FAKE_FETCH, '--input-type=module', '-e', script], {
+    cwd: ROOT, env: { PATH: process.env.PATH, HOME: process.env.HOME, S128_FETCH_MODE: 'answer' }, encoding: 'utf8', timeout: 30_000,
+  });
+  return { sent: r.stdout.match(/^SENT .*$/gm) ?? [], refused: r.stdout.match(/^REFUSED .*$/gm) ?? [], output: `${r.stdout}\n${r.stderr}`.slice(-3000) };
+}
+
+test('운영 DB·구글 진단(s85)은 구글 토큰 발급과 캘린더 일정 읽기만 보낼 수 있고, s95 는 요청을 하나도 보내지 못한다', () => {
+  const events = 'https://www.googleapis.com/calendar/v3/calendars/cal%40group.calendar.google.com/events';
+  const s85 = importAndFetch('tests/live/s85.real-cleaner-assignment.test.js', [
+    ['POST', 'https://oauth2.googleapis.com/token'], ['GET', events],
+    ['POST', events], ['DELETE', `${events}/e1`], ['POST', 'https://fcm.googleapis.com/v1/projects/x/messages:send'],
+    ['GET', 'https://www.proposonline.com/api/auth/me'],
+  ]);
+  assert.deepEqual(s85.sent, [`SENT POST https://oauth2.googleapis.com/token`, `SENT GET ${events}`], s85.output);
+  assert.equal(s85.refused.length, 4, s85.output);
+  assert.ok(s85.refused.every(line => line.includes('s85: 이 시험에 허용하지 않은 요청')), s85.output);
+
+  const s95 = importAndFetch('tests/live/s95.pre-stay-context.test.js', [['GET', 'https://www.proposonline.com/api/auth/me'], ['GET', 'http://127.0.0.1:1/x']]);
+  assert.deepEqual(s95.sent, [], s95.output);
+  assert.equal(s95.refused.length, 2, s95.output);
+});
+
 test('Playwright E2E 설정은 *.spec.js 만 수집하고, 화면 시험 폴더에는 Playwright spec 만 있다', () => {
   // --list 는 시험을 실행하지 않고 개발 서버도 띄우지 않는다. 예전 설정은 이 단계에서 s37 파일을 불러와 실행했다.
   const r = spawnSync(process.execPath, ['node_modules/@playwright/test/cli.js', 'test', '--config', 'playwright.e2e.config.mjs', '--list'], {
@@ -143,7 +202,7 @@ test('Playwright E2E 설정은 *.spec.js 만 수집하고, 화면 시험 폴더�
   assert.doesNotMatch(output, /IT-S37|s37\.live/, '외부 연결 시험 파일이 Playwright 수집 중에 실행됐다');
   assert.match(output, /s40\.dashboard\.spec\.js/);
   // node:test 운영 연결 시험이 화면 시험 폴더로 돌아오면 Playwright 목록 조회와 섞일 수 있다(TC-R01).
-  const nonSpec = readdirSync(new URL('../e2e/', import.meta.url)).filter(name => name.endsWith('.js') && !name.endsWith('.spec.js'));
+  const nonSpec = readdirSync(new URL('../browser/e2e/', import.meta.url)).filter(name => name.endsWith('.js') && !name.endsWith('.spec.js'));
   assert.deepEqual(nonSpec, []);
 });
 
@@ -171,7 +230,7 @@ test('Playwright E2E 서버는 기본으로 데모 프로필 전용 서버다 �
 });
 
 test('데모 화면 시험은 브라우저에서도 운영 주소·쓰기 요청을 막고, 실제 HA 시험 실행에서는 건너뛴다', () => {
-  const dashboard = read('tests/e2e/s40.dashboard.spec.js');
+  const dashboard = read('tests/browser/e2e/s40.dashboard.spec.js');
   const guard = dashboard.match(/test\.beforeEach\(async \(\{ page \}, testInfo\) => \{([\s\S]*?)\n\}\);/)?.[1] ?? '';
   assert.ok(guard, '화면 시험용 beforeEach 차단이 있어야 한다');
   assert.match(guard, /test\.skip\(LIVE_HA_RUN,/);
@@ -184,20 +243,21 @@ test('데모 화면 시험은 브라우저에서도 운영 주소·쓰기 요청
 test('package.json 은 운영 연결 시험을 별도 명령으로만 노출한다', () => {
   const pkg = JSON.parse(read('package.json'));
   const live = {
-    'test:connectivity': 'node --test tests/live/*.test.js',
+    'test:connectivity': `node --test ${LIVE_READ} ${LIVE_WRITE}`,
+    'test:live': 'node --test tests/live/*.test.js',
     'test:live:read': `node --test ${LIVE_READ}`,
     'test:live:write': `node --test ${LIVE_WRITE}`,
   };
   for (const [name, command] of Object.entries(live)) assert.equal(pkg.scripts[name], command, name);
   for (const [name, command] of Object.entries(pkg.scripts)) {
     if (name in live) continue;
-    assert.doesNotMatch(command, /s37|tests\/live|tests\/e2e\/\*\.test/, `${name} 이(가) 운영 연결 시험을 함께 돌린다`);
+    assert.doesNotMatch(command, /s37|tests\/live|tests\/browser\/e2e\/\*\.test/, `${name} 이(가) 운영 연결 시험을 함께 돌린다`);
   }
 });
 
 test('실제 HA E2E는 명시적 허락·환경변수만 쓰고, 실패해도 도어·워처 설정을 모두 되돌린다', () => {
   // E2E-003 은 집 HA 와 실제 Pi 워처를 바꾸므로 실행해서 확인할 수 없다 — 안전장치의 소스 계약만 고정한다.
-  const dashboard = read('tests/e2e/s40.dashboard.spec.js');
+  const dashboard = read('tests/browser/e2e/s40.dashboard.spec.js');
   assert.match(dashboard, /const HA_AVAILABLE = RUN_LIVE_HA && /);
   assert.match(dashboard, /process\.env\.RUN_LIVE_HA === '1'/);
   assert.doesNotMatch(dashboard, /privateConfig|propos\.config\.json/, '로컬 비공개 설정 파일만 있어도 실제 HA 시험이 켜지면 안 된다');

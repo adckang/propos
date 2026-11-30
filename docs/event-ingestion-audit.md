@@ -59,7 +59,7 @@ RF-06.4의 진단은 실제 함수에 INSERT 성공·UPDATE 실패·다음 호�
 
 다음은 호환성 근거가 있어 일괄 제거하면 안 되는 차이다.
 
-- `/write`의 UUID 자동 생성·밀리초 시각·중복 200은 현재 Pi와 outbox가 사용하는 계약이다. [발행](../server/occupancyWatcher.js#L418), [기존 API 회귀](../tests/unit/s93.event-provenance.test.js#L125)
+- `/write`의 UUID 자동 생성·밀리초 시각·중복 200은 현재 Pi와 outbox가 사용하는 계약이다. [발행](../server/occupancyWatcher.js#L418), [기존 API 회귀](../tests/handler/s93.event-provenance.test.js#L125)
 - 두 경로의 공통 INSERT와 중복 키는 이미 공유된다. 경로를 합쳐야만 중복 저장이 방지되는 구조가 아니다. source 참조도 두 경로에서 보존된다. [저장소](../src/infrastructure/eventRepository.js#L21)
 - `/write`에 `processEvent`를 연결하면 캐시·Slack·상태 종결이 새로 발생한다. 특히 `UNIMPLEMENTED_EVENT_TYPES`에는 준비 시작·완료도 남아 있으므로 이를 센서 기능 자체의 미구현 판정으로 사용하지 않는다. [분류](../src/config/eventTypes.js#L43)
 - 보고서는 DB 이벤트를 읽으며 `events.status=complete`만 고르는 구조가 아니다. `/write`의 pending을 이유로 준비 실패나 화면 데이터 누락을 단정하지 않는다. 실제 준비 결과는 버전·회차·업무 이벤트로 판정한다. [쿼리](../src/infrastructure/eventRepository.js#L121), [준비 상태 구분](pre-stay-optimization.md#L86)
@@ -70,15 +70,15 @@ RF-06.4의 진단은 실제 함수에 INSERT 성공·UPDATE 실패·다음 호�
 기존 테스트는 다음 명령으로 **34개 통과·실패 0개**였다. 워처 테스트는 임시 데이터 폴더와 가짜 HA·발행 응답을 사용했다. 실제 장치·DB·Slack 연결 검증은 아니다.
 
 ```sh
-node --test tests/unit/s18.event-validation.test.js tests/unit/s24.event-service.test.js tests/unit/s93.event-provenance.test.js tests/unit/s97.preparation-watcher.test.js
+node --test tests/unit/s18.event-validation.test.js tests/handler/s24.event-service.test.js tests/handler/s93.event-provenance.test.js tests/handler/s97.preparation-watcher.test.js
 ```
 
 | 기존 테스트 | 확인한 범위 | 아직 보장하지 않는 범위 |
 | --- | --- | --- |
 | [s18](../tests/unit/s18.event-validation.test.js#L14) · 14개 | 실제 검증기의 유효/무효 입력 | `/write`는 이 검증기를 호출하지 않음 |
-| [s24](../tests/unit/s24.event-service.test.js#L18) · 4개 | 실제 서비스의 KV 실패 격리·미구현 분기·soft·중복 | HTTP 인증·실제 DB 실패 복구 |
-| [s93](../tests/unit/s93.event-provenance.test.js#L46) · 13개 | 실제 API 함수·서비스·INSERT의 출처·구형 payload·중복·write secret | 배포 라우팅, root secret. 준비 시작 fixture가 skipped 분기여서 일반 입실의 Slack 동작까지 검증한 것은 아님 |
-| [s97](../tests/unit/s97.preparation-watcher.test.js#L78) · 3개 | 실제 워처의 센서 준비·조기 입실·준비 전송 재시도 | 일반 이벤트의 영속 재시도, 실제 네트워크·장치·서버 POST |
+| [s24](../tests/handler/s24.event-service.test.js#L18) · 4개 | 실제 서비스의 KV 실패 격리·미구현 분기·soft·중복 | HTTP 인증·실제 DB 실패 복구 |
+| [s93](../tests/handler/s93.event-provenance.test.js#L46) · 13개 | 실제 API 함수·서비스·INSERT의 출처·구형 payload·중복·write secret | 배포 라우팅, root secret. 준비 시작 fixture가 skipped 분기여서 일반 입실의 Slack 동작까지 검증한 것은 아님 |
+| [s97](../tests/handler/s97.preparation-watcher.test.js#L78) · 3개 | 실제 워처의 센서 준비·조기 입실·준비 전송 재시도 | 일반 이벤트의 영속 재시도, 실제 네트워크·장치·서버 POST |
 
 추가로 실제 `handler/readBody/ensureTable/sendJson`을 AST에서 추출하고 실제 `validateEvent/processEvent/insertEvent` 및 일반 Pi 발행 함수를 호출하는 **임시 진단 16개**가 관측한 차이를 모두 재현했다. DB·KV·알림·통신만 대체했고 외부 fetch 시도는 0회였다. 새 테스트를 저장소에 등록하거나 업무 판정 로직을 복사하지 않았다.
 
@@ -120,7 +120,7 @@ node --test tests/unit/s18.event-validation.test.js tests/unit/s24.event-service
 | --- | --- | --- | --- |
 | `/write` 입력 검증 | 필수 3개 값만 검사, invalid Date·알 수 없는 타입이 저장소까지 전달됨. null 본문은 500 | root 스키마에서 공통 필드 규칙을 재사용하고 write 전용 UUID 생략·밀리초 시각·nullable data/flag를 허용. 잘못된 타입/날짜/속성은 SQL 전 400 | [검증기](../src/domain/eventValidation.js#L31), [API](../api/events/%5B...slug%5D.js#L87), s105 |
 | 일반 이벤트 전송 | 한 번 전송, HTTP 오류 무시. 인증값이 없으면 발행을 생략 | 기존 준비 outbox에 일반 이벤트도 저장한 뒤 한 전송자로 처리. 인증값이 없어도 보관, 재시도·재시작 뒤 동일 발생 시각·출처·본문 재사용 | [영속화](../server/occupancyWatcher.js#L135), [발행·전송](../server/occupancyWatcher.js#L416), s106 |
-| 중복·알림 호환성 | root 신규 201/중복 409, write 신규·중복 200. root만 캐시·Slack·complete 처리 | 응답·중복 키·부수 동작 유지. 공통 검증을 재사용하되 write를 root의 `processEvent`로 통합하지 않음 | [실제 handler fixture](../tests/helpers/eventApiFixture.js#L13), [경로별 회귀](../tests/unit/s105.event-ingestion-contract.test.js#L29) |
+| 중복·알림 호환성 | root 신규 201/중복 409, write 신규·중복 200. root만 캐시·Slack·complete 처리 | 응답·중복 키·부수 동작 유지. 공통 검증을 재사용하되 write를 root의 `processEvent`로 통합하지 않음 | [실제 handler fixture](../tests/helpers/eventApiFixture.js#L13), [경로별 회귀](../tests/handler/s105.event-ingestion-contract.test.js#L29) |
 
 ### 전송 실패 처리와 추적 계약
 
@@ -163,7 +163,7 @@ node --test tests/unit/s18.event-validation.test.js tests/unit/s24.event-service
 
 - 저장소의 실행 코드에서 Pi 발행은 `/write` 두 호출로 확인했다. `processEvent`의 실행 코드 호출자는 기본 API 분기이며 다른 발행자는 찾지 못했다. 외부에서 별도로 쓰는 발행자가 없다는 증명은 아니다. [Pi 발행](../server/occupancyWatcher.js#L423), [기본 분기](../api/events/%5B...slug%5D.js#L76)
 - `scripts/outbox.mjs`도 직접 읽었다. NDJSON 파일의 추가·조회·제거·deadLetter 보관 함수만 있고 HTTP 전송 함수나 실행 기동부는 없다. 해당 파일의 존재를 기본 수신 경로의 현장 사용 근거로 삼지 않는다. [NDJSON 도구](../scripts/outbox.mjs#L1)
-- [s107](../tests/unit/s107.event-ingestion-auth.test.js#L5)의 실제 handler 회귀 10개 중 수정 전 기본 분기의 인증 누락/오류/서버 미설정/잘못된 본문 4개가 실패했다. 수정 후 10개 모두 통과했다. 인증 거절 때 SQL·캐시·알림 호출 0을 확인했고 정상 요청·DEMO도 유지했다.
+- [s107](../tests/handler/s107.event-ingestion-auth.test.js#L5)의 실제 handler 회귀 10개 중 수정 전 기본 분기의 인증 누락/오류/서버 미설정/잘못된 본문 4개가 실패했다. 수정 후 10개 모두 통과했다. 인증 거절 때 SQL·캐시·알림 호출 0을 확인했고 정상 요청·DEMO도 유지했다.
 - 기존 실제 API fixture에는 테스트용 서버 secret 설정·요청 헤더 생략 선택지만 추가했다. 실제 환경변수·인증값을 변경하거나 출력하지 않았다. 이전 테스트 기대값은 유지했다. [fixture](../tests/helpers/eventApiFixture.js#L22)
 - 관련 회귀 72개 통과·실패 0. 전체 2,757개 중 통과 2,755·일반 실패 0·기존 TODO 2. 시나리오·배포 준비·임시 경로 빌드 통과. 새 소스는 작업 트리에 있으며 운영에 반영하지 않았다.
 
@@ -186,7 +186,7 @@ node --test tests/unit/s18.event-validation.test.js tests/unit/s24.event-service
 | FCM 결과가 통신 오류로 미확인 | 현재 notify는 이 실패 결과에도 SMS 폴백 시도 | 접수 미확인과 확정 실패를 분리. 폴백에 의한 두 채널 중복 위험 검토 |
 | SMS 응답 누락 후 다음 시도 성공 | `sendSms`는 두 요청에 사용자 지정 id 없이 같은 내용을 전송 | 최초 메시지 ID 고정·접수 조회·중복 처리 응답과 내부 retry 책임자 확인 |
 
-근거: [단계 갱신](../server/cleaning/_dispatch.js#L149), [결과·폴백](../server/cleaning/_notify.js#L58), [문자 재시도](../server/cleaning/_sms.js#L21). 기존 s25·s26의 일부 테스트는 판정 로직을 테스트 안에 복사하거나 흐름을 모사하므로, 이후 개선 회귀는 실제 구현 호출로 보강해야 한다. 기존 테스트를 제거하거나 기대값을 바꾸지는 않았다. [s25](../tests/unit/s25.cleaning-fcm-push.test.js#L10), [s26](../tests/unit/s26.cleaning-notify-channel.test.js#L127)
+근거: [단계 갱신](../server/cleaning/_dispatch.js#L149), [결과·폴백](../server/cleaning/_notify.js#L58), [문자 재시도](../server/cleaning/_sms.js#L21). 기존 s25·s26의 일부 테스트는 판정 로직을 테스트 안에 복사하거나 흐름을 모사하므로, 이후 개선 회귀는 실제 구현 호출로 보강해야 한다. 기존 테스트를 제거하거나 기대값을 바꾸지는 않았다. [s25](../tests/handler/s25.cleaning-fcm-push.test.js#L10), [s26](../tests/handler/s26.cleaning-notify-channel.test.js#L127)
 
 공식 SMSGate 안내에는 사용자 지정 메시지 ID와 상태 조회가 있다. 현재 코드는 단수 `/message`와 legacy `message` 필드를 사용하고, 안내는 복수 `/messages`를 기준으로 하므로 실제 호환성·중복 응답 의미를 확인하기 전 URL·요청을 바꾸지 않는다. 현재 SMS 함수는 응답 ID를 보존하지 않는다. Firebase도 성공 시 메시지 ID를 반환하지만 현재 `_push.js`는 이를 반환하지 않는다. [SMSGate 발행 안내](https://docs.sms-gate.app/features/sending-messages/), [상태 조회](https://docs.sms-gate.app/features/status-tracking/), [Firebase 반환 ID](https://firebase.google.com/docs/cloud-messaging/send/admin-sdk), [현재 push 함수](../server/cleaning/_push.js#L29)
 

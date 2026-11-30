@@ -1,35 +1,24 @@
 /**
- * s30 — OccupancyWatcher ↔ Home Assistant 통합 테스트
+ * s30 — OccupancyWatcher ↔ Home Assistant 통합 테스트 (가짜 HA 응답)
  *
- * IT-001 / IT-002: RUN_LIVE_HA=1 + HA 연결 설정으로 선택하는 실장치 시험
  * IT-003 / IT-004: 격리된 HA 응답으로 실제 워처·센서 준비 경로 검증
+ * 실제 집 HA 를 쓰는 IT-001 / IT-002 는 tests/live/s30.watcher-ha-live.test.js 로 나눴다(TCR-03).
  *
- * HA 설정 전제 (사용자가 직접 HA에 생성):
- *   - area: "테스트룸"
- *   - input_boolean.propos_test_door  (area: 테스트룸)
- *   - input_boolean.propos_test_motion (area: 테스트룸)
- *
- * 기본 실행: npm run test:integration
- * 실장치 시험: RUN_LIVE_HA=1 node --test tests/integration/s30.watcher-ha.test.js
+ * 실행: npm run test:integration
  */
 
-import { describe, test, before, after, mock } from 'node:test';
+import { describe, test, mock } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { HA_AVAILABLE, HA_BASE_URL, wait } from './helpers/setup.js';
+import { HA_BASE_URL, wait } from './helpers/setup.js';
 import {
-  startWatcher,
   stopWatcher,
   getMonitoringState,
   setMonitoringConfig,
   resetWatcher,
   waitForWatcherState,
 } from './helpers/watcherHelper.js';
-import { getEntityState, setInputBoolean, waitForEntityState } from './helpers/haHelper.js';
 
-// HA가 필요한 테스트용 기본 config
-const TEST_AREA = 'test room';
-const TEST_CONFIG = { areaName: TEST_AREA };
 let fixtureSequence = 0;
 
 function preparationFixture(t, { temperatureAvailable = true, detectionSensors = false } = {}) {
@@ -85,62 +74,6 @@ function preparationFixture(t, { temperatureAvailable = true, detectionSensors =
     } },
   };
 }
-
-// ────────────────────────────────────────────────────────────────────────────
-// IT-001  WebSocket 연결 확인
-// ────────────────────────────────────────────────────────────────────────────
-describe('IT-001 WebSocket 연결', { skip: !HA_AVAILABLE ? 'RUN_LIVE_HA=1 및 HA 설정 필요' : false }, () => {
-  before(async () => {
-    await resetWatcher(TEST_CONFIG);
-  });
-
-  after(() => stopWatcher());
-
-  test('startWatcher() 후 5초 내 wsConnected: true', async () => {
-    startWatcher();
-
-    const state = await waitForWatcherState(
-      s => s.wsConnected === true,
-      5000,
-    );
-
-    assert.equal(state.wsConnected, true, 'HA WebSocket 연결 성공');
-    assert.equal(state.lastError, null, '연결 오류 없음');
-    assert.ok(Object.keys(getMonitoringState()).includes('roomState'), 'roomState 존재');
-  });
-});
-
-// ────────────────────────────────────────────────────────────────────────────
-// IT-002  HA 이벤트 수신 → processNow 실행
-// ────────────────────────────────────────────────────────────────────────────
-describe('IT-002 HA 이벤트 수신 → 처리', { skip: !HA_AVAILABLE ? 'RUN_LIVE_HA=1 및 HA 설정 필요' : false }, () => {
-  before(async () => {
-    await resetWatcher(TEST_CONFIG);
-    startWatcher();
-    // 연결될 때까지 대기
-    await waitForWatcherState(s => s.wsConnected === true, 5000);
-    // 초기 debounce 정착
-    await wait(600);
-  });
-
-  after(() => stopWatcher());
-
-  test('input_boolean 토글 → lastEventAt 갱신', async () => {
-    const entity = 'input_boolean.propos_test_door';
-    const original = await getEntityState(entity);
-    assert.ok(['on', 'off'].includes(original?.state), '시험 전 스위치 상태 확인');
-    try {
-      const before = getMonitoringState().lastEventAt;
-      await setInputBoolean(entity, original.state !== 'on');
-      const after = await waitForWatcherState(s => s.lastEventAt > before, 3000);
-      assert.ok(after.lastEventAt > before, 'HA 이벤트 후 processNow 실행됨 (lastEventAt 갱신)');
-      assert.equal(after.lastError, null, '처리 오류 없음');
-    } finally {
-      await setInputBoolean(entity, original.state === 'on');
-      await waitForEntityState(entity, original.state);
-    }
-  });
-});
 
 // ────────────────────────────────────────────────────────────────────────────
 // IT-003  캘린더 이벤트 — 종료된 예약과 입실 지연 예약 구분

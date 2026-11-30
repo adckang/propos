@@ -68,13 +68,14 @@ HA 재시작 후 `binary_sensor.propos_test_door` 등 3개의 엔티티가 생�
 ## 3. 테스트 실행
 
 ```bash
-# 통합 테스트 (HA 필요 없는 IT-003/004 포함)
+# 통합 테스트 (가짜 HA 응답으로 도는 IT-003/004 포함 — 운영 주소는 막힘)
 npm run test:integration
 
-# IT-001/002 (실제 HA — RUN_LIVE_HA=1 없으면 건너뜀. 연결값은 환경변수, 없으면 로컬 propos.config.json)
-RUN_LIVE_HA=1 node --test tests/integration/s30.watcher-ha.test.js
+# IT-001/002 (실제 HA — tests/live 에 있음. RUN_LIVE_HA=1 없으면 건너뜀. 연결값은 환경변수, 없으면 로컬 propos.config.json.
+#  HA 주소가 집 HA 가 아닌 운영 쪽 주소면 건너뜀. 시험 스위치를 바꾸는 IT-002 는 LIVE_WRITE_CONFIRM=yes 까지 필요)
+RUN_LIVE_HA=1 LIVE_WRITE_CONFIRM=yes node --test tests/live/s30.watcher-ha-live.test.js
 
-# E2E 테스트 (데모 데이터 전용 dev 서버를 5174에 자동 기동, tests/e2e 의 *.spec.js 만 실행 — 운영 API에 연결하지 않음)
+# E2E 테스트 (데모 데이터 전용 dev 서버를 5174에 자동 기동, tests/browser/e2e 의 *.spec.js 만 실행 — 운영 API에 연결하지 않음)
 npm run test:e2e
 
 # E2E-003 (실제 HA + 실제 Pi 워처 설정을 잠깐 바꿨다가 되돌림 — 세 값 모두 명시해야 실행, 로컬 설정 파일은 읽지 않음)

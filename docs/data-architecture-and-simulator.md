@@ -98,7 +98,7 @@ cleaners (id) ─┬─< cleaning_jobs.assigned_cleaner_id
 - Google 원본의 이름·예약 이메일과 전화번호 근거를 대조하고 사용자 승인을 받아 담당자 이메일 1건 및 기존 배정 21건의 담당자 연결을 정정했다. 10월 8일은 취소된 이벤트 참조를 현재 유효한 이벤트 ID로 교체했다.
 - 복구 후 실DB 검수에서 담당자 ID/이름 누락은 0건이다. 실제 API 함수와 운영 DB를 연결한 검수에서 10월 배정 9건 모두 이름을 반환했다. 같은 응답을 사용한 데스크톱·모바일 상세 타임라인에서도 이름을 확인했다.
 - 담당자 연결 복구 시점에는 배정 상태·일시·예약을 변경하지 않았다. 이후 시간 정합성 후속 작업에서 사용자 승인에 따라 21건의 청소 시각만 Google 원본 12:00~15:00로 정정했고 퇴실 11:00과 기존 관계를 보존했다.
-- `google_event_id` 존재만으로 화면의 담당자 이름까지 보장되지는 않는다. `cleaning_jobs.assigned_cleaner_id → cleaners.id` 연결과 Google 예약 이메일 일치도 검수해야 한다. `RUN_LIVE_DB=1 node --test tests/integration/s85.real-cleaner-assignment.test.js`가 담당자 연결 누락을 실패로 판정한다. 2026-11-14(RF-05.4)부터는 평소 데이터 검사(`npm run data:check:db`)도 실제 숙소의 배정 완료에 담당자가 없으면 경고 `REAL_ASSIGNED_CLEANER_MISSING`을 낸다(가상 숙소는 D-032대로 제외).
+- `google_event_id` 존재만으로 화면의 담당자 이름까지 보장되지는 않는다. `cleaning_jobs.assigned_cleaner_id → cleaners.id` 연결과 Google 예약 이메일 일치도 검수해야 한다. `RUN_LIVE_DB=1 node --test tests/live/s85.real-cleaner-assignment.test.js`가 담당자 연결 누락을 실패로 판정한다. 2026-11-14(RF-05.4)부터는 평소 데이터 검사(`npm run data:check:db`)도 실제 숙소의 배정 완료에 담당자가 없으면 경고 `REAL_ASSIGNED_CLEANER_MISSING`을 낸다(가상 숙소는 D-032대로 제외).
 
 시간 정합성 검수는 다음 경계를 포함한다.
 
@@ -106,7 +106,7 @@ cleaners (id) ─┬─< cleaning_jobs.assigned_cleaner_id
 - 기존 배정의 시각 갱신은 저장된 이벤트 ID·담당자와 일치할 때만 허용한다. 담당자 누락 복구에서 후보가 여럿이면 추측하지 않는다. 반복 동기화는 같은 값을 다시 쓰지 않으며 시간만 갱신할 때 배정 알림을 재발송하지 않는다.
 - `s88.calendar-cleaning-times.test.js`는 실제 API 함수에 가짜 I/O를 주입해 원본 시각 반영·잘못된 입력 거부·연결 보존을 검수한다.
 - `s89.calendar-cleaning-times.test.js`는 `CLEANING_TEST_DATABASE_URL`의 격리 loopback PostgreSQL 또는 `PGLITE_TEST_ROOT`의 PGlite에서 실제 스키마·UPDATE SQL·중복 실행·동시 완료 보존을 검증한다. 실행은 해당 환경변수를 지정한 `node --test tests/integration/s89.calendar-cleaning-times.test.js`이며, fixture가 임시 저장소의 생성·종료 정리를 담당한다.
-- 유효한 Calendar 자격증명이 있는 실행 환경에서 `RUN_LIVE_DB=1 RUN_LIVE_GOOGLE=1 node --test tests/integration/s85.real-cleaner-assignment.test.js`를 실행하면 실제 배정과 Google 원본의 담당자·이벤트 ID·시작·종료 일치까지 검수한다. 토큰은 실행 환경에만 설정하며 커밋하지 않는다.
+- 유효한 Calendar 자격증명이 있는 실행 환경에서 `RUN_LIVE_DB=1 RUN_LIVE_GOOGLE=1 node --test tests/live/s85.real-cleaner-assignment.test.js`를 실행하면 실제 배정과 Google 원본의 담당자·이벤트 ID·시작·종료 일치까지 검수한다. 토큰은 실행 환경에만 설정하며 커밋하지 않는다.
 
 ## 자동 검수·생성 도구
 

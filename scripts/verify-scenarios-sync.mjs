@@ -143,7 +143,7 @@ const registry = loadScenarioRegistry();
 const appSource = readRepoFile("src/components/App.jsx");
 const operationsModelSource = readRepoFile("src/config/operationsModel.js");
 const landingSource = `${appSource}\n${operationsModelSource}`;
-const smokeSource = readRepoFile("tests/smoke/app.smoke.spec.js");
+const smokeSource = readRepoFile("tests/browser/smoke/app.smoke.spec.js");
 const errors = [];
 
 for (const page of registry.system_pages) {

@@ -935,13 +935,13 @@ DrilldownSheet → EventMatrixPanel(onSelectRoom)
 
 ### 12-7. 테스트
 
-`tests/unit/s38.metric-drilldown.test.js` — 28개 테스트 (4 describe 블록)
+`tests/handler/s38.metric-drilldown.test.js` — 28개 테스트 (4 describe 블록)
 - `detectCleaningTimeFailures` 정상/페어링/3h 경계
 - `detectEventTypeFailures` 필터/빈배열
 - `detectPreStayOptimizationFailures` 매칭/미매칭
 - 통합: 여러 지표 혼합 이벤트 배열
 
-`tests/unit/s54.violation-detail.test.js`는 퇴실·청소 완료·해소 이벤트 연결과 화면용 심각도·문장을 함께 검증한다.
+`tests/handler/s54.violation-detail.test.js`는 퇴실·청소 완료·해소 이벤트 연결과 화면용 심각도·문장을 함께 검증한다.
 
 ---
 
@@ -1097,7 +1097,7 @@ src/components/v2/reporting/
 ```
 
 **TC 커버리지:**
-- `tests/unit/s38.metric-drilldown.test.js` — 28개 (Template-P 드릴다운 도메인)
+- `tests/handler/s38.metric-drilldown.test.js` — 28개 (Template-P 드릴다운 도메인)
 - `tests/unit/s39.future-report.test.js` — Template-F 도메인
 - `tests/unit/s40.shared-components.test.js` — 34개 (computeMetricRowDisplay + computeCleaningStats)
 - `tests/unit/s42.active-matrix.test.js` — 38개 (periodToDateRange 기간 경계 + splitActiveStats + 패널 배선)
@@ -1233,7 +1233,7 @@ useReportingStats(period, propertyIds: string[]|null)
 - 선택된 숙소 있을 때: 행 배경 `#f0fdf4`, 테두리 `#86efac`
 - 헤더 "N개 선택 · 해제" 버튼으로 전체 해제
 - 빈 선택(해제) → `mode 'none'` → `statsPropertyIds = []`, 레포트 fetch 스킵 + "숙소를 선택해주세요" 표시 (전체로 복귀하지 않음)
-- 선택 판정·신규 숙소 자동 선택은 `src/domain/selectionScopeDomain.js` (테스트: `tests/unit/s46.selection-scope.test.js`)
+- 선택 판정·신규 숙소 자동 선택은 `src/domain/selectionScopeDomain.js` (테스트: `tests/handler/s46.selection-scope.test.js`)
 - 이미 알던 숙소를 사용자가 해제한 경우, 숙소 목록이 갱신돼도 되살리지 않음 (처음 보는 숙소만 자동 선택)
 - 서버 값은 0이어도 그대로 표시한다. 데모 수치로 대체하지 않으며, API 실패 시 "데이터를 불러올 수 없어요" (`useReportingStats`)
 

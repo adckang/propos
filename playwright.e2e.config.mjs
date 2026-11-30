@@ -21,9 +21,9 @@ const LIVE_HA_RUN = process.env.RUN_LIVE_HA === '1' && process.env.PROPOS_DATA_P
 const PORT = 5174;
 
 export default defineConfig({
-  testDir:        './tests/e2e',
-  // node:test 파일(외부 연결 시험 등)이 이 폴더에 다시 들어와도 Playwright가 불러오지 않도록 spec 파일만 받는다.
-  // 외부 연결 시험은 tests/live 로 옮겼다(TCR-01).
+  testDir:        './tests/browser/e2e',
+  // node:test 파일(운영 연결 시험 등)이 이 폴더에 들어와도 Playwright가 불러오지 않도록 spec 파일만 받는다.
+  // 운영 연결 시험은 tests/live 에 있다(TCR-01·03).
   testMatch:      '**/*.spec.js',
   timeout:        20000,
   retries:        0,

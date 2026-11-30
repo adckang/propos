@@ -11,7 +11,7 @@
  */
 
 import { test, expect } from '@playwright/test';
-import { isProductionHost } from '../helpers/productionHosts.js';
+import { isProductionHost } from '../../helpers/productionHosts.js';
 
 const RUN_LIVE_HA  = process.env.RUN_LIVE_HA === '1';
 const HA_BASE_URL  = process.env.PROPOS_HA_BASE_URL || '';

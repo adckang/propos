@@ -8,7 +8,7 @@
  *   - 정상 동작을 지키는 회귀 가드: 일반 test (지금도 PASS)
  *   - 감사에서 확인된 결함은 수정 전까지 bug('R#', ...) → node:test `todo` 로 두었고, 전부 수정되어 일반 test 로 승격됨
  *       · 새 결함을 고정할 때 bug() 를 쓰면 `npm test` 는 통과하고,
- *         `AUDIT_STRICT=1 node --test tests/unit/s45.report-scope-audit.test.js` 로 실제 실패를 확인할 수 있다
+ *         `AUDIT_STRICT=1 node --test tests/handler/s45.report-scope-audit.test.js` 로 실제 실패를 확인할 수 있다
  *
  * 레이어 (feedback_tc_coverage_design)
  *   L1 = 실제 함수 import / L2 = 실제 소스 파일 계약(readFileSync). 로직 재구현(L0) 금지.

@@ -63,14 +63,18 @@ TC를 다음 순서로 추적할 수 있게 만든다.
 
 ### 3.1 파일 인벤토리
 
+2026-11-30 TCR-03에서 수준별 폴더로 옮겼다. 파일은 그 파일이 하는 가장 무거운 일(I/O)의 폴더에 있고, 글자 검사(T0)가 섞여 있으면 [시험 목록](tests/tc-registry.yaml)의 `levels`에 T0이 함께 적혀 있다.
+
 | 영역 | 현재 역할 |
 | --- | --- |
-| `tests/unit/` | 순수 도메인, API handler, source contract, UI 구조, 운영 안전 검사가 혼재 |
-| `tests/functional/` | [S01~S05](docs/scenarios.yaml) 서비스 시나리오 |
-| `tests/integration/` | 격리 SQL/PGlite, fake HA, 선택적 실제 DB·HA·Google 검사 |
-| `tests/e2e/` | Playwright 브라우저 E2E(`*.spec.js`)만 |
-| `tests/live/` | 운영 연결 시험(T6) — s37 읽기·쓰기. 일반 명령·CI가 수집하지 않음 |
-| `tests/smoke/` | fixture API를 사용한 preview 브라우저 smoke |
+| `tests/contract/` | T0 — 소스·설정 글자만 검사(CSP·기기 ID 하드코딩·화면 문구 등) |
+| `tests/unit/` | T1 — 실제 함수를 불러 순수 로직 검증 |
+| `tests/handler/` | T2 — 실제 핸들러·모듈을 가짜 fetch·DB·파일·화면으로 실행 |
+| `tests/functional/` | [S01~S05](docs/scenarios.yaml) 서비스 시나리오(v1 데모) |
+| `tests/integration/` | T3 — 연습용 DB(PGlite)·가짜 HA로 실행. 운영에 닿는 시험은 없다 |
+| `tests/browser/smoke/` | T4 — 가짜 API를 쓰는 미리보기 화면 smoke |
+| `tests/browser/e2e/` | T5 — 데모 전용 개발 서버의 화면 흐름. E2E-003만 명시적 허락 시 실제 HA(T6) |
+| `tests/live/` | T6 — 운영 연결 시험(s37 읽기·쓰기, s30 실제 HA, s85·s95 운영 DB·구글). 일반 명령·CI가 수집하지 않음 |
 | `tests/helpers/`·`tests/integration/helpers/` | API 호출, fixture, 시간, 저장 경로, 네트워크·HA 격리 |
 | [tests/tc-registry.yaml](tests/tc-registry.yaml) | 시험 목록 — 파일마다 바뀌지 않는 id·주인 매니저·수준(T0~T6)·실행기·검증 단계·실연동 여부·옛 번호. `npm run verify:tc` 가 실제 파일과 대조 |
 
@@ -82,13 +86,14 @@ TC를 다음 순서로 추적할 수 있게 만든다.
 
 | 명령·gate | 실제 포함 범위 | 현재 제외·주의 |
 | --- | --- | --- |
-| `npm test` | unit + functional, Node test runner, production fetch trap | integration·browser·live 제외 |
-| `npm run test:integration` | `tests/integration/*.test.js` + 운영 주소 차단 장치(실연동을 고른 대상만 예외). 연습용 DB는 프로젝트에 설치된 PGlite | `RUN_LIVE_*` 시험만 skip; CI 기본 gate 아님 |
+| `npm test` | contract + unit + handler + functional (폴더별 `test:contract`·`test:unit`·`test:handler`·`test:functional`), production fetch trap | integration·browser·live 제외 |
+| `npm run test:integration` | `tests/integration/*.test.js` + 운영 주소 차단 장치(예외 없음). 연습용 DB는 프로젝트에 설치된 PGlite | 건너뛰는 시험 없음. `verify:full`·CI에 포함 |
 | `npm run test:smoke` | Playwright + preview server + fixture API | CI와 `verify:pr`·`verify:full`에 포함 |
-| `npm run test:e2e` | Playwright + 데모 전용 dev server(5174, 기존 서버 재사용 안 함) + `tests/e2e/*.spec.js` | `verify:full`에 포함, CI 미포함. 실제 HA 시험(E2E-003)은 `RUN_LIVE_HA=1` 등을 명시할 때만 |
+| `npm run test:e2e` | Playwright + 데모 전용 dev server(5174, 기존 서버 재사용 안 함) + `tests/browser/e2e/*.spec.js` | `verify:full`에 포함, CI 미포함. 실제 HA 시험(E2E-003)은 `RUN_LIVE_HA=1` 등을 명시할 때만 |
 | `npm run test:live:read` | s37 읽기 — 운영 DB(읽기 전용 거래)·Google·SMS·FCM·운영 API GET | `RUN_LIVE_CONNECTIVITY=1` 없으면 요청 없이 이유를 단 skip. CI·`verify:*` 미포함 |
 | `npm run test:live:write` | s37 쓰기 — 운영 캐시 시험 키(2분 만료, 지운 뒤 확인)·Slack 시험 메시지·운영 웹훅 2곳 | 위에 더해 `LIVE_WRITE_CONFIRM=yes`가 있어야만 실행. 남긴 것과 정리 결과를 끝에 출력 |
-| `npm run test:connectivity` | `tests/live` 전체(호환용 이름) | 각 파일의 허락 조건이 그대로 적용됨. npm 명령은 `.env.local`을 읽지 않으므로 서비스 환경변수가 셸에 없으면 그 묶음은 이유를 단 skip — 보통은 `node --env-file=.env.local --test tests/live/…`로 직접 실행([ha-integration-test-setup.md](docs/ha-integration-test-setup.md)) |
+| `npm run test:connectivity` | s37 읽기·쓰기만(호환용 이름) | 각 파일의 허락 조건이 그대로 적용됨. npm 명령은 `.env.local`을 읽지 않으므로 서비스 환경변수가 셸에 없으면 그 묶음은 이유를 단 skip — 보통은 `node --env-file=.env.local --test tests/live/…`로 직접 실행([ha-integration-test-setup.md](docs/ha-integration-test-setup.md)) |
+| `npm run test:live` | `tests/live` 전체 — s37, s30 실제 HA, s85·s95 운영 DB·구글 | 파일마다 허락 값: s30은 `RUN_LIVE_HA=1`(스위치를 바꾸는 IT-002는 `+ LIVE_WRITE_CONFIRM=yes`, HA 주소가 집 HA가 아닌 운영 쪽 주소면 건너뜀), s85·s95는 `RUN_LIVE_DB=1`(s85 구글은 `+ RUN_LIVE_GOOGLE=1`). s85는 구글 토큰 발급·캘린더 읽기만, s95는 요청 없이 — 파일이 보낼 수 있는 요청을 스스로 좁힌다 |
 | `npm run verify:scenarios` | S01~S05 registry→컴포넌트·서비스·UML·functional·smoke 연결 | 현재 SCN-01~07 전체를 포괄하지 않음 |
 | `npm run verify:pr` | unit+functional, scenario, deploy, dist, smoke | 결과 요약에 실행·통과·실패·skip 이유. 0개 실행·예상 밖 skip은 실패 |
 | `npm run verify:full` (= `verify:all`) | `verify:pr` + integration(PGlite) + browser E2E | live(`tests/live`)는 포함하지 않음. 셸에 남은 `RUN_LIVE_*`·`LIVE_WRITE_CONFIRM`·`PROPOS_DATA_PROFILE`은 빼고 실행 |
@@ -101,8 +106,8 @@ TC를 다음 순서로 추적할 수 있게 만든다.
 - integration HA helper는 기본적으로 fixture 호스트만 허용하고 `RUN_LIVE_HA=1`일 때만 실제 연결을 선택한다.
 - smoke는 모든 `/api/*` 요청을 fixture 응답 또는 read-only 403으로 가로챈다.
 - e2e 화면 시험은 데모 전용 dev 서버에서 돌고, 브라우저에서도 운영 주소·쓰기 요청을 막는다(RF-43 `86afce1`).
-- s37 운영 연결 시험과 실제 HA 화면 시험은 명시적 허락 변수 없이는 켜지지 않고, s37 쓰기는 `LIVE_WRITE_CONFIRM=yes`가 더 필요하다. [s128](tests/unit/s128.test-runner-classification.test.js)이 실행기가 섞이지 않는지, 읽기 파일이 쓰는 요청을 보내지 않는지, 쓰기 파일이 정리 결과를 남기는지 실제로 실행해 확인한다(RF-42 `c58fbdd`, TCR-01).
-- `npm run test:integration`도 운영 주소 차단 장치를 건다. `RUN_LIVE_HA=1`이면 집 HA만, `RUN_LIVE_DB=1`과 `RUN_LIVE_GOOGLE=1`을 함께 주면 구글만 열린다. [s161](tests/unit/s161.integration-network-guard.test.js)이 실제로 요청을 보내 확인한다(TC-R06).
+- 운영 연결 시험(`tests/live`)과 실제 HA 화면 시험은 명시적 허락 변수 없이는 켜지지 않고, 운영에 흔적을 남기는 시험(s37 쓰기, s30 스위치)은 `LIVE_WRITE_CONFIRM=yes`가 더 필요하다. [s128](tests/handler/s128.test-runner-classification.test.js)이 실행기가 섞이지 않는지, 읽기 파일이 쓰는 요청을 보내지 않는지, 쓰기 파일이 정리 결과를 남기는지 실제로 실행해 확인한다(RF-42 `c58fbdd`, TCR-01).
+- `npm run test:integration`도 같은 운영 주소 차단 장치를 건다. 운영에 닿는 시험을 TCR-03에서 `tests/live`로 옮겨 예외가 없다 — `RUN_LIVE_*`가 있어도 아무 운영 주소도 열리지 않는다. [s161](tests/handler/s161.integration-network-guard.test.js)이 실제로 요청을 보내 확인한다(TC-R06).
 
 ---
 
@@ -119,7 +124,7 @@ TC를 다음 순서로 추적할 수 있게 만든다.
 | TC-R03 | s37은 “읽기 전용”이라고 설명하지만 KV SET/DEL, Slack POST, webhook POST가 포함됨 | 문서와 실제 외부 효과가 다름 | read-only probe와 write probe를 분리하고 write는 별도 승인·cleanup 필요 | 해결 · TCR-01 — 읽기·쓰기 파일 분리, 쓰기는 `LIVE_WRITE_CONFIRM=yes` 추가 필요, 남긴 것·정리 결과 출력 |
 | TC-R04 | `verify:all`과 CI가 integration·E2E를 실행하지 않음 | 전체 검증 통과가 전체 테스트 통과로 오해됨 | gate 이름과 실제 범위를 일치시키거나 `verify:full` 신설 | 해결 · `verify:pr`/`verify:full` 분리, `verify:all` = full (`9a7667f`). CI도 push마다 full (`ea2f47e`) |
 | TC-R05 | integration은 환경이 없으면 여러 suite가 skip됨 | exit 0만 보고 실제 SQL·실연동 검증이 실행됐다고 오해 | 실행·통과·skip 수와 이유를 gate 결과에 표시 | 해결 · PGlite 기본 설치, 검증 요약에 실행·skip 이유, 0개 실행·예상 밖 skip은 실패 (`9a7667f`) |
-| TC-R06 | production fetch trap은 `npm test`에만 적용됨 | runner별 외부 호출 정책이 다르고 신규 테스트가 잘못된 gate에 들어갈 수 있음 | isolated gate 공통 network deny, live만 allowlist | 해결 · e2e는 브라우저 차단(RF-43), integration은 차단 장치 + 실연동 대상만 예외(`ef0fa6e`) |
+| TC-R06 | production fetch trap은 `npm test`에만 적용됨 | runner별 외부 호출 정책이 다르고 신규 테스트가 잘못된 gate에 들어갈 수 있음 | isolated gate 공통 network deny, live만 allowlist | 해결 · e2e는 브라우저 차단(RF-43), integration은 차단 장치(`ef0fa6e`, TCR-03에서 예외 제거) |
 
 #### 2026-11-17 관측 (과거 — RF-42에서 해결)
 
@@ -132,7 +137,7 @@ TC를 다음 순서로 추적할 수 있게 만든다.
 | TC-R07 | 숫자 `sNN`이 시나리오·작성 순번·관련 unit/integration 묶음으로 동시에 사용됨 | 파일 번호만으로 요구사항·수준을 알 수 없음 | 안정적 TC ID와 파일명을 분리 — 해결(TCR-02, 파일 단위 id) |
 | TC-R08 | 서로 다른 파일이 같은 숫자를 쓰는 묶음이 여럿 있음(unit과 integration이 같은 번호를 나눠 쓰는 경우 포함) | 링크·대화에서 `s30`, `s40`만 말하면 모호함. 매니저 지도의 "닿는 시험"도 번호로만 적어 같은 번호의 두 파일을 한데 묶는다(예: `s13`의 거절 링크 시험이 예약 가져오기 SCH.1에 닿는 것으로 나옴) | 전체 경로 또는 TC ID로 식별 — 시험 목록은 해결(TCR-02). 지도 칸은 TCR-07에서 경로 기준으로 다시 계산 |
 | TC-R09 | unit 안에 순수 계산, source text 검사, handler+fake DB, component 구조 검사가 혼재 | 실행 비용·신뢰 수준·실패 원인을 구분하기 어려움 | contract/unit/handler 분류를 메타데이터로 먼저 부여 |
-| TC-R10 | `tests/e2e`에 browser E2E와 live connectivity가 혼재 | runner와 안전 정책 충돌 | browser와 live 디렉터리·명령 분리 — s37은 TCR-01에서 분리됨. integration 안의 live 시험(s85·s95·s30 IT-001/002)은 TCR-03 |
+| TC-R10 | `tests/e2e`에 browser E2E와 live connectivity가 혼재 | runner와 안전 정책 충돌 | browser와 live 디렉터리·명령 분리 — 해결(s37은 TCR-01, s85·s95·s30 IT-001/002는 TCR-03에서 `tests/live`로). 남은 것: E2E-003은 화면 시험 파일 안에 허락 검사로 남음 |
 | TC-R11 | 큰 테스트 파일이 여러 업무 계약을 함께 소유 | 한 변경이 넓은 fixture와 긴 파일 탐색을 요구 | 계약 경계에 따라 점진 분리 |
 | TC-R12 | source 문자열·정규식 검사와 실행 동작 검사가 같은 “unit”으로 보임 | 구현 모양 검사가 실제 동작 보장처럼 읽힘 | `static contract`와 `behavior`를 명시 |
 
@@ -142,12 +147,12 @@ TC를 다음 순서로 추적할 수 있게 만든다.
 
 | 파일 | 우선 검토 이유 |
 | --- | --- |
-| [s54.violation-detail.test.js](tests/unit/s54.violation-detail.test.js) | 상세 계산·표현 계약 다수 |
-| [s79.operator-device-scope.test.js](tests/unit/s79.operator-device-scope.test.js) | auth·HA·watcher·camera scope 혼재 |
-| [s30.job-cancellation.test.js](tests/unit/s30.job-cancellation.test.js) | 청소 취소·후속 처리 계약 다수 |
-| [s36.cleaning-integration.test.js](tests/unit/s36.cleaning-integration.test.js) (11-18 integration → unit 이동) | 청소 API·DB 계약이 넓음 |
+| [s54.violation-detail.test.js](tests/handler/s54.violation-detail.test.js) | 상세 계산·표현 계약 다수 |
+| [s79.operator-device-scope.test.js](tests/handler/s79.operator-device-scope.test.js) | auth·HA·watcher·camera scope 혼재 |
+| [s30.job-cancellation.test.js](tests/handler/s30.job-cancellation.test.js) | 청소 취소·후속 처리 계약 다수 |
+| [s36.cleaning-integration.test.js](tests/handler/s36.cleaning-integration.test.js) (11-18 integration → unit 이동) | 청소 API·DB 계약이 넓음 |
 | [s44.future-week-report.test.js](tests/unit/s44.future-week-report.test.js) | 미래 기간·레포트 계약 다수 |
-| [s29.gmail-ical-repoll.test.js](tests/unit/s29.gmail-ical-repoll.test.js) | Gmail·iCal·재조회 흐름 혼재 |
+| [s29.gmail-ical-repoll.test.js](tests/handler/s29.gmail-ical-repoll.test.js) | Gmail·iCal·재조회 흐름 혼재 |
 
 줄 수는 적지 않는다. 대상을 고를 때 `wc -l`로 다시 잰다.
 
@@ -214,7 +219,7 @@ T0 검사는 T1~T6의 대체물이 아니다. 예를 들어 SQL 문자열 존재
 
 ### 5.3 권장 디렉터리
 
-아래는 목표 구조이며 TCR-03 승인 전에는 파일을 이동하지 않는다.
+2026-11-30 TCR-03에서 이 구조로 옮겼다(사용자 결정 "계획서대로 전부 재배치"). `fixtures/`는 아직 없고 fixture는 `helpers/`에 있다.
 
 ```text
 tests/
@@ -374,6 +379,8 @@ TCR-02에서 별도 승인을 받아 machine-readable registry를 만든다. 이
 
 목표: 실패 원인과 신뢰 수준을 디렉터리·명령에서 알 수 있게 한다.
 
+**상태(2026-11-30): 끝남.** 파일을 그 파일이 하는 가장 무거운 일의 폴더로 옮겼다(3.1절). s30은 가짜 HA 부분(integration)과 실제 HA 부분(live)으로 나눴다. 글자 검사가 섞인 파일은 쪼개지 않고 목록의 `levels`에 T0을 함께 적었다 — 1번 "T0 contract 후보로 표시". 떼어 내거나 동작 시험으로 바꾸는 일은 TCR-05. 옛 경로를 가리키던 문서·결정 기록의 링크는 일괄 갱신했다(6번). 통합 폴더에 운영 연결 시험이 없어져 통합용 예외 장치를 없앴다. 폴더별 명령 `test:contract`·`test:unit`·`test:handler`·`test:functional`을 더했다(TCR-06 1번).
+
 작업:
 
 1. unit의 source text 검사를 T0 contract 후보로 표시한다.
@@ -432,7 +439,7 @@ TCR-02에서 별도 승인을 받아 machine-readable registry를 만든다. 이
 
 목표: 명령 이름과 실제 검증 범위를 일치시킨다.
 
-**상태(2026-11-30): 일부 끝남.** 2번(`verify:pr`/`verify:full`, `verify:all` = full)과 6번(실행·통과·실패·skip 이유를 `artifacts/verification`에 md·json으로 저장, 0개 실행·예상 밖 skip은 실패)은 `9a7667f`, 5번(live 분리)은 TCR-01. 3·4번은 사용자 결정(2026-11-30)에 따라 PR/nightly로 나누지 않고 CI가 push·PR마다 `verify:full`을 돌린다(main에 직접 푸시하는 방식이라 나눌 이점이 없음). 남은 것: 1번 중 contract/unit/handler 명령 분리(TCR-03 뒤).
+**상태(2026-11-30): 일부 끝남.** 2번(`verify:pr`/`verify:full`, `verify:all` = full)과 6번(실행·통과·실패·skip 이유를 `artifacts/verification`에 md·json으로 저장, 0개 실행·예상 밖 skip은 실패)은 `9a7667f`, 5번(live 분리)은 TCR-01. 3·4번은 사용자 결정(2026-11-30)에 따라 PR/nightly로 나누지 않고 CI가 push·PR마다 `verify:full`을 돌린다(main에 직접 푸시하는 방식이라 나눌 이점이 없음). 남은 것: 1번 중 contract/unit/handler 명령 분리는 TCR-03에서 끝남.
 
 작업:
 
@@ -557,6 +564,6 @@ TCR-02에서 별도 승인을 받아 machine-readable registry를 만든다. 이
 | 3 | TC registry 형식 | YAML |
 | 4 | `verify:all` 정리 | `verify:pr`(빠른 격리 검사)와 `verify:full`(+ 통합·화면 E2E)로 나누고 `verify:all`은 `verify:full`을 가리킨다. 통합 시험용 PGlite는 개발용 의존성으로 추가한다 |
 
-다음 단계: ~~TC-R06~~ · ~~TCR-06 일부~~ · ~~TCR-02(파일 단위)~~ 끝남 → TCR-03(수준별 폴더·명령 — 파일 이동이라 승인 필요) 또는 TCR-04(env·fetch·DB 복원 도우미 통합) 또는 TCR-07(지도의 "닿는 시험"을 경로 기준으로 계산).
+다음 단계: ~~TC-R06~~ · ~~TCR-06 일부~~ · ~~TCR-02(파일 단위)~~ · ~~TCR-03~~ 끝남 → TCR-07(지도의 "닿는 시험"을 경로 기준으로 계산해 시험 목록 id로 표시 — 2026-11-30 결정). 그 뒤 TCR-04(env·fetch·DB 복원 도우미 통합)·TCR-05(T0 떼어 내기·중복 정리·큰 파일 나누기).
 
-추가 결정(2026-11-30): CI는 push·PR마다 `verify:full`을 돌린다.
+추가 결정(2026-11-30): CI는 push·PR마다 `verify:full`을 돌린다. TCR-03은 계획서대로 수준별 폴더로 전부 재배치한다. TCR-07의 매니저 지도 "닿는 시험" 칸은 시험 목록 id로 표시한다.

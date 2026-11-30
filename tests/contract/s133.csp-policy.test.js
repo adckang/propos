@@ -1,5 +1,5 @@
 // s133 — 운영 응답의 CSP(콘텐츠 보안 정책, vercel.json). Report-Only 관찰 뒤 2026-11-21 RF-47에서 차단으로 전환.
-// 실제 브라우저에서 정책대로 열리고 막히는지·모든 화면이 위반 0 인지는 smoke(tests/smoke/app.smoke.spec.js)가 같은 정책을
+// 실제 브라우저에서 정책대로 열리고 막히는지·모든 화면이 위반 0 인지는 smoke(tests/browser/smoke/app.smoke.spec.js)가 같은 정책을
 // 차단 모드로 걸고 확인한다. 여기서는 npm test 에서 바로 보이는 것만: 정책의 뼈대와, 빌드된 화면에 인라인 스크립트가 없는지.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';

@@ -349,7 +349,7 @@ sequenceDiagram
 
 - 보여주는 것: 로그인 시점뿐 아니라 요청마다 OPERATOR 상태·배정을 다시 확인하는 흐름.
 - 보여주지 않는 것: 비밀번호 hashing 내부와 login throttling 자료구조.
-- 관련 테스트: [s76.operator-auth](tests/unit/s76.operator-auth.test.js), [s77.operator-accounts](tests/unit/s77.operator-accounts.test.js), [s78.operator-scope-handlers](tests/unit/s78.operator-scope-handlers.test.js).
+- 관련 테스트: [s76.operator-auth](tests/handler/s76.operator-auth.test.js), [s77.operator-accounts](tests/handler/s77.operator-accounts.test.js), [s78.operator-scope-handlers](tests/handler/s78.operator-scope-handlers.test.js).
 
 <a id="seq-report"></a>
 
@@ -380,7 +380,7 @@ sequenceDiagram
 
 - 보여주는 것: UI 선택 범위와 서버 권한 범위가 교차되는 위치.
 - 미검증 범위: 운영 DB 데이터의 완전성.
-- 관련 테스트: [s23.stats-service](tests/unit/s23.stats-service.test.js), [s43.multi-property-stats](tests/unit/s43.multi-property-stats.test.js), [s45.report-scope-audit](tests/unit/s45.report-scope-audit.test.js), [s92.report-contract](tests/unit/s92.report-contract.test.js).
+- 관련 테스트: [s23.stats-service](tests/handler/s23.stats-service.test.js), [s43.multi-property-stats](tests/unit/s43.multi-property-stats.test.js), [s45.report-scope-audit](tests/handler/s45.report-scope-audit.test.js), [s92.report-contract](tests/handler/s92.report-contract.test.js).
 
 <a id="seq-reservation-cleaning"></a>
 
@@ -419,7 +419,7 @@ sequenceDiagram
 - 보여주는 것: Worker의 “수락”과 내부 `ASSIGNED` 확정 사이에 Google Calendar webhook이 있음을 보여준다.
 - 보여주지 않는 것: VIP tier별 정확한 시간과 모든 상태 전이.
 - 멱등성 핵심: reservation/job unique, initial delivery 선점, job 상태 조건, calendar event match.
-- 관련 테스트: [s108 delivery results](tests/unit/s108.cleaning-delivery-results.test.js), [s109 integration](tests/integration/s109.cleaning-initial-delivery.test.js), [s112 cleaning plan](tests/unit/s112.cleaning-plan-unified.test.js), [s115 reservation SQL](tests/integration/s115.reservation-changes-sql.test.js).
+- 관련 테스트: [s108 delivery results](tests/handler/s108.cleaning-delivery-results.test.js), [s109 integration](tests/integration/s109.cleaning-initial-delivery.test.js), [s112 cleaning plan](tests/handler/s112.cleaning-plan-unified.test.js), [s115 reservation SQL](tests/integration/s115.reservation-changes-sql.test.js).
 
 <a id="seq-worker"></a>
 
@@ -462,7 +462,7 @@ sequenceDiagram
 
 - 보여주는 것: 앱은 관리자가 먼저 만든 담당자에게만 연결되고(문자 인증 없음, `4ea6801`), 앱 연결과 업무 승인 상태가 분리되며, token 갱신이 lost-ACK 복구를 포함하는 구조.
 - 실물 반영: 설치용 앱(APK)에는 아직 반영되지 않았다 — [docs/refactoring.md 3절](docs/refactoring.md).
-- 관련 테스트: [s31 worker flow](tests/unit/s31.worker-app-flow.test.js), [s33 worker API](tests/unit/s33.worker-api.test.js), [s110 token recovery](tests/unit/s110.worker-token-recovery.test.js), [s111 token SQL](tests/integration/s111.worker-token-sql.test.js).
+- 관련 테스트: [s31 worker flow](tests/handler/s31.worker-app-flow.test.js), [s33 worker API](tests/handler/s33.worker-api.test.js), [s110 token recovery](tests/handler/s110.worker-token-recovery.test.js), [s111 token SQL](tests/integration/s111.worker-token-sql.test.js).
 
 <a id="seq-ha"></a>
 
@@ -498,7 +498,7 @@ sequenceDiagram
 ```
 
 - 보여주는 것: 인증 role만이 아니라 숙소→area/entity 또는 숙소→watcher URL까지 검사하는 흐름.
-- 관련 테스트: [s79 operator device scope](tests/unit/s79.operator-device-scope.test.js), [s30 watcher-HA integration](tests/integration/s30.watcher-ha.test.js), [s102 monitoring client](tests/unit/s102.monitoring-client.test.js), [s122 watcher auth](tests/unit/s122.watcher-auth.test.js).
+- 관련 테스트: [s79 operator device scope](tests/handler/s79.operator-device-scope.test.js), [s30 watcher-HA integration](tests/integration/s30.watcher-ha.test.js)·[실제 HA](tests/live/s30.watcher-ha-live.test.js), [s102 monitoring client](tests/unit/s102.monitoring-client.test.js), [s122 watcher auth](tests/handler/s122.watcher-auth.test.js).
 
 <a id="seq-cron"></a>
 
@@ -541,7 +541,7 @@ sequenceDiagram
 
 - 보여주는 것: 등록 schedule 두 개와 각 handler가 실행하는 하위 작업.
 - 보여주지 않는 것: 별도 외부 스케줄러 여부. 저장소에서 확인된 것은 Vercel 두 schedule뿐이다.
-- 관련 테스트: [s34](tests/unit/s34.cron-tick.test.js)는 실제 morning/evening handler를 가짜 DB·외부 호출로 실행해 경로·인증·하위 작업을 검증한다(ACT-08에서 로직 복사 시험을 교체).
+- 관련 테스트: [s34](tests/handler/s34.cron-tick.test.js)는 실제 morning/evening handler를 가짜 DB·외부 호출로 실행해 경로·인증·하위 작업을 검증한다(ACT-08에서 로직 복사 시험을 교체).
 
 <a id="seq-handoff"></a>
 
@@ -578,7 +578,7 @@ sequenceDiagram
 
 - 보여주는 것: 상태는 일정 시각에 바뀌고 확인은 따로 한다. 확인하지 못하면 자동 제어 없이 사람에게 넘긴다(DEC-10·11·12·16). 입실(그날 자정까지 미확인이면 `입실 미감지`)과 청소(배정된 청소에 아무도 안 오면 `청소 미감지`)도 같은 모양이다.
 - 정본: [room-state-machine.md 0절](docs/room-state-machine.md).
-- 관련 테스트: [s134 예정 퇴실](tests/unit/s134.rf29-scheduled-checkout.test.js), [s141 예정 입실](tests/unit/s141.scheduled-checkin.test.js), [s142 센서 사전 점검](tests/unit/s142.sensor-precheck.test.js), [s144 청소 일정](tests/unit/s144.scheduled-cleaning.test.js).
+- 관련 테스트: [s134 예정 퇴실](tests/handler/s134.rf29-scheduled-checkout.test.js), [s141 예정 입실](tests/unit/s141.scheduled-checkin.test.js), [s142 센서 사전 점검](tests/handler/s142.sensor-precheck.test.js), [s144 청소 일정](tests/handler/s144.scheduled-cleaning.test.js).
 
 ---
 

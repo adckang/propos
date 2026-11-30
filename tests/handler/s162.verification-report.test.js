@@ -131,7 +131,7 @@ test('검증 단계에는 셸에 남은 실연동 허락 값을 넘기지 않고
   assert.equal(shell.RUN_LIVE_HA, '1', '원래 환경은 바꾸지 않는다');
   // 이 목록이 실제 허락 값을 모두 덮는지 — 시험 코드가 읽는 RUN_LIVE_* 이름이 목록에 다 있어야 한다
   const used = new Set();
-  for (const dir of ['tests/integration', 'tests/integration/helpers', 'tests/e2e', 'tests/live']) {
+  for (const dir of ['tests/integration', 'tests/integration/helpers', 'tests/browser/e2e', 'tests/live']) {
     for (const name of readdirSync(new URL(`../../${dir}/`, import.meta.url))) {
       if (!name.endsWith('.js')) continue;
       const text = readFileSync(new URL(`../../${dir}/${name}`, import.meta.url), 'utf8');

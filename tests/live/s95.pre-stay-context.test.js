@@ -1,5 +1,5 @@
 /**
- * RUN_LIVE_DB=1 node --test tests/integration/s95.pre-stay-context.test.js
+ * RUN_LIVE_DB=1 node --test tests/live/s95.pre-stay-context.test.js
  * Actual PostgreSQL SELECTs run against JSON CTE fixtures inside BEGIN READ ONLY.
  * No real event rows, temporary tables, schema changes or external notifications.
  */
@@ -10,6 +10,10 @@ import pg from 'pg';
 import { getStatsForPeriod, getDrilldownForMetric, getMonthlyInsights, getWeeklyInsights } from '../../src/application/reportingService.js';
 import { computeMeasurableMetrics } from '../../src/domain/operationalMetricsDomain.js';
 import { queryNextPreStayEvents } from '../../src/infrastructure/eventRepository.js';
+import { noRequests, restrictFetch } from './liveFetchGuard.js';
+
+// 운영 DB 를 읽기 전용 거래로 조회만 한다 — 네트워크 요청(fetch)은 하나도 보내지 않는다(TCR-03).
+restrictFetch(noRequests, 's95');
 
 const now = new Date('2026-11-05T00:00:00Z');
 const event = (type, device_time, property_id = 'property-A') => ({ type, device_time, property_id });

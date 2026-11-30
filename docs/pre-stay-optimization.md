@@ -139,14 +139,14 @@ HA의 `last_reported`는 HA에 상태가 다시 보고된 시각이다. 실제 �
 | --- | --- |
 | 목표·단위·방별 판정·안전 시간 | [도메인](../src/domain/preStayOptimizationDomain.js), [s96](../tests/unit/s96.sensor-preparation.test.js) |
 | 제어·정지·복구·생략·취소·조기 입실 | [컨트롤러](../src/application/preStayOptimizationController.js), s96 |
-| 실제 워처의 시간 기반 거짓 완료 방지 | [워처](../server/occupancyWatcher.js), [s97](../tests/unit/s97.preparation-watcher.test.js), [s20](../tests/unit/s20.occupancy-watcher.test.js) |
-| KPI·상세·캘린더 일치·구형 A안 보존 | [회차 계산](../src/domain/metricDrilldownDomain.js), [s98](../tests/unit/s98.sensor-preparation-report.test.js), [s94](../tests/unit/s94.pre-stay-consistency.test.js) |
-| 실제 PostgreSQL 조회 SQL·기간 밖 연결 | [저장소](../src/infrastructure/eventRepository.js), [s95](../tests/integration/s95.pre-stay-context.test.js) — `BEGIN READ ONLY`·JSON fixture |
-| 날씨 시각·좌표·알림 서비스 | [어댑터](../server/preparationAdapters.js), [s99](../tests/unit/s99.preparation-adapters.test.js) |
+| 실제 워처의 시간 기반 거짓 완료 방지 | [워처](../server/occupancyWatcher.js), [s97](../tests/handler/s97.preparation-watcher.test.js), [s20](../tests/handler/s20.occupancy-watcher.test.js) |
+| KPI·상세·캘린더 일치·구형 A안 보존 | [회차 계산](../src/domain/metricDrilldownDomain.js), [s98](../tests/handler/s98.sensor-preparation-report.test.js), [s94](../tests/handler/s94.pre-stay-consistency.test.js) |
+| 실제 PostgreSQL 조회 SQL·기간 밖 연결 | [저장소](../src/infrastructure/eventRepository.js), [s95](../tests/live/s95.pre-stay-context.test.js) — `BEGIN READ ONLY`·JSON fixture |
+| 날씨 시각·좌표·알림 서비스 | [어댑터](../server/preparationAdapters.js), [s99](../tests/handler/s99.preparation-adapters.test.js) |
 
 ```sh
-node --test tests/unit/s96.sensor-preparation.test.js tests/unit/s97.preparation-watcher.test.js tests/unit/s98.sensor-preparation-report.test.js tests/unit/s99.preparation-adapters.test.js
-RUN_LIVE_DB=1 node --test tests/integration/s95.pre-stay-context.test.js
+node --test tests/unit/s96.sensor-preparation.test.js tests/handler/s97.preparation-watcher.test.js tests/handler/s98.sensor-preparation-report.test.js tests/handler/s99.preparation-adapters.test.js
+RUN_LIVE_DB=1 node --test tests/live/s95.pre-stay-context.test.js
 ```
 
 테스트는 실제 구현을 호출하고 장치/날씨/알림만 가짜 응답으로 대체한다. 장치 명령과 실제 운영 알림은 전송하지 않는다. 통합 테스트는 운영 이벤트 테이블을 읽거나 수정하지 않고 JSON CTE로 저장소 SQL을 실행한다.

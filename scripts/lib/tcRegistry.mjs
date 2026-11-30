@@ -12,37 +12,42 @@ export const DOMAINS = {
 };
 export const LEVELS = ['T0', 'T1', 'T2', 'T3', 'T4', 'T5', 'T6'];
 export const MODES = ['isolated', 'live-read', 'live-write'];
-export const TEST_DIRS = ['unit', 'functional', 'integration', 'e2e', 'smoke', 'live'];
+// 수준별 폴더(TCR-03, refactoring_TC.md 5.3절). browser/ 아래는 두 단계 이름을 하나의 폴더로 본다.
+export const TEST_DIRS = ['contract', 'unit', 'handler', 'functional', 'integration', 'browser/smoke', 'browser/e2e', 'live'];
 
 const ID = /^TC-([A-Z]+)-[A-Z0-9]+(?:-[A-Z0-9]+)*$/;
 const REQUIRED = ['id', 'file', 'title', 'domain', 'levels', 'runner', 'gate', 'mode'];
 
 // 파일 위치가 정하는 값 — package.json·Playwright 설정이 폴더 단위로 시험을 모으므로 목록과 어긋나면 안 된다.
-//   node:test 폴더(unit·functional·integration·live): npm 명령이 `tests/<폴더>/*.test.js` 로 맨 위 단계만 모은다.
-//   e2e: Playwright 가 `**/*.spec.js` 를 하위 폴더까지 모은다. smoke: Playwright 기본값 — .spec.js·.test.js 를 하위 폴더까지.
+//   node:test 폴더(contract·unit·handler·functional·integration·live): npm 명령이 `tests/<폴더>/*.test.js` 로 맨 위 단계만 모은다.
+//   browser/e2e: Playwright 가 `**/*.spec.js` 를 하위 폴더까지 모은다. browser/smoke: Playwright 기본값 — .spec.js·.test.js 를 하위 폴더까지.
 // collected 가 false 면 어느 실행기도 그 파일을 돌리지 않는다.
-const PLAYWRIGHT_DIRS = { e2e: /\.spec\.js$/, smoke: /\.(spec|test)\.js$/ };
+const PLAYWRIGHT_DIRS = { 'browser/e2e': /\.spec\.js$/, 'browser/smoke': /\.(spec|test)\.js$/ };
 
 export function locationOf(file) {
   const parts = file.split('/');
-  const dir = parts[1];
-  const nested = parts.length > 3;
+  const dir = parts[1] === 'browser' ? `browser/${parts[2]}` : parts[1];
+  const depth = dir.split('/').length; // tests/<dir>/<파일> 이면 맨 위 단계
+  const nested = parts.length > 2 + depth;
   const playwright = PLAYWRIGHT_DIRS[dir];
   return {
     dir,
     runner: playwright ? 'playwright' : 'node-test',
-    gate: dir === 'live' ? 'live' : (dir === 'integration' || dir === 'e2e') ? 'full' : 'pr',
-    collected: playwright ? playwright.test(file) : (!nested && file.endsWith('.test.js')),
+    gate: dir === 'live' ? 'live' : (dir === 'integration' || dir === 'browser/e2e') ? 'full' : 'pr',
+    collected: TEST_DIRS.includes(dir) && (playwright ? playwright.test(file) : (!nested && file.endsWith('.test.js'))),
   };
 }
 
-// 폴더별로 있을 수 있는 수준
+// 폴더별로 있을 수 있는 수준 — 폴더 이름이 그 파일이 하는 가장 무거운 일(I/O)을 말한다.
+// 글자 검사(T0)가 섞인 파일은 동작 수준의 폴더에 두고 levels 에 T0 를 함께 적는다(쪼개기는 TCR-05).
 const LEVEL_RULE = {
-  unit: { allowed: ['T0', 'T1', 'T2'] },
-  functional: { allowed: ['T0', 'T1', 'T2'] },
-  integration: { allowed: ['T0', 'T1', 'T2', 'T3', 'T6'], needsOneOf: ['T3', 'T6'] },
-  smoke: { allowed: ['T4'], needsOneOf: ['T4'] },
-  e2e: { allowed: ['T5', 'T6'], needsOneOf: ['T5'] },
+  contract: { allowed: ['T0'], needsOneOf: ['T0'] },
+  unit: { allowed: ['T0', 'T1'], needsOneOf: ['T1'] },
+  handler: { allowed: ['T0', 'T1', 'T2'], needsOneOf: ['T2'] },
+  functional: { allowed: ['T0', 'T1', 'T2'], needsOneOf: ['T1', 'T2'] },
+  integration: { allowed: ['T0', 'T1', 'T2', 'T3'], needsOneOf: ['T3'] },
+  'browser/smoke': { allowed: ['T4'], needsOneOf: ['T4'] },
+  'browser/e2e': { allowed: ['T5', 'T6'], needsOneOf: ['T5'] },
   live: { allowed: ['T6'], needsOneOf: ['T6'] },
 };
 
@@ -56,7 +61,10 @@ export function listTestFiles(root) {
       else if (/\.(test|spec)\.js$/.test(name)) files.push(child);
     }
   };
-  for (const dir of TEST_DIRS) if (existsSync(path.join(root, 'tests', dir))) walk(`tests/${dir}`);
+  // 알려진 폴더 밖(tests/e2e 처럼 예전 위치)에 남은 시험 파일도 찾아 "아무도 돌리지 않음"으로 알린다 — tests/helpers 는 제외.
+  for (const name of readdirSync(path.join(root, 'tests'))) {
+    if (name !== 'helpers' && statSync(path.join(root, 'tests', name)).isDirectory()) walk(`tests/${name}`);
+  }
   return files.sort();
 }
 
@@ -112,7 +120,10 @@ export function checkRegistry(entries, { files, readSource }) {
     if (!files.includes(file)) { problems.push(`${where}: 없는 파일 ${file}`); return; }
 
     const location = locationOf(file);
-    if (!location.collected) problems.push(`${where}: 어느 실행기도 이 위치·이름의 파일을 돌리지 않음`);
+    if (!location.collected || !(location.dir in LEVEL_RULE)) {
+      problems.push(`${where}: 어느 실행기도 이 위치·이름의 파일을 돌리지 않음(${location.dir} 폴더) — 수준 폴더로 옮긴다`);
+      return;
+    }
     if (runner !== location.runner) problems.push(`${where}: runner 는 ${location.runner} 여야 함(파일 종류)`);
     if (gate !== location.gate) problems.push(`${where}: gate 는 ${location.gate} 여야 함(${location.dir} 폴더는 그 검증에서 돈다)`);
 
