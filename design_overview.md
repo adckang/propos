@@ -307,7 +307,7 @@ flowchart LR
 | `data/schema-cleaning.sql` | 숙소·예약·청소·알림·블로커 스키마 | 청소 도메인 테이블 |
 | `data/migrate-*.sql` | 시점별 스키마 변경 | operator, FK cascade, initial delivery 등 |
 | `scripts/data-simulator.mjs` | fixture/JSON/실DB 관계 검수 | `npm run data:check*` |
-| `scripts/run-verification.mjs` | 전체 검증 체인 | `npm run verify:all` |
+| `scripts/run-verification.mjs` | 검증 체인(빠른 격리·전체 격리) | `npm run verify:pr`, `verify:full`(= `verify:all`) |
 | `scripts/verify-*.mjs` | 시나리오·배포·dist 검사 | CI/로컬 공용 |
 | `scripts/generate-erd.mjs` | 스키마에서 ERD 생성·검사 | `npm run erd`, `erd:check` |
 | `scripts/seed-simulated-data.mjs` | SIMULATED 데이터를 비파괴 upsert | REAL과 충돌 시 중단 |

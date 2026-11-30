@@ -54,11 +54,14 @@
 - `npm run verify:dist`
 - `npm run test`
 - `npm run test:smoke`
-- `npm run verify:all`
+- `npm run verify:pr`
+- `npm run verify:full` (same as `npm run verify:all`)
 
 ## Verification Results
 
-- `npm run verify:all` runs the full verification chain in one command.
+- `npm run verify:pr` runs the fast isolated checks: unit + functional, scenario, deploy, dist, smoke.
+- `npm run verify:full` adds the integration tests (PGlite) and the browser E2E. Neither runs the live probes in `tests/live`.
+- A step fails if it exits non-zero, runs zero tests, or skips a test for any reason other than a missing `RUN_LIVE_*` opt-in.
 - Latest results are always written to `artifacts/verification/latest/`.
 - Each run is also stored in `artifacts/verification/history/<timestamp>/`.
 - Start with `artifacts/verification/latest/summary.md`, then open the matching `*.log` file if a step failed.

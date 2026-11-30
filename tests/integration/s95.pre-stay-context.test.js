@@ -17,7 +17,7 @@ const prep = (time, property) => event('checkin_prep_time_reached', time, proper
 const done = (time, property) => event('optimization_finished', time, property);
 const checkin = time => event('check_in_detected', time);
 
-test('Pre-stay context — actual SELECTs in read-only PostgreSQL', { skip: process.env.RUN_LIVE_DB !== '1' }, async t => {
+test('Pre-stay context — actual SELECTs in read-only PostgreSQL', { skip: process.env.RUN_LIVE_DB !== '1' && 'RUN_LIVE_DB=1 필요 — 운영 DB 읽기 전용 확인' }, async t => {
   const env = { ...process.env };
   try {
     for (const line of readFileSync('.env.local', 'utf8').split('\n')) {

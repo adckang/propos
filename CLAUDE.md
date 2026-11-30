@@ -41,8 +41,10 @@
 ```
 npm run dev          개발 서버 (port 5173)
 npm test             유닛 + 기능 테스트
+npm run test:integration  통합 테스트 (PGlite 연습 DB, 운영 주소 차단)
 npm run build        빌드 (dist/ 생성)
-npm run verify:all   전체 검증 + 로그
+npm run verify:pr    빠른 격리 검증 (유닛·기능·시나리오·배포·dist·smoke) + 로그
+npm run verify:full  전체 격리 검증 (pr + 통합 + 화면 E2E) + 로그 — verify:all 과 같음
 npm run verify:scenarios  시나리오 드리프트 확인
 ```
 

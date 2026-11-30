@@ -38,7 +38,7 @@ loadLocalEnv();
 const runLive = process.env.RUN_LIVE_DB === '1';
 const runLiveGoogle = process.env.RUN_LIVE_GOOGLE === '1';
 
-test('실DB: 파주201 청소 작업의 담당자 연결 상태 진단', { skip: !runLive }, async () => {
+test('실DB: 파주201 청소 작업의 담당자 연결 상태 진단', { skip: !runLive && 'RUN_LIVE_DB=1 필요 — 운영 DB 진단' }, async () => {
   assert.ok(process.env.POSTGRES_URL, 'POSTGRES_URL이 필요합니다.');
   const { Pool } = pg;
   const pool = new Pool({ connectionString: process.env.POSTGRES_URL });
@@ -116,7 +116,7 @@ test('실DB: 파주201 청소 작업의 담당자 연결 상태 진단', { skip:
   }
 });
 
-test('실Google API: 파주201 배정 이벤트의 참석자 순서와 cleaners 이메일 매칭 진단', { skip: !runLive || !runLiveGoogle }, async () => {
+test('실Google API: 파주201 배정 이벤트의 참석자 순서와 cleaners 이메일 매칭 진단', { skip: (!runLive || !runLiveGoogle) && 'RUN_LIVE_DB=1 과 RUN_LIVE_GOOGLE=1 필요 — 운영 DB·구글 캘린더 진단' }, async () => {
   assert.ok(process.env.POSTGRES_URL, 'POSTGRES_URL이 필요합니다.');
   assert.ok(process.env.GOOGLE_CLIENT_ID, 'GOOGLE_CLIENT_ID가 필요합니다.');
   assert.ok(process.env.GOOGLE_CLIENT_SECRET, 'GOOGLE_CLIENT_SECRET가 필요합니다.');

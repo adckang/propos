@@ -1,39 +1,13 @@
-import { mkdir, rm, writeFile } from "node:fs/promises";
+// npm run verify:pr | verify:full (verify:all = verify:full)
+//
+// 단계 목록과 판정 규칙은 scripts/lib/verificationReport.mjs. 결과는 artifacts/verification 에
+// summary.md(사람용)·summary.json(기계용)·단계별 로그로 남긴다.
+import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { spawn } from "node:child_process";
-
-const VERIFY_STEPS = [
-  {
-    id: "unit-functional",
-    label: "Unit + Functional Tests",
-    command: "npm",
-    args: ["test"],
-  },
-  {
-    id: "scenario-sync",
-    label: "Scenario Sync Verification",
-    command: "npm",
-    args: ["run", "verify:scenarios"],
-  },
-  {
-    id: "deploy-ready",
-    label: "Deployment Readiness Verification",
-    command: "npm",
-    args: ["run", "verify:deploy"],
-  },
-  {
-    id: "dist-sync",
-    label: "Dist Sync Verification",
-    command: "npm",
-    args: ["run", "verify:dist"],
-  },
-  {
-    id: "smoke",
-    label: "Smoke Tests",
-    command: "npm",
-    args: ["run", "test:smoke"],
-  },
-];
+import {
+  PROFILES, buildSummaryMarkdown, describeRun, isolatedEnv, judgeStep, parseNodeTestOutput, parsePlaywrightReport,
+} from "./lib/verificationReport.mjs";
 
 function formatTimestamp(date = new Date()) {
   const pad = (value) => String(value).padStart(2, "0");
@@ -44,56 +18,14 @@ function formatTimestamp(date = new Date()) {
   ].join("-") + `_${pad(date.getHours())}-${pad(date.getMinutes())}-${pad(date.getSeconds())}`;
 }
 
-function formatDuration(durationMs) {
-  const seconds = (durationMs / 1000).toFixed(durationMs >= 10000 ? 1 : 2);
-  return `${seconds}s`;
-}
-
-function buildSummaryMarkdown(summary) {
-  const lines = [
-    "# Verification Summary",
-    "",
-    `- Run ID: \`${summary.runId}\``,
-    `- Started At: ${summary.startedAt}`,
-    `- Finished At: ${summary.finishedAt}`,
-    `- Overall Status: ${summary.status.toUpperCase()}`,
-    `- Total Duration: ${formatDuration(summary.durationMs)}`,
-    "",
-    "## Steps",
-    "",
-    "| Step | Status | Duration | Log |",
-    "|------|--------|----------|-----|",
-  ];
-
-  for (const step of summary.steps) {
-    lines.push(`| ${step.label} | ${step.status.toUpperCase()} | ${formatDuration(step.durationMs)} | \`${step.id}.log\` |`);
-  }
-
-  lines.push("");
-
-  const failedSteps = summary.steps.filter((step) => step.status === "failed");
-  if (failedSteps.length > 0) {
-    lines.push("## Failures", "");
-    for (const step of failedSteps) {
-      lines.push(`- ${step.label}: ${step.errorMessage ?? "See log file"}`);
-    }
-    lines.push("");
-  }
-
-  lines.push("## How To Read", "");
-  lines.push("- Open `summary.md` first.");
-  lines.push("- If a step failed, open the matching `*.log` file.");
-
-  return `${lines.join("\n")}\n`;
-}
-
-function runStep(step) {
+function runStep(step, runDir, baseEnv) {
   return new Promise((resolve) => {
     const startedAt = new Date();
     const start = process.hrtime.bigint();
+    const jsonReport = step.kind === "playwright" ? path.join(runDir, `${step.id}.json`) : null;
     const child = spawn(step.command, step.args, {
       cwd: process.cwd(),
-      env: process.env,
+      env: jsonReport ? { ...baseEnv, PLAYWRIGHT_JSON_OUTPUT_FILE: jsonReport } : baseEnv,
       stdio: ["ignore", "pipe", "pipe"],
     });
 
@@ -112,17 +44,26 @@ function runStep(step) {
       spawnError = error;
     });
 
-    child.on("close", (code) => {
+    child.on("close", async (code) => {
       const durationMs = Number(process.hrtime.bigint() - start) / 1_000_000;
+      let counts = null;
+      if (step.kind === "node-test") counts = parseNodeTestOutput(output);
+      if (jsonReport) {
+        try { counts = parsePlaywrightReport(JSON.parse(await readFile(jsonReport, "utf8"))); } catch { counts = null; }
+      }
+      const exitCode = spawnError ? 1 : (code ?? 1);
+      const verdict = judgeStep({ kind: step.kind, exitCode, counts });
+      if (spawnError) verdict.problems.unshift(`실행 실패: ${spawnError.message}`);
       resolve({
         ...step,
         startedAt: startedAt.toISOString(),
         finishedAt: new Date().toISOString(),
         durationMs,
-        status: code === 0 && !spawnError ? "passed" : "failed",
-        exitCode: code ?? 1,
+        exitCode,
+        counts,
+        status: verdict.status,
+        problems: verdict.problems,
         output,
-        errorMessage: spawnError ? spawnError.message : null,
       });
     });
   });
@@ -144,11 +85,21 @@ async function writeRunArtifacts(runDir, latestDir, summary, steps) {
 }
 
 async function main() {
+  const profile = process.argv[2];
+  if (!PROFILES[profile]) {
+    console.error(`사용법: node scripts/run-verification.mjs <${Object.keys(PROFILES).join("|")}>`);
+    process.exitCode = 2;
+    return;
+  }
+
   const startedAt = new Date();
-  const runId = formatTimestamp(startedAt);
+  const runId = `${formatTimestamp(startedAt)}_${profile}`;
+  const { env: baseEnv, removed } = isolatedEnv(process.env);
+  if (removed.length) console.log(`[verify] 실연동 허락 값을 빼고 실행합니다: ${removed.join(", ")}`);
+  // 기준 커밋은 시험을 돌리기 전 상태로 남긴다 — 도중에 커밋·되돌리기를 해도 무엇을 검증했는지 바뀌지 않게.
+  const run = describeRun({ profile, env: baseEnv, removedLiveVars: removed });
   const baseDir = path.join(process.cwd(), "artifacts", "verification");
-  const historyDir = path.join(baseDir, "history");
-  const runDir = path.join(historyDir, runId);
+  const runDir = path.join(baseDir, "history", runId);
   const latestDir = path.join(baseDir, "latest");
 
   await mkdir(runDir, { recursive: true });
@@ -156,14 +107,16 @@ async function main() {
   await mkdir(latestDir, { recursive: true });
 
   const steps = [];
-  for (const step of VERIFY_STEPS) {
+  for (const step of PROFILES[profile]) {
     console.log(`\n==> ${step.label}`);
-    steps.push(await runStep(step));
+    steps.push(await runStep(step, runDir, baseEnv));
   }
 
   const finishedAt = new Date();
   const summary = {
     runId,
+    profile,
+    run,
     startedAt: startedAt.toISOString(),
     finishedAt: finishedAt.toISOString(),
     durationMs: finishedAt.getTime() - startedAt.getTime(),
@@ -171,18 +124,21 @@ async function main() {
     steps: steps.map((step) => ({
       id: step.id,
       label: step.label,
+      kind: step.kind,
       status: step.status,
+      problems: step.problems,
+      counts: step.counts,
       durationMs: step.durationMs,
       exitCode: step.exitCode,
       startedAt: step.startedAt,
       finishedAt: step.finishedAt,
-      errorMessage: step.errorMessage,
     })),
   };
 
   await writeRunArtifacts(runDir, latestDir, summary, steps);
 
-  console.log(`\nVerification summary saved to ${path.relative(process.cwd(), latestDir)}/summary.md`);
+  console.log(`\n${buildSummaryMarkdown(summary)}`);
+  console.log(`Verification summary saved to ${path.relative(process.cwd(), latestDir)}/summary.md`);
   console.log(`Verification history saved to ${path.relative(process.cwd(), runDir)}/summary.md`);
 
   if (summary.status !== "passed") {
