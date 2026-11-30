@@ -137,9 +137,10 @@ test('E2E-004 월간 필터·숙소 복수선택·날짜 상세가 함께 동작
   await expect(propertySelect).toContainText('ALL');
 
   await page.getByRole('button', { name: '지난달' }).click();
-  const lastMonth = new Date();
-  lastMonth.setMonth(lastMonth.getMonth() - 1);
-  await expect(calendar.getByRole('heading')).toHaveText(`${lastMonth.getFullYear()}년 ${lastMonth.getMonth() + 1}월`);
+  // 화면의 달은 한국 날짜 기준이다 — 시험을 돌리는 컴퓨터의 시간대(CI 는 UTC)로 계산하면 한국 0~9시에 한 달이 어긋난다.
+  const kstNow = new Date(Date.now() + 9 * 60 * 60_000); // UTC 칸으로 읽으면 한국 벽시계
+  const lastMonth = new Date(Date.UTC(kstNow.getUTCFullYear(), kstNow.getUTCMonth() - 1, 1));
+  await expect(calendar.getByRole('heading')).toHaveText(`${lastMonth.getUTCFullYear()}년 ${lastMonth.getUTCMonth() + 1}월`);
 
   const issueButton = calendar.getByRole('button', { name: /문제 \d+건/ }).first();
   await expect(issueButton).toBeVisible();
