@@ -1,6 +1,6 @@
 # PROPOS Test Case Refactoring Plan
 
-> 상태: 계획 · 일부 선행 처리됨 — 테스트 안전(RF-23·42·43)과 로직 복사·소스 글자 검사 교체(ACT-08)는 `docs/refactoring.md` 작업으로 끝났다. 구조 정리(TC ID·수준 분류·gate)는 미실행. 상태 동기화 2026-11-26(DP-08, [doc_plan.md](doc_plan.md#phases))  
+> 상태: 진행 중 — 테스트 안전(RF-23·42·43)과 로직 복사·소스 글자 검사 교체(ACT-08)는 `docs/refactoring.md` 작업으로 끝났다. 11절의 실행 전 결정 4건은 2026-11-30 확정, TCR-01 끝남. 구조 정리(TC ID·수준 분류·gate)는 진행 중. 상태 동기화 2026-11-26(DP-08, [doc_plan.md](doc_plan.md#phases))  
 > 작성일: 2026-11-17 (Asia/Seoul)  
 > 목적: 현재 TC와 자동화 테스트를 사용자 시나리오·인터페이스·데이터·오류 구조에 맞춰 찾기 쉽고 안전한 체계로 재구성한다.  
 > 대상 독자: 개발자, QA, 기획자, 운영 담당자  
@@ -68,7 +68,8 @@ TC를 다음 순서로 추적할 수 있게 만든다.
 | `tests/unit/` | 순수 도메인, API handler, source contract, UI 구조, 운영 안전 검사가 혼재 |
 | `tests/functional/` | [S01~S05](docs/scenarios.yaml) 서비스 시나리오 |
 | `tests/integration/` | 격리 SQL/PGlite, fake HA, 선택적 실제 DB·HA·Google 검사 |
-| `tests/e2e/` | Playwright 브라우저 E2E(`*.spec.js`)와 Node 기반 실연동 검사(s37)가 같은 폴더에 있음 |
+| `tests/e2e/` | Playwright 브라우저 E2E(`*.spec.js`)만 |
+| `tests/live/` | 운영 연결 시험(T6) — s37 읽기·쓰기. 일반 명령·CI가 수집하지 않음 |
 | `tests/smoke/` | fixture API를 사용한 preview 브라우저 smoke |
 | `tests/helpers/`·`tests/integration/helpers/` | API 호출, fixture, 시간, 저장 경로, 네트워크·HA 격리 |
 
@@ -84,7 +85,9 @@ TC를 다음 순서로 추적할 수 있게 만든다.
 | `npm run test:integration` | `tests/integration/*.test.js` | 환경이 없으면 일부 suite skip; CI 기본 gate 아님 |
 | `npm run test:smoke` | Playwright + preview server + fixture API | CI와 `verify:all`에 포함 |
 | `npm run test:e2e` | Playwright + 데모 전용 dev server(5174, 기존 서버 재사용 안 함) + `tests/e2e/*.spec.js` | CI와 `verify:all`에 미포함. 실제 HA 시험(E2E-003)은 `RUN_LIVE_HA=1` 등을 명시할 때만 |
-| `npm run test:connectivity` | s37 Node 외부 연결 시험(DB·Google·KV·Slack·운영 웹훅) | `RUN_LIVE_CONNECTIVITY=1` 없으면 요청 없이 전부 skip. KV·Slack·웹훅 쓰기 포함. CI·`verify:all` 미포함 |
+| `npm run test:live:read` | s37 읽기 — 운영 DB(읽기 전용 거래)·Google·SMS·FCM·운영 API GET | `RUN_LIVE_CONNECTIVITY=1` 없으면 요청 없이 이유를 단 skip. CI·`verify:all` 미포함 |
+| `npm run test:live:write` | s37 쓰기 — 운영 캐시 시험 키(2분 만료, 지운 뒤 확인)·Slack 시험 메시지·운영 웹훅 2곳 | 위에 더해 `LIVE_WRITE_CONFIRM=yes`가 있어야만 실행. 남긴 것과 정리 결과를 끝에 출력 |
+| `npm run test:connectivity` | `tests/live` 전체(호환용 이름) | 각 파일의 허락 조건이 그대로 적용됨. npm 명령은 `.env.local`을 읽지 않으므로 서비스 환경변수가 셸에 없으면 그 묶음은 이유를 단 skip — 보통은 `node --env-file=.env.local --test tests/live/…`로 직접 실행([ha-integration-test-setup.md](docs/ha-integration-test-setup.md)) |
 | `npm run verify:scenarios` | S01~S05 registry→컴포넌트·서비스·UML·functional·smoke 연결 | 현재 SCN-01~07 전체를 포괄하지 않음 |
 | `npm run verify:all` | unit+functional, scenario, deploy, dist, smoke | 이름과 달리 integration·E2E·live는 포함하지 않음 |
 | GitHub CI | `npm test`, scenario, deploy, dist, smoke | integration·E2E 실행 없음 |
@@ -96,7 +99,7 @@ TC를 다음 순서로 추적할 수 있게 만든다.
 - integration HA helper는 기본적으로 fixture 호스트만 허용하고 `RUN_LIVE_HA=1`일 때만 실제 연결을 선택한다.
 - smoke는 모든 `/api/*` 요청을 fixture 응답 또는 read-only 403으로 가로챈다.
 - e2e 화면 시험은 데모 전용 dev 서버에서 돌고, 브라우저에서도 운영 주소·쓰기 요청을 막는다(RF-43 `86afce1`).
-- s37 외부 연결 시험과 실제 HA 화면 시험은 명시적 허락 변수 없이는 켜지지 않는다. [s128](tests/unit/s128.test-runner-classification.test.js)이 두 실행기가 섞이지 않는지 실제로 실행해 확인한다(RF-42 `c58fbdd`).
+- s37 운영 연결 시험과 실제 HA 화면 시험은 명시적 허락 변수 없이는 켜지지 않고, s37 쓰기는 `LIVE_WRITE_CONFIRM=yes`가 더 필요하다. [s128](tests/unit/s128.test-runner-classification.test.js)이 실행기가 섞이지 않는지, 읽기 파일이 쓰는 요청을 보내지 않는지, 쓰기 파일이 정리 결과를 남기는지 실제로 실행해 확인한다(RF-42 `c58fbdd`, TCR-01).
 - 다만 `npm run test:integration`에는 운영 주소 차단 장치가 걸리지 않는 등, 모든 runner에 같은 정책이 적용되는 것은 아니다(TC-R06).
 
 ---
@@ -109,9 +112,9 @@ TC를 다음 순서로 추적할 수 있게 만든다.
 
 | ID | 발견 | 위험 | 목표 | 상태(2026-11-26) |
 | --- | --- | --- | --- | --- |
-| TC-R01 | [s37.live-connectivity.test.js](tests/e2e/s37.live-connectivity.test.js)는 Node `node:test` 기반 live probe인데 Playwright `testDir` 안에 있음 | Playwright discovery가 파일을 import하면서 외부 검사를 실행할 수 있음 | live probe를 일반 discovery에서 완전히 분리 | 해결 · RF-42 `c58fbdd` — Playwright는 `*.spec.js`만 수집. 파일 위치는 그대로 |
+| TC-R01 | s37(현재 [tests/live/](tests/live/))은 Node `node:test` 기반 live probe인데 Playwright `testDir` 안에 있음 | Playwright discovery가 파일을 import하면서 외부 검사를 실행할 수 있음 | live probe를 일반 discovery에서 완전히 분리 | 해결 · RF-42 `c58fbdd` — Playwright는 `*.spec.js`만 수집. TCR-01에서 `tests/live`로 이동 |
 | TC-R02 | `npx playwright test --list --config playwright.e2e.config.mjs` 실행만으로 s37 suite가 로드되어 프로덕션 GET/POST를 시도함 | 목록 조회가 side effect를 일으키며 안전한 dry-run이 아님 | `--list`·test discovery는 외부 I/O 0 보장 | 해결 · RF-42 — s128이 실제 실행으로 확인 |
-| TC-R03 | s37은 “읽기 전용”이라고 설명하지만 KV SET/DEL, Slack POST, webhook POST가 포함됨 | 문서와 실제 외부 효과가 다름 | read-only probe와 write probe를 분리하고 write는 별도 승인·cleanup 필요 | 부분 · 설명은 “쓰기 포함”으로 정정, `RUN_LIVE_CONNECTIVITY=1` 없이는 안 돎. 읽기·쓰기 분리는 아직 |
+| TC-R03 | s37은 “읽기 전용”이라고 설명하지만 KV SET/DEL, Slack POST, webhook POST가 포함됨 | 문서와 실제 외부 효과가 다름 | read-only probe와 write probe를 분리하고 write는 별도 승인·cleanup 필요 | 해결 · TCR-01 — 읽기·쓰기 파일 분리, 쓰기는 `LIVE_WRITE_CONFIRM=yes` 추가 필요, 남긴 것·정리 결과 출력 |
 | TC-R04 | `verify:all`과 CI가 integration·E2E를 실행하지 않음 | 전체 검증 통과가 전체 테스트 통과로 오해됨 | gate 이름과 실제 범위를 일치시키거나 `verify:full` 신설 | 유효 |
 | TC-R05 | integration은 환경이 없으면 여러 suite가 skip됨 | exit 0만 보고 실제 SQL·실연동 검증이 실행됐다고 오해 | 실행·통과·skip 수와 이유를 gate 결과에 표시 | 유효 |
 | TC-R06 | production fetch trap은 `npm test`에만 적용됨 | runner별 외부 호출 정책이 다르고 신규 테스트가 잘못된 gate에 들어갈 수 있음 | isolated gate 공통 network deny, live만 allowlist | 부분 · e2e는 브라우저 차단 추가(RF-43). integration은 차단 없음 |
@@ -127,7 +130,7 @@ TC를 다음 순서로 추적할 수 있게 만든다.
 | TC-R07 | 숫자 `sNN`이 시나리오·작성 순번·관련 unit/integration 묶음으로 동시에 사용됨 | 파일 번호만으로 요구사항·수준을 알 수 없음 | 안정적 TC ID와 파일명을 분리 |
 | TC-R08 | 서로 다른 파일이 같은 숫자를 쓰는 묶음이 여럿 있음(unit과 integration이 같은 번호를 나눠 쓰는 경우 포함) | 링크·대화에서 `s30`, `s40`만 말하면 모호함 | 전체 경로 또는 TC ID로 식별 |
 | TC-R09 | unit 안에 순수 계산, source text 검사, handler+fake DB, component 구조 검사가 혼재 | 실행 비용·신뢰 수준·실패 원인을 구분하기 어려움 | contract/unit/handler 분류를 메타데이터로 먼저 부여 |
-| TC-R10 | `tests/e2e`에 browser E2E와 live connectivity가 혼재 | runner와 안전 정책 충돌 | browser와 live 디렉터리·명령 분리 |
+| TC-R10 | `tests/e2e`에 browser E2E와 live connectivity가 혼재 | runner와 안전 정책 충돌 | browser와 live 디렉터리·명령 분리 — s37은 TCR-01에서 분리됨. integration 안의 live 시험(s85·s95·s30 IT-001/002)은 TCR-03 |
 | TC-R11 | 큰 테스트 파일이 여러 업무 계약을 함께 소유 | 한 변경이 넓은 fixture와 긴 파일 탐색을 요구 | 계약 경계에 따라 점진 분리 |
 | TC-R12 | source 문자열·정규식 검사와 실행 동작 검사가 같은 “unit”으로 보임 | 구현 모양 검사가 실제 동작 보장처럼 읽힘 | `static contract`와 `behavior`를 명시 |
 
@@ -328,7 +331,7 @@ TCR-02에서 별도 승인을 받아 machine-readable registry를 만든다. 이
 
 목표: 일반 test discovery와 실제 외부 연결을 분리한다.
 
-**상태(2026-11-26): 대부분 끝남.** 1번(Playwright·일반 glob에서 제외)과 5번(목록 조회 외부 I/O 0 회귀 시험 [s128](tests/unit/s128.test-runner-classification.test.js))은 RF-42 `c58fbdd`, 화면 시험의 데모 전용 서버는 RF-43 `86afce1`에서 처리했다. 2번은 전용 명령(`test:connectivity`)만 생기고 파일은 `tests/e2e`에 그대로다. 남은 것은 3·4번(읽기/쓰기 분리, 쓰기 대상·정리 확인)과 6번(실행·skip·정리 결과 기록)이다.
+**상태(2026-11-30): 끝남.** 1·5번은 RF-42 `c58fbdd`, 화면 시험의 데모 전용 서버는 RF-43 `86afce1`. 2·3·4·6번은 TCR-01 커밋 — `tests/live`로 옮기고 읽기·쓰기 파일로 나눴다. 쓰기는 `LIVE_WRITE_CONFIRM=yes`가 더 필요하고, 남긴 것과 정리 결과를 출력한다. 허락이 없으면 "0개 실행 · 통과" 대신 이유를 단 skip으로 보인다.
 
 작업:
 
@@ -486,7 +489,7 @@ TCR-02에서 별도 승인을 받아 machine-readable registry를 만든다. 이
 
 | 순서 | 항목 | 이유 | 선행 조건 |
 | ---: | --- | --- | --- |
-| 1 | ~~TC-R01~03 · s37 discovery 격리~~ — R01·02 해결(RF-42), R03은 읽기/쓰기 분리만 남음 | 목록 조회만으로 외부 호출 가능했음 | — |
+| 1 | ~~TC-R01~03 · s37 discovery 격리~~ — 해결(RF-42, TCR-01) | 목록 조회만으로 외부 호출 가능했음 | — |
 | 2 | TC-R04~06 · gate·skip·network 정책 확정 | “전체 통과” 의미부터 고정해야 함 | 현재 명령 baseline |
 | 3 | TC-R07~10 · ID와 level 부여 | 이후 이동·분리의 기준 | registry schema 승인 |
 | 4 | env/network/DB helper 통합 | 순서 의존·운영 접근 예방 | level 분류 |
@@ -539,13 +542,15 @@ TCR-02에서 별도 승인을 받아 machine-readable registry를 만든다. 이
 
 ## 11. 다음 작업
 
-다음 단계는 **TCR-00 기준점 고정과 TCR-01의 남은 부분(s37 읽기/쓰기 분리)**이다.
+실행 전 결정(2026-11-30 사용자 확정):
 
-실행 전 결정할 것:
+| # | 질문 | 결정 |
+| --- | --- | --- |
+| 1 | live probe 파일 위치 | `tests/live`로 옮긴다 (TCR-01에서 처리) |
+| 2 | live write 유지 여부 | 유지하되 읽기·쓰기를 나누고, 쓰기는 `LIVE_WRITE_CONFIRM=yes`로 따로 허락한다 (TCR-01에서 처리) |
+| 3 | TC registry 형식 | YAML |
+| 4 | `verify:all` 정리 | `verify:pr`(빠른 격리 검사)와 `verify:full`(+ 통합·화면 E2E)로 나누고 `verify:all`은 `verify:full`을 가리킨다. 통합 시험용 PGlite는 개발용 의존성으로 추가한다 |
 
-1. live probe 파일을 `tests/e2e`에서 별도 위치로 옮길지 (Playwright config 수정은 RF-42에서 이미 했다)
-2. live write(KV·Slack·webhook)를 계속 유지할지, read-only로 바꿀지
-3. 새 TC registry 형식을 YAML로 할지 JSON으로 할지
-4. `verify:all`을 확장할지 `verify:pr`/`verify:full`로 나눌지
+다음 단계: TC-R06(통합 시험에도 운영 주소 차단) → TCR-06 일부(`verify:pr`/`verify:full`, 0개 실행·예상 밖 skip을 실패로) → TCR-02(YAML registry).
 
-결정 전에는 테스트·설정·CI를 수정하지 않는다.
+CI 변경(`verify:full`을 main/nightly에 넣을지)은 4번 결정에 포함되지 않았다 — 구현 전에 따로 확인한다.

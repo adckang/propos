@@ -80,8 +80,11 @@ npm run test:e2e
 # E2E-003 (실제 HA + 실제 Pi 워처 설정을 잠깐 바꿨다가 되돌림 — 세 값 모두 명시해야 실행, 로컬 설정 파일은 읽지 않음)
 RUN_LIVE_HA=1 PROPOS_DATA_PROFILE=real PROPOS_HA_BASE_URL=http://... PROPOS_HA_TOKEN=... npm run test:e2e
 
-# 외부 서비스 연결 확인 s37 (운영 DB·Google·KV·Slack 테스트 메시지·운영 API — 허락 없으면 전부 건너뜀)
-RUN_LIVE_CONNECTIVITY=1 node --test --env-file .env.local tests/e2e/s37.live-connectivity.test.js
+# 외부 서비스 연결 확인 s37 — 읽기(운영 DB 읽기 전용·Google·SMS·FCM·운영 API GET, 허락 없으면 전부 건너뜀)
+RUN_LIVE_CONNECTIVITY=1 node --env-file=.env.local --test tests/live/s37.live-read.test.js
+
+# s37 쓰기(운영 캐시 시험 키 쓰고 지움·Slack 시험 메시지 1건·운영 웹훅 2곳 — 운영에 흔적이 남음, 확인 값까지 넣어야 실행)
+RUN_LIVE_CONNECTIVITY=1 LIVE_WRITE_CONFIRM=yes node --env-file=.env.local --test tests/live/s37.live-write.test.js
 ```
 
 ---

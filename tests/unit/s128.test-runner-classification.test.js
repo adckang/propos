@@ -1,75 +1,150 @@
-// s128 — e2e 폴더의 두 실행기(node:test 외부 연결 시험 · Playwright 화면 시험)가 서로 섞이지 않고,
-// 실제 외부 서비스·집 HA를 건드리는 시험은 명시적으로 허락했을 때만 돈다(ACT-08).
+// s128 — 시험 실행기끼리 섞이지 않고(Playwright 화면 시험 · node:test 운영 연결 시험),
+// 실제 외부 서비스·집 HA를 건드리는 시험은 명시적으로 허락했을 때만 돈다(ACT-08, TCR-01).
 //
 // 소스 글자만 보면 "허락 검사가 있다"는 것만 알 수 있고 모든 묶음이 그 검사를 거치는지는 모른다 —
 // 실제로 IT-S37-09(운영 API)만 검사를 건너뛰고 있었다. 그래서 파일을 실제로 실행해 본다.
+// 운영 연결 시험은 tests/live 에서 읽기(RUN_LIVE_CONNECTIVITY=1)와 쓰기(+ LIVE_WRITE_CONFIRM=yes)로 나뉜다.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = fileURLToPath(new URL('../../', import.meta.url));
-const CONNECTIVITY = 'tests/e2e/s37.live-connectivity.test.js';
+const LIVE_READ = 'tests/live/s37.live-read.test.js';
+const LIVE_WRITE = 'tests/live/s37.live-write.test.js';
 const read = relative => readFileSync(new URL(`../../${relative}`, import.meta.url), 'utf8');
 
-// 자식 프로세스의 fetch 를 전부 막고 시도한 주소를 stderr 에 남긴다 — 무엇이 잘못돼도 밖으로 나가지 않는다.
-const BLOCK_ALL_FETCH = 'data:text/javascript,' + encodeURIComponent(
-  'globalThis.fetch = async (u) => { process.exitCode = 1; process.stderr.write("FETCH_ATTEMPT " + String(u?.url ?? u) + "\\n"); throw new Error("blocked by s128"); };',
-);
+// 자식 프로세스의 fetch 를 바꿔 시도한 요청을 stderr 에 남긴다 — 기본은 전부 막고, answer 모드면 가짜로 답한다.
+const FAKE_FETCH = new URL('../helpers/fakeLiveServices.js', import.meta.url).href;
 
 // 허락 검사가 빠지면 실제로 돌아 버릴 값들. 접속 대상은 모두 가짜(로컬 닫힌 포트 등)라 새도 밖으로 가지 않는다.
 const FAKE_SERVICE_ENV = {
   POSTGRES_URL: 'postgres://s128:s128@127.0.0.1:1/s128',
   GOOGLE_CLIENT_ID: 's128', GOOGLE_CLIENT_SECRET: 's128',
   GOOGLE_REFRESH_TOKEN: 's128', GOOGLE_CALENDAR_REFRESH_TOKEN: 's128',
-  KV_REST_API_URL: 'http://127.0.0.1:1', KV_REST_API_TOKEN: 's128',
+  KV_REST_API_URL: 'http://127.0.0.1:1/kv', KV_REST_API_TOKEN: 's128',
   PROPOS_SMS_GW_ID: 's128', PROPOS_SMS_GW_PWD: 's128',
   FIREBASE_SERVICE_ACCOUNT_JSON: '{}',
-  PROPOS_SLACK_WEBHOOK: 'http://127.0.0.1:1/s128',
+  PROPOS_SLACK_WEBHOOK: 'http://127.0.0.1:1/slack',
 };
 
-function runConnectivity(extraEnv) {
+function runLive(file, extraEnv) {
   // 사용자 셸의 실제 비밀값이 섞이지 않도록 최소 환경으로 띄운다.
   const env = { PATH: process.env.PATH, HOME: process.env.HOME, ...extraEnv };
-  const r = spawnSync(process.execPath, ['--import', BLOCK_ALL_FETCH, '--test-reporter=tap', CONNECTIVITY], {
+  const r = spawnSync(process.execPath, ['--import', FAKE_FETCH, '--test-reporter=tap', file], {
     cwd: ROOT, env, encoding: 'utf8', timeout: 30_000,
   });
   const count = name => Number(r.stdout.match(new RegExp(`^# ${name} (\\d+)$`, 'm'))?.[1] ?? NaN);
   return {
     status: r.status,
     tests: count('tests'),
+    pass: count('pass'),
     fail: count('fail'),
-    fetches: (r.stderr.match(/^FETCH_ATTEMPT .*$/gm) ?? []),
-    output: `${r.stdout}\n${r.stderr}`.slice(-2000),
+    skipped: count('skipped'),
+    fetches: (r.stderr.match(/^FETCH_ATTEMPT .*$/gm) ?? []).map(line => line.slice('FETCH_ATTEMPT '.length)),
+    stdout: r.stdout,
+    output: `${r.stdout}\n${r.stderr}`.slice(-3000),
   };
 }
 
-test('외부 연결 시험은 RUN_LIVE_CONNECTIVITY=1 없이는 서비스 환경변수가 다 있어도 아무 시험도·요청도 하지 않는다', () => {
-  const r = runConnectivity(FAKE_SERVICE_ENV);
-  assert.equal(r.tests, 0, `허락 없이 실행된 시험이 있다:\n${r.output}`);
+function assertNothingRan(r, reason) {
+  assert.ok(r.tests > 0, `건너뜀이 하나도 기록되지 않았다 — "0개 실행 · 통과"로 보인다:\n${r.output}`);
+  assert.equal(r.skipped, r.tests, `허락 없이 실행된 시험이 있다:\n${r.output}`);
+  assert.equal(r.pass, 0, r.output);
   assert.equal(r.fail, 0, r.output);
   assert.deepEqual(r.fetches, [], `허락 없이 네트워크 요청을 시도했다:\n${r.output}`);
   assert.equal(r.status, 0, r.output);
+  assert.match(r.stdout, reason, '건너뛴 이유가 결과에 남아야 한다');
+}
+
+test('운영 연결 시험(읽기·쓰기)은 RUN_LIVE_CONNECTIVITY=1 없이는 서비스 환경변수가 다 있어도 아무 확인도·요청도 하지 않고 이유를 남긴다', () => {
+  for (const file of [LIVE_READ, LIVE_WRITE]) {
+    assertNothingRan(runLive(file, FAKE_SERVICE_ENV), /RUN_LIVE_CONNECTIVITY=1 미설정/);
+  }
 });
 
-test('(대조) 허락하면 환경변수가 필요 없는 운영 API 묶음이 실제로 요청을 시도한다 — 위 시험이 빈 검사가 아님', () => {
-  // 서비스 환경변수는 주지 않는다 → 운영 API 묶음만 돌고, 그 요청은 BLOCK_ALL_FETCH 가 막는다.
-  const r = runConnectivity({ RUN_LIVE_CONNECTIVITY: '1' });
+test('쓰기 시험은 RUN_LIVE_CONNECTIVITY=1 만으로는 돌지 않는다 — LIVE_WRITE_CONFIRM=yes 까지 있어야 한다', () => {
+  for (const confirm of [undefined, '1', 'true', 'YES ']) {
+    const env = { ...FAKE_SERVICE_ENV, RUN_LIVE_CONNECTIVITY: '1', ...(confirm === undefined ? {} : { LIVE_WRITE_CONFIRM: confirm }) };
+    assertNothingRan(runLive(LIVE_WRITE, env), /LIVE_WRITE_CONFIRM=yes 미설정/);
+  }
+});
+
+test('읽기 시험은 허락해도 운영에 쓰는 요청을 보내지 않는다 — GET 과 구글 토큰 발급만', () => {
+  // 가짜로 답해야 앞 요청이 실패해 뒤 요청을 건너뛰는 일 없이 묶음의 모든 요청이 나간다.
+  const r = runLive(LIVE_READ, { ...FAKE_SERVICE_ENV, RUN_LIVE_CONNECTIVITY: '1', S128_FETCH_MODE: 'answer' });
   assert.ok(r.fetches.length > 0, `허락했는데 요청 시도가 없다 — 차단 장치나 실행 방식이 바뀌었는지 확인:\n${r.output}`);
-  assert.ok(r.fetches.every(line => line.includes('https://www.proposonline.com/')), r.fetches.join('\n'));
+  const writes = r.fetches.filter(line => !line.startsWith('GET ') && line !== 'POST https://oauth2.googleapis.com/token');
+  assert.deepEqual(writes, [], `읽기 시험이 쓰는 요청을 보냈다:\n${r.output}`);
+  for (const path of ['/api/auth/me', '/api/cleaning/cleaners', '/api/cleaning/jobs', '/api/d/XXXXXX']) {
+    assert.ok(r.fetches.includes(`GET https://www.proposonline.com${path}`), `${path} 요청이 나가지 않았다:\n${r.fetches.join('\n')}`);
+  }
 });
 
-test('Playwright E2E 설정은 *.spec.js 만 수집한다 — node:test 외부 연결 시험 파일을 불러오지도 않는다', () => {
+test('(대조) 둘 다 허락하면 쓰기 시험이 운영 캐시·Slack·운영 웹훅에 요청하고, 남긴 것과 정리 결과를 한 번에 알린다', () => {
+  const r = runLive(LIVE_WRITE, {
+    ...FAKE_SERVICE_ENV, RUN_LIVE_CONNECTIVITY: '1', LIVE_WRITE_CONFIRM: 'yes', S128_FETCH_MODE: 'answer',
+  });
+  assert.equal(r.fail, 0, r.output);
+  assert.equal(r.pass, 6, r.output);
+  const kvCalls = r.fetches.filter(line => line.includes('127.0.0.1:1/kv/')).map(line => line.replace(/propos:smoke-test:\d+/, 'KEY'));
+  // 쓴 키는 2분 뒤 저절로 사라지게 쓰고, 지운 뒤 다시 읽어 확인한다.
+  assert.deepEqual(kvCalls.map(line => line.replace(/\/smoke-\d+/, '/VAL')), [
+    'GET http://127.0.0.1:1/kv/set/KEY/VAL/EX/120',
+    'GET http://127.0.0.1:1/kv/get/KEY',
+    'GET http://127.0.0.1:1/kv/del/KEY',
+    'GET http://127.0.0.1:1/kv/get/KEY',
+  ]);
+  assert.ok(r.fetches.includes('POST http://127.0.0.1:1/slack'), r.fetches.join('\n'));
+  assert.ok(r.fetches.includes('POST https://www.proposonline.com/api/calendar/webhook'), r.fetches.join('\n'));
+  assert.ok(r.fetches.includes('POST https://www.proposonline.com/api/gmail/webhook'), r.fetches.join('\n'));
+
+  const summary = r.stdout.slice(r.stdout.indexOf('이번 실행이 운영에 남긴 것'));
+  assert.match(summary, /운영 캐시 키 propos:smoke-test:\d+: .* → 정리: 지움 \(다시 읽어 없음 확인\)/);
+  assert.match(summary, /운영 Slack 채널: 시험 메시지 1건 보냄 .* → 정리: 지울 수 없음/);
+  assert.match(summary, /운영 캘린더 웹훅: .* → 정리: 지울 수 없음/);
+  assert.match(summary, /운영 Gmail 웹훅: .* → 정리: 지울 수 없음/);
+});
+
+const WRITE_ALLOWED = { ...FAKE_SERVICE_ENV, RUN_LIVE_CONNECTIVITY: '1', LIVE_WRITE_CONFIRM: 'yes', S128_FETCH_MODE: 'answer' };
+
+test('쓰기 시험의 운영 캐시 키를 지우지 못하면 그 사실과 자동 만료를 남기고 실행을 실패로 만든다', () => {
+  const r = runLive(LIVE_WRITE, { ...WRITE_ALLOWED, S128_KV_DEL_FAIL: '1' });
+  assert.match(r.stdout, /운영 캐시 키 propos:smoke-test:\d+: .* → 정리: 지우기 확인 실패 \(DEL HTTP 500, 남은 값 "smoke-\d+"\) — 2분 뒤 저절로 사라짐/, r.output);
+  assert.ok(r.fail >= 1, `남은 키가 있는데 실패가 없다 — 통과로 보인다:\n${r.output}`);
+  assert.notEqual(r.status, 0, r.output);
+});
+
+test('쓰기 요청을 보낸 뒤 답을 못 받아도 "보냈는지 알 수 없음"으로 남기고, 운영 캐시 키는 그래도 지운다', () => {
+  const slack = runLive(LIVE_WRITE, { ...WRITE_ALLOWED, S128_THROW_ON: '/slack' });
+  assert.match(slack.stdout, /운영 Slack 채널: 시험 메시지 1건 보냈는지 알 수 없음 \(connection reset \(s128\)\) → 정리: 지울 수 없음/, slack.output);
+
+  const kvSet = runLive(LIVE_WRITE, { ...WRITE_ALLOWED, S128_THROW_ON: '/kv/set/' });
+  assert.match(kvSet.stdout, /운영 캐시 키 propos:smoke-test:\d+: 시험 키 쓰기 보냈는지 알 수 없음 .* → 정리: 지움 \(다시 읽어 없음 확인\)/, kvSet.output);
+  assert.ok(kvSet.fetches.some(line => line.includes('/kv/del/')), `쓰기 답을 못 받았다고 지우기를 건너뛰었다:\n${kvSet.output}`);
+});
+
+test('쓰기 시험의 시작 안내는 실제로 돌 대상만 적는다', () => {
+  const { PROPOS_SLACK_WEBHOOK, ...withoutSlack } = WRITE_ALLOWED;
+  const r = runLive(LIVE_WRITE, withoutSlack);
+  assert.match(r.stdout, /대상: 운영 캐시 시험 키 \/ 운영 웹훅 2곳\n/, r.output);
+  assert.doesNotMatch(r.stdout, /대상: [^\n]*Slack/, r.output);
+  assert.ok(!r.fetches.some(line => line.includes('/slack')), r.output);
+});
+
+test('Playwright E2E 설정은 *.spec.js 만 수집하고, 화면 시험 폴더에는 Playwright spec 만 있다', () => {
   // --list 는 시험을 실행하지 않고 개발 서버도 띄우지 않는다. 예전 설정은 이 단계에서 s37 파일을 불러와 실행했다.
   const r = spawnSync(process.execPath, ['node_modules/@playwright/test/cli.js', 'test', '--config', 'playwright.e2e.config.mjs', '--list'], {
     cwd: ROOT, env: { PATH: process.env.PATH, HOME: process.env.HOME }, encoding: 'utf8', timeout: 60_000,
   });
   const output = `${r.stdout}\n${r.stderr}`;
   assert.equal(r.status, 0, output.slice(-2000));
-  assert.doesNotMatch(output, /IT-S37|s37\.live-connectivity/, '외부 연결 시험 파일이 Playwright 수집 중에 실행됐다');
+  assert.doesNotMatch(output, /IT-S37|s37\.live/, '외부 연결 시험 파일이 Playwright 수집 중에 실행됐다');
   assert.match(output, /s40\.dashboard\.spec\.js/);
-  assert.match(read(CONNECTIVITY), /from "node:test"/); // 이 파일이 Playwright 용이 아니라는 전제
+  // node:test 운영 연결 시험이 화면 시험 폴더로 돌아오면 Playwright 목록 조회와 섞일 수 있다(TC-R01).
+  const nonSpec = readdirSync(new URL('../e2e/', import.meta.url)).filter(name => name.endsWith('.js') && !name.endsWith('.spec.js'));
+  assert.deepEqual(nonSpec, []);
 });
 
 // 설정 파일을 실제로 불러와 어떤 개발 서버를 띄우는지 본다(환경변수는 불러올 때 읽히므로 자식 프로세스로).
@@ -106,12 +181,17 @@ test('데모 화면 시험은 브라우저에서도 운영 주소·쓰기 요청
   assert.match(dashboard, /const LIVE_HA_RUN = RUN_LIVE_HA && REAL_DATA_PROFILE;/);
 });
 
-test('package.json 은 외부 연결 시험을 별도 명령으로만 노출한다', () => {
+test('package.json 은 운영 연결 시험을 별도 명령으로만 노출한다', () => {
   const pkg = JSON.parse(read('package.json'));
-  assert.equal(pkg.scripts['test:connectivity'], `node --test ${CONNECTIVITY}`);
+  const live = {
+    'test:connectivity': 'node --test tests/live/*.test.js',
+    'test:live:read': `node --test ${LIVE_READ}`,
+    'test:live:write': `node --test ${LIVE_WRITE}`,
+  };
+  for (const [name, command] of Object.entries(live)) assert.equal(pkg.scripts[name], command, name);
   for (const [name, command] of Object.entries(pkg.scripts)) {
-    if (name === 'test:connectivity') continue;
-    assert.doesNotMatch(command, /s37|tests\/e2e\/\*\.test/, `${name} 이(가) 외부 연결 시험을 함께 돌린다`);
+    if (name in live) continue;
+    assert.doesNotMatch(command, /s37|tests\/live|tests\/e2e\/\*\.test/, `${name} 이(가) 운영 연결 시험을 함께 돌린다`);
   }
 });
 

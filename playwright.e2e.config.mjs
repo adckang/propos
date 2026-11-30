@@ -22,8 +22,8 @@ const PORT = 5174;
 
 export default defineConfig({
   testDir:        './tests/e2e',
-  // 같은 폴더의 s37.live-connectivity.test.js는 node:test 기반 외부 연결 시험이다.
-  // import 방식이 다른 파일을 Playwright가 수집하지 않도록 spec 파일만 받는다.
+  // node:test 파일(외부 연결 시험 등)이 이 폴더에 다시 들어와도 Playwright가 불러오지 않도록 spec 파일만 받는다.
+  // 외부 연결 시험은 tests/live 로 옮겼다(TCR-01).
   testMatch:      '**/*.spec.js',
   timeout:        20000,
   retries:        0,
