@@ -325,54 +325,45 @@ describe('L2 pushCurrentReservationsToWatchers — DB 최신 예약을 워처 �
 });
 
 // ═══ L2: 소스 계약 ═══
-describe('L2 소스 계약 — 정기 작업 배선, 상태 경로 미사용, 대시보드와 같은 규칙', () => {
-  const cron = read('api/cron/[...slug].js');
-  const sync = read('server/watcherReservationSync.js');
+// TCR-05: 예전엔 정기 작업 파일에서 순서·try/catch 를 글자로 봤다. 이제 실제 크론 핸들러를 기록용 가짜 의존으로 돌린다.
+// 아침 작업의 순서·실패 격리·"보낸 워처가 있을 때만 했음"은 s34 가, 워처 설정 경로·POST 만 부르는 것은 위 L2 실행 시험이 본다.
+describe('정기 작업 배선 — 실제 크론 핸들러', async () => {
+  const { actualCronModule, cronResponse, installCronIO } = await import('../helpers/cronHandlerFixture.js');
+  const { extractFunction } = await import('../helpers/sourceCode.js');
 
-  const blockOf = (label, startMarker, endMarker) => {
-    const start = cron.indexOf(startMarker);
-    assert.ok(start >= 0, `${label}: 시작 표식 없음`);
-    const end = cron.indexOf(endMarker, start);
-    assert.ok(end > start, `${label}: 끝 표식 없음`);
-    return cron.slice(start, end);
-  };
-
-  test('아침 작업: iCal 동기화 뒤, 청소 계획 앞에서 예약을 보낸다(실패는 따로 잡음)', () => {
-    const block = blockOf('morning', 'await syncAllPropertiesIcal(db, { kv }); ran.push("ical-sync")', 'await handleDailyPlan(db, nullRes)');
-    assert.match(block, /try \{\s*const pushed = await pushCurrentReservationsToWatchers\(db\);\s*logWatcherReservationPush\("morning", pushed\);/);
-    assert.match(block, /\}\s*\n\s*catch \(e\) \{ console\.error\("\[morning\] watcher-reservation 실패:"/);
+  test('밤 작업: 예약 가져오기 뒤, 청소 후속 처리 앞에서 워처에 예약을 보낸다 — 보내기가 실패해도 후속 처리·결산은 돈다', async (t) => {
+    const { default: handler } = await actualCronModule();
+    for (const failing of [false, true]) {
+      const fixture = installCronIO({ behavior: failing ? { pushCurrentReservationsToWatchers: new Error('pi down') } : {} });
+      try {
+        const res = cronResponse();
+        await handler({ method: 'GET', url: '/api/cron/evening', query: {}, headers: { authorization: 'Bearer fixture-cron-secret' } }, res);
+        const order = fixture.names();
+        const at = name => order.indexOf(name);
+        assert.ok(at('syncAllPropertiesIcal') >= 0 && at('syncAllPropertiesIcal') < at('pushCurrentReservationsToWatchers'), order.join(' → '));
+        assert.ok(at('pushCurrentReservationsToWatchers') < at('getVipFollowupJobs'), `후속 처리보다 먼저: ${order.join(' → ')}`);
+        assert.equal(res.code, 200, failing ? '보내기 실패에도 결산까지' : '');
+      } finally { fixture.restore(); }
+    }
   });
 
-  test('아침 작업: 실제로 보낸 워처가 있을 때만 "했음" 목록에 적는다', () => {
-    const block = blockOf('morning', 'const pushed = await pushCurrentReservationsToWatchers(db);', 'catch (e) { console.error("[morning] watcher-reservation');
-    assert.match(block, /if \(pushed\.some\(r => r\.sent\)\) ran\.push\("watcher-reservation"\);/);
+  test('보내기 기록에는 숙소·결과·HTTP 상태만 — 워처 주소는 남기지 않는다', () => {
+    const lines = [];
+    const logWatcherReservationPush = extractFunction('api/cron/[...slug].js', 'logWatcherReservationPush', { console: { log: (line) => lines.push(line) } });
+    logWatcherReservationPush('evening', [
+      { propertyId: '파주201', result: '보냄', httpStatus: 200, watcherUrl: 'https://watcher-secret.test' },
+      { propertyId: null, result: '워처 없음', watcherUrl: 'https://other.test' },
+    ]);
+    assert.deepEqual(lines, ['[evening] watcher-reservation: 파주201 보냄 (HTTP 200)', '[evening] watcher-reservation: - 워처 없음']);
   });
+});
 
-  test('밤 작업: iCal 동기화 뒤, 청소 후속 처리 앞에서 예약을 보낸다(실패는 따로 잡음)', () => {
-    const start = cron.indexOf('catch (e) { console.error("[evening] ical-sync 실패:"');
-    assert.ok(start >= 0);
-    const block = cron.slice(start, cron.indexOf('await handleCleaningFollowup(db, nullRes)', start));
-    assert.match(block, /try \{ logWatcherReservationPush\("evening", await pushCurrentReservationsToWatchers\(db\)\); \}\s*\n\s*catch \(e\) \{ console\.error\("\[evening\] watcher-reservation 실패:"/);
-  });
-
-  test('로그에는 워처 주소를 남기지 않는다(숙소·결과·HTTP 상태만)', () => {
-    const fn = cron.slice(cron.indexOf('function logWatcherReservationPush'), cron.indexOf('const WATCH_STALE_MS'));
-    assert.match(fn, /r\.propertyId/);
-    assert.doesNotMatch(fn, /watcherUrl/);
-  });
-
-  test('워처의 설정 경로만 부른다 — 상태(roomState)·이벤트 경로는 부르지 않는다', () => {
-    assert.match(sync, /\/api\/monitoring\/config/);
-    assert.doesNotMatch(sync, /\/api\/monitoring\/(state|event)/);
-    assert.doesNotMatch(sync, /method: '(PUT|DELETE)'/);
-  });
-
-  test('대시보드와 동기화 서비스가 같은 도메인 함수를 쓴다', () => {
+// 대시보드(화면)가 같은 도메인 함수를 쓰는지는 화면 단계에서 바꾼다. 서버·대시보드가 같은 예약을 고르는 것은 L1 "대시보드(buildLiveProperty)가 고르는
+// 예약과 서버가 고르는 예약이 같다"가 실행해 본다
+describe('L2 소스 계약 — 대시보드가 워처에 보내는 예약 모양', () => {
+  test('대시보드가 같은 도메인 함수로 워처 예약을 만든다', () => {
     const app = read('src/components/v2/RoomStateApp.jsx');
     assert.match(app, /reservation: toMonitoringReservation\(currentRes\)/);
     assert.match(app, /usableReservations\(Array\.isArray\(row\?\.reservations\)/);
-    const svc = read('src/application/calendarSyncService.js');
-    assert.match(svc, /const \{ active: activeRes, future: futureRes \} = splitReservationsAt\(reservations, now\);/);
-    assert.match(sync, /toMonitoringReservation\(pickCurrentReservation\(usableReservations\(rows\), now\)\)/);
   });
 });
