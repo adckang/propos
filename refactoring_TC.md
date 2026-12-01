@@ -150,8 +150,8 @@ TC를 다음 순서로 추적할 수 있게 만든다.
 | --- | --- |
 | [s54.violation-detail.test.js](tests/handler/s54.violation-detail.test.js) | 상세 계산·표현 계약 다수 |
 | [s79.operator-device-scope.test.js](tests/handler/s79.operator-device-scope.test.js) | auth·HA·watcher·camera scope 혼재 |
-| [s30.job-cancellation.test.js](tests/handler/s30.job-cancellation.test.js) | 청소 취소·후속 처리 계약 다수 |
-| [s36.cleaning-integration.test.js](tests/handler/s36.cleaning-integration.test.js) (11-18 integration → unit 이동) | 청소 API·DB 계약이 넓음 |
+| [s30.job-cancellation.test.js](tests/handler/s30.job-cancellation.test.js) | 수동 취소. 관리자 청소 API와 정기 후속 처리는 TCR-05에서 분리 |
+| [s36.cleaning-integration.test.js](tests/handler/s36.cleaning-integration.test.js) | Gmail 웹훅·Watch. 정기 후속 처리와 SMS 게이트웨이는 TCR-05에서 분리 |
 | [s44.future-week-report.test.js](tests/unit/s44.future-week-report.test.js) | 미래 기간·레포트 계약 다수 |
 | [s29.gmail-ical-repoll.test.js](tests/handler/s29.gmail-ical-repoll.test.js) | Gmail·iCal·재조회 흐름 혼재 |
 
@@ -434,7 +434,7 @@ TCR-02에서 별도 승인을 받아 machine-readable registry를 만든다. 이
 **상태(2026-12-01): 중복 정리 완료, 서버·SQL 소스 검사 전환 진행 중.** 후보 조사에서 시험 파일 199개, 시험 3,337개(반복문으로 만드는 시험은 1개로 셈)를 구문 트리로 읽어 비교했다.
 - 진짜 중복(같은 입력·같은 기대 결과)은 아래 네 묶음뿐이었다. 같은 파일 안에서 입력만 바꾼 비슷한 시험 45쌍은 경계값을 하나씩 확인하는 것이라 그대로 둔다. 다른 파일의 같은 제목 18개는 묶음 이름(함수 이름)이 달라 전체 이름이 모두 다르다.
 - 조사 당시 소스 글자 검사(T0) 350개: 서버 코드 124 · 화면 189 · SQL 12 · 계산 코드 10 · 설정 파일 15. 설정 파일(vercel.json 경로, package.json 명령, CI)은 실행할 동작이 없어 글자 검사가 맞다. 동작 시험 전환 내역은 아래 표에 기록한다.
-- 가장 큰 파일은 682줄이다. 파일 이름과 다른 계약이 섞인 곳(s30·s36·s29·s56)은 아직 나누지 않았다.
+- 조사 당시 가장 큰 파일은 682줄이었다. 계약이 섞인 후보 중 s30·s36은 분리했고 s29·s56은 남아 있다.
 
 지운 시험과 대체 근거 — 대체 시험이 같은 결함을 잡는지 변형 검사로 확인했다:
 
@@ -465,6 +465,11 @@ TCR-02에서 별도 승인을 받아 machine-readable registry를 만든다. 이
 | s87 수동 iCal 동기화의 Calendar 담당자 복구 | 소스 검사 3개를 지움. 실제 핸들러(s87)에서 지정 숙소의 동기화 후 담당자 복구를 호출하고 복구 오류를 HTTP 200 응답에 담는지 확인한다. 통합 s89에서 실제 SQL로 REAL의 배정 완료 일정만 읽고 담당자·이벤트 누락을 복구하는지, 조회 후 바뀐 기존 배정을 덮어쓰지 않는지 확인한다 | 없음 | 복구 호출·오류 응답을 빼거나 SQL의 조회 대상·누락 복구·동시 변경 보호 조건을 바꾸는 변형 7가지 모두 실패 |
 | s76 운영자 계정 목록 SQL | 앞서 남긴 목록 소스 검사 1개를 통합 s76으로 옮김. 실제 목록 SQL이 비밀번호 해시를 읽지 않고 공개 필드와 배정 숙소만 조회하는지 확인한다. 배정이 없는 계정은 빈 배열을 받는다 | Vercel 경로와 화면 계약은 위 s76 행 참조 | `password_hash`를 명시적으로 고르거나 `o.*`로 모든 운영자 열을 고르면 SQL 결과 검사에서 실패 |
 | s77 운영자 계정 스키마 | 소스 검사 3개를 통합 s77의 실제 SQL 시험 4개로 옮김. 신규 설치와 기존 DB 마이그레이션 각각에서 이메일·활성 상태 제약, 해시만 담는 비밀번호 칼럼, 계정·숙소 쌍의 중복 방지와 이름 변경·삭제 연동을 확인한다 | 없음 | 두 설치 경로에서 이메일·활성 상태 제약, 평문 칼럼, 복합 키, 이름 변경·삭제 연동의 변형 9가지씩 실패 |
+
+대형 파일 분리:
+
+- [s30 수동 취소](tests/handler/s30.job-cancellation.test.js)에서는 [관리자 청소 API](tests/handler/s30.cleaning-admin-routes.test.js)와 [정기 후속 처리](tests/handler/s30.cleaning-followup.test.js)를 분리했다.
+- [s36 Gmail 웹훅·Watch](tests/handler/s36.cleaning-integration.test.js)의 요청 대기·VIP 시간 초과 검사는 정기 후속 처리로 옮겼고, [SMS 게이트웨이 요청 검사](tests/handler/s36.sms-gateway-headers.test.js)는 별도 파일로 분리했다. 분리 전후 시험 113개와 묶음 16개의 이름·통과 결과가 일치했다.
 
 작업:
 

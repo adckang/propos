@@ -423,6 +423,26 @@
   mode: [isolated]
   legacy_ids: [s30]
 
+- id: TC-WRK-CLEANING-ADMIN-ROUTES
+  file: tests/handler/s30.cleaning-admin-routes.test.js
+  title: "관리자 청소 API — 월별 블로커 생성, Gmail Watch 등록, 숙소 iCal 설정"
+  domain: WRK
+  levels: [T2]
+  runner: node-test
+  gate: pr
+  mode: [isolated]
+  legacy_ids: [s30]
+
+- id: TC-WRK-CLEANING-FOLLOWUP-HANDLER
+  file: tests/handler/s30.cleaning-followup.test.js
+  title: "청소 후속 처리 크론 — 발송 대기, VIP 시간 초과, 재안내, 배정 실패"
+  domain: WRK
+  levels: [T2]
+  runner: node-test
+  gate: pr
+  mode: [isolated]
+  legacy_ids: [s30, s36]
+
 - id: TC-WRK-WORKER-APP-FLOW
   file: tests/handler/s31.worker-app-flow.test.js
   title: "Worker App 흐름의 실제 구현 계약."
@@ -475,7 +495,17 @@
 
 - id: TC-WRK-CLEANING-INTEGRATION
   file: tests/handler/s36.cleaning-integration.test.js
-  title: "옛 통합 s36의 복사본 대신 실제 구현을 실행한다."
+  title: "Gmail 웹훅 수신, Gmail Watch 등록과 아침 갱신"
+  domain: WRK
+  levels: [T2]
+  runner: node-test
+  gate: pr
+  mode: [isolated]
+  legacy_ids: [s36]
+
+- id: TC-WRK-SMS-GATEWAY-HEADERS
+  file: tests/handler/s36.sms-gateway-headers.test.js
+  title: "청소 SMS 게이트웨이 요청의 인증 헤더와 본문"
   domain: WRK
   levels: [T2]
   runner: node-test
