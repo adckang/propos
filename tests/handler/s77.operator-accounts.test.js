@@ -1,15 +1,9 @@
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import {
   hashPassword, verifyPassword, normalizeEmail, validatePassword, authenticateOperator, loadOperatorAccess, passwordFingerprint,
   resolveScope, scopePropertyIds, scopeQueryIds, canAccessProperty, isAdminScope, ADMIN_SCOPE, NO_ACCESS_ID,
 } from '../../server/auth/operatorAccounts.js';
-
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
-const read = (f) => readFileSync(path.join(ROOT, f), 'utf8');
 
 describe('비밀번호 암호화 (scrypt)', () => {
   test('해시는 평문을 담지 않고, 같은 비밀번호도 매번 다르다', async () => {
@@ -117,27 +111,5 @@ describe('숙소 범위 — 먼저 누구인지, 그 사람 몫만', () => {
     assert.equal(await resolveScope({ role: 'operator', sub: 'op-1', ph: 'stale' }, db), null); // 비밀번호가 바뀐 뒤의 옛 세션
     assert.equal(await resolveScope(null, db), null);
     assert.equal((await loadOperatorAccess(db, 'op-1')).propertyIds.length, 1);
-  });
-});
-
-describe('DB 스키마 계약', () => {
-  const mig = read('data/migrate-operators.sql');
-  test('운영자 계정: 이메일 유일·소문자, 평문 비밀번호 칼럼 없음, 정지 플래그', () => {
-    assert.match(mig, /CREATE TABLE IF NOT EXISTS operators/);
-    assert.match(mig, /CONSTRAINT operators_email_unique UNIQUE \(email\)/);
-    assert.match(mig, /email = lower\(email\)/);
-    assert.match(mig, /password_hash/);
-    assert.ok(!/\bpassword\s+TEXT/i.test(mig));
-    assert.match(mig, /active\s+BOOLEAN NOT NULL DEFAULT true/);
-  });
-  test('연결 테이블: 복합 PK, 숙소 이름 변경을 따라가고(UPDATE CASCADE) 숙소·계정 삭제 시 함께 삭제', () => {
-    assert.match(mig, /PRIMARY KEY \(operator_id, property_id\)/);
-    assert.match(mig, /REFERENCES operators\(id\) ON DELETE CASCADE/);
-    assert.match(mig, /REFERENCES property_cleaning_config\(property_id\) ON UPDATE CASCADE ON DELETE CASCADE/);
-  });
-  test('신규 설치 스키마에도 같은 정의가 있다', () => {
-    const schema = read('data/schema-cleaning.sql');
-    assert.match(schema, /CREATE TABLE IF NOT EXISTS operators/);
-    assert.match(schema, /CREATE TABLE IF NOT EXISTS operator_properties/);
   });
 });

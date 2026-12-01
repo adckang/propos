@@ -883,6 +883,17 @@
   mode: [isolated]
   legacy_ids: [s77]
 
+- id: TC-AUTH-OPERATOR-SCHEMA-SQL
+  file: tests/integration/s77.operator-schema-sql.test.js
+  title: "신규 설치·기존 DB 마이그레이션의 운영자 이메일·비밀번호·숙소 배정 제약"
+  domain: AUTH
+  levels: [T3]
+  runner: node-test
+  gate: full
+  mode: [isolated]
+  db: pglite
+  legacy_ids: [s77]
+
 - id: TC-AUTH-OPERATOR-SCOPE-HANDLERS
   file: tests/handler/s78.operator-scope-handlers.test.js
   title: "운영자 숙소 격리를 \"실제 핸들러\"로 검증한다 (가짜 DB 주입). 소스 정규식이 아니라 실행 결과를 본다."
