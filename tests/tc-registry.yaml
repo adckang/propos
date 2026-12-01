@@ -1717,6 +1717,17 @@
   db: pglite-or-temp-schema
   legacy_ids: [s71]
 
+- id: TC-AUTH-OPERATOR-LIST-SQL
+  file: tests/integration/s76.operator-list-sql.test.js
+  title: "운영자 목록은 비밀번호 해시를 제외하고 배정 숙소를 반환한다 — 실제 SQL"
+  domain: AUTH
+  levels: [T3]
+  runner: node-test
+  gate: full
+  mode: [isolated]
+  db: pglite-or-temp-schema
+  legacy_ids: [s76]
+
 - id: TC-WRK-PROPERTY-CLEANING-STATUS-SQL
   file: tests/integration/s82.property-cleaning-status-sql.test.js
   title: "숙소 목록의 예약별 청소 상태가 한국 날짜 기준으로 맞는 청소 작업을 찾는다"

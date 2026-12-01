@@ -534,13 +534,7 @@ describe('적용 범위 계약 (소스)', () => {
 });
 
 describe('운영자 관리 (D-034) — 소스 계약', () => {
-  // 계정 관리가 관리자 전용인 것(모드와 무관)은 s78 이 실행해 본다. 목록 SQL 은 연습용 DB 단계에서 바꿀 것
-  test('계정 목록 SQL 은 password_hash 를 고르지 않는다', () => {
-    const admin = read('server/auth/operatorAdmin.js');
-    const list = admin.slice(admin.indexOf('export async function listOperators'), admin.indexOf('/** 배정 숙소 목록')).replace(/\/\/.*$/gm, ''); // 주석 제외
-    assert.ok(!/password_hash/.test(list));
-    assert.ok(!/SELECT \*/.test(list));
-  });
+  // 계정 관리 권한은 s78, 목록 SQL은 통합 s76이 실제 동작으로 확인한다.
   test('vercel rewrite: /api/cleaning/operators/:id', () => {
     const v = JSON.parse(read('vercel.json'));
     assert.ok(v.rewrites.some((r) => r.source === '/api/cleaning/operators/:id'));
