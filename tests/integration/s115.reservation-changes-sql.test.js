@@ -201,16 +201,32 @@ test('취소처럼 보였다가 돌아온 예약(피드 한 번 흔들림): 취�
   } finally { await h.close(); }
 });
 
-test('같은 피드를 여러 번 가져와도(하루 두 번 + 화면 15분마다) 일정·요청·알림이 늘지 않는다', { skip: !enabled }, async () => {
+test('같은 피드를 여러 번 가져와도(하루 두 번 + 화면 15분마다) 일정·요청·알림이 늘지 않는다', { skip: !enabled }, async t => {
   const h = await harness();
+  const errors = t.mock.method(console, 'error', () => {});
   try {
     const list = [{ uid: 'near@airbnb', in: 3, out: 5 }, { uid: 'far@airbnb', in: 38, out: 40 }];
     await h.run(list);
+    assert.equal((await h.jobOn(5)).source, 'SHORT_NOTICE');
+    assert.equal((await h.jobOn(40)).source, 'MONTHLY_BATCH');
+    assert.equal(h.requests(), 1, '가까운 퇴실만 먼저 요청한다');
     const snapshot = { requests: h.requests(), slack: h.slackTexts().length };
     for (let i = 0; i < 3; i++) await h.run(list);
     const { rows: [{ n }] } = await h.f.pool.query('SELECT COUNT(*)::int AS n FROM cleaning_jobs WHERE property_id=$1', [PROPERTY]);
     assert.equal(n, 2);
     assert.deepEqual({ requests: h.requests(), slack: h.slackTexts().length }, snapshot);
+    assert.equal(errors.mock.callCount(), 0, '기존 일정은 충돌 오류 없이 다시 처리한다');
+  } finally { await h.close(); }
+});
+
+test('빈 iCal 피드에서 청소 일정이나 알림을 만들지 않는다', { skip: !enabled }, async () => {
+  const h = await harness();
+  try {
+    await h.run([]);
+    const { rows } = await h.f.pool.query('SELECT id FROM cleaning_jobs');
+    assert.deepEqual(rows, []);
+    assert.equal(h.requests(), 0);
+    assert.deepEqual(h.slackTexts(), []);
   } finally { await h.close(); }
 });
 

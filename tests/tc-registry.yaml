@@ -404,10 +404,10 @@
   legacy_ids: [s28]
 
 - id: TC-SCH-GMAIL-ICAL-REPOLL
-  file: tests/handler/s29.gmail-ical-repoll.test.js
-  title: "청소 자동화 — Gmail 웹훅 iCal 재폴링 + SHORT_NOTICE 즉시 처리 유닛 테스트"
+  file: tests/unit/s29.future-checkouts.test.js
+  title: "iCal 퇴실 날짜 추출 — 오늘 이후, 월 제한 없이 날짜와 UID 반환"
   domain: SCH
-  levels: [T2]
+  levels: [T1]
   runner: node-test
   gate: pr
   mode: [isolated]

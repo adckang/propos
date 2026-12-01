@@ -104,6 +104,7 @@ describe('actual gmail-webhook — Pub/Sub new-mail notice', () => {
 
   for (const [label, data] of [
     ['missing message.data', undefined],
+    ['message.data with invalid base64 characters', '!!!invalid!!!'],
     ['message.data that is not base64 JSON', b64('!!! not json')],
     ['a payload without historyId', b64({ emailAddress: 'fixture@example.invalid' })],
     ['a historyId that is not a number', b64({ historyId: '12abc' })],
@@ -153,6 +154,19 @@ describe('actual gmail-webhook — Pub/Sub new-mail notice', () => {
     assert.equal(kv.store.get(LAST), '110');
   });
 
+  test('a mixed-case Booking Confirmed subject starts one iCal sync', async t => {
+    const kv = memoryKv({ [LAST]: '100' });
+    const api = gmailApi({
+      pages: [{ historyId: '104', history: [{ messagesAdded: [{ message: { id: 'm1' } }] }] }],
+      subjects: { m1: 'Booking Confirmed: Your Stay at Fixture Property' },
+    });
+    const f = await gmailWebhook(t, { kv, api });
+    const res = await f.send({ data: b64({ historyId: '104' }) });
+    assert.equal(res.code, 200);
+    assert.equal(f.icalSyncCalls.length, 1);
+    assert.deepEqual(f.slackCalls, [[RESERVATION_SLACK]]);
+  });
+
   test('an Airbnb reply reads the full message once, stores only classified complaint topics and alerts with the criterion', async t => {
     const text = [
       '%recipient.first_name%', 'https://www.airbnb.co.kr/', 'Fixture 예약(11월 20일~23일)', '',
@@ -184,10 +198,19 @@ describe('actual gmail-webhook — Pub/Sub new-mail notice', () => {
     assert.ok(f.calendarRequests.some(request => request.url.endsWith('/messages/m1?format=full')));
   });
 
-  test('no reservation email: nothing is sent, but the number still moves forward', async t => {
+  for (const [label, subjects] of [
+    ['empty history', {}],
+    ['only unrelated, requested or cancelled bookings', {
+      m1: 'Reservation request from a guest',
+      m2: 'Payment received - Airbnb',
+      m3: 'Reservation cancelled - Fixture Property',
+    }],
+  ]) test(`${label}: nothing is sent, but the Gmail history number moves forward`, async t => {
     const kv = memoryKv({ [LAST]: '100' });
-    const f = await gmailWebhook(t, { kv, api: gmailApi({ pages: [{ historyId: '104', history: [{ messagesAdded: [{ message: { id: 'm1' } }] }] }], subjects: { m1: 'Reservation request from a guest' } }) });
-    await f.send({ data: b64({ historyId: '103' }) });
+    const messagesAdded = Object.keys(subjects).map(id => ({ message: { id } }));
+    const api = gmailApi({ pages: [{ historyId: '104', history: messagesAdded.length ? [{ messagesAdded }] : [] }], subjects });
+    const f = await gmailWebhook(t, { kv, api });
+    assert.equal((await f.send({ data: b64({ historyId: '103' }) })).code, 200);
     assert.deepEqual(f.slackCalls, []); assert.deepEqual(f.icalSyncCalls, []);
     assert.equal(kv.store.get(LAST), '104', 'Gmail\'s newest number');
   });
