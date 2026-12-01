@@ -9,7 +9,6 @@ import { toKstDateKey } from "../../server/cleaning/_dispatch.js";
 import { toMonitoringReservation } from "../../src/domain/monitoringReservationDomain.js";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
-const source = readFileSync(path.join(ROOT, "api/cleaning/[...slug].js"), "utf8");
 
 // 비공개 함수도 실제 구현을 실행한다. DB·Google·화면 효과만 메모리 가짜로 주입한다.
 // 소스 문자열 존재 검사나 별도로 복제한 알고리즘으로 성공을 판정하지 않는다.
@@ -33,33 +32,6 @@ function loadFunction(relativePath, name, dependencies) {
   assert.ok(found, `${name} 함수를 찾지 못함`);
   return new Function(...Object.keys(dependencies), `return (${text.slice(found.start, found.end)});`)(...Object.values(dependencies));
 }
-
-function functionBlock(name, nextName) {
-  const match = source.match(new RegExp(`async function ${name}[\\s\\S]*?(?=\\nasync function ${nextName}|\\nconst |\\nexport default)`));
-  assert.ok(match, `${name} 블록을 찾지 못함`);
-  return match[0];
-}
-
-describe("iCal 수동 동기화 — 기존 Calendar 담당자 복구 연결", () => {
-  test("서버 직접 동기화가 담당자 복구 루틴을 호출한다", () => {
-    const block = functionBlock("handleIcalSync", "bootstrapBlockers");
-    assert.match(block, /repairCalendarAssignments/);
-  });
-
-  test("복구 대상은 REAL의 ASSIGNED이며 기존 연결은 같은 담당자·이벤트만 갱신한다", () => {
-    const block = functionBlock("repairCalendarAssignments", "handleIcalSync");
-    assert.match(block, /data_origin='REAL'/);
-    assert.match(block, /status='ASSIGNED'/);
-    assert.match(block, /assigned_cleaner_id IS NULL/);
-    assert.match(block, /assigned_cleaner_id=\$1 AND google_event_id=\$2/);
-  });
-
-  test("담당자 복구 실패가 iCal 예약 동기화 전체를 실패시키지 않는다", () => {
-    const block = functionBlock("handleIcalSync", "bootstrapBlockers");
-    assert.match(block, /try \{[\s\S]*repairCalendarAssignments/);
-    assert.match(block, /catch \(e\)[\s\S]*assignmentRepair/);
-  });
-});
 
 describe("실제 복구 함수 — Google 이벤트와 DB 담당자 연결", () => {
   async function runRepair(cleaners) {
@@ -101,16 +73,21 @@ describe("실제 복구 함수 — Google 이벤트와 DB 담당자 연결", () 
 
   test("담당자 복구 오류를 HTTP 200 응답 안에서도 잃지 않는다", async () => {
     let status, body;
+    const calls = [];
     const handler = loadFunction("api/cleaning/[...slug].js", "handleIcalSync", {
       readBody: async () => ({ property_id: "fixture-property" }),
       isAdminScope: () => true, canAccessProperty: () => true,
       db: { query: async () => ({ rows: [{ ical_url: "https://example.invalid/calendar.ics" }] }) },
-      syncAllPropertiesIcal: async () => {}, kv: {},
-      repairCalendarAssignments: async () => { throw new Error("fixture OAuth failure"); },
+      syncAllPropertiesIcal: async (_db, { filterPropertyId }) => { calls.push(["sync", filterPropertyId]); }, kv: {},
+      repairCalendarAssignments: async (propertyId) => {
+        calls.push(["repair", propertyId]);
+        throw new Error("fixture OAuth failure");
+      },
       sendJson: (_res, code, value) => { status = code; body = value; },
       console: { error() {} },
     });
     await handler({ method: "POST" }, {}, {});
+    assert.deepEqual(calls, [["sync", "fixture-property"], ["repair", "fixture-property"]]);
     assert.equal(status, 200);
     assert.equal(body.created, 0);
     assert.equal(body.assignmentRepair.error, "fixture OAuth failure");

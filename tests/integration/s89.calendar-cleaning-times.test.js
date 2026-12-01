@@ -33,6 +33,8 @@ test('Calendar 예약 시각 — 실제 SQL, 반복 실행, 완료 상태 경쟁
   };
   let events = [event], notices = 0, writes = 0, completeDuringRead = false, keepPaging = false, readBarrier = null;
   try {
+    await db.query("UPDATE property_cleaning_config SET google_calendar_id='s89-calendar' WHERE property_id='fixture-property'");
+    await db.query('UPDATE cleaners SET name=$1,email=$2 WHERE id=$3', [cleaner.name, cleaner.email, cleaner.id]);
     const { rows: [initial] } = await db.query(`
       UPDATE cleaning_jobs
          SET checkout_at='2026-10-30T02:00:00Z', cleaning_start_at='2026-10-30T02:00:00Z',
@@ -83,6 +85,41 @@ test('Calendar 예약 시각 — 실제 SQL, 반복 실행, 완료 상태 경쟁
       }
       assert.equal((await repair('fixture-property')).repaired, 0);
       assert.equal(notices, 0);
+    });
+    await t.test('iCal 복구는 REAL의 배정 완료 작업만 읽고 누락된 담당자와 이벤트를 채운다', async () => {
+      const repairFromDb = load('repairCalendarAssignments', { ...deps, db });
+      const setUnlinkedJob = (status, origin) => db.query(`UPDATE cleaning_jobs
+        SET status=$1,data_origin=$2,assigned_cleaner_id=NULL,google_event_id=NULL WHERE id=$3`, [status, origin, initial.id]);
+      for (const [status, origin] of [['PENDING', 'REAL'], ['ASSIGNED', 'SIMULATED']]) {
+        await setUnlinkedJob(status, origin);
+        assert.deepEqual(await repairFromDb('fixture-property'), { scanned: 0, repaired: 0 }, `${origin} ${status}`);
+      }
+      await setUnlinkedJob('ASSIGNED', 'REAL');
+      assert.deepEqual(await repairFromDb('fixture-property'), { scanned: 1, repaired: 1 });
+      const after = await fixture.currentJob();
+      assert.equal(after.assigned_cleaner_id, cleanerId);
+      assert.equal(after.google_event_id, event.id);
+    });
+    await t.test('iCal 복구는 읽은 뒤 담당자 또는 이벤트가 바뀐 배정을 덮어쓰지 않는다', async () => {
+      const { rows: [otherCleaner] } = await db.query(`INSERT INTO cleaners(phone,email,tier)
+        VALUES('01000000001','replacement@example.invalid','BULK') RETURNING id`);
+      for (const [label, savedCleaner, savedEvent] of [
+        ['담당자만 변경', otherCleaner.id, event.id], ['이벤트만 변경', cleanerId, 'replacement-event'],
+      ]) {
+        await db.query(`UPDATE cleaning_jobs SET status='ASSIGNED',data_origin='REAL',assigned_cleaner_id=$1,google_event_id=$2,
+          cleaning_start_at=checkout_at,cleaning_end_at=checkout_at+interval '3 hours' WHERE id=$3`, [cleanerId, event.id, initial.id]);
+        const concurrentDb = { async query(sql, params) {
+          if (/\bUPDATE cleaning_jobs\b/i.test(sql)) {
+            await db.query('UPDATE cleaning_jobs SET assigned_cleaner_id=$1,google_event_id=$2 WHERE id=$3', [savedCleaner, savedEvent, initial.id]);
+          }
+          return db.query(sql, params);
+        } };
+        const repairAfterChange = load('repairCalendarAssignments', { ...deps, db: concurrentDb });
+        assert.deepEqual(await repairAfterChange('fixture-property'), { scanned: 1, repaired: 0 }, label);
+        const after = await fixture.currentJob();
+        assert.equal(after.assigned_cleaner_id, savedCleaner, label);
+        assert.equal(after.google_event_id, savedEvent, label);
+      }
     });
     for (const name of ['handleCalendarWebhook', 'handleCalendarScan']) await t.test(name, async () => {
       events = [event]; notices = 0; writes = 0;
