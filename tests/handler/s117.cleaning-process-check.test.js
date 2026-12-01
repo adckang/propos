@@ -300,18 +300,38 @@ describe('서버 — 새 조회는 읽기 전용·관리자 전용', () => {
     assert.deepEqual(queries[0].params, ['파주201', '2026-11-13', '2026-12-24']);
   });
 
-  test('구글 캘린더 읽기(수동 스캔 GET)는 PROPOS 블로커 수도 돌려주고 아무것도 바꾸지 않는다', () => {
-    const scan = api.slice(api.indexOf('async function handleCalendarScan'), api.indexOf('// POST: 배정'));
-    assert.match(scan, /ev\.extendedProperties\?\.private\?\.propos === "blocker"\s*&& \(!scanPropertyId \|\| ev\.extendedProperties\?\.private\?\.property_id === scanPropertyId\)/,
-      '캘린더를 여러 숙소가 같이 써도 이 숙소의 블로커만');
-    assert.ok(!/UPDATE |INSERT |DELETE /.test(scan.slice(scan.indexOf('if (req.method !== "POST")'))), 'GET 쪽은 읽기만');
+  test('구글 캘린더 수동 스캔 — 읽기(GET)는 이 숙소의 PROPOS 블로커만 세고 DB 를 건드리지 않는다, 배정(POST)은 캘린더 알림과 같은 함수·의존으로 (실제 함수)', async () => {
+    const queries = [], assigned = [];
+    const calendarAssignDeps = { shared: true }; // 캘린더 알림(웹훅)이 쓰는 것과 같은 묶음 — 웹훅 쪽은 s14 가 실행해 본다
+    const events = [
+      { id: 'b1', extendedProperties: { private: { propos: 'blocker', property_id: '파주201' } } },
+      { id: 'b2', extendedProperties: { private: { propos: 'blocker', property_id: '다른숙소' } } },
+      { id: 'e1', summary: '청소', attendees: [{ email: 'c@x.test' }], start: { dateTime: '2026-12-01T11:00:00+09:00' } },
+    ];
+    const scan = load('handleCalendarScan', {
+      kv: {}, getGoogleToken: async () => 'tok', listCalendarEvents: async () => events,
+      readBody: async (req) => req.body, sendJson: (_res, code, body) => ({ code, body }),
+      db: { query: async (sql) => { queries.push(sql); return { rows: [{ property_id: '파주201', name: '파주201' }] }; } },
+      assignFromCalendarEvents: async (_db, input, deps) => { assigned.push({ input, deps }); return ['ok']; },
+      calendarAssignDeps,
+    });
+    const read = await scan({ method: 'GET', query: { calendar_id: 'cal', property_id: '파주201' } }, {});
+    assert.equal(read.code, 200);
+    assert.equal(read.body.blockers, 1, '캘린더를 여러 숙소가 같이 써도 이 숙소의 블로커만');
+    assert.equal(read.body.total, 3);
+    assert.deepEqual(read.body.bookings.map(b => b.id), ['e1']);
+    assert.deepEqual(queries, [], '읽기는 DB 를 묻지도 바꾸지도 않는다');
+    assert.deepEqual(assigned, []);
+    const post = await scan({ method: 'POST', body: { calendar_id: 'cal', date: '2026-12-01' } }, {});
+    assert.equal(post.code, 200);
+    assert.equal(assigned.length, 1);
+    assert.equal(assigned[0].deps, calendarAssignDeps, '캘린더 알림과 같은 의존 묶음(담당자 안내·운영자 알림)');
+    assert.equal(assigned[0].input.property.property_id, '파주201');
+    assert.equal(assigned[0].input.actorType, 'ADMIN');
   });
 
   test('캘린더 알림 구독 만료 시각 — 수동 등록·자동 갱신이 같은 함수로 남기고, 만료 뒤 2주 보관', async () => {
-    const cron = read('api/cron/[...slug].js');
-    assert.match(cron, /await saveCalendarWatchExpiration\(kv, calId, watched\?\.expiration\);/);
-    assert.match(api, /await saveCalendarWatchExpiration\(kv, calendarId, result\.expiration\);/);
-    assert.match(api, /kv\.get\(`calendar_watch_expiration:\$\{calendarId\}`\)/, '화면이 묻는 자리와 같은 키');
+    // 수동 등록(관리자 재등록)·아침 자동 갱신이 이 함수로 남기고 화면이 같은 자리를 읽는 것은 s80 이 실제로 실행해 본다(TCR-05)
     const { saveCalendarWatchExpiration } = await import('../../server/cleaning/_calendar.js');
     const writes = [];
     const expiration = String(Date.now() + 6 * DAY);

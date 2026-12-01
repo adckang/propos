@@ -235,13 +235,8 @@ describe('알림 기록·캘린더 배정 경고 (동기화와 캘린더 배정�
     assert.match(s.sent[1], /12\/20\(일\) 11:00 퇴실 청소 — 김민지님 배정됨/);
   });
 
-  test('캘린더 웹훅·관리자 캘린더 스캔 두 곳 모두 이 함수로 알린다 (예전 "배정" Slack 직접 호출이 남지 않음)', () => {
-    // RF-14(2026-11-13): 두 곳이 같은 배정 함수(server/cleaning/_calendarAssign.js)를 쓴다 — 알림은 그 함수 한 곳에서
-    // 웹훅 쪽 알림은 s14 "actual calendar webhook — assignment and notifications" 가 실행해 본다. 관리자 수동 스캔은 실행 시험이 없어
-    // 두 곳이 같은 함수를 부르는지만 남긴다(TCR-05)
-    assert.equal((api.match(/await assignFromCalendarEvents\(db, \{ property: propCfg, events/g) ?? []).length, 2, '캘린더 알림·수동 스캔');
-    assert.ok(!/await postSlack\(`\[PROPOS\] ✅ \$\{propCfg\.name\} \$\{eventDate\} 청소 배정/.test(api), '배정 Slack 직접 호출이 남아 있음');
-  });
+  // 캘린더 웹훅·관리자 수동 스캔 두 곳 모두 같은 배정 함수·의존 묶음으로 알린다 — 웹훅은 s14, 수동 스캔은 s117 이 실제로 실행해 본다(TCR-05)
+
 
   test('Slack 보내기는 성공 여부를 돌려준다 (실패해도 예외 없음)', async () => {
     const previousFetch = globalThis.fetch;
