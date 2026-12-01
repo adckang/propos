@@ -17,7 +17,6 @@ const api = readFileSync(new URL('../../api/cleaning/[...slug].js', import.meta.
 const cron = readFileSync(new URL('../../api/cron/[...slug].js', import.meta.url), 'utf8');
 // 예약 가져오기는 화면 API·정기 작업이 같이 쓰도록 공용 모듈로 옮겼다(RF-20)
 const icalSync = readFileSync(new URL('../../server/cleaning/_icalSync.js', import.meta.url), 'utf8');
-const reservationIdentity = readFileSync(new URL('../../server/cleaning/_reservationIdentity.js', import.meta.url), 'utf8');
 const syncBlock = icalSync.slice(icalSync.indexOf('export async function syncAllPropertiesIcal')); // 전체 + 숙소 하나(syncOneProperty)
 
 describe('동기화 연결', () => {
@@ -25,16 +24,14 @@ describe('동기화 연결', () => {
     const checkIn = new Date('2026-12-19T06:00:00Z');
     assert.equal(reservationUidOf('파주201', { uid: 'abc@airbnb.com', checkIn }), 'abc@airbnb.com');
     assert.equal(reservationUidOf('파주201', { uid: '', checkIn }), '파주201:2026-12-19T06:00:00.000Z');
-    assert.match(syncBlock, /const reservationUid = reservationUidOf\(prop\.property_id, reservation\);[\s\S]*reservationUid,/);
-    assert.match(syncBlock, /seenUids: parsedReservations\.map\(reservation => reservationUidOf\(prop\.property_id, reservation\)\)/);
-    assert.ok(!/reservation\.uid \|\| `\$\{prop\.property_id\}:/.test(syncBlock), '번호 규칙 사본이 남아 있음');
+    // 동기화가 저장·청소 작업에 이 규칙을 같이 쓰는지는 tests/integration/s115 "번호 없는 예약" 시험이 실제로 돌려 본다(TCR-05)
   });
 
-  test('이번 동기화의 시작 시각(DB 시계)을 피드를 받기 전에 잡아 정리에 넘긴다 — 겹친 동기화가 넣은 새 예약 보호', () => {
+  // 겹친 동기화를 실행으로 재현하기 어려워 순서만 글자로 남긴다 — 시작 시각 값 자체가 틀리면 통합 시험(s115)이 잡는다
+  test('이번 동기화의 시작 시각(DB 시계)을 피드를 받기 전에 잡는다 — 겹친 동기화가 넣은 새 예약 보호', () => {
     const started = syncBlock.indexOf(`db.query('SELECT NOW() AS now')`);
     const fetched = syncBlock.indexOf('await fetch(prop.ical_url)');
     assert.ok(started > 0 && fetched > started, '시작 시각을 피드 요청보다 먼저 잡아야 함');
-    assert.match(syncBlock, /if \(syncStartedAt\) \{[\s\S]*retireAfterSync\(db, \{[\s\S]*feedIsCalendar: isCompleteCalendar\(icalText\),\s*syncStartedAt,[\s\S]*store: kv,/);
   });
 
   // 2026-11-11 리뷰 3차: 동기화는 정해진 주기 없이 돈다(화면·새 예약 메일·수동) — 한 번 흔들린 피드로 진짜 예약을 취소하지 않게
@@ -77,22 +74,8 @@ describe('동기화 연결', () => {
       { retired: [], skipped: 'NO_PREVIOUS_SYNC' });
   });
 
-  test('다시 나타난 예약은 기존 저장이 "예약됨"으로 되돌린다 (취소 표시가 굳지 않는다)', () => {
-    assert.match(reservationIdentity, /ON CONFLICT \(property_id,reservation_uid\) DO UPDATE SET[\s\S]*?status='ACTIVE'/);
-  });
-
-  test('정리·알림이 실패해도 새 예약·청소 생성은 계속되고, 알림 기록은 숙소마다 하나(바뀌었을 때만 저장)', () => {
-    const start = syncBlock.indexOf('// RF-16: 피드에서 사라진 미래 예약');
-    const block = syncBlock.slice(start, syncBlock.indexOf('for (const reservation of checkouts)', start));
-    // 2026-11-11 리뷰 3차: 알림 단계를 동기화·캘린더 배정이 같이 쓰는 alertGoneCheckouts 로 옮김(기록·보내기 동작은 아래 행동 테스트)
-    assert.match(block, /try \{[\s\S]*retireAfterSync[\s\S]*await alertGoneCheckouts\(db, \{ propertyId: prop\.property_id, propertyName: prop\.name, now: new Date\(now\), \.\.\.goneAlertDeps \}\);\s*\} catch \(e\) \{\s*console\.error/);
-    assert.match(syncBlock, /const goneAlertDeps = \{ store: kv, send: postSlack \};/);
-  });
-
-  test('새 청소 작업도 예약과 같은 번호 규칙으로 저장한다 (번호 없는 피드 예약도 저장된 예약을 가리킴)', () => {
-    assert.match(syncBlock, /\[prop\.property_id, reservationUid, identity\.cleaningObligationId, cleaning_start_at\.toISOString\(\),/);
-    assert.ok(!/\[prop\.property_id, uid \?\? null, cleaning_start_at/.test(syncBlock));
-  });
+  // 다시 나타난 예약의 "예약됨" 복귀, 정리 실패가 새 예약·청소 생성을 막지 않는 것, 새 청소 작업의 예약 번호는
+  // tests/integration/s115 가 실제 동기화로 확인한다(TCR-05 — 예전엔 SQL·코드 글자 검사)
 });
 
 describe('운영자 알림', () => {
@@ -254,10 +237,8 @@ describe('알림 기록·캘린더 배정 경고 (동기화와 캘린더 배정�
 
   test('캘린더 웹훅·관리자 캘린더 스캔 두 곳 모두 이 함수로 알린다 (예전 "배정" Slack 직접 호출이 남지 않음)', () => {
     // RF-14(2026-11-13): 두 곳이 같은 배정 함수(server/cleaning/_calendarAssign.js)를 쓴다 — 알림은 그 함수 한 곳에서
-    const shared = readFileSync(new URL('../../server/cleaning/_calendarAssign.js', import.meta.url), 'utf8');
-    const calls = shared.match(/await postAssignmentSlack\(db, \{ job, propertyName: property\.name \?\? property\.property_id, cleanerName: cleaner\.name, \.\.\.goneAlertDeps,/g) ?? [];
-    assert.equal(calls.length, 1);
-    assert.match(api, /const calendarAssignDeps = \{[^}]*postAssignmentSlack[^}]*goneAlertDeps,[^}]*\};/);
+    // 웹훅 쪽 알림은 s14 "actual calendar webhook — assignment and notifications" 가 실행해 본다. 관리자 수동 스캔은 실행 시험이 없어
+    // 두 곳이 같은 함수를 부르는지만 남긴다(TCR-05)
     assert.equal((api.match(/await assignFromCalendarEvents\(db, \{ property: propCfg, events/g) ?? []).length, 2, '캘린더 알림·수동 스캔');
     assert.ok(!/await postSlack\(`\[PROPOS\] ✅ \$\{propCfg\.name\} \$\{eventDate\} 청소 배정/.test(api), '배정 Slack 직접 호출이 남아 있음');
   });
@@ -334,23 +315,43 @@ describe('발송 전 확인 — 퇴실이 없어진 날만 막는다', () => {
     assert.equal(await isCheckoutCancelled(failing, job), false);
   });
 
-  test('단체 재안내·"배정 실패" 넘김도 퇴실이 없어진 날이면 하지 않는다', () => {
+  // 정기 작업의 단체 재안내·"배정 실패" 넘김(s157 FCM·s30 후속 처리)과 단체 요청 전부 거절(s13 거절 핸들러)에서 "확인을 하고 건너뛰는지"는
+  // 실제 핸들러 시험이 잡는다(TCR-05). 그 시험들의 가짜 DB 는 쿼리와 상관없이 행 전체를 돌려주므로, 확인에 쓰는 칸을 쿼리가
+  // 실제로 고르는지(빠지면 확인이 늘 "퇴실 있음"이 된다)는 글자로 남긴다.
+  test('"배정 실패" 넘김 쿼리는 퇴실 확인에 쓰는 칸(퇴실 시각·예약 번호)을 고르고 그대로 넘긴다', () => {
     assert.match(cron, /j\.checkout_at AS job_checkout_at, j\.reservation_uid AS job_reservation_uid,/);
-    assert.match(cron, /for \(const notif of bulkNotifs\) \{\s*\/\/ RF-16[^\n]*\n\s*if \(await isCheckoutCancelled\(db, \{ property_id: notif\.property_id, checkout_at: notif\.job_checkout_at, reservation_uid: notif\.job_reservation_uid \}\)\) continue;/);
+    assert.match(cron, /isCheckoutCancelled\(db, \{ property_id: notif\.property_id, checkout_at: notif\.job_checkout_at, reservation_uid: notif\.job_reservation_uid \}\)/);
     assert.match(cron, /SELECT j\.id, j\.property_id, j\.cleaning_start_at, j\.checkout_at, j\.reservation_uid/);
-    assert.match(cron, /for \(const job of bulkJobs\) \{\s*\/\/ RF-16[^\n]*\n\s*if \(await isCheckoutCancelled\(db, job\)\) continue;/);
-  });
-
-  // 2026-11-11 리뷰 3차: 단체 요청을 모두 거절한 경우·화면이 열릴 때 도는 후속 처리의 "배정 실패 — 수동 처리 필요" 넘김도 같은 규칙으로
-  test('단체 요청을 모두 거절해도 퇴실이 없어진 날이면 "배정 실패"로 넘기지 않는다', () => {
     assert.match(api, /j\.status AS job_status, j\.data_origin, j\.property_id, j\.cleaning_start_at, j\.checkout_at, j\.reservation_uid\s+FROM cleaning_notifs n/);
-    assert.match(api, /if \(parseInt\(total\) === parseInt\(declined\) && !\(await isCheckoutCancelled\(db, notif\)\)\) \{[\s\S]{0,240}?await db\.query\(`UPDATE cleaning_jobs SET status='ESCALATED'/);
   });
 
-  test('화면이 열릴 때 도는 후속 처리(runFollowupChecks)도 퇴실이 없어진 날은 "배정 실패"로 넘기지 않는다', () => {
-    const block = api.slice(api.indexOf('async function runFollowupChecks'), api.indexOf('async function listJobs'));
-    assert.match(block, /SELECT j\.id, j\.property_id, j\.cleaning_start_at, j\.checkout_at, j\.reservation_uid FROM cleaning_jobs j/);
-    assert.match(block, /for \(const job of bulkJobs\) \{\s*\/\/ RF-16[^\n]*\n\s*if \(await isCheckoutCancelled\(db, job\)\) continue;/);
+
+  test('화면이 열릴 때 도는 후속 처리(runFollowupChecks)도 퇴실이 없어진 날은 "배정 실패"로 넘기지 않는다 (실제 함수)', async () => {
+    const { extractFunction } = await import('../helpers/sourceCode.js');
+    const escalated = [], slack = [];
+    const runFollowupChecks = extractFunction('api/cleaning/[...slug].js', 'runFollowupChecks', {
+      recoverInitialDeliveries: async () => 0, getVipFollowupJobs: async () => ({ rows: [] }), advanceJob: async () => ({}),
+      // 쿼리가 고른 칸만 넘어온다(아래 가짜 DB) — 퇴실 시각·예약 번호가 빠지면 실제 확인은 늘 "퇴실 있음"이 된다
+      isCheckoutCancelled: async (_db, j) => {
+        assert.ok(j.checkout_at && j.reservation_uid, `퇴실 확인에 쓸 칸이 쿼리에서 빠졌다: ${JSON.stringify(j)}`);
+        return j.id === 'gone';
+      },
+      getPropertyConfig: async () => ({ name: '파주201' }), toKstDateKey: () => '2026-12-20',
+      postSlack: async (text) => { slack.push(text); },
+      console,
+      db: { async query(sql, params) {
+        if (/FROM cleaning_jobs j\s+JOIN LATERAL/.test(sql)) {
+          const picked = row => Object.fromEntries(sql.match(/SELECT ([\s\S]*?) FROM/)[1].split(',').map(c => c.trim().replace(/^j\./, '')).map(c => [c, row[c]]));
+          return { rows: [picked({ ...job, id: 'gone' }), picked({ ...job, id: 'kept' })] };
+        }
+        if (/SET status='ESCALATED'/.test(sql)) { escalated.push(params[0]); return { rows: [{ id: params[0] }] }; }
+        return { rows: [] };
+      } },
+    });
+    await runFollowupChecks();
+    assert.deepEqual(escalated, ['kept']);
+    assert.equal(slack.length, 1);
+    assert.match(slack[0], /파주201 2026-12-20 청소 배정 실패/);
   });
 
   test('"배정 실패"로 넘기는 곳은 모두 바로 앞에서 퇴실을 확인한다 — 새로 만든 넘김이 확인을 빠뜨리면 깨진다', () => {
@@ -367,7 +368,17 @@ describe('발송 전 확인 — 퇴실이 없어진 날만 막는다', () => {
     for (const [file, before] of sites) assert.match(before, /isCheckoutCancelled\(db, /, `${file} 의 "배정 실패" 넘김 앞에 퇴실 확인이 없음`);
   });
 
-  test('운영자가 직접 보낸 경우엔 내부 코드 대신 문장으로 알린다', () => {
-    assert.match(api, /if \(result\.errorCode === 'RESERVATION_CANCELLED'\) \{\s*return sendJson\(res, 409, \{ ok: false, error: '그날 퇴실 예약이 없어 청소 요청을 보내지 않았어요\. 예약을 확인해 주세요\.'/);
+  test('운영자가 직접 보낸 경우엔 내부 코드 대신 문장으로 알린다 (실제 함수)', async () => {
+    const { extractFunction } = await import('../helpers/sourceCode.js');
+    const dispatchJob = extractFunction('api/cleaning/[...slug].js', 'dispatchJob', {
+      db: { query: async () => ({ rows: [{ ...job, status: 'PENDING' }] }) },
+      canAccessProperty: () => true, makeBlockerDeleter: () => null,
+      advanceJob: async () => ({ ok: false, state: 'BLOCKED', errorCode: 'RESERVATION_CANCELLED' }),
+      sendJson: (_res, code, body) => ({ code, body }),
+    });
+    const r = await dispatchJob({}, 'j1', { all: true });
+    assert.equal(r.code, 409);
+    assert.equal(r.body.error, '그날 퇴실 예약이 없어 청소 요청을 보내지 않았어요. 예약을 확인해 주세요.');
+    assert.equal(r.body.errorCode, 'RESERVATION_CANCELLED', '화면이 따로 구분할 수 있게 코드는 남긴다');
   });
 });

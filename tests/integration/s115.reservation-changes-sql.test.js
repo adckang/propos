@@ -22,7 +22,7 @@ const icalDate = days => kstDate(days).replaceAll('-', '');
 /** 예약 목록 → Airbnb 피드 달력 텍스트 */
 function feed(reservations) {
   return ['BEGIN:VCALENDAR', 'VERSION:2.0',
-    ...reservations.flatMap(r => ['BEGIN:VEVENT', `UID:${r.uid}`, `DTSTART;VALUE=DATE:${icalDate(r.in)}`,
+    ...reservations.flatMap(r => ['BEGIN:VEVENT', ...(r.uid ? [`UID:${r.uid}`] : []), `DTSTART;VALUE=DATE:${icalDate(r.in)}`,
       `DTEND;VALUE=DATE:${icalDate(r.out)}`, 'SUMMARY:Reserved', 'END:VEVENT']),
     'END:VCALENDAR'].join('\r\n');
 }
@@ -46,6 +46,8 @@ async function harness() {
     f, io,
     /** Airbnb 피드를 이 예약들로 바꾸고 정기 작업처럼 예약 가져오기를 한 번 돌린다 */
     async run(reservations) { current = feed(reservations); await sync.syncAllPropertiesIcal(f.pool, { kv }); },
+    /** 피드 글자를 그대로(잘린 응답 등) */
+    async runRaw(text) { current = text; await sync.syncAllPropertiesIcal(f.pool, { kv }); },
     /** 다음 정기 작업까지 시간이 흐른 것처럼(마지막으로 본 시각을 2시간 앞당김 — "1시간 넘게 안 보인 예약만 정리" 규칙) */
     async later() { await f.pool.query(`UPDATE property_reservations SET last_seen_at = last_seen_at - INTERVAL '2 hours'`); },
     async reservation(uid) {
@@ -211,3 +213,70 @@ test('같은 피드를 여러 번 가져와도(하루 두 번 + 화면 15분마�
     assert.deepEqual({ requests: h.requests(), slack: h.slackTexts().length }, snapshot);
   } finally { await h.close(); }
 });
+
+// ── 동기화 배선 (TCR-05 — 예전엔 s113 의 코드·SQL 글자 검사) ──────────────────────
+
+const KEEP = { uid: 'keep@airbnb', in: 58, out: 60 };
+
+test('번호 없는 예약: "숙소:입실시각" 번호로 저장되고, 청소 일정도 같은 번호를 가리킨다', { skip: !enabled }, async () => {
+  const h = await harness();
+  try {
+    await h.run([{ uid: null, in: 40, out: 42 }, KEEP]);
+    const { rows: [saved] } = await h.f.pool.query(
+      `SELECT reservation_uid FROM property_reservations WHERE property_id=$1 AND reservation_uid LIKE $2`, [PROPERTY, `${PROPERTY}:%`]);
+    assert.ok(saved, '번호 없는 예약이 "숙소:입실시각" 번호로 저장되지 않았다');
+    assert.equal((await h.jobOn(42)).reservation_uid, saved.reservation_uid, '청소 일정이 저장된 예약을 가리킨다');
+  } finally { await h.close(); }
+});
+
+test('잘린 피드(달력 끝 표시가 없음)로는 사라진 예약을 정리하지 않는다 — 같은 순서를 온전한 달력으로 하면 정리된다', { skip: !enabled }, async () => {
+  const h = await harness();
+  try {
+    await h.run([{ uid: 'a@airbnb', in: 40, out: 42 }, KEEP]);
+    const truncated = feed([KEEP]).replace('\r\nEND:VCALENDAR', '');
+    await h.runRaw(truncated);
+    await h.later();
+    await h.runRaw(truncated);
+    assert.equal((await h.reservation('a@airbnb')).status, 'ACTIVE');
+    await h.run([KEEP]);
+    await h.later();
+    await h.run([KEEP]);
+    assert.equal((await h.reservation('a@airbnb')).status, 'CANCELLED', '기준: 온전한 달력에서는 정리된다');
+  } finally { await h.close(); }
+});
+
+test('취소로 정리된 예약이 피드에 다시 나타나면 "예약됨"으로 돌아온다(취소 표시가 굳지 않는다)', { skip: !enabled }, async () => {
+  const h = await harness();
+  try {
+    const back = { uid: 'back@airbnb', in: 40, out: 42 };
+    await h.run([back, KEEP]);
+    await h.run([KEEP]);
+    await h.later();
+    await h.run([KEEP]);
+    assert.equal((await h.reservation('back@airbnb')).status, 'CANCELLED');
+    await h.run([back, KEEP]);
+    assert.equal((await h.reservation('back@airbnb')).status, 'ACTIVE');
+  } finally { await h.close(); }
+});
+
+// 정리 단계(사라진 예약 표시)와 알림 단계(퇴실 없어진 청소 목록) 중 하나가 DB 오류를 내도, 같은 숙소의 새 청소 일정은 만들어진다
+for (const [step, marker] of [['사라진 예약 정리', 'AS future_active'], ['퇴실 없어진 청소 알림', 'AS has_cleaner']]) {
+  test(`${step} 단계가 실패해도 새 예약의 청소 일정은 만들어진다`, { skip: !enabled }, async () => {
+    const h = await harness();
+    const query = h.f.pool.query;
+    const quiet = console.error;
+    let fired = 0;
+    try {
+      await h.run([{ uid: 'old@airbnb', in: 30, out: 32 }, KEEP]); // 직전 동기화 기록이 있어야 정리 단계가 DB 를 묻는다
+      await h.later();
+      h.f.pool.query = function (sql, ...rest) {
+        if (String(sql?.text ?? sql).includes(marker)) { fired++; return Promise.reject(new Error(`${step} 고장(시험)`)); }
+        return query.call(this, sql, ...rest);
+      };
+      console.error = () => {};
+      await h.run([KEEP, { uid: 'new@airbnb', in: 40, out: 42 }]);
+      assert.ok(fired > 0, `${step} 단계가 실제로 돌지 않았다 — 고장을 넣은 자리를 확인할 것`);
+      assert.ok(await h.jobOn(42), `${step} 실패가 청소 일정 만들기를 막았다`);
+    } finally { console.error = quiet; h.f.pool.query = query; await h.close(); }
+  });
+}
