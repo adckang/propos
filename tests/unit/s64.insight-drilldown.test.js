@@ -9,16 +9,11 @@
  * 6개 지표) / property_no_history(REPEAT/CONCENTRATION, cleaning_assign — 건별 기록 자체가 없음)
  * / scope_comparison(MONTH_OVER_MONTH/CONSECUTIVE, 숙소가 특정 안 됨 — 기간별 비교 수치).
  *
- * 레이어: L1(insightActionGuideDomain 순수 함수 + insightDomain evidence 확장) /
- * L2(DrilldownSheet·PropertyDetailView·RoomStateApp·SelectedPropertyReport·SummaryBanner·
- * InsightDrilldownSheet의 소스 계약).
+ * 팝업·날짜 이동은 s40 브라우저 시험(E2E-006·007)이 검증한다.
  */
 
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
-import path from 'node:path';
 
 import {
   insightDrilldownShape,
@@ -29,9 +24,6 @@ import {
   detectMonthOverMonthInsights,
   detectConsecutiveInsights,
 } from '../../src/domain/insightDomain.js';
-
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
-const read = (rel) => readFileSync(path.join(ROOT, rel), 'utf8');
 
 // ── L1: insightActionGuideDomain ─────────────────────────────────────────────
 describe('insightDrilldownShape — 인사이트 모양 판정', () => {
@@ -127,65 +119,5 @@ describe('detectConsecutiveInsights — evidence에 기간별 건수(periodCount
       { period: '2026-09', failCount: 2 },
     ]);
     assert.deepEqual(insight.evidence.periodCounts.map(m => m.period), insight.evidence.periods);
-  });
-});
-
-// ── L2: 소스 계약 ─────────────────────────────────────────────────────────────
-describe('DrilldownSheet.jsx — onSelectRoom이 occurred_at도 함께 넘긴다', () => {
-  const src = read('src/components/v2/reporting/DrilldownSheet.jsx');
-  test('행 클릭 시 property_id와 occurred_at을 둘 다 콜백에 전달', () => {
-    assert.match(src, /onSelectRoom\?\.\(item\.property_id, item\.occurred_at\)/);
-  });
-});
-
-describe('RoomStateApp.jsx — 발견된 패턴 팝업에서 날짜 지정 디테일뷰 진입 (D-028)', () => {
-  const src = read('src/components/v2/RoomStateApp.jsx');
-  test('detailDayOffset state가 있고 PropertyDetailView에 initialDayOffset으로 전달된다', () => {
-    assert.match(src, /const \[detailDayOffset, setDetailDayOffset\] = useState\(null\)/);
-    assert.match(src, /initialDayOffset=\{detailDayOffset\}/);
-  });
-  test('두 onSelectProperty 핸들러(ListView·MonthlyView) 모두 dayOffset 인자를 받아 detailDayOffset을 채운다', () => {
-    const matches = [...src.matchAll(/onSelectProperty=\{\(p, dayOffset\) => \{ setSelectedPropertyId\(p\.id\); setDetailDayOffset\(dayOffset \?\? null\); setView\('detail'\); \}\}/g)];
-    assert.equal(matches.length, 2, 'ListView·MonthlyView 두 곳 모두 widening 되어야 함');
-  });
-});
-
-// 숙소를 누르면 그 일이 일어난 날짜(오늘 기준 며칠 전)로 이동, 레포트 패널·패턴 팝업이 같은 이동 규칙을 쓰는지는
-// s92 D(assertReportWiring)가 리스트뷰·대시보드를 실제 렌더링해 받은 onSelectRoom 을 호출해서 검증한다 (D-028).
-
-describe('SummaryBanner.jsx — 인사이트 한 줄을 누르면 상세 팝업이 뜬다 (D-028)', () => {
-  const src = read('src/components/v2/reporting/SummaryBanner.jsx');
-  test('openInsight state로 클릭한 인사이트를 추적하고, 있으면 InsightDrilldownSheet를 렌더링', () => {
-    assert.match(src, /import InsightDrilldownSheet from '\.\/InsightDrilldownSheet\.jsx'/);
-    assert.match(src, /const \[openInsight, setOpenInsight\] = useState\(null\)/);
-    assert.match(src, /onClick=\{\(\) => setOpenInsight\(insight\)\}/);
-    assert.match(src, /\{openInsight && \(/);
-    assert.match(src, /<InsightDrilldownSheet/);
-  });
-  test('insights 배열 렌더링이 문자열이 아니라 insight.sentence를 쓴다(D-028에서 객체 배열로 바뀜)', () => {
-    assert.match(src, /\{insight\.sentence\}/);
-    assert.ok(!/insights\.map\(\(sentence, i\)/.test(src), '아직 옛 문자열 배열 방식이 남아있음');
-  });
-});
-
-describe('InsightDrilldownSheet.jsx — 3가지 모양 분기', () => {
-  const src = read('src/components/v2/reporting/InsightDrilldownSheet.jsx');
-  test('insightDrilldownShape로 분기해서 property_items/property_no_history/scope_comparison 셋 다 처리', () => {
-    assert.match(src, /insightDrilldownShape\(insight\)/);
-    assert.match(src, /shape === 'property_items'/);
-    assert.match(src, /shape === 'property_no_history'/);
-    assert.match(src, /buildScopeComparisonRows\(insight\)/);
-  });
-  test('모든 분기에 "해야 할 일" footer(ActionFooter)가 붙는다', () => {
-    const footerCount = [...src.matchAll(/footer=\{<ActionFooter/g)].length;
-    assert.equal(footerCount, 3, '세 분기 모두 ActionFooter가 있어야 함');
-  });
-
-  // 실사용 버그(2026-09-28): property_items 팝업이 reportPeriod("YYYY-MM")를 그대로 /api/stats/drilldown의
-  // period로 넘겨서 늘 "실패 0건"으로 보였다 — 그 API는 "this_month"/"last_month" 같은 이름만 안다.
-  // periodKey(호출부 원래 기간 키)를 따로 안 담고 reportPeriod와 헷갈리면 같은 버그가 재발할 수 있어 고정.
-  test('property_items 팝업은 reportPeriod가 아니라 periodKey를 /api/stats/drilldown 기간으로 쓴다', () => {
-    assert.match(src, /period=\{insight\.periodKey\}/);
-    assert.ok(!/period=\{insight\.reportPeriod\}/.test(src), 'reportPeriod를 드릴다운 기간으로 잘못 쓰고 있음');
   });
 });

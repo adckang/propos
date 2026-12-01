@@ -667,7 +667,7 @@
   file: tests/unit/s53.property-name-display.test.js
   title: "레포트 상세 목록의 숙소 이름 표시"
   domain: RPT
-  levels: [T1, T0]
+  levels: [T1]
   runner: node-test
   gate: pr
   mode: [isolated]
@@ -705,7 +705,7 @@
 
 - id: TC-RPT-CALENDAR-DAY-NAVIGATION
   file: tests/contract/s56.calendar-day-navigation.test.js
-  title: "대시보드 달력 체류·공실·입퇴실·청소 팝업 및 ListView 이동 연결"
+  title: "대시보드 달력의 공용 집계와 팝업·목록 연결 계약"
   domain: RPT
   levels: [T0]
   runner: node-test
@@ -795,9 +795,9 @@
 
 - id: TC-RPT-INSIGHT-DRILLDOWN
   file: tests/unit/s64.insight-drilldown.test.js
-  title: "\"발견된 패턴\"(insightDomain) 상세 팝업 + 디테일뷰 연결 (D-028)"
+  title: "발견된 패턴의 팝업 유형·액션 가이드·기간 비교 계산 (D-028)"
   domain: RPT
-  levels: [T1, T0]
+  levels: [T1]
   runner: node-test
   gate: pr
   mode: [isolated]
@@ -2106,7 +2106,7 @@
   runner: playwright
   gate: full
   mode: [isolated, live-write]
-  legacy_ids: [s40]
+  legacy_ids: [s40, s53, s56, s64]
 
 - id: TC-UI-APP-SMOKE
   file: tests/browser/smoke/app.smoke.spec.js

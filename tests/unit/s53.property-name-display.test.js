@@ -4,20 +4,14 @@
  * 사용자 요청 (2026-09-21): 레포트 패널에서 건수를 누르면 하단에 뜨는 "문제 있었던 숙소" 목록이
  * 숙소 이름 대신 P012 같은 ID를 보여준다 → 리스트 화면(ListView)에 표시되는 이름과 같게.
  *
- * 레이어: L1 = 실제 함수 import / L2 = 실제 소스 파일 계약(readFileSync).
+ * 화면 팝업과 레포트의 숙소 이름 우선순위는 s40 브라우저 시험(E2E-005·008)이 검증한다.
  */
 
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
-import path from 'node:path';
 
 import { resolvePropertyName } from '../../src/domain/propertyNameDomain.js';
 import { PROPERTIES } from '../../src/data/roomStateMockData.js';
-
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
-const read = (rel) => readFileSync(path.join(ROOT, rel), 'utf8');
 
 // ══════════════════════════════════════════════════════════════════════════
 // A. resolvePropertyName — 리스트 화면 이름 우선
@@ -55,47 +49,4 @@ describe('resolvePropertyName', () => {
     for (const p of PROPERTIES) assert.equal(resolvePropertyName(PROPERTIES, p.id), p.name, p.id);
     assert.equal(resolvePropertyName(PROPERTIES, 'P012'), '개포 L호');
   });
-});
-
-// ══════════════════════════════════════════════════════════════════════════
-// B. 화면 배선 (L2 — 실제 소스)
-// ══════════════════════════════════════════════════════════════════════════
-describe('지표 상세 목록 (DrilldownSheet)', () => {
-  const src = read('src/components/v2/reporting/DrilldownSheet.jsx');
-
-  test('숙소 이름 목록(properties)을 받는다', () => {
-    assert.match(src, /onSelectRoom, properties = \[\]/);
-  });
-
-  test('항목에는 ID가 아니라 변환된 숙소 이름을 표시한다', () => {
-    const row = read('src/components/v2/reporting/ViolationRow.jsx');
-    // 행은 name 만 그린다 — property_id 를 글자로 출력하는 코드가 없어야 한다
-    assert.ok(!/\{item\.property_id\}|\{property_id\}/.test(row), 'ViolationRow 가 property_id 를 그대로 출력함');
-    assert.match(row, /\{name\}<\/span>/);
-    assert.match(src, /<ViolationRow[\s\S]*?name=\{resolvePropertyName\(properties, item\.property_id\)\}/);
-  });
-
-  // 항목을 누르면 ID와 발생 시각을 함께 넘기는 것(D-028)은 s64 "행 클릭 시 property_id와 occurred_at을 둘 다 콜백에 전달"이 확인한다.
-});
-
-describe('숙소 이름 목록이 상세 목록까지 전달된다', () => {
-  test('EventMatrixPanel → DrilldownSheet', () => {
-    const src = read('src/components/v2/reporting/EventMatrixPanel.jsx');
-    assert.match(src, /propertyIds, properties = \[\] \}/);
-    assert.match(src, /properties=\{properties\}\s+onClose=\{\(\) => setDrilldown\(null\)\}/);
-  });
-
-  test('ReportPanel 과거 기간 → EventMatrixPanel', () => {
-    const src = read('src/components/v2/reporting/ReportPanel.jsx');
-    const line = src.split('\n').find(l => l.includes('<EventMatrixPanel'));
-    assert.ok(line.includes('properties={properties}'), line);
-  });
-
-  test('FutureMatrixPanel 청소 배정 목록도 리스트 화면 이름 우선 (서버 이름은 보조)', () => {
-    const src = read('src/components/v2/reporting/FutureMatrixPanel.jsx');
-    assert.match(src, /name=\{resolvePropertyName\(properties, item\.property_id, item\.property_name\)\}/);
-    assert.ok(!/\{item\.property_name \?\? item\.property_id\}/.test(src), 'ID/서버 이름을 직접 출력하는 코드가 남아 있음');
-  });
-
-  // "레포트 패널을 쓰는 모든 화면이 숙소 목록을 넘긴다"는 s92 D 가 세 화면을 실제 렌더링해 검증한다.
 });

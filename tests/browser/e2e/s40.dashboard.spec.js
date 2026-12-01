@@ -21,7 +21,7 @@ const REAL_DATA_PROFILE = process.env.PROPOS_DATA_PROFILE === 'real';
 // playwright.e2e.config.mjs 와 같은 규칙 — 이 조합일 때만 개발 서버가 운영 API에 연결된다.
 const LIVE_HA_RUN = RUN_LIVE_HA && REAL_DATA_PROFILE;
 
-// 화면 시험(E2E-001·002·004)은 데모 서버에서만 돈다. 서버가 혹시 운영에 연결돼 있어도 쓰기·외부 전송이
+// 화면 시험은 데모 서버에서만 돈다. 서버가 혹시 운영에 연결돼 있어도 쓰기·외부 전송이
 // 나가지 않도록 브라우저 쪽에서도 막는다 — 운영 쪽 주소는 전부, 그 밖의 곳은 조회(GET)만 통과
 // (개발 모드의 디버그 도구 eruda 를 CDN 에서 받는다). 실제 HA 시험(E2E-003)은 제외.
 const LOCAL_HOSTS = ['localhost', '127.0.0.1', '[::1]'];
@@ -199,6 +199,227 @@ test('E2E-004 월간 필터·숙소 복수선택·날짜 상세가 함께 동작
   const cleaningButton = calendar.getByRole('button', { name: /청소 (배정 완료|미배정) \d+/ }).first();
   await cleaningButton.click();
   await expect(page.getByRole('button', { name: '✕' })).toBeVisible();
+});
+
+const REPORT_NOW = new Date('2026-11-04T10:00:00+09:00');
+const CLEANING_FAILURE = {
+  property_id: 'P012',
+  occurred_at: '2026-10-29T13:15:00+09:00',
+  detail: { duration_hours: 2.5 },
+};
+const REPEATED_CLEANING_OVERRUN = {
+  type: 'REPEAT', metricKey: 'cleaning_time', metricLabel: '청소시간 준수', propertyId: 'P012',
+  sentence: '청소시간 초과가 반복됐어요', reportPeriod: '2026-10', periodKey: 'last_month',
+};
+
+async function stubCleaningReport(page, { period, insights = [], item = CLEANING_FAILURE }) {
+  await page.clock.setFixedTime(REPORT_NOW);
+  await page.route(url => url.pathname === '/api/stats' && url.searchParams.get('period') === period, route =>
+    route.fulfill({ json: { summary: '청소시간을 확인해 주세요', stats: { cleaningFinished: 3, cleaningOnTime: 2 }, insights } })
+  );
+  await page.route('**/api/stats/drilldown?*', route =>
+    route.fulfill({ json: { failCount: 1, items: [item] } })
+  );
+}
+
+async function openPastReport(page, insights = []) {
+  await stubCleaningReport(page, { period: 'last_month', insights });
+  await page.goto('/');
+  await page.getByRole('button', { name: '지난달' }).click();
+  const report = page.getByTestId('selected-property-report');
+  await expect(report.getByText('청소시간을 확인해 주세요')).toBeVisible();
+  return report;
+}
+
+async function expectDetailForCleaningFailure(page, period) {
+  const detailRequest = page.waitForRequest(request => {
+    const url = new URL(request.url());
+    return url.pathname === '/api/stats' && url.searchParams.get('property_ids') === 'P012';
+  });
+  await page.getByRole('button', { name: /^개포 L호, / }).click();
+  await expect(page.getByRole('button', { name: '← 목록' })).toBeVisible();
+  await expect(page.getByText('개포 L호', { exact: true })).toBeVisible();
+  await expect(page.getByText('해야 할 일', { exact: true })).toHaveCount(0);
+  expect(new URL((await detailRequest).url()).searchParams.get('period')).toBe(period);
+}
+
+test('E2E-005 지난달 지표의 상세 행에 리스트와 같은 숙소 이름이 보인다', async ({ page }) => {
+  const report = await openPastReport(page);
+  await report.getByText('자세히').click();
+  await report.getByRole('button', { name: /지난달 레포트/ }).click();
+  await report.getByRole('button', { name: /청소시간 준수.*실패 1건/ }).click();
+
+  const row = page.getByRole('button', { name: /^개포 L호, / });
+  await expect(row.getByText('개포 L호', { exact: true })).toBeVisible();
+  await expect(row).not.toContainText('P012');
+  await page.getByRole('button', { name: '✕' }).click();
+  await expect(row).toHaveCount(0);
+});
+
+test('E2E-006 발견된 패턴 팝업 세 가지와 문제 발생일의 숙소 상세 이동', async ({ page }) => {
+  const report = await openPastReport(page, [
+    REPEATED_CLEANING_OVERRUN,
+    { type: 'REPEAT', metricKey: 'cleaning_assign', metricLabel: '청소 배정', propertyId: 'P012', propertyName: '개포 L호', sentence: '청소 배정 누락이 반복됐어요' },
+    { type: 'MONTH_OVER_MONTH', metricKey: 'cleaning_time', metricLabel: '청소시간 준수', propertyId: null, sentence: '청소시간 초과가 지난달보다 늘었어요', evidence: { previousNumerator: 17, previousDenominator: 18, currentNumerator: 12, currentDenominator: 20 } },
+  ]);
+  const footer = page.getByText('해야 할 일', { exact: true });
+  const close = page.getByRole('button', { name: '✕' });
+  await report.getByText('발견된 패턴 3건').click();
+
+  await report.getByRole('button', { name: /청소 배정 누락이 반복됐어요/ }).click();
+  await expect(page.getByText('건별 상세 기록은 없어요')).toBeVisible();
+  await expect(footer).toBeVisible();
+  await close.click();
+
+  await report.getByRole('button', { name: /청소시간 초과가 지난달보다 늘었어요/ }).click();
+  await expect(page.getByText('18건 중 1건 실패 (6%)')).toBeVisible();
+  await expect(page.getByText('20건 중 8건 실패 (40%)')).toBeVisible();
+  await expect(footer).toBeVisible();
+  await close.click();
+
+  const drilldownRequest = page.waitForRequest(request => new URL(request.url()).pathname === '/api/stats/drilldown');
+  await report.getByRole('button', { name: /청소시간 초과가 반복됐어요/ }).click();
+  const { searchParams } = new URL((await drilldownRequest).url());
+  expect(Object.fromEntries(searchParams)).toEqual({ period: 'last_month', metric: 'cleaning_time', property_ids: 'P012' });
+  await expect(footer).toBeVisible();
+  await expect(page.getByText('실패 1건', { exact: true })).toBeVisible();
+  await expectDetailForCleaningFailure(page, 'days_ago_6');
+});
+
+test('E2E-007 리스트의 발견된 패턴에서도 문제 발생일의 숙소 상세로 이동한다', async ({ page }) => {
+  await stubCleaningReport(page, {
+    period: 'this_week',
+    insights: [{ ...REPEATED_CLEANING_OVERRUN, periodKey: 'this_week', reportPeriod: '2026-W45' }],
+    item: { ...CLEANING_FAILURE, occurred_at: '2026-11-02T13:15:00+09:00' },
+  });
+  await page.goto('/');
+  await page.getByTestId('dashboard-summary').getByRole('button', { name: /^전체 / }).click();
+  await expect(page.getByRole('button', { name: '← 대시보드' })).toBeVisible();
+  await page.getByText('발견된 패턴 1건').click();
+  await page.getByRole('button', { name: /청소시간 초과가 반복됐어요/ }).click();
+  await expect(page.getByText('해야 할 일', { exact: true })).toBeVisible();
+  await expectDetailForCleaningFailure(page, 'days_ago_2');
+});
+
+async function openNextMonth(page, propertyNames = ['개포 L호']) {
+  await page.clock.setFixedTime(REPORT_NOW);
+  const jobs = [
+    { status: 'NOTIFYING_VIP_1', checkout_at: '2026-12-03T11:00:00+09:00' },
+    { status: 'ASSIGNED', checkout_at: '2026-12-11T11:00:00+09:00', cleaner_name: '데모 청소 담당자' },
+    { status: 'ESCALATED', checkout_at: '2026-12-16T11:00:00+09:00' },
+  ].map(job => ({ ...job, property_id: 'P012', property_name: '서버에 저장된 개포 숙소 이름' }));
+  await page.route(url => url.pathname === '/api/cleaning/stats' && url.searchParams.get('period') === 'next_month', route =>
+    route.fulfill({ json: { items: jobs } })
+  );
+  await page.goto('/');
+  const propertySelect = page.getByTestId('property-multi-select-toggle');
+  await propertySelect.click();
+  const menu = page.getByTestId('property-multi-select-menu');
+  await menu.getByText('ALL', { exact: true }).click();
+  for (const name of propertyNames) {
+    await menu.getByText(name, { exact: true }).click();
+  }
+  await expect(propertySelect).toContainText(`${propertyNames.length}개 선택`);
+  await page.getByRole('button', { name: '다음달' }).click();
+}
+
+test('E2E-008 다음 달 청소 레포트는 배정 목록에서 리스트의 숙소 이름을 우선한다', async ({ page }) => {
+  await openNextMonth(page);
+  const report = page.getByTestId('selected-property-report');
+  await report.getByText('자세히').click();
+  await report.getByRole('button', { name: /다음 달 레포트/ }).click();
+  const unassigned = report.getByRole('button', { name: /^미배정 3건/ });
+  const close = page.getByRole('button', { name: '✕' });
+  for (const label of ['배정 요청중 1건', '수동배정 필요 1건']) {
+    await unassigned.click();
+    await page.getByRole('button', { name: label }).click();
+    const row = page.getByRole('button', { name: /^개포 L호, / });
+    await expect(row.getByText('개포 L호', { exact: true })).toBeVisible();
+    await expect(row).not.toContainText('서버에 저장된 개포 숙소 이름');
+    await close.click();
+  }
+});
+
+test('E2E-009 다음 달 달력에서 입퇴실, 청소 담당자, 미배정 내역을 날짜별로 연다', async ({ page }) => {
+  await openNextMonth(page);
+  const calendar = page.getByTestId('monthly-calendar');
+  await expect(calendar.getByRole('heading')).toHaveText('2026년 12월');
+  const cell = day => calendar.getByText(String(day), { exact: true }).locator('..').filter({
+    has: page.getByTestId('future-movement-count'),
+  });
+  const close = page.getByRole('button', { name: '✕' });
+  await expect(cell(3).getByTestId('future-checkin-btn')).toBeDisabled();
+  await cell(3).getByTestId('future-checkout-btn').click();
+  await expect(page.getByText('12월 3일 퇴실 예정 1건')).toBeVisible();
+  await expect(page.getByRole('button', { name: '개포 L호', exact: true })).toBeVisible();
+  await close.click();
+
+  await cell(4).getByTestId('future-checkin-btn').click();
+  await expect(page.getByText('12월 4일 입실 예정 1건')).toBeVisible();
+  await expect(page.getByRole('button', { name: '개포 L호', exact: true })).toBeVisible();
+  await close.click();
+
+  const assigned = cell(11).getByTestId('future-cleaning-assigned');
+  await expect(assigned).toHaveText('청소 배정 완료 1');
+  await expect(assigned).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+  await assigned.click();
+  await expect(page.getByRole('button', { name: '개포 L호 데모 청소 담당자' })).toBeVisible();
+  await close.click();
+
+  for (const [day, label] of [[3, '배정 요청중'], [16, '수동배정 필요']]) {
+    const badge = cell(day).getByTestId('future-cleaning-unassigned');
+    await expect(badge).toHaveText('청소 미배정 1');
+    await expect(badge).toHaveCSS('background-color', 'rgb(220, 38, 38)');
+    await badge.click();
+    await expect(page.getByRole('button', { name: /배정완료/ })).toHaveCount(0);
+    await page.getByRole('button', { name: `${label} 1건` }).click();
+    await expect(page.getByRole('button', { name: /^개포 L호, / })).toBeVisible();
+    await close.click();
+  }
+
+  await cell(18).getByTestId('future-cleaning-unassigned').click();
+  for (const label of ['배정 요청중', '수동배정 필요']) {
+    await page.getByRole('button', { name: `${label} 0건` }).click();
+    await expect(page.getByText('12월 18일 청소 미배정')).toBeVisible();
+    await expect(page.getByRole('button', { name: '✕' })).toHaveCount(1);
+  }
+  await page.getByRole('button', { name: '청소 계획 없음 1건' }).click();
+  await expect(page.getByText('12월 18일 청소 계획 없음 1건')).toBeVisible();
+  const detailRequest = page.waitForRequest(request => {
+    const url = new URL(request.url());
+    return url.pathname === '/api/stats' && url.searchParams.get('period') === 'days_ahead_44';
+  });
+  await page.getByRole('button', { name: '개포 L호 청소 잡 미생성' }).click();
+  await expect(page.getByRole('button', { name: '← 목록' })).toBeVisible();
+  expect(new URL((await detailRequest).url()).searchParams.get('property_ids')).toBe('P012');
+});
+
+test('E2E-010 다음 달 체류·공실을 누르면 그날 상태의 숙소만 리스트에 표시된다', async ({ page }) => {
+  const dashboard = page.getByRole('button', { name: '← 대시보드' });
+  for (const [testId, expected, filteredOut] of [
+    ['future-occupied-btn', '개포 L호', '서래마을 A호'],
+    ['future-vacant-btn', '서래마을 A호', '개포 L호'],
+  ]) {
+    await openNextMonth(page, ['서래마을 A호', '개포 L호']);
+    const calendar = page.getByTestId('monthly-calendar');
+    const day = calendar.getByText('4', { exact: true }).locator('..').filter({ has: page.getByTestId(testId) });
+    await expect(day.getByTestId(testId)).toHaveAttribute('data-value', '1');
+    const reportRequest = page.waitForRequest(request => new URL(request.url()).pathname === '/api/stats');
+    await day.getByTestId(testId).click();
+    await expect(dashboard).toBeVisible();
+    expect(new URL((await reportRequest).url()).searchParams.get('period')).toBe('days_ahead_30');
+    await expect(page.getByRole('button', { name: '체류중 1', exact: true })).toBeVisible();
+    await expect(page.getByRole('button', { name: '공실 1', exact: true })).toBeVisible();
+    await expect(page.getByText(expected, { exact: true })).toBeVisible();
+    await expect(page.getByText(filteredOut, { exact: true })).toHaveCount(0);
+  }
+  await dashboard.click();
+  const normalListRequest = page.waitForRequest(request => new URL(request.url()).pathname === '/api/stats');
+  await page.getByTestId('dashboard-summary').getByTestId('count-occupied').click();
+  await expect(dashboard).toBeVisible();
+  expect(new URL((await normalListRequest).url()).searchParams.get('period')).toBe('this_week');
+  await expect(page.getByText('서래마을 A호', { exact: true })).toBeVisible();
+  await expect(page.getByText('개포 L호', { exact: true })).toHaveCount(0);
 });
 
 // ────────────────────────────────────────────────────────────────────────────

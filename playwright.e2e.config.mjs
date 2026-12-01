@@ -3,7 +3,7 @@
  *
  * 전용 개발 서버(port 5174)를 띄워 시험한다. 실행:  npm run test:e2e
  *
- * 화면 시험(E2E-001·002·004)은 데모 데이터(PROPOS_DATA_PROFILE=demo)로만 돈다.
+ * 화면 시험은 데모 데이터(PROPOS_DATA_PROFILE=demo)로만 돈다.
  * 개발 서버의 기본 프로필(hybrid)은 /api 를 운영(www.proposonline.com)으로 넘기므로, 그대로 쓰면
  * 대시보드가 열릴 때마다 운영 iCal 동기화(POST /api/cleaning/ical-sync) 같은 요청이 나간다.
  *
