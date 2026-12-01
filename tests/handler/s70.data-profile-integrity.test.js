@@ -10,6 +10,7 @@ import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 
 import icalHandler from '../../api/ical.js';
+import { createSessionToken } from '../../server/auth/operatorAuth.js';
 import {
   DATA_PROFILE,
   normalizeDataProfile,
@@ -18,6 +19,8 @@ import {
 } from '../../src/config/dataProfile.js';
 import { getMonthlyInsights, getWeeklyInsights } from '../../src/application/reportingService.js';
 import { periodToDateRange } from '../../src/domain/periodDomain.js';
+import { cleaningDeclineFixture } from '../helpers/cleaningDeclineFixture.js';
+import { useEnv } from '../helpers/sandbox.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const read = relativePath => readFileSync(path.join(ROOT, relativePath), 'utf8');
@@ -152,10 +155,42 @@ describe('API 경계 — demo는 공통 서비스만 읽고 실제 캘린더는 
     assert.doesNotMatch(vite, /startWatcher|occupancyWatcher/);
     assert.match(vite, /req\.url\?\.startsWith\("\/api\/ical"\)/);
   });
+});
 
-  test('운영의 테스트 초기화는 별도 환경변수 없이는 403이다', () => {
-    const cleaningApi = read('api/cleaning/[...slug].js');
-    assert.match(cleaningApi, /if \(process\.env\.PROPOS_ENABLE_TEST_MUTATIONS !== "true"\) \{\s*return sendJson\(res, 403/);
+describe('청소 일정 테스트 초기화 — 관리자 세션과 명시적 허용', () => {
+  const jobId = '11111111-1111-4111-8111-111111111111';
+
+  async function resetJob(t, setting, responses = []) {
+    useEnv(t, { VERCEL_ENV: 'production', PROPOS_ENABLE_TEST_MUTATIONS: setting });
+    const f = await cleaningDeclineFixture({ responses });
+    t.after(f.restore);
+    const cookie = 'propos_session=' + createSessionToken(process.env, Date.now(), { role: 'admin' });
+    const res = await f.invoke({ method: 'PATCH', url: `/api/cleaning/jobs/${jobId}`,
+      headers: { cookie }, body: { status: 'PENDING', _test_reset: true } });
+    assert.deepEqual(f.blocked, []);
+    assert.deepEqual(f.errors, []);
+    assert.deepEqual(f.unexpectedQueries, []);
+    return { res, queries: f.queries };
+  }
+
+  for (const setting of [undefined, 'false', 'TRUE']) {
+    test(`초기화 허용값이 ${setting ?? '미설정'}이면 403이고 DB를 건드리지 않는다`, async t => {
+      const { res, queries } = await resetJob(t, setting);
+      assert.equal(res.code, 403);
+      assert.deepEqual(res.body, { error: 'test mutation is disabled' });
+      assert.deepEqual(queries, []);
+    });
+  }
+
+  test('초기화를 명시적으로 허용하면 해당 일정의 발송 기록을 지우고 대기 상태로 바꾼다', async t => {
+    const job = { id: jobId, status: 'PENDING' };
+    const { res, queries } = await resetJob(t, 'true', [[], [job]]);
+    assert.equal(res.code, 200);
+    assert.deepEqual(res.body, { ok: true, job });
+    assert.equal(queries.length, 2);
+    assert.match(queries[0].sql, /DELETE FROM cleaning_notifs WHERE job_id=\$1/);
+    assert.match(queries[1].sql, /UPDATE cleaning_jobs\s+SET status='PENDING'/);
+    assert.deepEqual(queries.map(query => query.params), [[jobId], [jobId]]);
   });
 });
 

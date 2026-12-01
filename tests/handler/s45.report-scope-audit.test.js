@@ -456,13 +456,8 @@ describe('[예정] 구간 배선 — 지금 ~ 기간 끝 (R7, L2)', () => {
 
 // 미래 기간 요약 문장(예약 기준) 배선은 s92 D 가 세 화면 모두 실제 렌더링으로 검증한다 (R15).
 
-describe('cleaning stats API — 선택 숙소 필터 (L2)', () => {
+describe('cleaning stats API — 기간 계산 구조 (L2)', () => {
   const src = read('api/cleaning/[...slug].js');
-
-  test('property_ids 를 받아 property_id = ANY 로 필터 (회귀 가드)', () => {
-    assert.ok(src.includes('property_ids'));
-    assert.ok(/property_id\s*=\s*ANY\(\$3::text\[\]\)/.test(src));
-  });
 
   test('기간 계산은 도메인 함수를 재사용 (중복 구현 금지)', () => {
     assert.ok(!/function periodToDateRange/.test(src));

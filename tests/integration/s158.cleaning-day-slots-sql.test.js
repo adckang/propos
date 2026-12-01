@@ -13,6 +13,7 @@ import { readFileSync } from 'node:fs';
 import { parse } from '@babel/parser';
 import { periodToRemainingRange } from '../../src/domain/periodDomain.js';
 import { resolveServerDataProfile } from '../../src/config/dataProfile.js';
+import { ADMIN_SCOPE, scopeQueryIds } from '../../server/auth/operatorAccounts.js';
 import { createCleaningSqlFixture, actualCleaningModule, installDeliveryIO } from '../helpers/cleaningDeliveryFixture.js';
 import { calcCleaningTimes, planJobDispatch, toKstDateKey } from '../../server/cleaning/_dispatch.js';
 import { parseVEvents, airbnbEventsToReservations } from '../../src/domain/room-state/icalParser.js';
@@ -217,14 +218,14 @@ test('청소 일정 목록 — 일정마다 퇴실이 없어졌는지 함께 준
   } finally { await h.f.close(); }
 });
 
-async function monthlyCleaningStats(db) {
+async function monthlyCleaningStats(db, { propertyIds, scope = ADMIN_SCOPE } = {}) {
   const source = readFileSync(new URL('../../api/cleaning/[...slug].js', import.meta.url), 'utf8');
   const node = parse(source, { sourceType: 'module' }).program.body.find(n => n.type === 'FunctionDeclaration' && n.id?.name === 'getCleaningStats');
-  const deps = { db, periodToRemainingRange, resolveServerDataProfile, scopeQueryIds: () => null,
+  const deps = { db, periodToRemainingRange, resolveServerDataProfile, scopeQueryIds,
     sendJson: (res, code, body) => res.status(code).json(body) };
   const getCleaningStats = new Function(...Object.keys(deps), `return (${source.slice(node.start, node.end)});`)(...Object.values(deps));
   const res = { status(code) { this.code = code; return this; }, json(body) { this.body = body; return this; } };
-  await getCleaningStats({ method: 'GET', query: { period: 'next_month', items: 'true' } }, res, null);
+  await getCleaningStats({ method: 'GET', query: { period: 'next_month', items: 'true', property_ids: propertyIds } }, res, scope);
   assert.equal(res.code, 200);
   return res.body;
 }
@@ -267,4 +268,37 @@ test('청소 통계 상세 — 등록한 담당자 이름을 돌려주며 이름
     [toKstDateKey(unnamedDay), 'ASSIGNED', null],
     [toKstDateKey(pendingDay), 'PENDING', null],
   ]);
+});
+
+test('청소 통계 — 합계와 상세 목록을 요청한 숙소와 조회 권한의 교집합으로 제한한다', { skip: !enabled }, async t => {
+  const { pool, jobId, close } = await createCleaningSqlFixture();
+  t.after(close);
+  const { from } = periodToRemainingRange('next_month');
+  const [firstDay, secondDay] = [1, 2].map(days => new Date(from.getTime() + days * DAY));
+  await pool.query('UPDATE cleaning_jobs SET checkout_at=$1, cleaning_start_at=$1 WHERE id=$2', [firstDay, jobId]);
+  await pool.query(`INSERT INTO property_cleaning_config (property_id,name)
+    VALUES ('allowed-unselected','Allowed but unselected'),('outside-scope','Outside scope')`);
+  await pool.query(`INSERT INTO cleaning_jobs (property_id,checkout_at,cleaning_start_at,source,status)
+    VALUES ('allowed-unselected',$1,$1,'MONTHLY_BATCH','ASSIGNED'),
+           ('outside-scope',$1,$1,'MONTHLY_BATCH','ESCALATED'),
+           ('outside-scope',$2,$2,'MONTHLY_BATCH','CANCELLED')`, [firstDay, secondDay]);
+
+  const scope = { all: false, propertyIds: [PROPERTY, 'allowed-unselected'] };
+  const result = await monthlyCleaningStats(pool, { scope, propertyIds: ` ${PROPERTY} , outside-scope ` });
+  assert.equal(result.total, 1);
+  assert.equal(result.requesting, 1);
+  assert.deepEqual(result.items.map(item => item.property_id), [PROPERTY]);
+  assert.deepEqual(result.failedItems, []);
+  assert.deepEqual(result.needsRequestItems, []);
+
+  const denied = await monthlyCleaningStats(pool, { scope, propertyIds: 'outside-scope' });
+  assert.equal(denied.total, 0);
+  assert.deepEqual(denied.items, []);
+
+  const admin = await monthlyCleaningStats(pool, { propertyIds: 'outside-scope' });
+  assert.equal(admin.total, 1);
+  assert.equal(admin.needsRequest, 1);
+  assert.deepEqual(admin.items.map(item => item.status), ['ESCALATED', 'CANCELLED']);
+  assert.deepEqual(admin.failedItems.map(item => item.property_id), ['outside-scope']);
+  assert.deepEqual(admin.needsRequestItems.map(item => item.property_id), ['outside-scope']);
 });
