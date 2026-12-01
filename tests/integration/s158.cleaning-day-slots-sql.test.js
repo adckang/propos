@@ -11,6 +11,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { parse } from '@babel/parser';
+import { periodToRemainingRange } from '../../src/domain/periodDomain.js';
+import { resolveServerDataProfile } from '../../src/config/dataProfile.js';
 import { createCleaningSqlFixture, actualCleaningModule, installDeliveryIO } from '../helpers/cleaningDeliveryFixture.js';
 import { calcCleaningTimes, planJobDispatch, toKstDateKey } from '../../server/cleaning/_dispatch.js';
 import { parseVEvents, airbnbEventsToReservations } from '../../src/domain/room-state/icalParser.js';
@@ -215,12 +217,22 @@ test('청소 일정 목록 — 일정마다 퇴실이 없어졌는지 함께 준
   } finally { await h.f.close(); }
 });
 
+async function monthlyCleaningStats(db) {
+  const source = readFileSync(new URL('../../api/cleaning/[...slug].js', import.meta.url), 'utf8');
+  const node = parse(source, { sourceType: 'module' }).program.body.find(n => n.type === 'FunctionDeclaration' && n.id?.name === 'getCleaningStats');
+  const deps = { db, periodToRemainingRange, resolveServerDataProfile, scopeQueryIds: () => null,
+    sendJson: (res, code, body) => res.status(code).json(body) };
+  const getCleaningStats = new Function(...Object.keys(deps), `return (${source.slice(node.start, node.end)});`)(...Object.values(deps));
+  const res = { status(code) { this.code = code; return this; }, json(body) { this.body = body; return this; } };
+  await getCleaningStats({ method: 'GET', query: { period: 'next_month', items: 'true' } }, res, null);
+  assert.equal(res.code, 200);
+  return res.body;
+}
+
 // TCR-05: 예전엔 s49 가 통계 SQL 글자(`FILTER (WHERE status = 'CANCELLED') AS needs_request` 등)를 봤다. 연습용 DB 로 실제 집계를 돌린다.
 test('청소 통계 — 취소된 청소는 "배정 요청 필요"로만 센다(요청 중·전체에 넣지 않는다), 상세 목록에도 나온다', { skip: !enabled }, async () => {
   const h = await fixture();
   try {
-    const { periodToRemainingRange } = await import('../../src/domain/periodDomain.js');
-    const { resolveServerDataProfile } = await import('../../src/config/dataProfile.js');
     const range = periodToRemainingRange('next_month');
     const day = n => toKstDateKey(new Date(range.from.getTime() + n * DAY + 12 * 3_600_000));
     await h.cleaning(day(1), 'CANCELLED');
@@ -228,16 +240,31 @@ test('청소 통계 — 취소된 청소는 "배정 요청 필요"로만 센다(
     await h.cleaning(day(3), 'ESCALATED');
     await h.cleaning(day(4), 'ASSIGNED');
     await h.cleaning(day(5), 'CANCELLED'); // 취소 2건·실패 1건 — 둘을 바꿔 세면 숫자가 달라지게
-    const source = readFileSync(new URL('../../api/cleaning/[...slug].js', import.meta.url), 'utf8');
-    const node = parse(source, { sourceType: 'module' }).program.body.find(n => n.type === 'FunctionDeclaration' && n.id?.name === 'getCleaningStats');
-    const deps = { db: h.f.pool, periodToRemainingRange, resolveServerDataProfile, scopeQueryIds: () => null, sendJson: (res, code, body) => res.status(code).json(body) };
-    const getCleaningStats = new Function(...Object.keys(deps), `return (${source.slice(node.start, node.end)});`)(...Object.values(deps));
-    const res = { status(code) { this.code = code; return this; }, json(body) { this.body = body; return this; } };
-    await getCleaningStats({ method: 'GET', query: { period: 'next_month', items: 'true' } }, res, null);
-    assert.equal(res.code, 200);
-    const { total, assigned, requesting, failed, needsRequest } = res.body;
+    const { total, assigned, requesting, failed, needsRequest, needsRequestItems, failedItems } = await monthlyCleaningStats(h.f.pool);
     assert.deepEqual({ total, assigned, requesting, failed, needsRequest }, { total: 3, assigned: 1, requesting: 1, failed: 1, needsRequest: 2 });
-    assert.deepEqual(res.body.needsRequestItems.map(item => toKstDateKey(item.checkout_at)), [day(1), day(5)], '취소된 건이 "배정 요청 필요" 목록에');
-    assert.deepEqual(res.body.failedItems.map(item => toKstDateKey(item.checkout_at)), [day(3)]);
+    assert.deepEqual(needsRequestItems.map(item => toKstDateKey(item.checkout_at)), [day(1), day(5)], '취소된 건이 "배정 요청 필요" 목록에');
+    assert.deepEqual(failedItems.map(item => toKstDateKey(item.checkout_at)), [day(3)]);
   } finally { await h.f.close(); }
+});
+
+test('청소 통계 상세 — 등록한 담당자 이름을 돌려주며 이름이나 배정이 없는 일정도 포함한다', { skip: !enabled }, async t => {
+  const { pool, jobId, cleanerId, close } = await createCleaningSqlFixture();
+  t.after(close);
+  const { rows: [unnamed] } = await pool.query(
+    "INSERT INTO cleaners(phone,email,tier) VALUES('01000000001','unnamed@example.invalid','VIP_1') RETURNING id");
+  const { from } = periodToRemainingRange('next_month');
+  const [namedDay, unnamedDay, pendingDay] = [1, 2, 3].map(days => new Date(from.getTime() + days * DAY));
+  await pool.query("UPDATE cleaning_jobs SET checkout_at=$1, cleaning_start_at=$1, status='ASSIGNED', assigned_cleaner_id=$2 WHERE id=$3",
+    [namedDay, cleanerId, jobId]);
+  await pool.query(`INSERT INTO cleaning_jobs (property_id,checkout_at,cleaning_start_at,source,status,assigned_cleaner_id)
+    VALUES ($1,$2,$2,'MONTHLY_BATCH','ASSIGNED',$3),($1,$4,$4,'MONTHLY_BATCH','PENDING',NULL)`,
+    [PROPERTY, unnamedDay, unnamed.id, pendingDay]);
+  await assert.rejects(pool.query('UPDATE cleaning_jobs SET assigned_cleaner_id=$1 WHERE id=$1', [jobId]), { code: '23503' });
+
+  const { items } = await monthlyCleaningStats(pool);
+  assert.deepEqual(items.map(item => [toKstDateKey(item.checkout_at), item.status, item.cleaner_name]), [
+    [toKstDateKey(namedDay), 'ASSIGNED', 'Fixture Cleaner'],
+    [toKstDateKey(unnamedDay), 'ASSIGNED', null],
+    [toKstDateKey(pendingDay), 'PENDING', null],
+  ]);
 });

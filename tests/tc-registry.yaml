@@ -695,9 +695,29 @@
 
 - id: TC-RPT-CALENDAR-DAY-ACTIONS
   file: tests/unit/s56.calendar-day-actions.test.js
-  title: "대시보드 캘린더(다음달) 칸의 체류/공실/입실/퇴실/청소배정을 각각 클릭 가능하게"
+  title: "대시보드 달력 날짜 오프셋, 숙소 목록과 청소 상태 분류"
   domain: RPT
-  levels: [T1, T0]
+  levels: [T1]
+  runner: node-test
+  gate: pr
+  mode: [isolated]
+  legacy_ids: [s56]
+
+- id: TC-RPT-CALENDAR-DAY-NAVIGATION
+  file: tests/contract/s56.calendar-day-navigation.test.js
+  title: "대시보드 달력 체류·공실·입퇴실·청소 팝업 및 ListView 이동 연결"
+  domain: RPT
+  levels: [T0]
+  runner: node-test
+  gate: pr
+  mode: [isolated]
+  legacy_ids: [s56]
+
+- id: TC-DEMO-CLEANING-STATS
+  file: tests/unit/s56.demo-cleaning-stats.test.js
+  title: "데모 청소 통계의 상세 목록, 상태 분포와 집계"
+  domain: DEMO
+  levels: [T1]
   runner: node-test
   gate: pr
   mode: [isolated]
@@ -2057,14 +2077,14 @@
 
 - id: TC-SCH-CLEANING-DAY-SLOTS-SQL
   file: tests/integration/s158.cleaning-day-slots-sql.test.js
-  title: "청소가 있는 날의 칸은 1년 앞까지 열리고, 칸 변경은 확인 후 반영된다 — 실제 SQL · 청소 통계(취소는 배정 요청 필요로)"
+  title: "청소가 있는 날의 칸과 청소 통계(취소 집계·담당자 이름)의 실제 SQL"
   domain: SCH
   levels: [T3]
   runner: node-test
   gate: full
   mode: [isolated]
   db: pglite-or-temp-schema
-  legacy_ids: [s158]
+  legacy_ids: [s158, s56]
 
 - id: TC-SCH-CHECKOUT-TIME-CHANGE-SQL
   file: tests/integration/s160.checkout-time-change-sql.test.js
