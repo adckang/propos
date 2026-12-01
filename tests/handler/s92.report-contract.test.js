@@ -355,6 +355,62 @@ function recorder() {
   return fn;
 }
 
+function reportHighlight(html, color) {
+  return [...html.matchAll(/<div style="([^"]+)"><\/div>/g)]
+    .find(([, style]) => style.includes(`border:2px solid ${color};`));
+}
+
+test('목록 타임라인은 선택 기간의 가로 하이라이트를 시제별 색으로 그린다', () => withFrozenNow(NOW, async () => {
+  const { replace } = reportDoubles();
+  for (const [offset, color, width] of [
+    [null, '#065f46', 0.35], [-3, '#475569', 0.05], [1, '#1e40af', 0.05],
+  ]) {
+    const { html } = await renderComponent('src/components/v2/PropertyListView.jsx', {
+      properties: SAMPLE, onSelectProperty() {}, initialDayOffset: offset,
+    }, { replace });
+    const box = reportHighlight(html, color);
+    assert.ok(box, `날짜 오프셋 ${offset}: 선택 기간의 테두리 색 ${color}`);
+    const styles = box[1].split(';');
+    assert.ok(['top:0', 'bottom:0', 'z-index:25', 'pointer-events:none'].every(style => styles.includes(style)));
+    const actualWidth = Number(box[1].match(/width:calc\(([\d.]+) \*/)?.[1]);
+    assert.ok(Math.abs(actualWidth - width) < 0.000001, box[1]);
+  }
+}));
+
+test('목록 타임라인은 창에 겹치는 기간이 없으면 하이라이트를 그리지 않는다', () => withFrozenNow(NOW, async () => {
+  const { replace } = reportDoubles();
+  const { html } = await renderComponent('src/components/v2/PropertyListView.jsx', {
+    properties: SAMPLE, onSelectProperty() {},
+  }, { replace: {
+    ...replace,
+    'src/domain/periodDomain.js': { periodToWindowHighlight: () => null },
+  } });
+  assert.equal(reportHighlight(html, '#065f46'), undefined);
+}));
+
+test('숙소 상세의 내일 하이라이트는 세로 픽셀 범위를 덮고 현재 시각 선보다 앞에 렌더링된다', () => withFrozenNow(NOW, async () => {
+  const { replace } = reportDoubles();
+  const { html } = await renderComponent('src/components/v2/PropertyDetailView.jsx', {
+    property: SAMPLE[0], initialDayOffset: 1, onBack() {},
+  }, { replace });
+  const box = reportHighlight(html, '#1e40af');
+  assert.ok(box);
+  const styles = box[1].split(';');
+  // 수요일 10시부터 내일 0시까지 14시간. 타임라인 시작은 7일 전이고 시간당 38px이다.
+  assert.ok(['top:6916px', 'height:912px', 'left:0', 'right:0', 'z-index:40', 'pointer-events:none']
+    .every(style => styles.includes(style)), box[1]);
+  const nowLine = /<div style="[^"]*height:2\.5px;background:#1a202c;z-index:30;pointer-events:none"><\/div>/.exec(html);
+  assert.ok(nowLine && box.index < nowLine.index, '현재 시각 선보다 먼저 렌더링된다');
+}));
+
+test('숙소 상세는 7일 타임라인 밖에 있는 기간을 하이라이트하지 않는다', () => withFrozenNow(NOW, async () => {
+  const { replace } = reportDoubles();
+  const { html } = await renderComponent('src/components/v2/PropertyDetailView.jsx', {
+    property: SAMPLE[0], initialDayOffset: 10, onBack() {},
+  }, { replace });
+  assert.equal(reportHighlight(html, '#1e40af'), undefined);
+}));
+
 describe('D. 화면 연결 — 리스트뷰·대시보드·숙소 상세가 같은 레포트 규칙', () => {
   for (const [period, props] of [['this_week', {}], ['tomorrow', { initialDayOffset: 1 }], ['days_ago_3', { initialDayOffset: -3 }]]) {
     test(`리스트뷰 ${period}`, () => withFrozenNow(NOW, async () => {
@@ -365,6 +421,15 @@ describe('D. 화면 연결 — 리스트뷰·대시보드·숙소 상세가 같�
       assertReportWiring('리스트뷰', { rendered, hookCalls, period, ids: SAMPLE_IDS, scoped: SAMPLE, navigates: true, onSelectProperty });
     }));
   }
+
+  test('진행 중 레포트는 완료 지표에 같은 숙소 이름 목록을 전달한다', async () => {
+    const matrix = 'src/components/v2/reporting/EventMatrixPanel.jsx';
+    const { props } = await renderComponent('src/components/v2/reporting/ActiveHybridPanel.jsx', {
+      stats: { checkIns: 2 }, period: 'this_week', properties: SAMPLE, propertyIds: SAMPLE_IDS,
+    }, { replace: { [matrix]: PROBE, 'src/components/v2/reporting/FutureMatrixPanel.jsx': PROBE } });
+    assert.equal(props(matrix).length, 1);
+    assert.deepEqual(props(matrix)[0].properties, SAMPLE);
+  });
 
   // 대시보드 화면 자체(MonthlyView) — 선택 숙소 범위를 손으로 넣지 않고 화면이 만든 값을 그대로 검증한다.
   // 서버 렌더링에선 기간 버튼을 누를 수 없어 첫 화면(이번 달)만; 지난달·다음달은 같은 부품(PeriodReport)에 기간만 바꿔 검증.

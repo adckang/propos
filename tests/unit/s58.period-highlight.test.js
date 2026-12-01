@@ -95,26 +95,6 @@ describe('PropertyListView — 레포트 기간 하이라이트 박스 배선', 
     assert.match(src, /import \{ TENSE_STYLE \} from '\.\/reporting\/ReportPanel';/);
     assert.match(src, /const periodStyle = TENSE_STYLE\[periodTense\] \?\? TENSE_STYLE\.active;/);
   });
-
-  test('하이라이트 박스는 헤더~목록 전체를 관통(top:0, bottom:0)하고 가장 앞(zIndex)에 오버레이된다', () => {
-    const start = src.indexOf('레포트 기간 하이라이트');
-    const end = src.indexOf(')}', start);
-    const block = src.slice(start, end);
-    assert.match(block, /top: 0, bottom: 0,/);
-    assert.match(block, /border: `2px solid \$\{periodStyle\.label\}`,/);
-    assert.match(block, /zIndex: 25/);
-  });
-
-  test('클릭/드래그를 가로채지 않는다 (pointerEvents: none)', () => {
-    const start = src.indexOf('레포트 기간 하이라이트');
-    const end = src.indexOf(')}', start);
-    const block = src.slice(start, end);
-    assert.match(block, /pointerEvents: 'none'/);
-  });
-
-  test('기간이 창 밖이면(null) 아예 렌더링하지 않는다', () => {
-    assert.match(src, /\{periodHighlight && \(/);
-  });
 });
 
 // ══════════════════════════════════════════════════════════════════════════
@@ -125,11 +105,5 @@ describe('ReportPanel — TENSE_STYLE을 다른 화면이 재사용할 수 있�
 
   test('TENSE_STYLE이 export되어 있다', () => {
     assert.match(src, /export const TENSE_STYLE = \{/);
-  });
-
-  test('past/active/future 세 시제 모두 label 색을 갖는다', () => {
-    assert.match(src, /past:\s*\{[^}]*label:\s*'#475569'/);
-    assert.match(src, /active:\s*\{[^}]*label:\s*'#065f46'/);
-    assert.match(src, /future:\s*\{[^}]*label:\s*'#1e40af'/);
   });
 });

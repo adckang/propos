@@ -91,12 +91,6 @@ describe('숙소 이름 목록이 상세 목록까지 전달된다', () => {
     assert.ok(line.includes('properties={properties}'), line);
   });
 
-  test('ActiveHybridPanel 완료 섹션 → EventMatrixPanel', () => {
-    const src = read('src/components/v2/reporting/ActiveHybridPanel.jsx');
-    const start = src.indexOf('<EventMatrixPanel');
-    assert.ok(src.slice(start, src.indexOf('/>', start)).includes('properties={properties}'));
-  });
-
   test('FutureMatrixPanel 청소 배정 목록도 리스트 화면 이름 우선 (서버 이름은 보조)', () => {
     const src = read('src/components/v2/reporting/FutureMatrixPanel.jsx');
     assert.match(src, /name=\{resolvePropertyName\(properties, item\.property_id, item\.property_name\)\}/);

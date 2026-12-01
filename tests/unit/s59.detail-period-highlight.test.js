@@ -69,33 +69,4 @@ describe('PropertyDetailView — 레포트 기간 하이라이트 박스 배선'
     assert.match(src, /const periodRange = useMemo\(\(\) => periodToDateRange\(statsPeriod\), \[statsPeriod\]\);/);
     assert.match(src, /const periodStyle = TENSE_STYLE\[periodTense\] \?\? TENSE_STYLE\.active;/);
   });
-
-  test('세로 타임라인이라 좌표는 hourPx 기반 픽셀(top/height)로 계산한다 — ListView의 퍼센트 방식과 다름', () => {
-    const start = src.indexOf('const periodHighlightPx = useMemo(');
-    const end = src.indexOf('}, [periodRange, windowStart, hourPx, containerHeight]);');
-    assert.ok(start > 0 && end > start);
-    const block = src.slice(start, end);
-    assert.match(block, /\/ 3600000\) \* hourPx/);
-    assert.match(block, /if \(bottom <= top\) return null;/);
-  });
-
-  test('하이라이트 박스는 좌우 전체 폭(left:0,right:0)을 덮고, 가장 앞(zIndex)에 오버레이되며 클릭을 가로채지 않는다', () => {
-    const start = src.indexOf('헤더~타임라인 전체 폭을 관통');
-    const end = src.indexOf(')}', start);
-    assert.ok(start > 0 && end > start);
-    const block = src.slice(start, end);
-    assert.match(block, /left: 0, right: 0,/);
-    assert.match(block, /border: `2px solid \$\{periodStyle\.label\}`,/);
-    assert.match(block, /zIndex: 40, pointerEvents: 'none',/);
-  });
-
-  test('현재 시각(지금) 마커보다 먼저 렌더링된다 — 지금 선이 하이라이트 박스 위에 그대로 보임', () => {
-    const highlightIdx = src.indexOf('헤더~타임라인 전체 폭을 관통');
-    const nowMarkerIdx = src.indexOf('현재 시각 마커 — 선');
-    assert.ok(highlightIdx > 0 && nowMarkerIdx > 0 && highlightIdx < nowMarkerIdx);
-  });
-
-  test('기간이 창(±7일) 밖이면 아예 렌더링하지 않는다', () => {
-    assert.match(src, /\{periodHighlightPx && \(/);
-  });
 });

@@ -654,10 +654,10 @@
   legacy_ids: [s51]
 
 - id: TC-RPT-NOW-MARKER
-  file: tests/unit/s52.now-marker.test.js
+  file: tests/handler/s52.now-marker.test.js
   title: "월간 캘린더(대시보드)의 \"지금\" 표시"
   domain: RPT
-  levels: [T1, T0]
+  levels: [T2, T1, T0]
   runner: node-test
   gate: pr
   mode: [isolated]
@@ -1073,7 +1073,7 @@
   runner: node-test
   gate: pr
   mode: [isolated]
-  legacy_ids: [s92]
+  legacy_ids: [s92, s58, s59, s53, s64]
 
 - id: TC-REC-EVENT-PROVENANCE
   file: tests/handler/s93.event-provenance.test.js

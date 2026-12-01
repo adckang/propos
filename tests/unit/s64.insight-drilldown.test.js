@@ -138,14 +138,6 @@ describe('DrilldownSheet.jsx — onSelectRoom이 occurred_at도 함께 넘긴다
   });
 });
 
-describe('PropertyDetailView.jsx — initialDayOffset prop으로 특정 날짜에 진입 가능 (D-028)', () => {
-  const src = read('src/components/v2/PropertyDetailView.jsx');
-  test('initialDayOffset prop을 받아 dayOffset 초기값으로 사용', () => {
-    assert.match(src, /initialDayOffset\s*=\s*null/);
-    assert.match(src, /useState\(initialDayOffset \?\? 0\)/);
-  });
-});
-
 describe('RoomStateApp.jsx — 발견된 패턴 팝업에서 날짜 지정 디테일뷰 진입 (D-028)', () => {
   const src = read('src/components/v2/RoomStateApp.jsx');
   test('detailDayOffset state가 있고 PropertyDetailView에 initialDayOffset으로 전달된다', () => {
