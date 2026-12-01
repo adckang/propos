@@ -1269,7 +1269,7 @@
   file: tests/handler/s115.daily-reservation-sync.test.js
   title: "매일 Airbnb 예약 가져오기와, 청소가 있는 날은 칸이 열려 있다는 연결 계약 (RF-20·DEC-26)"
   domain: SCH
-  levels: [T2, T0]
+  levels: [T2]
   runner: node-test
   gate: pr
   mode: [isolated]
@@ -1858,7 +1858,7 @@
 
 - id: TC-SCH-VANISHED-RESERVATIONS-SQL
   file: tests/integration/s113.vanished-reservations-sql.test.js
-  title: "피드에서 사라진 예약 정리 — 실제 SQL"
+  title: "피드에서 사라진 예약 정리와 재안내·거절·배정 실패 보호 — 실제 SQL"
   domain: SCH
   levels: [T3]
   runner: node-test
@@ -2085,7 +2085,7 @@
   gate: full
   mode: [isolated]
   db: pglite-or-temp-schema
-  legacy_ids: [s158, s56, s45]
+  legacy_ids: [s158, s56, s45, s115]
 
 - id: TC-SCH-CHECKOUT-TIME-CHANGE-SQL
   file: tests/integration/s160.checkout-time-change-sql.test.js

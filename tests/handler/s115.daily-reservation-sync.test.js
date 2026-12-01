@@ -44,20 +44,6 @@ describe('청소가 있는 날은 칸이 열려 있다 (DEC-26)', () => {
   });
 });
 
-describe('칸을 일괄로 막는 곳은 청소가 있는 날을 막지 않는다', () => {
-  // 15일 월간 작업(tests/integration/s158)과 수동 일괄 생성(s30 실제 핸들러)이 청소 있는 날을 막기 전에 건너뛰는 것은 실행 시험이 본다(TCR-05)
-  test('판단은 한국 날짜로, 고른 날짜 안에서만 — 규칙 자체(취소·퇴실 없어진 요청 전 일정 제외)는 s158 이 실제 SQL 로 확인', async () => {
-    let captured;
-    const days = await calendar.cleaningDaysToKeepOpen({ query: async (sql, params) => {
-      captured = { sql, params };
-      return { rows: [{ day: '2026-12-14' }] };
-    } }, '파주201', ['2026-12-14', '2026-12-15']);
-    assert.deepEqual([...days], ['2026-12-14']);
-    assert.match(captured.sql, /AT TIME ZONE 'Asia\/Seoul'/);
-    assert.deepEqual(captured.params, ['파주201', ['2026-12-14', '2026-12-15']]);
-  });
-});
-
 describe('칸 열기 — 구글에서 지워졌을 때만 기록을 지운다(실패하면 다시 열 수 있게)', () => {
   function fakeDb({ blocker = { event_id: 'evt-1' }, calendarId = 'calendar-1' } = {}) {
     const deleted = [];

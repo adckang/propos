@@ -71,6 +71,20 @@ test('청소가 있는 날 판단 — 취소되지 않은 일정이 있는 날. 
   } finally { await h.f.close(); }
 });
 
+test('청소가 있는 날 판단 — 한국 날짜 경계에서 지정한 숙소와 날짜만 반환한다', { skip: !enabled }, async t => {
+  const { pool, close } = await createCleaningSqlFixture();
+  t.after(close);
+  const [selected, otherPropertyDay, unselected] = [10, 11, 12].map(kstDate);
+  await pool.query("INSERT INTO property_cleaning_config (property_id,name) VALUES ('other-property','Other')");
+  await pool.query(`INSERT INTO cleaning_jobs (property_id,checkout_at,cleaning_start_at,source,status)
+    VALUES ($1,$2,$2,'MONTHLY_BATCH','ASSIGNED'),
+           ('other-property',$3,$3,'MONTHLY_BATCH','ASSIGNED'),
+           ($1,$4,$4,'MONTHLY_BATCH','ASSIGNED')`,
+  [PROPERTY, `${selected}T00:30:00+09:00`, at11(otherPropertyDay), at11(unselected)]);
+
+  assert.deepEqual([...await calendar.cleaningDaysToKeepOpen(pool, PROPERTY, [selected, otherPropertyDay])], [selected]);
+});
+
 test('청소가 있는데 칸이 막힌 앞으로의 날 — 매일 요청 작업이 열 목록(실제 SQL), 열고 나면 청소 없는 날만 막혀 있다', { skip: !enabled }, async () => {
   const h = await fixture();
   try {

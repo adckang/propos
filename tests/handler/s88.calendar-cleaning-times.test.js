@@ -304,7 +304,6 @@ describe('RF-14 — 캘린더 알림·수동 스캔은 같은 배정 함수를 �
       const node = ast.program.body.find(n => n.type === 'FunctionDeclaration' && n.id?.name === name);
       assert.match(source.slice(node.start, node.end), /await assignFromCalendarEvents\(db, \{ property: propCfg, events/, name);
     }
-    assert.ok(!/maxResults=10/.test(source), '10개만 읽는 조회가 남아 있으면 안 된다');
   });
 });
 

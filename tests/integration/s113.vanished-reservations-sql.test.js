@@ -8,6 +8,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createCleaningSqlFixture, actualCleaningModule, installDeliveryIO } from '../helpers/cleaningDeliveryFixture.js';
+import { cleaningDeclineFixture } from '../helpers/cleaningDeclineFixture.js';
+import { cronResponse } from '../helpers/cronHandlerFixture.js';
+import { useEnv } from '../helpers/sandbox.js';
+import { readSource } from '../helpers/sourceCode.js';
 
 const enabled = !!(process.env.PGLITE_TEST_ROOT || process.env.CLEANING_TEST_DATABASE_URL);
 const dispatch = await actualCleaningModule('server/cleaning/_dispatch.js');
@@ -37,6 +41,74 @@ const statusOf = async (pool, propertyId, uid) =>
 const retire = (f, seenUids, extra = {}) => sync.retireVanishedReservations(f.pool, {
   propertyId: 'fixture-property', seenUids, feedIsCalendar: true, syncStartedAt: SYNC_STARTED, previousSyncStartedAt: PREVIOUS_SYNC, now: NOW, ...extra });
 const goneJobs = f => sync.listGoneCheckoutJobs(f.pool, { propertyId: 'fixture-property', now: NOW });
+
+async function bulkFollowupJobs({ pool, jobId, cleanerId }) {
+  const day = 86_400_000;
+  const checkout = new Date(Date.now() + 2 * day);
+  const checkIn = new Date(checkout.getTime() - day);
+  const laterCheckout = new Date(checkout.getTime() + day);
+  // 이동한 예약 번호를 SQL에서 읽지 않으면 그날 퇴실이 사라졌다는 근거가 없다.
+  await reservation(pool, 'fixture-property', 'moved-bulk', checkIn, laterCheckout);
+  await reservation(pool, 'other-property', 'kept-bulk', checkIn, checkout);
+  await pool.query(`UPDATE cleaning_jobs SET status='NOTIFYING_BULK', reservation_uid='moved-bulk',
+    checkout_at=$1, cleaning_start_at=$1 WHERE id=$2`, [checkout, jobId]);
+  const { rows: [kept] } = await pool.query(`INSERT INTO cleaning_jobs
+    (property_id,reservation_uid,checkout_at,cleaning_start_at,source,status)
+    VALUES ('other-property','kept-bulk',$1,$1,'MONTHLY_BATCH','NOTIFYING_BULK') RETURNING id`, [checkout]);
+  await pool.query(`INSERT INTO cleaning_notifs (job_id,cleaner_id,tier,token,sent_at)
+    VALUES ($1,$3,'BULK','MOVEB1',NOW()-INTERVAL '4 hours'),
+           ($2,$3,'BULK','KEEPB1',NOW()-INTERVAL '4 hours')`, [jobId, kept.id, cleanerId]);
+}
+
+async function bulkFollowupState(pool) {
+  const { rows } = await pool.query(`SELECT j.property_id, j.status, n.reminded_at IS NOT NULL AS reminded, n.response
+    FROM cleaning_jobs j JOIN cleaning_notifs n ON n.job_id=j.id ORDER BY j.property_id`);
+  return rows;
+}
+
+test('SQL: 정기 후속 처리는 날짜가 바뀐 예약을 재안내하거나 배정 실패로 바꾸지 않는다', { skip: !enabled }, t => run({}, async (f, io) => {
+  const events = readSource('data/schema.sql');
+  await f.engine.exec(events.slice(events.indexOf('CREATE TABLE IF NOT EXISTS events')));
+  await bulkFollowupJobs(f);
+  useEnv(t, { PROPOS_DATA_PROFILE: 'hybrid', CRON_SECRET: 'fixture-cron-secret' });
+  const errors = t.mock.method(console, 'error', () => {});
+  globalThis.__cleaningDeliveryIO.db = { ...f.pool, async end() {} };
+  const { default: handler } = await actualCleaningModule('api/cron/[...slug].js');
+  const res = cronResponse();
+  await handler({ method: 'GET', url: '/api/cron/cleaning-followup',
+    headers: { authorization: 'Bearer fixture-cron-secret' } }, res);
+  assert.equal(res.code, 200);
+  assert.deepEqual(res.body, { ok: true, advanced: 0, reminded: 1, escalated: 1 });
+  assert.deepEqual(await bulkFollowupState(f.pool), [
+    { property_id: 'fixture-property', status: 'NOTIFYING_BULK', reminded: false, response: null },
+    { property_id: 'other-property', status: 'ESCALATED', reminded: true, response: null },
+  ]);
+  assert.equal(io.calls.sms.length, 1);
+  assert.deepEqual(io.blocked, []);
+  assert.deepEqual(errors.mock.calls.map(call => call.arguments), []);
+  assert.equal(io.calls.slack.length, 1);
+  assert.match(io.calls.slack[0][0], /Other .*청소 배정 실패/);
+}));
+
+test('SQL: 단체 요청을 모두 거절해도 날짜가 바뀐 일정은 배정 실패로 바꾸지 않는다', { skip: !enabled }, () => run({}, async f => {
+  await bulkFollowupJobs(f);
+  const api = await cleaningDeclineFixture({ responses: Array(12).fill((sql, params) => f.pool.query(sql, params)) });
+  try {
+    for (const token of ['MOVEB1', 'KEEPB1']) {
+      const res = await api.invoke({ url: `/api/cleaning/d?token=${token}&format=api` });
+      assert.equal(res.code, 200);
+      assert.equal(res.body.ok, true);
+    }
+    assert.deepEqual(await bulkFollowupState(f.pool), [
+      { property_id: 'fixture-property', status: 'NOTIFYING_BULK', reminded: false, response: 'DECLINED' },
+      { property_id: 'other-property', status: 'ESCALATED', reminded: false, response: 'DECLINED' },
+    ]);
+    assert.deepEqual(api.blocked, []);
+    assert.deepEqual(api.errors, []);
+    assert.equal(api.slackCalls.length, 1);
+    assert.match(api.slackCalls[0][0], /other-property .*청소 배정 실패/);
+  } finally { api.restore(); }
+}));
 
 test('SQL: 번호만 바뀐 재발행 — 옛 번호는 취소, 같은 날 새 예약이 있어 알림 없음, 요청은 그대로 나간다', { skip: !enabled }, () => run({}, async (f, io) => {
   await reservation(f.pool, 'fixture-property', 'old-uid', '2026-11-08T06:00:00Z', '2026-11-10T02:00:00Z');

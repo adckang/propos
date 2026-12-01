@@ -310,17 +310,6 @@ describe('발송 전 확인 — 퇴실이 없어진 날만 막는다', () => {
     assert.equal(await isCheckoutCancelled(failing, job), false);
   });
 
-  // 정기 작업의 단체 재안내·"배정 실패" 넘김(s157 FCM·s30 후속 처리)과 단체 요청 전부 거절(s13 거절 핸들러)에서 "확인을 하고 건너뛰는지"는
-  // 실제 핸들러 시험이 잡는다(TCR-05). 그 시험들의 가짜 DB 는 쿼리와 상관없이 행 전체를 돌려주므로, 확인에 쓰는 칸을 쿼리가
-  // 실제로 고르는지(빠지면 확인이 늘 "퇴실 있음"이 된다)는 글자로 남긴다.
-  test('"배정 실패" 넘김 쿼리는 퇴실 확인에 쓰는 칸(퇴실 시각·예약 번호)을 고르고 그대로 넘긴다', () => {
-    assert.match(cron, /j\.checkout_at AS job_checkout_at, j\.reservation_uid AS job_reservation_uid,/);
-    assert.match(cron, /isCheckoutCancelled\(db, \{ property_id: notif\.property_id, checkout_at: notif\.job_checkout_at, reservation_uid: notif\.job_reservation_uid \}\)/);
-    assert.match(cron, /SELECT j\.id, j\.property_id, j\.cleaning_start_at, j\.checkout_at, j\.reservation_uid/);
-    assert.match(api, /j\.status AS job_status, j\.data_origin, j\.property_id, j\.cleaning_start_at, j\.checkout_at, j\.reservation_uid\s+FROM cleaning_notifs n/);
-  });
-
-
   test('화면이 열릴 때 도는 후속 처리(runFollowupChecks)도 퇴실이 없어진 날은 "배정 실패"로 넘기지 않는다 (실제 함수)', async () => {
     const { extractFunction } = await import('../helpers/sourceCode.js');
     const escalated = [], slack = [];
