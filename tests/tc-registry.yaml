@@ -894,13 +894,14 @@
   legacy_ids: [s73]
 
 - id: TC-REC-PROPERTY-RENAME-INTEGRITY
-  file: tests/handler/s74.property-rename-integrity.test.js
-  title: "숙소 이름 변경 시 이력이 한 번에 따라온다 (D-031 후속)"
+  file: tests/integration/s74.property-rename-migrations.test.js
+  title: "숙소 이름 변경, 기존 예약 번호 보존, 월별 요약 폐기 — 실제 SQL"
   domain: REC
-  levels: [T2, T0]
+  levels: [T3]
   runner: node-test
-  gate: pr
+  gate: full
   mode: [isolated]
+  db: pglite
   legacy_ids: [s74]
 
 - id: TC-TEST-ERD-GENERATOR

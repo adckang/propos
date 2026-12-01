@@ -74,7 +74,7 @@
   2. 활성 예약 겹침 8쌍 — 시드가 쌓인 게 아니라(시드 1회, 2026-10-12) 목업 fixture의 "현재 숙박"과 "미래 예약 목록"이 겹치지 않게 보장되지 않아서 생김(SIMULATED 8개 숙소 한정). **처리하지 않기로 결정**: 예약 중복 방지는 Airbnb 책임이고 PROPOS는 iCal로 받아올 뿐이며(실숙소 파주201은 Airbnb 한 곳), 겹침 검사(`RESERVATION_OVERLAP`)를 만들었다가 목업 경고 8건이 진짜 경고를 가린다는 이유로 되돌렸다. 재검토 시점: iCal 동기화가 날짜 변경된 예약의 옛 행을 안 지우는 등 동기화 버그 정황이 생기면 그때 "동기화 버그 감지용"으로 재도입.
   3. `cleaning_jobs_status_check` 제약 VALIDATE 완료(허용 목록 밖 행 0건 재확인 후, `data/migrate-validate-status-check.sql`). 공개 스키마에 미검증 제약이 더 이상 없다.
 - **ERD 자동 생성 (같은 날)**: `scripts/generate-erd.mjs`(`npm run erd`, `erd:check`)가 운영 DB 카탈로그에서 PlantUML(요약/전체)·draw.io(드래그 배치)를 생성. 구조·카디널리티는 규칙 도출, 설명·색·배치만 `scripts/erd.config.json`. `erd:check`가 DB와 달라지면 실패해 이번처럼 스키마 변경을 바로 잡는다.
-- **구현**: `src/infrastructure/propertyRenameRepository.js`, `data/migrate-property-fk-cascade.sql`(신규), `data/schema-cleaning.sql`, `data/migrate-source-aware-data.sql`, `scripts/migrate-property-id-to-name.sql`. 테스트: `tests/handler/s74.property-rename-integrity.test.js`(신규), `tests/handler/s47.property-identity.test.js`(예약 테이블 반영). `npm test` 2196개 통과.
+- **구현**: `src/infrastructure/propertyRenameRepository.js`, `data/migrate-property-fk-cascade.sql`(신규), `data/schema-cleaning.sql`, `data/migrate-source-aware-data.sql`, `scripts/migrate-property-id-to-name.sql`. 테스트: `tests/integration/s74.property-rename-migrations.test.js`(현재 통합 시험), `tests/handler/s47.property-identity.test.js`(예약 테이블 반영). `npm test` 2196개 통과.
 - **재검토 시점**: `data:check:db`의 "reservation_uid 없음" 경고 15건은 의도된 상태. 실제 청소 데이터를 가져오게 되면(예약 백필) 그때 재정리. D-031에서 보류했던 `api/cleaning/*` 미인증 노출은 D-033/D-034에서 해결했다.
 
 ## [D-031] 숙소 정보 저장 구조 — 정본/슬레이브 하이어라키 정리 + DB 무결성 보강 (2026-09-29 확정)
