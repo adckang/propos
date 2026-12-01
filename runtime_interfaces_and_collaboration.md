@@ -2,7 +2,7 @@
 
 > 목적: 화면·API·서버 모듈·외부 시스템·데이터 저장소가 실제 실행 중 어떤 계약과 순서로 협업하는지 설명한다.  
 > 대상 독자: 개발자, 운영 담당자, 테스트 담당자, 설계 검토자  
-> 읽는 순서: [1. 런타임 지도](#runtime-map) → [3. API 계약](#api-contracts) → [4. 외부 인터페이스](#external-interfaces) → [5. 주요 시퀀스](#collaboration-sequences) → [6. cron 구조](#cron-hierarchy)  
+> 읽는 순서: [1. 런타임 지도](#runtime-map) → [3. API 계약](#api-contracts) → [4. 외부 인터페이스](#external-interfaces) → [5. 주요 시퀀스](#collaboration-sequences) → [6. cron 구조](#cron-hierarchy) · [시험 근거](#interface-test-evidence)<br>
 > 마지막 동기화: 2026-11-26 (Asia/Seoul) — DP-08, 검증 기준은 [doc_plan.md](doc_plan.md#validation)  
 > 사실 범위: 현재 저장소 구현. 운영 배포·외부 계정·환경변수 값은 별도 운영 근거 없이는 확정하지 않는다.  
 > 선행 문서: [actor_ui_scenarios.md](actor_ui_scenarios.md) · 상위 문서: [design_overview.md](design_overview.md)  
@@ -678,3 +678,35 @@ sequenceDiagram
 | IF-L06 | 외부 API 접수 성공이 실기·사용자 확인을 뜻하지 않음 | FCM·SMS·Slack·Google 결과 단계를 구분 |
 
 문서 간 충돌과 용어 모호성은 [refactoring_mdfile.md](refactoring_mdfile.md)에 기록하고, 실제 소스 리팩터링 상태는 이 문서에 복제하지 않는다.
+
+<a id="interface-test-evidence"></a>
+
+### 8.2 인터페이스·실행 순서의 시험 근거
+
+아래 시험은 [시험 목록](tests/tc-registry.yaml)의 ID로 연결한다. 외부 시스템이 포함된 행의 검증 범위는 가짜 응답과 격리 데이터까지다. 날씨 보조 API의 별도 실행 시험은 확인되지 않았다.
+
+| 계약 | 대표 시험 |
+| --- | --- |
+| [IF-AUTH](#auth-api) 인증·설정 | [TC-AUTH-OPERATOR-AUTH](tests/handler/s76.operator-auth.test.js) · [TC-AUTH-OPERATOR-ACCOUNTS](tests/handler/s77.operator-accounts.test.js) |
+| [IF-REPORT](#report-api) 통계·이벤트 조회 | [TC-RPT-STATS-SERVICE](tests/handler/s23.stats-service.test.js) · [TC-RPT-METRIC-DRILLDOWN](tests/handler/s38.metric-drilldown.test.js) · [TC-REC-EVENTS-HISTORY-PERIOD](tests/handler/s126.events-history-period.test.js) |
+| [IF-EVENT](#event-api) Pi 이벤트 수신 | [TC-REC-EVENT-INGESTION-AUTH](tests/handler/s107.event-ingestion-auth.test.js) · [TC-REC-EVENT-INGESTION-CONTRACT](tests/handler/s105.event-ingestion-contract.test.js) |
+| [IF-CLEAN](#cleaning-api) 청소 운영 | [TC-WRK-CLEANING-API-ROUTING](tests/handler/s32.cleaning-api-routing.test.js) · [TC-AUTH-OPERATOR-SCOPE-HANDLERS](tests/handler/s78.operator-scope-handlers.test.js) · [TC-SCH-CLEANING-DAY-SLOTS-SQL](tests/integration/s158.cleaning-day-slots-sql.test.js) |
+| [IF-WORKER](#worker-api) 앱 연결·토큰 | [TC-WRK-WORKER-API](tests/handler/s33.worker-api.test.js) · [TC-WRK-WORKER-REGISTER-GUARD-SQL](tests/integration/s137.worker-register-guard-sql.test.js) · [TC-WRK-WORKER-TOKEN-SQL](tests/integration/s111.worker-token-sql.test.js) |
+| [IF-DEVICE](#ha-monitor-api) HA·Pi·카메라 | [TC-AUTH-OPERATOR-DEVICE-SCOPE](tests/handler/s79.operator-device-scope.test.js) · [TC-DEV-HA-API-HANDLERS](tests/handler/s10.ha-api-handlers.test.js) |
+| [IF-SUPPORT](#support-api) iCal 보조 요청 | [TC-SCH-ICAL-API-HANDLERS](tests/handler/s12.ical-api-handlers.test.js) · [TC-UI-V1-ICAL-RELAY](tests/handler/s132.v1-ical-relay.test.js) |
+| [IF-EXT01](#external-interfaces) Airbnb iCal | [TC-SCH-RESERVATION-CHANGES-SQL](tests/integration/s115.reservation-changes-sql.test.js) |
+| [IF-EXT02](#external-interfaces) Google Calendar | [TC-WRK-CLEANING-CALENDAR-WEBHOOK](tests/handler/s14.cleaning-calendar-webhook.test.js) · [TC-WRK-CALENDAR-CLEANING-TIMES-SQL](tests/integration/s89.calendar-cleaning-times.test.js) · [TC-AUTH-TOKEN-HEALTH](tests/handler/s80.token-health.test.js) |
+| [IF-EXT03](#external-interfaces) Gmail·Pub/Sub | [TC-WRK-CLEANING-INTEGRATION](tests/handler/s36.cleaning-integration.test.js) |
+| [IF-EXT04](#external-interfaces) Home Assistant | [TC-DEV-HA-API-HANDLERS](tests/handler/s10.ha-api-handlers.test.js) · [TC-STA-WATCHER-HA](tests/integration/s30.watcher-ha.test.js) |
+| [IF-EXT05](#external-interfaces) Pi watcher | [TC-AUTH-WATCHER-AUTH](tests/handler/s122.watcher-auth.test.js) · [TC-SCH-WATCHER-RESERVATION-SYNC](tests/handler/s125.rf27-watcher-reservation-sync.test.js) |
+| [IF-EXT06](#external-interfaces) Firebase·FCM | [TC-WRK-CLEANING-FCM-PUSH](tests/handler/s25.cleaning-fcm-push.test.js) · [TC-WRK-CLEANING-INITIAL-DELIVERY](tests/integration/s109.cleaning-initial-delivery.test.js) |
+| [IF-EXT07](#external-interfaces) SMS | [TC-WRK-SMS-GATEWAY-HEADERS](tests/handler/s36.sms-gateway-headers.test.js) · [TC-WRK-CLEANING-DELIVERY-RESULTS](tests/handler/s108.cleaning-delivery-results.test.js) |
+| [IF-EXT08](#external-interfaces) Slack | [TC-WRK-CLEANING-FOLLOWUP-HANDLER](tests/handler/s30.cleaning-followup.test.js) · [TC-DEV-SENSOR-PRECHECK](tests/handler/s142.sensor-precheck.test.js) |
+| [IF-EXT09](#external-interfaces) Vercel cron | [TC-CLK-CRON-TICK](tests/handler/s34.cron-tick.test.js) · [TC-SCH-DAILY-RESERVATION-SYNC](tests/handler/s115.daily-reservation-sync.test.js) |
+| [SEQ-01](#seq-login) 로그인과 숙소 범위 | [TC-AUTH-OPERATOR-AUTH](tests/handler/s76.operator-auth.test.js) · [TC-AUTH-OPERATOR-SCOPE-HANDLERS](tests/handler/s78.operator-scope-handlers.test.js) |
+| [SEQ-02](#seq-report) 보고와 상세 조회 | [TC-RPT-STATS-SERVICE](tests/handler/s23.stats-service.test.js) · [TC-RPT-METRIC-DRILLDOWN](tests/handler/s38.metric-drilldown.test.js) · [TC-SCH-CLEANING-DAY-SLOTS-SQL](tests/integration/s158.cleaning-day-slots-sql.test.js) |
+| [SEQ-03](#seq-reservation-cleaning) 예약·청소·배정 | [TC-SCH-RESERVATION-CHANGES-SQL](tests/integration/s115.reservation-changes-sql.test.js) · [TC-WRK-CLEANING-INITIAL-DELIVERY](tests/integration/s109.cleaning-initial-delivery.test.js) · [TC-WRK-CALENDAR-CLEANING-TIMES-SQL](tests/integration/s89.calendar-cleaning-times.test.js) |
+| [SEQ-04](#seq-worker) 연결·토큰 복구·거절 | [TC-WRK-WORKER-REGISTER-GUARD-SQL](tests/integration/s137.worker-register-guard-sql.test.js) · [TC-WRK-WORKER-TOKEN-SQL](tests/integration/s111.worker-token-sql.test.js) · [TC-WRK-CLEANING-DECLINE](tests/handler/s13.cleaning-decline.test.js) |
+| [SEQ-05](#seq-ha) HA 조회·제어와 Pi | [TC-AUTH-OPERATOR-DEVICE-SCOPE](tests/handler/s79.operator-device-scope.test.js) · [TC-STA-WATCHER-HA](tests/integration/s30.watcher-ha.test.js) · [TC-DEV-MANUAL-WATCHER-EVENTS](tests/handler/s101.manual-watcher-events.test.js) |
+| [SEQ-06](#seq-cron) 아침·저녁 작업 | [TC-CLK-CRON-TICK](tests/handler/s34.cron-tick.test.js) · [TC-SCH-WATCHER-RESERVATION-SYNC](tests/handler/s125.rf27-watcher-reservation-sync.test.js) · [TC-AUTH-TOKEN-HEALTH](tests/handler/s80.token-health.test.js) |
+| [SEQ-07](#seq-handoff) 운용 확인과 개입 | [TC-DEV-SENSOR-PRECHECK](tests/handler/s142.sensor-precheck.test.js) · [TC-STA-SCHEDULED-CHECKIN](tests/unit/s141.scheduled-checkin.test.js) · [TC-STA-SCHEDULED-CHECKOUT](tests/handler/s134.rf29-scheduled-checkout.test.js) |

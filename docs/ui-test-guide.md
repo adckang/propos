@@ -4,6 +4,19 @@
 
 ---
 
+<a id="ui-guide-status"></a>
+
+## 검증 상태 (2026-12-02)
+
+| 상태 | 적용 범위 | 근거 |
+| --- | --- | --- |
+| active | 현황 대시보드·로그인과 랜딩·시스템 화면의 자동 검증 | [TC-UI-APP-SMOKE](../tests/browser/smoke/app.smoke.spec.js) · [TC-UI-DASHBOARD](../tests/browser/e2e/s40.dashboard.spec.js) |
+| manual | v1 데모 패널의 절차 TC-UI-001~006, TC-UI-201~203, TC-UI-301~303, TC-UI-401~403, TC-UI-501~503 | 아래 절차. 서비스 자동 시험은 [TC-DEMO-DAY-BEFORE-FLOW](../tests/functional/s01.functional.test.js) · [TC-DEMO-CHECKIN-DAY-FLOW](../tests/functional/s02.functional.test.js) · [TC-DEMO-STAY-MONITORING-FLOW](../tests/functional/s03.functional.test.js) · [TC-DEMO-CHECKOUT-CLEANING-FLOW](../tests/functional/s04.functional.test.js) · [TC-DEMO-SETTLEMENT-FLOW](../tests/functional/s05.functional.test.js) |
+| history | TC-SYS-HA-001~002, TC-SYS-CC-001~002의 v1 문구·화면 배치 | 현재 시스템 화면의 진입과 단계 탐색은 [TC-UI-APP-SMOKE](../tests/browser/smoke/app.smoke.spec.js)가 확인한다. |
+| gap | UC-001의 [시퀀스 대비 미구현 항목](#legacy-ui-gaps) | 알림 ACK, PIN 유효기간, 메시지·스마트홈 씬 상세의 UI 검증 절차가 없다. |
+
+v1 수동 절차는 데모 환경에서 커맨드 센터의 화면 버전을 v1로 선택해 확인한다. 아래 화면 문구와 경로는 2026-04-13 기준으로 보존한다.
+
 ## 실행 환경
 
 > 시나리오 정본: `docs/scenarios.yaml`
@@ -136,6 +149,8 @@ npm run test:smoke
 **Pass 기준:** 4개 항목 모두 충족
 
 ---
+
+<a id="legacy-ui-gaps"></a>
 
 ### ⚠️ UI 미구현 항목 (시퀀스 대비 Gap)
 

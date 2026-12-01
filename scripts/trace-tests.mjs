@@ -12,6 +12,32 @@ const DOC = path.join(root, 'documentation_traceability.md');
 const write = process.argv.includes('--write');
 
 const registry = parse(readFileSync(path.join(root, 'tests', 'tc-registry.yaml'), 'utf8'));
+const filesById = new Map(registry.map(entry => [entry.id, path.resolve(root, entry.file)]));
+const evidenceDocs = [
+  'actor_ui_scenarios.md',
+  'runtime_interfaces_and_collaboration.md',
+  'error_observability.md',
+  'docs/ui-test-guide.md',
+];
+let evidenceCount = 0;
+for (const relativeDoc of evidenceDocs) {
+  const file = path.join(root, relativeDoc);
+  const links = [...readFileSync(file, 'utf8').matchAll(/\[(TC-[A-Z0-9-]+)\]\(([^ )]+)\)/g)];
+  if (!links.length) {
+    console.error(`[verify:trace] ${relativeDoc}: 시험 근거 링크가 없습니다.`);
+    process.exitCode = 1;
+  }
+  for (const [, id, target] of links) {
+    if (path.resolve(path.dirname(file), target) !== filesById.get(id)) {
+      console.error(`[verify:trace] ${relativeDoc}: ${id} 링크(${target})가 시험 목록과 다릅니다.`);
+      process.exitCode = 1;
+    }
+  }
+  evidenceCount += links.length;
+}
+if (process.exitCode) process.exit(process.exitCode);
+console.log(`[trace] 문서의 시험 근거 링크 ${evidenceCount}개가 시험 목록과 같습니다.`);
+
 const doc = readFileSync(DOC, 'utf8');
 const { doc: next, changed, rows } = rewriteDoc(doc, registry, file => readFileSync(path.join(root, file), 'utf8'));
 

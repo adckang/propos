@@ -66,6 +66,7 @@ export function parseNodeTestOutput(rawOutput) {
     fail: lastCount(output, 'fail') ?? 0,
     cancelled: lastCount(output, 'cancelled') ?? 0,
     skipped: lastCount(output, 'skipped') ?? 0,
+    quarantined: lastCount(output, 'todo') ?? 0,
     skips,
   };
 }
@@ -82,13 +83,15 @@ export function parsePlaywrightReport(report) {
   };
   walk(report);
   const skippedTests = tests.filter(t => t.status === 'skipped');
+  const skips = skippedTests.filter(t => !t.annotations.some(annotation => annotation.type === 'fixme'));
   return {
     tests: tests.length,
     pass: tests.filter(t => t.status === 'expected' || t.status === 'flaky').length,
     fail: tests.filter(t => t.status === 'unexpected').length,
     cancelled: 0,
-    skipped: skippedTests.length,
-    skips: skippedTests.map(t => ({
+    skipped: skips.length,
+    quarantined: skippedTests.length - skips.length,
+    skips: skips.map(t => ({
       name: t.title,
       reason: t.annotations.filter(a => a.type === 'skip').map(a => a.description ?? '').join('; ').trim(),
     })),
@@ -113,6 +116,7 @@ export function judgeStep({ kind, exitCode, counts }) {
       if (counts.pass + counts.fail === 0) problems.push('실제로 실행된 시험이 0개');
       if (counts.fail > 0) problems.push(`실패 ${counts.fail}개`);
       if (counts.cancelled > 0) problems.push(`중단 ${counts.cancelled}개`);
+      if (kind === 'playwright' && counts.quarantined > 0) problems.push(`격리된 화면 시험 ${counts.quarantined}개`);
       const { unexpected } = classifySkips(counts.skips);
       if (unexpected.length) problems.push(`예상 밖 건너뜀 ${unexpected.length}개`);
       // 묶음 단위 건너뜀은 이유 목록에만 들어가고 건너뜀 수에는 안 들어가므로, 다 읽었다면 목록이 수보다 적을 수 없다.
@@ -164,16 +168,17 @@ export function buildSummaryMarkdown(summary) {
     '',
     '## 단계',
     '',
-    '| 단계 | 판정 | 실행 | 통과 | 실패 | 실연동 미실행 | 예상 밖 건너뜀 | 시간 | 로그 |',
-    '|------|------|-----:|-----:|-----:|-----:|-----:|------|-----|',
+    '| 단계 | 판정 | 실행 | 통과 | 실패 | 실연동 미실행 | 예상 밖 건너뜀 | 격리 | 시간 | 로그 |',
+    '|------|------|-----:|-----:|-----:|-----:|-----:|-----:|------|-----|',
   ];
   for (const step of summary.steps) {
     const c = step.counts;
     const cell = value => (c ? String(value) : '—');
     const { live, unexpected } = c ? classifySkips(c.skips) : { live: [], unexpected: [] };
-    lines.push(`| ${step.label} | ${STATUS_LABEL[step.status]} | ${cell(c && c.pass + c.fail)} | ${cell(c?.pass)} | ${cell(c?.fail)} | ${cell(live.length)} | ${cell(unexpected.length)} | ${formatDuration(step.durationMs)} | \`${step.id}.log\` |`);
+    lines.push(`| ${step.label} | ${STATUS_LABEL[step.status]} | ${cell(c && c.pass + c.fail)} | ${cell(c?.pass)} | ${cell(c?.fail)} | ${cell(live.length)} | ${cell(unexpected.length)} | ${cell(c?.quarantined ?? 0)} | ${formatDuration(step.durationMs)} | \`${step.id}.log\` |`);
   }
   lines.push('', '"실행"은 실제로 돈 시험 수(통과 + 실패)다. 건너뛴 시험은 실행으로 세지 않는다.', '');
+  lines.push('격리는 node:test의 TODO와 Playwright의 fixme 수다. 격리된 화면 시험이 있으면 필수 화면 검증은 실패한다.', '');
 
   const problems = summary.steps.filter(step => step.problems.length);
   if (problems.length) {

@@ -377,6 +377,8 @@ flowchart LR
 | 현재 한계 | 문자 인증이 없어 두 값을 아는 사람이 대신 연결할 수 있다(사용자가 감수하기로 함). 앱 연결과 실제 업무 승인 `active`는 같은 의미가 아님. 설치용 앱(APK)에는 아직 반영되지 않음 — [docs/refactoring.md 3절](docs/refactoring.md) |
 | 구현 근거 | [Worker App](worker-app/App.tsx), [PhoneAuthScreen](worker-app/src/screens/PhoneAuthScreen.tsx), [Worker API](api/workers/%5B...slug%5D.js) |
 
+<a id="cleaner-response-scenarios"></a>
+
 ### SCN-05 · 청소 담당자가 요청을 수락·거절·협의한다
 
 | 구분 | 내용 |
@@ -416,6 +418,20 @@ flowchart LR
 | Google 연계 | 일정·참석자 변화로 청소 담당자 연결 | 청소 관리·Room State | webhook·동기화·담당자 매칭 확인 |
 
 상세 실행 순서와 cron 하위 작업 구조는 [런타임 협업 문서](runtime_interfaces_and_collaboration.md#collaboration-sequences)에서 확인한다.
+
+### 시나리오의 시험 근거
+
+아래 시험은 각 흐름의 확인된 부분을 연결한다. 운영 확인 범위는 각 시나리오 본문에서 확인한다.
+
+| 시나리오 | 대표 시험 |
+| --- | --- |
+| [SCN-01](#admin-scenarios) | [TC-AUTH-OPERATOR-AUTH](tests/handler/s76.operator-auth.test.js) · [TC-AUTH-OPERATOR-LIST-SQL](tests/integration/s76.operator-list-sql.test.js) |
+| [SCN-02](#operator-scenarios) | [TC-AUTH-OPERATOR-SCOPE-HANDLERS](tests/handler/s78.operator-scope-handlers.test.js) · [TC-AUTH-OPERATOR-DEVICE-SCOPE](tests/handler/s79.operator-device-scope.test.js) · [TC-UI-DASHBOARD](tests/browser/e2e/s40.dashboard.spec.js) |
+| [SCN-03](#host-scenarios) | [TC-SCH-RESERVATION-CHANGES-SQL](tests/integration/s115.reservation-changes-sql.test.js) · [TC-WRK-CLEANING-INITIAL-DELIVERY](tests/integration/s109.cleaning-initial-delivery.test.js) |
+| [SCN-04](#cleaner-scenarios) | [TC-WRK-WORKER-REGISTER-GUARD-SQL](tests/integration/s137.worker-register-guard-sql.test.js) · [TC-WRK-WORKER-APP-FLOW](tests/handler/s31.worker-app-flow.test.js) |
+| [SCN-05](#cleaner-response-scenarios) | [TC-WRK-WORKER-APP-FLOW](tests/handler/s31.worker-app-flow.test.js) · [TC-WRK-CLEANING-DECLINE](tests/handler/s13.cleaning-decline.test.js) · [TC-WRK-CALENDAR-CLEANING-TIMES-SQL](tests/integration/s89.calendar-cleaning-times.test.js) |
+| [SCN-06](#guest-scenarios) | [TC-STA-SCHEDULED-CHECKIN](tests/unit/s141.scheduled-checkin.test.js) · [TC-STA-SCHEDULED-CHECKOUT](tests/handler/s134.rf29-scheduled-checkout.test.js) · [TC-STA-SCHEDULED-CLEANING](tests/handler/s144.scheduled-cleaning.test.js) |
+| [SCN-07](#system-scenarios) | [TC-CLK-CRON-TICK](tests/handler/s34.cron-tick.test.js) · [TC-SCH-WATCHER-RESERVATION-SYNC](tests/handler/s125.rf27-watcher-reservation-sync.test.js) · [TC-WRK-CLEANING-INTEGRATION](tests/handler/s36.cleaning-integration.test.js) |
 
 ---
 

@@ -503,3 +503,21 @@ flowchart TD
 ## 9. 근거와 검증
 
 운영자 알림 출구와 코드·테스트 매핑은 [매니저 지도의 `ALR`](documentation_traceability.md#alr)과 [`*>ALR` 인터페이스](documentation_traceability.md#i-alr)가 소유한다. 현재 구현의 문서 충돌·모호성은 [refactoring_mdfile.md](refactoring_mdfile.md)에만 기록하고, 실제 소스 리팩터링 작업 상태는 복제하지 않는다.
+
+### 격리 시험 근거
+
+아래 연결은 현재 구현의 실패·재시도·기록을 확인하는 대표 시험이다. 현재 한계와 목표 구조는 각각 6절과 7절에서 다룬다. 실행 수준과 검증 단계는 [시험 목록](tests/tc-registry.yaml)에서 확인한다.
+
+| 실패·관측 계약 | 대표 시험 |
+| --- | --- |
+| ERR-T01 · 필수값·형식 오류 | [TC-REC-EVENT-INGESTION-CONTRACT](tests/handler/s105.event-ingestion-contract.test.js) · [TC-DEV-HA-API-HANDLERS](tests/handler/s10.ha-api-handlers.test.js) |
+| ERR-T02 · 인증·숙소 권한 거절 | [TC-AUTH-OPERATOR-AUTH](tests/handler/s76.operator-auth.test.js) · [TC-AUTH-OPERATOR-SCOPE-HANDLERS](tests/handler/s78.operator-scope-handlers.test.js) · [TC-AUTH-WATCHER-AUTH](tests/handler/s122.watcher-auth.test.js) |
+| ERR-T03 · 상태 충돌·거절·취소 | [TC-WRK-JOB-CANCELLATION](tests/handler/s30.job-cancellation.test.js) · [TC-WRK-CLEANING-DECLINE](tests/handler/s13.cleaning-decline.test.js) · [TC-SCH-RESERVATION-CHANGES-SQL](tests/integration/s115.reservation-changes-sql.test.js) |
+| ERR-T04 · HA 연결·구글 토큰 장애 | [TC-AUTH-OPERATOR-DEVICE-SCOPE](tests/handler/s79.operator-device-scope.test.js) · [TC-AUTH-TOKEN-HEALTH](tests/handler/s80.token-health.test.js) |
+| ERR-C01 · 숙소 이름 오류·충돌 | [TC-REC-PROPERTY-IDENTITY-INTEGRITY](tests/handler/s69.property-identity-integrity.test.js) · [TC-REC-PROPERTY-NAME-UNIQUE-SQL](tests/integration/s69.property-name-unique-sql.test.js) |
+| ERR-C02 · Pi 이벤트·상태 전환 오류 | [TC-DEV-MANUAL-WATCHER-EVENTS](tests/handler/s101.manual-watcher-events.test.js) · [TC-STA-WATCHER-SHUTDOWN](tests/handler/s104.watcher-shutdown.test.js) |
+| ERR-C03 · 최초 발송 저장 실패와 요청 복구 | [TC-WRK-CLEANING-INITIAL-DELIVERY](tests/integration/s109.cleaning-initial-delivery.test.js) |
+| ERR-C04 · 토큰 저장 오류·롤백·비공개 정보 보호 | [TC-WRK-WORKER-TOKEN-SQL](tests/integration/s111.worker-token-sql.test.js) |
+| ERR-C05 · 접수·거절·응답 유실 | [TC-WRK-CLEANING-DELIVERY-RESULTS](tests/handler/s108.cleaning-delivery-results.test.js) · [TC-WRK-CLEANING-INITIAL-DELIVERY](tests/integration/s109.cleaning-initial-delivery.test.js) |
+| [자동 재시도와 보류](#retry-intervention) | [TC-WRK-CLEANING-INITIAL-DELIVERY](tests/integration/s109.cleaning-initial-delivery.test.js) · [TC-REC-EVENT-DELIVERY](tests/handler/s106.event-delivery.test.js) |
+| [운영자 알림과 로그](#current-observability) | [TC-AUTH-TOKEN-HEALTH](tests/handler/s80.token-health.test.js) · [TC-DEV-SENSOR-PRECHECK](tests/handler/s142.sensor-precheck.test.js) · [TC-RUNTIME-WATCHER-LOG-TIMESTAMPS](tests/handler/s131.watcher-log-timestamps.test.js) |

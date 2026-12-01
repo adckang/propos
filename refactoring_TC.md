@@ -89,7 +89,7 @@ TC를 다음 순서로 추적할 수 있게 만든다.
 | `npm test` | contract + unit + handler + functional (폴더별 `test:contract`·`test:unit`·`test:handler`·`test:functional`), production fetch trap | integration·browser·live 제외 |
 | `npm run test:integration` | `tests/integration/*.test.js` + 운영 주소 차단 장치(예외 없음). 연습용 DB는 프로젝트에 설치된 PGlite | 건너뛰는 시험 없음. `verify:full`·CI에 포함 |
 | `npm run test:smoke` | Playwright + preview server + fixture API | CI와 `verify:pr`·`verify:full`에 포함 |
-| `npm run test:e2e` | Playwright + 데모 전용 dev server(5174, 기존 서버 재사용 안 함) + `tests/browser/e2e/*.spec.js` | `verify:full`에 포함, CI 미포함. 실제 HA 시험(E2E-003)은 `RUN_LIVE_HA=1` 등을 명시할 때만 |
+| `npm run test:e2e` | Playwright + 데모 전용 dev server(5174, 기존 서버 재사용 안 함) + `tests/browser/e2e/*.spec.js` | `verify:full`·CI에 포함. 실제 HA 시험(E2E-003)은 `RUN_LIVE_HA=1` 등을 명시할 때만 |
 | `npm run test:live:read` | s37 읽기 — 운영 DB(읽기 전용 거래)·Google·SMS·FCM·운영 API GET | `RUN_LIVE_CONNECTIVITY=1` 없으면 요청 없이 이유를 단 skip. CI·`verify:*` 미포함 |
 | `npm run test:live:write` | s37 쓰기 — 운영 캐시 시험 키(2분 만료, 지운 뒤 확인)·Slack 시험 메시지·운영 웹훅 2곳 | 위에 더해 `LIVE_WRITE_CONFIRM=yes`가 있어야만 실행. 남긴 것과 정리 결과를 끝에 출력 |
 | `npm run test:connectivity` | s37 읽기·쓰기만(호환용 이름) | 각 파일의 허락 조건이 그대로 적용됨. npm 명령은 `.env.local`을 읽지 않으므로 서비스 환경변수가 셸에 없으면 그 묶음은 이유를 단 skip — 보통은 `node --env-file=.env.local --test tests/live/…`로 직접 실행([ha-integration-test-setup.md](docs/ha-integration-test-setup.md)) |
@@ -470,6 +470,7 @@ TCR-02에서 별도 승인을 받아 machine-readable registry를 만든다. 이
 | s74 숙소 이름 변경·월별 요약 폐기 | 가짜 DB와 소스 검사 4개를 [통합 s74](tests/integration/s74.property-rename-migrations.test.js)로 옮겼다. 신규 설치와 기존 DB에서 실제 이름 변경으로 예약·청소·블로커·이벤트·운영자 권한이 함께 옮겨지는지 확인한다. 기존 출처와 고아 예약 번호를 보존하고 재실행해도 중복되지 않는지, 출처 마이그레이션이 기존 고아 이벤트는 보존하고 새 입력은 거절하는지, 월별 요약에 데이터나 의존 객체가 있으면 폐기를 중단하는지도 확인한다 | 폐기 테이블이 이름 변경 목록에 빠져 있는 검사 | 숙소 변경 순서·이전 건수, 외래 키·지연 검사, 기존 출처 보존, 폐기 보호의 변형 12가지 모두 실패 |
 | s70 테스트용 청소 일정 초기화 | 소스 검사 1개를 실제 라우터 시험 4개로 옮겼다. 관리자 세션이어도 환경변수가 미설정이거나 `false`·`TRUE`이면 DB 호출 없이 403을 반환한다. 값이 정확히 `true`일 때 해당 일정의 발송 기록 삭제와 대기 상태 갱신을 요청한다 | 화면·Vite 연결 | 허용 여부와 발송 기록 삭제의 변형 5가지 모두 실패 |
 | s45 청소 통계의 숙소 필터 | 소스 검사 1개를 [통합 s158](tests/integration/s158.cleaning-day-slots-sql.test.js)로 옮겼다. 실제 SQL에서 요청 숙소와 조회 권한의 교집합이 합계·전체 상세·배정 실패·취소 목록에 모두 적용되는지 확인한다 | 기간 계산 도메인 함수 재사용, 화면 연결 | 요청 숙소·조회 권한·합계와 세 상세 목록의 필터 변형 6가지 모두 실패 |
+| s84 iCal 시간대 | 소스 검사 1개를 [s84](tests/unit/s84.ical-kst-timezone.test.js)의 별도 UTC·미국 서부 시간대 실행으로 옮겼다. 각 프로세스에서 입·퇴실 시각과 연말 경계의 UTC 값 3개를 확인한다 | 없음 | 서버 현지 시간으로 계산하는 구현으로 되돌리면 두 시간대에서 모두 실패 |
 
 대형 파일 분리:
 
@@ -496,7 +497,7 @@ TCR-02에서 별도 승인을 받아 machine-readable registry를 만든다. 이
 
 목표: 명령 이름과 실제 검증 범위를 일치시킨다.
 
-**상태(2026-11-30): 일부 끝남.** 2번(`verify:pr`/`verify:full`, `verify:all` = full)과 6번(실행·통과·실패·skip 이유를 `artifacts/verification`에 md·json으로 저장, 0개 실행·예상 밖 skip은 실패)은 `9a7667f`, 5번(live 분리)은 TCR-01. 3·4번은 사용자 결정(2026-11-30)에 따라 PR/nightly로 나누지 않고 CI가 push·PR마다 `verify:full`을 돌린다(main에 직접 푸시하는 방식이라 나눌 이점이 없음). 남은 것: 1번 중 contract/unit/handler 명령 분리는 TCR-03에서 끝남.
+**상태(2026-12-02): 완료.** 수준별 명령은 3.2절에 정리했다. `verify:all`은 `verify:full`과 같고, 사용자 결정(2026-11-30)에 따라 push·PR마다 CI가 전체 격리 검증을 실행한다. 실연동은 TCR-01의 수동 실행으로 분리했다. Markdown·JSON 결과는 실행·통과·실패·건너뜀·격리(TODO·fixme)를 집계한다. 실행 0개, 예상 밖 건너뜀, 격리된 필수 화면 시험은 실패한다.
 
 작업:
 
@@ -517,7 +518,7 @@ TCR-02에서 별도 승인을 받아 machine-readable registry를 만든다. 이
 
 목표: TC catalog를 현재 문서 뼈대에 연결한다.
 
-**상태(2026-11-30): 일부 끝남.** 매니저 지도의 "닿는 시험"(4절 하위 기능, 7절 지도 밖, 표 밖 "닿는 시험:" 목록)을 `npm run trace:tests`가 계산해 [시험 목록](tests/tc-registry.yaml) id로 쓰고, `npm run verify:trace`(verify:pr·full·CI)와 [s164](tests/unit/s164.trace-tests.test.js)가 계산과 다르면 실패한다(사용자 결정: 시험 목록 id로 표시). 닿는다 = 시험 파일이 그 코드를 직접 불러오거나 경로로 가리킨다(지도의 정의). 시험 도우미를 거쳐서만 실행하는 시험은 세지 않는다 — 공용 도우미가 여러 모듈을 함께 불러와 칸이 잡음이 되기 때문(예: 담당자 앱 API 시험은 도우미를 거쳐 WRK.1에서 빠진다). 같은 번호로 섞였던 칸(TC-R08)은 바로잡혔다. 1·2번 끝남, 3번은 6절 경로 → 4절 키 → 닿는 시험으로 이어진다. 남은 것: 4번(IF/SEQ ↔ 시험), 5번(ERR ↔ 실패·재시도 시험), 6번(`docs/ui-test-guide.md` 분류). 도우미를 거친 실행까지 정확히 세려면 시험을 돌려 실행된 코드를 재는 방식(커버리지)이 필요하다 — 사용자 확인 필요.
+**상태(2026-12-02): 문서 연결 완료.** [매니저 지도](documentation_traceability.md)의 "닿는 시험"은 코드 직접 참조를 기준으로 계산한다(`npm run trace:tests`, [s164](tests/unit/s164.trace-tests.test.js)). [SCN](actor_ui_scenarios.md#actor-scenarios), [IF·SEQ](runtime_interfaces_and_collaboration.md#interface-test-evidence), [ERR](error_observability.md#error-evidence)에 대표 시험을 연결했고, [UI 검증 문서](docs/ui-test-guide.md#ui-guide-status)는 active/manual/history/gap으로 분류했다. `npm run verify:trace`가 매니저 지도와 문서의 대표 시험 링크를 [시험 목록](tests/tc-registry.yaml)에 대조한다. 공용 도우미를 거친 실행 경로의 자동 집계는 별도 커버리지 작업이며 사용자 결정이 남아 있다.
 
 작업:
 
@@ -537,6 +538,17 @@ TCR-02에서 별도 승인을 받아 machine-readable registry를 만든다. 이
 ### TCR-08 · 최종 검증과 이전 번호 정리
 
 목표: 새 구조가 기존 보호 범위를 잃지 않았는지 확인한다.
+
+**상태(2026-12-02): 중간 검증 완료, TCR-05 이후 최종 확인.** `verify:tc`로 현재 시험 ID와 파일을 확인하고 `verify:trace`로 매니저 지도와 문서의 대표 시험 링크를 검사한다. [s128](tests/handler/s128.test-runner-classification.test.js)이 Playwright 목록 조회에서 실연동을 분리하는지 확인한다. TCR-05의 대체 근거는 각 행에 남겼으며 제품 코드·스키마·배포 빌드 산출물은 TCR-06 기준 커밋 `9a7667f` 이후 동일하다.
+
+직전 `verify:full`(`2026-12-01_23-51-02_full`)과 문서·시간대 검증 반영 후 실행(`2026-12-02_00-00-12_full`)은 모두 통과했다. 단위·기능은 3,570개에서 3,571개로 늘었고 통합 211개, Smoke 3개, 데모 E2E 3개는 동일했다. 두 실행 모두 실연동 HA 1개를 건너뛰었고, 격리·예상 밖 미실행은 없었다.
+
+| 이전·삭제 단위 | 현재 위치·복구 근거 |
+| --- | --- |
+| TCR-03 수준별 이동 | `git diff --name-status -M 510649d^ 510649d -- tests`에서 이전·현재 경로를 확인한다. 안정 ID와 대조할 때는 [시험 목록](tests/tc-registry.yaml)의 `file`·`legacy_ids`를 사용한다. |
+| TCR-05 중복 검사 | 위 TCR-05 표에 각 검사의 대체 시험이 있다. 제거 전 파일은 해당 커밋의 부모에서 `git show <commit>^:<기존 경로>`로 조회할 수 있다. |
+| s29·s74 파일 교체 | s29는 [퇴실 날짜 단위 시험](tests/unit/s29.future-checkouts.test.js), s74는 [숙소 이름 변경 통합 시험](tests/integration/s74.property-rename-migrations.test.js)으로 옮겼다. 이전 파일은 각각 `69efe22^`, `6ae5746^`에 있다. |
+| s30·s36·s56 분리 | TCR-05의 분리 목록에 현재 경로를 기록했다. 이전 파일은 `0373a99^`(s30·s36), `718c468^`(s56)에 있다. |
 
 작업:
 
@@ -597,15 +609,15 @@ TCR-02에서 별도 승인을 받아 machine-readable registry를 만든다. 이
 - [x] 모든 테스트 파일이 owner domain과 test level을 가진다. (TCR-02)
 - [x] 모든 active suite가 안정적인 TC/suite ID를 가진다. (TCR-02, 파일 단위)
 - [x] 같은 TC ID가 둘 이상 존재하지 않는다. (`verify:tc`)
-- [ ] `S01~S05`와 일반 `sNN` 파일 번호를 혼동하지 않는다.
+- [x] `S01~S05`와 일반 `sNN` 파일 번호를 혼동하지 않는다. (제품 시나리오와 시험 작성 순번을 2절·시험 목록에서 구분)
 - [x] PR·full·live gate의 포함 범위가 명확하다. (TCR-06)
 - [x] `verify:full` 또는 동등 명령이 모든 격리 test level을 실행한다. (TCR-06)
 - [x] 일반 discovery·list·PR·CI의 외부 네트워크와 운영 쓰기가 0이다. (RF-42·43, TC-R06, TCR-06)
 - [x] live read/write가 분리되고 write에는 승인·cleanup 근거가 있다. (TCR-01)
-- [ ] pass·fail·skip·quarantine이 별도로 보고된다.
+- [x] pass·fail·skip·quarantine이 별도로 보고된다. (TCR-06)
 - [x] 단독 실행과 전체 실행의 결과가 같다. (TCR-04)
-- [ ] SCN/TR/IF/ERR에서 관련 TC와 결과 근거로 이동할 수 있다. (매니저 키 → 시험 목록 id는 TCR-07에서 연결. IF/ERR은 남음)
-- [ ] 기존 링크와 legacy ID의 이전표가 있다.
+- [x] SCN/TR/IF/ERR에서 관련 TC와 결과 근거로 이동할 수 있다. (TCR-07)
+- [x] 기존 링크와 legacy ID의 이전표가 있다. (TCR-08)
 - [ ] 제품 소스 동작을 바꾸지 않고 테스트 구조만 정리했음을 확인한다.
 
 ---
@@ -623,6 +635,6 @@ TCR-02에서 별도 승인을 받아 machine-readable registry를 만든다. 이
 | 3 | TC registry 형식 | YAML |
 | 4 | `verify:all` 정리 | `verify:pr`(빠른 격리 검사)와 `verify:full`(+ 통합·화면 E2E)로 나누고 `verify:all`은 `verify:full`을 가리킨다. 통합 시험용 PGlite는 개발용 의존성으로 추가한다 |
 
-다음 단계: ~~TC-R06~~ · ~~TCR-06 일부~~ · ~~TCR-02(파일 단위)~~ · ~~TCR-03~~ 끝남 · ~~TCR-07 "닿는 시험" 계산~~ · ~~TCR-04~~ 끝남 · TCR-05 중복 정리와 분리 후보 네 곳 완료 → TCR-05 나머지(서버·SQL·화면 소스 검사 전환)·TCR-07 나머지(IF/SEQ·ERR 연결, ui-test-guide 분류)·TCR-08(최종 확인).
+다음 단계: TC-R06, TCR-01, TCR-02(파일 단위), TCR-03·04·06·07 완료. TCR-05에서 남은 서버·SQL·화면 소스 검사를 검토한 뒤 TCR-08 최종 검증을 수행한다.
 
 추가 결정(2026-11-30): CI는 push·PR마다 `verify:full`을 돌린다. TCR-03은 계획서대로 수준별 폴더로 전부 재배치한다. TCR-07의 매니저 지도 "닿는 시험" 칸은 시험 목록 id로 표시한다.

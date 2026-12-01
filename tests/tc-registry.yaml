@@ -1009,7 +1009,7 @@
   file: tests/unit/s84.ical-kst-timezone.test.js
   title: "airbnbEventsToReservations가 서버 실행 시간대에 의존하지 않고 항상 KST로 변환한다"
   domain: SCH
-  levels: [T1, T0]
+  levels: [T1]
   runner: node-test
   gate: pr
   mode: [isolated]

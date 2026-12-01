@@ -22,14 +22,12 @@
 
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import path from 'node:path';
 
 import { airbnbEventsToReservations, parseVEvents } from '../../src/domain/room-state/icalParser.js';
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
-const read = (rel) => readFileSync(path.join(ROOT, rel), 'utf8');
+const suiteName = 'airbnbEventsToReservations — 체크인/체크아웃을 KST 기준으로 정확히 UTC 변환한다';
 
 function events(dtstart, dtend) {
   return parseVEvents([
@@ -44,7 +42,7 @@ function events(dtstart, dtend) {
   ].join('\r\n'));
 }
 
-describe('airbnbEventsToReservations — 체크인/체크아웃을 KST 기준으로 정확히 UTC 변환한다', () => {
+describe(suiteName, () => {
   test('체크인 15시(KST) = 06:00 UTC — 자정(9시간 밀림)이 아니다', () => {
     const [r] = airbnbEventsToReservations(events('20261010', '20261012'), 15, 11);
     assert.equal(r.checkIn.toISOString(), '2026-10-10T06:00:00.000Z');
@@ -60,14 +58,14 @@ describe('airbnbEventsToReservations — 체크인/체크아웃을 KST 기준으
     assert.equal(r.checkIn.toISOString(), '2026-12-31T06:00:00.000Z');
     assert.equal(r.checkOut.toISOString(), '2027-01-01T02:00:00.000Z');
   });
-
-  test('(회귀 방지) setHours 기반 구현으로 되돌아가지 않았다', () => {
-    const src = read('src/domain/room-state/icalParser.js');
-    assert.doesNotMatch(
-      src,
-      /checkIn\.setHours|checkOut\.setHours/,
-      'setHours()는 서버 실행 시간대에 의존해 로컬에서는 맞고 운영(UTC)에서만 9시간 밀리는' +
-      ' 버그를 재발시킨다 — Date.UTC + 명시적 KST 오프셋 방식을 유지해야 함'
-    );
-  });
 });
+
+for (const TZ of ['UTC', 'America/Los_Angeles']) {
+  test(`iCal 서버 시간이 ${TZ}여도 체크인·체크아웃의 UTC 값이 같다`, () => {
+    const result = spawnSync(process.execPath, [
+      '--test', '--test-reporter=tap', '--test-name-pattern', suiteName, fileURLToPath(import.meta.url),
+    ], { env: { PATH: process.env.PATH, TZ }, encoding: 'utf8', timeout: 15_000 });
+    assert.equal(result.status, 0, result.error?.message ?? result.stdout + result.stderr);
+    assert.match(result.stdout, /^# pass 3$/m);
+  });
+}

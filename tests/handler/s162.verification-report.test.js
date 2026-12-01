@@ -32,6 +32,7 @@ import { describe, test } from 'node:test';
 test('통과 하나', () => {});
 test('실연동 시험 (괄호 있는 이름)', { skip: 'RUN_LIVE_DB=1 필요' }, () => {});
 test('이유 없는 건너뜀', { skip: true }, () => {});
+test.todo('수동으로 격리한 시험');
 describe('실장치 묶음', { skip: 'RUN_LIVE_HA=1 및 HA 설정 필요' }, () => { test('안쪽', () => {}); });
 `;
 
@@ -42,6 +43,7 @@ for (const [reporter, env] of [[null, {}], ['spec', {}], ['tap', {}], [null, { F
     assert.equal(counts.pass, 1);
     assert.equal(counts.fail, 0);
     assert.equal(counts.skipped, 2);
+    assert.equal(counts.quarantined, 1);
     const byName = Object.fromEntries(counts.skips.map(s => [s.name, s.reason]));
     assert.equal(byName['실연동 시험 (괄호 있는 이름)'], 'RUN_LIVE_DB=1 필요');
     assert.equal(byName['이유 없는 건너뜀'], '');
@@ -59,9 +61,10 @@ test('Playwright 보고서에서 통과·실패·건너뜀과 건너뛴 이유�
     { title: 'E2E-002', tests: [{ status: 'unexpected', annotations: [] }] },
     { title: 'E2E-005', tests: [{ status: 'flaky', annotations: [] }] },
     { title: 'E2E-003', tests: [{ status: 'skipped', annotations: [{ type: 'skip', description: 'RUN_LIVE_HA=1, real 프로필, HA 환경변수 필요' }] }] },
+    { title: 'E2E 격리', tests: [{ status: 'skipped', annotations: [{ type: 'fixme', description: 'fixture 없음' }] }] },
   ] }] }] };
   assert.deepEqual(parsePlaywrightReport(report), {
-    tests: 4, pass: 2, fail: 1, cancelled: 0, skipped: 1,
+    tests: 5, pass: 2, fail: 1, cancelled: 0, skipped: 1, quarantined: 1,
     skips: [{ name: 'E2E-003', reason: 'RUN_LIVE_HA=1, real 프로필, HA 환경변수 필요' }],
   });
   assert.equal(parsePlaywrightReport(null), null);
@@ -93,6 +96,7 @@ test('판정: 종료 코드 0 이어도 실행 0개·예상 밖 건너뜀·요�
   assert.equal(judgeStep({ kind: 'node-test', exitCode: 0, counts: liveOnly }).status, 'passed');
 
   assert.deepEqual(judgeStep({ kind: 'playwright', exitCode: 0, counts: null }).problems, ['시험 결과 요약을 읽지 못함']);
+  assert.deepEqual(judgeStep({ kind: 'playwright', exitCode: 0, counts: counts({ quarantined: 1 }) }).problems, ['격리된 화면 시험 1개']);
   assert.deepEqual(judgeStep({ kind: 'node-test', exitCode: 0, counts: counts({ skipped: 2 }) }).problems, ['건너뜀 2개의 이유를 읽지 못함']);
   // 일부만 읽힌 경우도 — 읽힌 1개는 실연동이라 통과처럼 보이면 안 된다
   const partly = counts({ skipped: 3, skips: [{ name: 's85', reason: 'RUN_LIVE_DB=1 필요' }] });
@@ -147,7 +151,7 @@ test('결과 요약에는 실행·통과·실패 수, 건너뛴 이유, 기준 �
     run: { commit: 'abc1234', workingTreeChanged: true, network: '운영 주소 차단', database: 'PGlite(연습용 내장 DB)', liveWrites: '없음' },
     steps: [
       { id: 'integration', label: '통합 시험(연습용 DB)', status: 'failed', problems: ['예상 밖 건너뜀 1개'], durationMs: 5000,
-        counts: counts({ tests: 4, pass: 2, skipped: 2, skips: [{ name: 's85', reason: 'RUN_LIVE_DB=1 필요' }, { name: 'sql', reason: '' }] }) },
+        counts: counts({ tests: 7, pass: 2, skipped: 2, quarantined: 3, skips: [{ name: 's85', reason: 'RUN_LIVE_DB=1 필요' }, { name: 'sql', reason: '' }] }) },
       { id: 'dist-sync', label: '빌드 결과 일치 검사', status: 'passed', problems: [], durationMs: 10, counts: null },
     ],
   });
@@ -155,7 +159,7 @@ test('결과 요약에는 실행·통과·실패 수, 건너뛴 이유, 기준 �
   assert.match(md, /전체 판정: \*\*실패\*\*/);
   assert.match(md, /데이터베이스: PGlite/);
   assert.match(md, /운영에 쓴 것: 없음/);
-  assert.match(md, /\| 통합 시험\(연습용 DB\) \| 실패 \| 2 \| 2 \| 0 \| 1 \| 1 \|/);
+  assert.match(md, /\| 통합 시험\(연습용 DB\) \| 실패 \| 2 \| 2 \| 0 \| 1 \| 1 \| 3 \|/);
   assert.match(md, /\| 빌드 결과 일치 검사 \| 통과 \| — \| — \| — \| — \| — \|/);
   assert.match(md, /- 통합 시험\(연습용 DB\): 예상 밖 건너뜀 1개/);
   assert.match(md, /- \[예상 밖\] 통합 시험\(연습용 DB\) · sql — 이유 없음/);
