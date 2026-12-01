@@ -7,8 +7,6 @@
 
 import { describe, test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "fs";
-import { fileURLToPath } from "url";
 import { parseAllFutureCheckouts } from "../../server/cleaning/_calendar.js";
 
 // ============================================================
@@ -283,84 +281,7 @@ describe("Calendar Webhook — updatedMin 기반 감지", () => {
 // (이 자리에 있던 시험은 비교 로직을 시험 안에 복사해 그 복사본을 검사해서, 실제 코드가 바뀌어도 통과했다.)
 // ============================================================
 
-// ============================================================
-// Gmail/Calendar 토큰 분리 아키텍처
-// 오늘(2026-09-04) 발견된 버그: handleGmailWebhook·registerGmailWatch가
-// getGoogleToken()(Calendar용, bnb.paju)을 써서 nam5821 메일함 접근이 안 됐음.
-// 두 토큰은 계정·스코프가 다르며 절대 혼용 금지.
-// ============================================================
-
-describe("Gmail/Calendar 토큰 분리 아키텍처", () => {
-  // getGoogleToken → GOOGLE_CALENDAR_REFRESH_TOKEN (bnb.paju, calendar scope)
-  // getGmailToken  → GOOGLE_REFRESH_TOKEN          (nam5821, gmail.readonly scope)
-
-  function resolveCalendarRefreshToken(env) {
-    return env.GOOGLE_CALENDAR_REFRESH_TOKEN ?? env.GOOGLE_REFRESH_TOKEN;
-  }
-  function resolveGmailRefreshToken(env) {
-    return env.GOOGLE_REFRESH_TOKEN ?? env.GOOGLE_CALENDAR_REFRESH_TOKEN;
-  }
-
-  test("getGoogleToken은 GOOGLE_CALENDAR_REFRESH_TOKEN을 우선 사용", () => {
-    const env = { GOOGLE_CALENDAR_REFRESH_TOKEN: "cal-token", GOOGLE_REFRESH_TOKEN: "gmail-token" };
-    assert.equal(resolveCalendarRefreshToken(env), "cal-token");
-  });
-
-  test("getGmailToken은 GOOGLE_REFRESH_TOKEN을 우선 사용", () => {
-    const env = { GOOGLE_CALENDAR_REFRESH_TOKEN: "cal-token", GOOGLE_REFRESH_TOKEN: "gmail-token" };
-    assert.equal(resolveGmailRefreshToken(env), "gmail-token");
-  });
-
-  test("두 토큰이 모두 설정된 경우 서로 다른 값 반환 (혼용 금지)", () => {
-    const env = { GOOGLE_CALENDAR_REFRESH_TOKEN: "cal-token", GOOGLE_REFRESH_TOKEN: "gmail-token" };
-    assert.notEqual(resolveCalendarRefreshToken(env), resolveGmailRefreshToken(env));
-  });
-
-  test("GOOGLE_CALENDAR_REFRESH_TOKEN 미설정 시 getGoogleToken은 GOOGLE_REFRESH_TOKEN으로 폴백", () => {
-    const env = { GOOGLE_REFRESH_TOKEN: "gmail-token" };
-    assert.equal(resolveCalendarRefreshToken(env), "gmail-token");
-  });
-
-  test("GOOGLE_REFRESH_TOKEN 미설정 시 getGmailToken은 GOOGLE_CALENDAR_REFRESH_TOKEN으로 폴백", () => {
-    const env = { GOOGLE_CALENDAR_REFRESH_TOKEN: "cal-token" };
-    assert.equal(resolveGmailRefreshToken(env), "cal-token");
-  });
-
-  // 핵심 계약: Gmail 관련 함수는 반드시 getGmailToken 사용
-  // L2: 소스코드 grep으로 실제 코드 검증 (2026-09-04 버그에서 교훈)
-  test("handleGmailWebhook은 getGmailToken 사용 — 소스코드 확인", () => {
-    const slug = fileURLToPath(new URL("../../api/cleaning/[...slug].js", import.meta.url));
-    const src = readFileSync(slug, "utf8");
-
-    // handleGmailWebhook 함수 블록 추출 (async function handleGmailWebhook ~ 다음 async function)
-    const fnMatch = src.match(/async function handleGmailWebhook[\s\S]*?(?=\nasync function |\nexport default )/);
-    assert.ok(fnMatch, "handleGmailWebhook 함수를 찾을 수 없음");
-    const fnBody = fnMatch[0];
-
-    assert.ok(fnBody.includes("getGmailToken"), "handleGmailWebhook 내에 getGmailToken() 호출 필수");
-    assert.ok(!fnBody.includes("getGoogleToken()"), "handleGmailWebhook 내에 getGoogleToken() 호출 금지 (Calendar 토큰 혼용)");
-  });
-
-  test("registerGmailWatch는 getGmailToken 사용 — 소스코드 확인", () => {
-    const slug = fileURLToPath(new URL("../../api/cleaning/[...slug].js", import.meta.url));
-    const src = readFileSync(slug, "utf8");
-
-    const fnMatch = src.match(/async function registerGmailWatch[\s\S]*?(?=\nasync function |\nexport default )/);
-    assert.ok(fnMatch, "registerGmailWatch 함수를 찾을 수 없음");
-    const fnBody = fnMatch[0];
-
-    assert.ok(fnBody.includes("getGmailToken"), "registerGmailWatch 내에 getGmailToken() 호출 필수");
-    assert.ok(!fnBody.includes("getGoogleToken()"), "registerGmailWatch 내에 getGoogleToken() 호출 금지");
-  });
-
-  test("cron Gmail Watch 갱신은 getGmailToken 사용 — 소스코드 확인", () => {
-    const cronSlug = fileURLToPath(new URL("../../api/cron/[...slug].js", import.meta.url));
-    const src = readFileSync(cronSlug, "utf8");
-
-    // gmail_watch 또는 GmailWatch 갱신 블록에 getGmailToken 사용 여부
-    assert.ok(src.includes("getGmailToken"), "cron Gmail Watch 갱신은 getGmailToken 사용 필수");
-  });
-});
+// Gmail 웹훅·Watch 자동 갱신은 s36, OAuth 토큰 발급·Watch 수동 재등록은 s80에서 실제 코드로 확인한다(TCR-05).
 
 // ============================================================
 // Gmail Webhook Pub/Sub 페이로드 파싱

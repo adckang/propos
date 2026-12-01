@@ -254,6 +254,28 @@ function withGoogle(t, reply) {
 let freshCount = 0;
 const freshCalendar = () => import(`../../server/cleaning/_calendar.js?s80=${++freshCount}`);
 
+describe('Google OAuth — Calendar·Gmail 리프레시 토큰 선택', () => {
+  beforeEach((t) => installFetchMock(t));
+
+  for (const [label, calendarToken, gmailToken, expected] of [
+    ['둘 다 설정하면 각 서비스의 토큰으로 따로 발급', 'fixture-calendar', 'fixture-gmail', ['fixture-calendar', 'fixture-gmail']],
+    ['Calendar 토큰만 설정하면 Gmail도 그 값으로 발급', 'fixture-calendar', undefined, ['fixture-calendar', 'fixture-calendar']],
+    ['Gmail 토큰만 설정하면 Calendar도 그 값으로 발급', undefined, 'fixture-gmail', ['fixture-gmail', 'fixture-gmail']],
+  ]) {
+    test(label, async (t) => {
+      useEnv(t, {
+        GOOGLE_CALENDAR_REFRESH_TOKEN: calendarToken, GOOGLE_REFRESH_TOKEN: gmailToken,
+        GOOGLE_CLIENT_ID: 'fixture-client', GOOGLE_CLIENT_SECRET: 'fixture-secret',
+      });
+      const requests = withGoogle(t, () => ({ body: { access_token: 'fixture-access' } }));
+      const { getGoogleToken, getGmailToken } = await freshCalendar();
+      await getGoogleToken(kv);
+      await getGmailToken(kv);
+      assert.deepEqual(requests.map(({ opts }) => opts.body.get('refresh_token')), expected, 'Calendar·Gmail 발급 요청의 리프레시 토큰');
+    });
+  }
+});
+
 for (const [fnName, name, label] of [['getGoogleToken', 'google_calendar', 'Google Calendar 토큰'], ['getGmailToken', 'google_gmail', 'Gmail 토큰']]) {
   describe(`${fnName}(kv) — 토큰 발급 실패·복구가 공용 레이어(_tokenHealth)로 알려진다`, () => {
     beforeEach((t) => installFetchMock(t));
@@ -288,7 +310,7 @@ describe('관리자 Watch 재등록(calendar-watch·gmail-watch) — 실제 함�
   const API = 'api/cleaning/[...slug].js';
   const deps = {
     kv, markRenewed, reportTokenSuccess, saveCalendarWatchExpiration,
-    getGoogleToken: async () => 'fixture-token', getGmailToken: async () => 'fixture-token',
+    getGoogleToken: async () => 'fixture-token', getGmailToken: async () => 'fixture-gmail-token',
     sendJson: (_res, code, body) => ({ code, body }),
     readBody: async (req) => req.body ?? {},
     rememberGmailStart: async (_kv, historyId) => { gmailStarts.push(historyId); },
@@ -347,6 +369,7 @@ describe('관리자 Watch 재등록(calendar-watch·gmail-watch) — 실제 함�
     const r = await registerGmailWatch({ method: 'POST' }, {});
     assert.equal(r.code, 200);
     assert.equal(requests[0].url, 'https://gmail.googleapis.com/gmail/v1/users/me/watch');
+    assert.equal(requests[0].opts.headers.Authorization, 'Bearer fixture-gmail-token');
     assert.deepEqual(JSON.parse(requests[0].opts.body), { topicName: 'projects/fixture/topics/gmail', labelIds: ['INBOX'], labelFilterBehavior: 'INCLUDE' });
     const status = await registerGmailWatch({ method: 'GET' }, {});
     assert.equal(status.body.status, 'active', '관리 화면이 다시 물으면 방금 남긴 만료 시각으로 답한다');
