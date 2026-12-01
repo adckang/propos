@@ -9,6 +9,8 @@ import {
   recordLoginResult, _resetLoginAttempts, COOKIE_NAME, SESSION_TTL_SEC, LOGIN_MAX_FAILS, LOGIN_MAX_FAILS_PER_IP,
 } from '../../server/auth/operatorAuth.js';
 import { passwordFingerprint } from '../../server/auth/operatorAccounts.js';
+import pg from 'pg';
+import { useEnv, useGlobal } from '../helpers/sandbox.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const read = (f) => readFileSync(path.join(ROOT, f), 'utf8');
@@ -308,87 +310,215 @@ describe('로그인 경로 (me/login/logout)', () => {
   });
 });
 
+// ── 적용 범위 — 실제 핸들러로 확인 (TCR-05) ─────────────────────────────────────
+// 예전엔 소스에 `scopeQueryIds(scope, propertyIds)` 같은 글자가 있는지만 봤다. 이제 핸들러를 실제로 부르고,
+// DB(pg Pool)는 시험 동안만 가짜로 바꿔 어떤 숙소로 조회했는지 기록한다. 청소 API(api/cleaning)는 s78,
+// 스마트홈·CCTV·모니터링·숙소 메타데이터(D-035)는 s79 가 같은 방식으로 본다.
+const PG_HASH = `scrypt$${'a'.repeat(32)}$${'b'.repeat(64)}`;
+const opCookie = () => `${COOKIE_NAME}=${createSessionToken(env(), Date.now(), { role: 'operator', sub: 'op-1', ph: passwordFingerprint(PG_HASH) })}`;
+const adminCookieOf = () => `${COOKIE_NAME}=${createSessionToken(env())}`;
+
+function enforce(t, extra = {}) {
+  useEnv(t, { ...env(), PROPOS_DATA_PROFILE: 'hybrid', POSTGRES_URL: 'postgres://nobody@127.0.0.1:1/none', ...extra });
+  useGlobal(t, console, 'error', () => {});
+  useGlobal(t, console, 'warn', () => {});
+}
+
+/** 운영자 op-1 은 숙소 A·B 만. 그 밖의 쿼리는 기록하고 answer 로 답한다 */
+function fakePg(t, answer = () => ({ rows: [] })) {
+  const log = [];
+  useGlobal(t, pg.Pool.prototype, 'query', async (sql, params) => {
+    const text = typeof sql === 'string' ? sql : sql.text;
+    const values = params ?? sql.values ?? [];
+    if (text.includes('FROM operators o LEFT JOIN operator_properties')) {
+      return { rows: [{ active: true, password_hash: PG_HASH, property_ids: ['A', 'B'] }] };
+    }
+    log.push({ sql: text, params: values });
+    return answer(text, values) ?? { rows: [] };
+  });
+  useGlobal(t, pg.Pool.prototype, 'end', async () => {});
+  return log;
+}
+
+function callApi(handler, { method = 'GET', url, query = {}, cookie, headers = {}, body }) {
+  const req = {
+    method, url, query, body, headers: { ...headers, ...(cookie ? { cookie } : {}) },
+    async *[Symbol.asyncIterator]() { if (body !== undefined) yield Buffer.from(JSON.stringify(body)); },
+  };
+  const res = {
+    statusCode: 200, body: null, headers: {},
+    status(code) { this.statusCode = code; return this; },
+    json(payload) { this.body = payload; return this; },
+    send(payload) { this.body = payload; return this; },
+    setHeader(key, value) { this.headers[key] = value; },
+    end(payload) { if (payload) { try { this.body = JSON.parse(payload); } catch { this.body = payload; } } return this; },
+  };
+  return Promise.resolve(handler(req, res)).then(() => res);
+}
+const askedFor = (log, id) => log.some(({ params }) => JSON.stringify(params).includes(`"${id}"`));
+
+describe('적용 범위 — 실제 핸들러로 확인 (TCR-05)', async () => {
+  const { default: statsHandler } = await import('../../api/stats.js');
+  const { default: eventsHandler } = await import('../../api/events/[...slug].js');
+  const { default: configHandler } = await import('../../api/config.js');
+  const { default: icalHandler } = await import('../../api/ical.js');
+
+  test('iCal 중계·설정 응답은 관리자 전용 — 로그인 없으면 401, 운영자는 403, 관리자는 통과', async (t) => {
+    enforce(t);
+    for (const [name, handler, url] of [['ical', icalHandler, '/api/ical?url=x'], ['config', configHandler, '/api/config']]) {
+      assert.equal((await callApi(handler, { url })).statusCode, 401, `${name} 로그인 없음`);
+      assert.equal((await callApi(handler, { url, cookie: opCookie() })).statusCode, 403, `${name} 운영자`);
+      // 관리자는 문지기를 지나 핸들러까지 간다 — POST 라 핸들러가 405 로 끝낸다(설정 파일·캘린더 주소를 읽지 않게)
+      assert.equal((await callApi(handler, { method: 'POST', url, cookie: adminCookieOf() })).statusCode, 405, `${name} 관리자`);
+    }
+  });
+
+  test('로그인 경로(/api/auth/me → config?action=me)는 로그인 없이도 열린다 — 설정 문지기보다 먼저', async (t) => {
+    enforce(t, { POSTGRES_URL: undefined });
+    const res = await callApi(configHandler, { url: '/api/config?action=me', query: { action: 'me' } });
+    assert.equal(res.statusCode, 200);
+    assert.equal(res.body.required, true);
+    assert.equal(res.body.authenticated, false);
+  });
+
+  test('통계: 로그인 없으면 401 이고 아무것도 조회하지 않는다', async (t) => {
+    enforce(t);
+    const log = fakePg(t);
+    const res = await callApi(statsHandler, { url: '/api/stats?period=today', query: { period: 'today' } });
+    assert.equal(res.statusCode, 401);
+    assert.deepEqual(log, []);
+  });
+
+  test('통계: 운영자가 요청한 숙소는 허용 숙소와 겹치는 것만 조회한다(허용 밖만 요청하면 일치하는 숙소가 없는 id)', async (t) => {
+    enforce(t);
+    const onlyOther = fakePg(t);
+    const r1 = await callApi(statsHandler, { url: '/api/stats', query: { period: 'today', property_ids: 'Z' }, cookie: opCookie() });
+    assert.equal(r1.statusCode, 200, JSON.stringify(r1.body));
+    assert.ok(onlyOther.length > 0, '조회까지 갔다');
+    assert.equal(askedFor(onlyOther, 'Z'), false, '허용 밖 숙소 Z 로 조회했다');
+    assert.ok(askedFor(onlyOther, '__no_access__'));
+  });
+
+  test('통계: 허용 숙소와 허용 밖 숙소를 섞어 요청하면 허용 숙소만', async (t) => {
+    enforce(t);
+    const log = fakePg(t);
+    await callApi(statsHandler, { url: '/api/stats', query: { period: 'today', property_ids: 'A,Z' }, cookie: opCookie() });
+    assert.ok(askedFor(log, 'A'));
+    assert.equal(askedFor(log, 'Z'), false);
+  });
+
+  test('이벤트 조회: 로그인 없으면 401 이고 아무것도 조회하지 않는다', async (t) => {
+    enforce(t);
+    const log = fakePg(t);
+    const res = await callApi(eventsHandler, { url: '/api/events/history', query: { slug: ['history'], period: 'today' } });
+    assert.equal(res.statusCode, 401);
+    assert.deepEqual(log, []);
+  });
+
+  test('이벤트 목록: 운영자가 허용 밖 숙소를 물으면 일치하는 숙소가 없는 id 로, 숙소를 안 정하면 허용 숙소로만 조회한다', async (t) => {
+    enforce(t);
+    const other = fakePg(t);
+    const r1 = await callApi(eventsHandler, { url: '/api/events/history', query: { slug: ['history'], period: 'today', property_id: 'Z' }, cookie: opCookie() });
+    assert.equal(r1.statusCode, 200);
+    assert.equal(askedFor(other, 'Z'), false);
+    assert.ok(askedFor(other, '__no_access__'), '숙소 조건 없이 전체를 조회하면 안 된다');
+    other.length = 0;
+    await callApi(eventsHandler, { url: '/api/events/history', query: { slug: ['history'], period: 'today' }, cookie: opCookie() });
+    assert.ok(askedFor(other, 'A') && askedFor(other, 'B'), '숙소를 안 정해도 허용 숙소 A·B 로만');
+  });
+
+  test('이벤트 한 건: 허용 밖 숙소의 이벤트는 없는 것과 같은 404, 자기 숙소는 200', async (t) => {
+    enforce(t);
+    const UUID = '123e4567-e89b-42d3-a456-426614174000';
+    let owner = 'Z';
+    fakePg(t, (sql) => /FROM events WHERE id = \$1/.test(sql) ? { rows: [{ id: UUID, property_id: owner }] } : { rows: [] });
+    const ask = () => callApi(eventsHandler, { url: `/api/events/${UUID}`, query: { slug: [UUID] }, cookie: opCookie() });
+    assert.equal((await ask()).statusCode, 404);
+    owner = 'A';
+    const mine = await ask();
+    assert.equal(mine.statusCode, 200);
+    assert.equal(mine.body.property_id, 'A');
+  });
+
+  test('Pi 이벤트 쓰기는 로그인이 아니라 워처 비밀값으로 — 비밀값이 없으면 401, 맞으면 로그인 없이 내용 검사로 간다', async (t) => {
+    enforce(t, { PROPOS_PI_SECRET: 'pi-secret' });
+    fakePg(t);
+    const write = (headers) => callApi(eventsHandler, { method: 'POST', url: '/api/events/write', query: { slug: ['write'] }, headers, body: {} });
+    assert.equal((await write({})).statusCode, 401);
+    assert.equal((await write({ 'x-pi-secret': 'pi-secret' })).statusCode, 400, '빈 내용은 400 — 로그인을 요구하지 않는다');
+  });
+});
+
+describe('운영자 계정 만들기 — 실제 함수(createOperator), 가짜 DB', async () => {
+  const { createOperator } = await import('../../server/auth/operatorAdmin.js');
+  function fakeAccountsDb(fail = {}) {
+    const calls = [];
+    let released = 0;
+    const client = {
+      async query(sql, params = []) {
+        calls.push({ sql, params });
+        if (/INSERT INTO operators /.test(sql) && fail.insert) throw Object.assign(new Error('dup'), { code: fail.insert });
+        if (/INSERT INTO operator_properties/.test(sql) && fail.props) throw Object.assign(new Error('fk'), { code: fail.props });
+        if (/INSERT INTO operators /.test(sql)) return { rows: [{ id: 'op-new' }] };
+        return { rows: [] };
+      },
+      release() { released++; },
+    };
+    const db = {
+      connect: async () => client,
+      async query(sql) {
+        if (/FROM operators WHERE id/.test(sql)) return { rows: [{ id: 'op-new', email: 'new@x.com', name: null, active: true }] };
+        if (/FROM operator_properties WHERE operator_id/.test(sql)) return { rows: [{ property_id: 'A' }] };
+        return { rows: [] };
+      },
+    };
+    return { db, calls, released: () => released };
+  }
+  const res = () => ({ statusCode: 0, body: null, status(c) { this.statusCode = c; return this; }, json(o) { this.body = o; return this; } });
+  const body = { email: ' New@X.com ', password: 'long-enough-password', property_ids: ['A', 'A', ' '] };
+
+  test('한 거래 안에서 소문자 이메일·해시된 비밀번호로 만들고 숙소를 배정한다 — 응답에 비밀번호 해시가 없다', async () => {
+    const f = fakeAccountsDb();
+    const r = await createOperator(f.db, body, res());
+    assert.equal(r.statusCode, 201);
+    assert.deepEqual(f.calls.map(c => c.sql.trim().split(/\s+/).slice(0, 3).join(' ')),
+      ['BEGIN', 'INSERT INTO operators', 'DELETE FROM operator_properties', 'INSERT INTO operator_properties', 'COMMIT']);
+    const [email, , hash] = f.calls[1].params;
+    assert.equal(email, 'new@x.com');
+    assert.match(hash, /^scrypt\$/);
+    assert.ok(!f.calls.some(c => JSON.stringify(c.params).includes('long-enough-password')), '평문 비밀번호가 DB 로 가면 안 된다');
+    assert.deepEqual(f.calls[3].params[1], ['A'], '중복·빈 숙소는 정리');
+    assert.ok(!JSON.stringify(r.body).includes('password'));
+    assert.equal(f.released(), 1);
+  });
+
+  test('이미 있는 이메일이면 409 EMAIL_TAKEN — 되돌리고 연결을 돌려준다', async () => {
+    const f = fakeAccountsDb({ insert: '23505' });
+    const r = await createOperator(f.db, body, res());
+    assert.equal(r.statusCode, 409);
+    assert.equal(r.body.code, 'EMAIL_TAKEN');
+    assert.equal(f.calls.at(-1).sql, 'ROLLBACK');
+    assert.equal(f.released(), 1);
+  });
+
+  test('없는 숙소가 섞이면 400 UNKNOWN_PROPERTY — 계정까지 통째로 되돌린다', async () => {
+    const f = fakeAccountsDb({ props: '23503' });
+    const r = await createOperator(f.db, body, res());
+    assert.equal(r.statusCode, 400);
+    assert.equal(r.body.code, 'UNKNOWN_PROPERTY');
+    assert.equal(f.calls.at(-1).sql, 'ROLLBACK');
+    assert.ok(!f.calls.some(c => c.sql === 'COMMIT'));
+  });
+});
+
+// 아직 글자로 확인하는 것 — 연결 설정(vercel.json)과 화면(화면 단계에서 바꿀 것). 서버 쪽 범위는 위 실제 핸들러 시험과
+// s78(청소 API)·s79(스마트홈·CCTV·모니터링·숙소 메타데이터)가 실행해서 본다(TCR-05).
 describe('적용 범위 계약 (소스)', () => {
-  // D-035: 스마트홈·CCTV·모니터링·숙소 메타데이터는 운영자에게 "자기 숙소 범위" 안에서 열렸다(아래 별도 계약). 여기는 여전히 관리자 전용.
-  const ADMIN_ONLY = ['api/ical.js', 'api/config.js'];
-  for (const f of ADMIN_ONLY) {
-    test(`${f} 는 관리자 전용 문지기를 쓴다`, () => {
-      const s = read(f);
-      assert.match(s, /import \{[^}]*guardAdmin[^}]*\} from ['"][./]+server\/auth\/operatorAuth\.js['"]/);
-      assert.match(s, /guardAdmin\(req, res\)/);
-      assert.ok(!/guardOperator/.test(s), '옛 이름 잔존');
-    });
-  }
-  test('저장(PUT)·설정 전송 같은 쓰기는 여전히 관리자 전용: 숙소 메타데이터 PUT', () => {
-    const p = read('api/properties.js');
-    assert.match(p, /if \(req\.method === 'PUT'\) \{\s*if \(!guardAdmin\(req, res\)\) return;/);
-  });
-  for (const f of ['api/ha/[...slug].js', 'api/camera/snapshot.js', 'api/monitoring/[...slug].js', 'api/properties.js']) {
-    test(`${f} 는 먼저 신원을 확인하고 운영자는 자기 숙소 범위로 제한한다 (D-035)`, () => {
-      const s = read(f);
-      assert.match(s, /import \{[^}]*requireScope[^}]*\} from ['"][./]+server\/auth\/operatorAuth\.js['"]/);
-      // DB 연결은 함수로 넘긴다 — 운영자 세션일 때만 만들어진다(관리자·인증 꺼짐 상태에서는 연결을 만들지 않는다)
-      assert.match(s, /await requireScope\(req, res, getAuthDb\)/);
-      assert.ok(!/requireScope\(req, res, getAuthDb\(\)\)/.test(s), '함수를 넘겨야 한다 — getAuthDb() 로 즉시 호출하면 매 요청마다 연결을 만든다');
-      assert.ok(!/new Pool\(/.test(s), '연결 생성 코드를 파일마다 복사하지 않고 공용 authDb 를 쓴다');
-      assert.ok(!/guardOperator/.test(s));
-    });
-  }
-  for (const f of ['api/stats.js', 'api/events/[...slug].js', 'api/cleaning/[...slug].js']) {
-    test(`${f} 는 먼저 신원을 확인하고 숙소 범위(requireScope)를 받는다`, () => {
-      const s = read(f);
-      assert.match(s, /import \{[^}]*requireScope[^}]*\} from ['"][./]+server\/auth\/operatorAuth\.js['"]/);
-      assert.match(s, /await requireScope\(req, res, db\)/);
-      assert.match(s, /if \(!scope\) return;/);
-    });
-  }
-  test('통계: 요청한 property_ids 를 허용 숙소와 교집합한 뒤에 조회한다', () => {
-    const s = read('api/stats.js');
-    assert.ok(s.indexOf('requireScope(') < s.indexOf('scopeQueryIds(scope, propertyIds)'));
-    assert.ok(s.indexOf('scopeQueryIds(scope, propertyIds)') < s.indexOf('getMonthlyCalendarData(period'));
-  });
-  test('이벤트: 조회는 범위를 적용하고, 단건은 허용 밖이면 없는 것과 같은 404', () => {
-    const s = read('api/events/[...slug].js');
-    assert.match(s, /scopeQueryIds\(scope, property_id \? \[property_id\] : null\)/);
-    assert.match(s, /!canAccessProperty\(scope, result\.rows\[0\]\.property_id\)/);
-    assert.ok(s.indexOf("action === \"write\"") < s.indexOf('requireScope('), 'Pi 쓰기는 문지기 앞(기존 시크릿 방식)');
-  });
-  test('청소 API: 공개 허용은 문자 링크(c,d)와 구글 웹훅 둘뿐', () => {
-    const s = read('api/cleaning/[...slug].js');
-    assert.match(s, /PUBLIC_CLEANING_RESOURCES = new Set\(\["c", "d", "calendar-webhook", "gmail-webhook"\]\)/);
-    assert.match(s, /if \(!PUBLIC_CLEANING_RESOURCES\.has\(resource\)\) \{/);
-  });
-  test('청소 API: 운영자 허용 목록이 정확히 이것뿐이다 (새 경로는 자동으로 관리자 전용)', async () => {
+  test('청소 API: 운영자 허용 목록이 정확히 이것뿐이다 (새 경로는 자동으로 관리자 전용 — 거절은 s78 이 실행해 본다)', async () => {
     const m = await import('../../api/cleaning/[...slug].js');
     assert.deepEqual([...m.OPERATOR_ALLOWED].sort(), [
       'GET cleaners', 'GET jobs', 'GET properties', 'GET stats', 'PATCH jobs', 'POST dispatch', 'POST ical-sync',
     ]);
-    const s = read('api/cleaning/[...slug].js');
-    assert.match(s, /!isAdminScope\(scope\) && !OPERATOR_ALLOWED\.has\(`\$\{req\.method\} \$\{resource\}`\)/);
-  });
-  test('청소 API: 운영자 쓰기는 취소만 — 수동 배정·테스트 초기화는 관리자', () => {
-    const s = read('api/cleaning/[...slug].js');
-    // 본문 상태를 읽은 직후 "운영자는 CANCELLED 가 아니면 403" 을 먼저 걸고, 그 뒤에 분기가 온다(뒤에 분기를 추가해도 안 샌다)
-    const deny = s.indexOf('!isAdminScope(scope) && b.status !== "CANCELLED"');
-    const cancel = s.indexOf('cancelJob(req, res, id, scope)');
-    const assigned = s.indexOf('if (b.status === "ASSIGNED")');
-    assert.ok(deny > 0 && deny < cancel && cancel < assigned);
-  });
-  test('청소 API: 단건 조회·발송·취소는 허용 밖 숙소면 404(없는 것과 같다)', () => {
-    const s = read('api/cleaning/[...slug].js');
-    assert.equal((s.match(/!canAccessProperty\(scope, job\.property_id\)/g) || []).length, 3); // getJob, dispatchJob, cancelJob
-  });
-  test('청소 API: 숙소 응답에서 운영자에게는 설정값(전화·캘린더 주소)을 뺀다', () => {
-    const s = read('api/cleaning/[...slug].js');
-    assert.match(s, /\{ host_phone, ical_url, google_calendar_id, google_calendar_booking_url, \.\.\.safe \}/);
-    assert.match(s, /SELECT id, name, phone, tier, active FROM cleaners/); // 담당자도 푸시 토큰·이메일·관리자 메모 제외
-  });
-  test('청소 API: ical-sync 는 운영자에게 숙소 지정을 강제(전체 동기화는 관리자)', () => {
-    assert.match(read('api/cleaning/[...slug].js'), /!isAdminScope\(scope\) && \(!property_id \|\| !canAccessProperty\(scope, property_id\)\)/);
-  });
-  test('설정 API: 로그인 경로(action)는 문지기 앞에서 처리, 설정 응답은 관리자 전용', () => {
-    const s = read('api/config.js');
-    assert.ok(s.indexOf('handleAuthRoute(action') < s.indexOf('guardAdmin(req, res)'));
   });
   test('Vercel 함수는 12개 한도 — api/auth 같은 새 함수 파일을 만들지 않고 rewrite 로 처리', () => {
     const v = JSON.parse(read('vercel.json'));
@@ -404,23 +534,12 @@ describe('적용 범위 계약 (소스)', () => {
 });
 
 describe('운영자 관리 (D-034) — 소스 계약', () => {
-  test('계정 관리 API: 허용 목록에 없다(관리자 전용), 목록은 password_hash 를 내려주지 않는다', () => {
-    const s = read('api/cleaning/[...slug].js');
-    assert.ok(!/"[A-Z]+ operators"/.test(s.slice(s.indexOf('OPERATOR_ALLOWED = new Set'), s.indexOf(']);', s.indexOf('OPERATOR_ALLOWED = new Set')))));
-    assert.match(s, /if \(!requireAdminSession\(req, res\)\) return;/); // 모드와 무관한 엄격 검사
+  // 계정 관리가 관리자 전용인 것(모드와 무관)은 s78 이 실행해 본다. 목록 SQL 은 연습용 DB 단계에서 바꿀 것
+  test('계정 목록 SQL 은 password_hash 를 고르지 않는다', () => {
     const admin = read('server/auth/operatorAdmin.js');
     const list = admin.slice(admin.indexOf('export async function listOperators'), admin.indexOf('/** 배정 숙소 목록')).replace(/\/\/.*$/gm, ''); // 주석 제외
     assert.ok(!/password_hash/.test(list));
     assert.ok(!/SELECT \*/.test(list));
-  });
-  test('계정 생성·수정은 트랜잭션, 이메일 중복 409·없는 숙소 400, 비밀번호는 해시로만 저장', () => {
-    const s = read('server/auth/operatorAdmin.js');
-    assert.match(s, /EMAIL_TAKEN/);
-    assert.match(s, /UNKNOWN_PROPERTY/);
-    assert.match(s, /hashPassword\(b\.password\)/);
-    assert.ok(!/INSERT INTO operators[^;]*\$\d[^;]*b\.password/.test(s), '평문 저장 금지');
-    assert.match(s, /DELETE FROM operator_properties WHERE operator_id = \$1/);
-    assert.ok(!/async function (createOperator|updateOperator|listOperators)/.test(read('api/cleaning/[...slug].js')), '계정 관리 코드는 별도 모듈에');
   });
   test('vercel rewrite: /api/cleaning/operators/:id', () => {
     const v = JSON.parse(read('vercel.json'));
@@ -455,7 +574,7 @@ describe('독립 코드 리뷰 반영 (D-034) — 회귀 방지', () => {
     const r = read('src/components/v2/RoomStateApp.jsx');
     assert.match(r, /icalConfigured: !!\(row\.ical_url \|\| row\.ical_configured\)/);
     assert.match(r, /!\(cfg\?\.airbnbIcalUrl \|\| cfg\?\.icalConfigured\)/);
-    assert.match(read('api/cleaning/[...slug].js'), /\(p\.ical_url IS NOT NULL AND p\.ical_url <> ''\) AS ical_configured/);
+    // 서버가 주소 대신 ical_configured 만 주는 것은 s78 "숙소 목록" 시험이 실행해 본다
     // PropertyPanel의 수동 서버 동기화도 운영자 응답(ical_configured)으로 활성화되어야 한다.
     assert.match(
       read('src/components/v2/CleaningManager.jsx'),
@@ -466,9 +585,5 @@ describe('독립 코드 리뷰 반영 (D-034) — 회귀 방지', () => {
   test('계정 관리 화면은 가벼운 이름 목록만 받는다 (예약·게스트·캘린더 주소를 내려받지 않는다)', () => {
     assert.match(read('src/components/OperatorManager.jsx'), /\/api\/cleaning\/properties\?view=names/);
   });
-  test('비밀번호 지문이 세션 토큰·로그인에 연결돼 있다', () => {
-    const a = read('server/auth/operatorAuth.js');
-    assert.match(a, /ph: op\.ph/);
-    assert.match(read('server/auth/operatorAccounts.js'), /session\.ph !== passwordFingerprint\(access\.passwordHash\)/);
-  });
+  // 비밀번호를 바꾸면 옛 세션이 끊기는 것(지문 확인)은 s78 "정지된 운영자·비밀번호가 바뀐 뒤의 옛 세션"이 실행해 본다
 });

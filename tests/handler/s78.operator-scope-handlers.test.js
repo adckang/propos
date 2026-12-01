@@ -306,6 +306,14 @@ describe('기본 거부와 계정 관리', () => {
     await call({ resource: 'd', query: { token: 'ABCDEF' } });
     assert.ok(db.log.some((l) => /cleaning_notifs/.test(l.sql)), '거절 토큰 조회까지 도달');
   });
+  test('공개 경로(문자 링크 c — 예약 캘린더로 이동)도 로그인 없이 숙소 설정 조회까지 간다', async () => {
+    setAuth('enforce');
+    const db = fakeDb({ answer: () => ({ rows: [] }) });
+    _setDbForTest(db);
+    const res = await call({ resource: 'c', id: 'A' });
+    assert.equal(res.statusCode, 404, '캘린더 주소가 없는 숙소 — 401 이 아니라 안내 페이지');
+    assert.ok(db.log.some((l) => /google_calendar_booking_url FROM property_cleaning_config/.test(l.sql) && l.params[0] === 'A'));
+  });
   test('off 모드: 기존 동작 그대로 — 로그인 없이 숙소·일정이 제한 없이 조회된다', async () => {
     setAuth('off');
     const db = fakeDb();

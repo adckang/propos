@@ -15,6 +15,7 @@ import { validatePropertyName } from '../../src/domain/propertyIdentityDomain.js
 import { createSessionToken, COOKIE_NAME } from '../../server/auth/operatorAuth.js';
 import { passwordFingerprint } from '../../server/auth/operatorAccounts.js';
 import { _setAuthDbForTest } from '../../server/auth/authDb.js';
+import { useEnv, useFetch } from '../helpers/sandbox.js';
 
 const AREAS = { '파주201': ['light.a', 'switch.b', 'sensor.temp', 'binary_sensor.door'], 'B숙소': ['light.other', 'lock.front'] };
 const getAreaEntityIds = async (area) => AREAS[area] ?? [];
@@ -672,5 +673,36 @@ describe('실제 핸들러: 입력 방어', () => {
     mon._setForTest();
     assert.equal(res2.statusCode, 403);
     assert.equal(lookups, 0);
+  });
+});
+
+// TCR-05: 예전엔 "requireScope(req, res, getAuthDb) — 함수를 넘긴다"를 소스 글자로 봤다. 위 시험들은 가짜 DB 를
+// 넣어 두어, 연결을 먼저 만들어도(getAuthDb()) 가짜가 돌아와 차이가 보이지 않았다. 여기서는 DB 를 넣지 않고
+// 주소도 지운다 — 먼저 만들면 예외가 나서 관리자까지 막힌다(D-033: 관리자는 DB 가 고장 나도 갇히지 않는다).
+describe('관리자는 운영자 DB 주소가 없어도 들어온다 — DB 연결은 운영자 세션일 때만 만든다', () => {
+  const PROPS = [{ id: '파주201', watcherId: 'watcher1', sourceUrl: 'http://pi.test' }];
+  const reply = { ...jsonReply([{ id: '파주201', name: '파주201', watcherId: 'watcher1' }]), headers: { get: () => 'image/jpeg' } };
+  beforeEach((t) => { useEnv(t, { POSTGRES_URL: undefined }); useFetch(t, async () => reply); _setAuthDbForTest(null); });
+  const run = async (handler, req) => { const res = mkRes(); await handler(mkReq(req), res); return res; };
+
+  test('스마트홈·숙소 메타데이터·모니터링·CCTV 모두 관리자 요청이 통과한다', async () => {
+    const ha = await import('../../api/ha/[...slug].js');
+    const props = await import('../../api/properties.js');
+    const mon = await import('../../api/monitoring/[...slug].js');
+    const cam = await import('../../api/camera/snapshot.js');
+    mon._setForTest({ lookup: async () => PROPS });
+    cam._setForTest({ lookup: async () => PROPS });
+    try {
+      const cookie = adminCookie();
+      for (const [name, handler, req] of [
+        ['ha', ha.default, { url: '/api/ha/state', query: { slug: ['state'], entityId: 'light.a' }, cookie }],
+        ['properties', props.default, { url: '/api/properties', cookie }],
+        ['monitoring', mon.default, { url: '/api/monitoring/state', query: { slug: ['state'], watcherId: 'watcher1' }, cookie }],
+        ['camera', cam.default, { url: '/api/camera/snapshot', query: { path: '/local/snapshots/x.jpg', watcherId: 'watcher1' }, cookie }],
+      ]) {
+        const r = await run(handler, req);
+        assert.equal(r.statusCode, 200, `${name} → ${JSON.stringify(r.body)}`);
+      }
+    } finally { mon._setForTest(); cam._setForTest(); }
   });
 });
