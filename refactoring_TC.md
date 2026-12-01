@@ -102,7 +102,8 @@ TC를 다음 순서로 추적할 수 있게 만든다.
 ### 3.3 현재 안전장치
 
 - `npm test`는 [productionFetchTrap.js](tests/helpers/productionFetchTrap.js)를 먼저 불러 운영 호스트 fetch를 차단한다.
-- 저장 파일을 쓰는 watcher 시험은 [isolateDataDir.js](tests/helpers/isolateDataDir.js)로 임시 경로를 사용한다.
+- 저장 파일을 쓰는 watcher 시험은 [isolateDataDir.js](tests/helpers/isolateDataDir.js)로 임시 경로를 사용하고, 끝나면 지운다(TCR-04).
+- `npm test`·`npm run test:integration`은 [isolationGuard.js](tests/helpers/isolationGuard.js)도 불러, 시험끼리 새는 상태·남은 임시 파일·끝나지 않는 프로세스를 실패로 만든다(TCR-04). 시험 안에서 fetch·환경변수를 바꿀 때는 [sandbox.js](tests/helpers/sandbox.js)를 쓴다.
 - integration HA helper는 기본적으로 fixture 호스트만 허용하고 `RUN_LIVE_HA=1`일 때만 실제 연결을 선택한다.
 - smoke는 모든 `/api/*` 요청을 fixture 응답 또는 read-only 403으로 가로챈다.
 - e2e 화면 시험은 데모 전용 dev 서버에서 돌고, 브라우저에서도 운영 주소·쓰기 요청을 막는다(RF-43 `86afce1`).
@@ -173,7 +174,7 @@ TC를 다음 순서로 추적할 수 있게 만든다.
 | ID | 발견 | 목표 |
 | --- | --- | --- |
 | TC-R18 | 공통 coverage·structured test report 설정이 확인되지 않음 | 숫자 목표보다 핵심 계약 미검증과 skip을 보이는 보고서 우선 |
-| TC-R19 | 여러 테스트가 `process.env`, global fetch, DB singleton을 직접 바꿈 | 공통 sandbox와 restore helper로 누수 방지 |
+| TC-R19 | 여러 테스트가 `process.env`, global fetch, DB singleton을 직접 바꿈 | 공통 sandbox와 restore helper로 누수 방지 — 해결(TCR-04: sandbox.js + isolationGuard.js) |
 | TC-R20 | live test의 연락·저장·알림 부수효과가 한 파일에 섞임 | 대상별 probe, dry-run, cleanup, 감사 로그 분리 |
 | TC-R21 | 전체 테스트 수가 변경 이력 문서에 반복 기록됨 | 현재 수치는 자동 생성된 단일 결과에서만 관리 |
 
@@ -400,6 +401,15 @@ TCR-02에서 별도 승인을 받아 machine-readable registry를 만든다. 이
 
 목표: 테스트 간 누수와 운영 접근을 막는다.
 
+**상태(2026-12-01): 끝남.** 측정 먼저 — 다음 시험에 흔적을 남기는 곳이 단위·핸들러 8개 파일, 통합 5개 파일 있었다(가짜 fetch 를 깔고 되돌리지 않음, 한 시험에서 두 번 깐 것을 깐 순서대로 되돌려 중간 값이 남음, 정리 순서가 뒤바뀜, fetch 를 원래 것이 아니라 "없음"으로 되돌림). 시험 저장 폴더 도우미는 폴더를 지우지 않아 임시 폴더에 5천 개 넘게 쌓여 있었다. 닫지 않은 타이머가 남으면 `node --test`가 영원히 기다린다는 것도 확인했다(지금 그런 파일은 없음).
+- 1번: [sandbox.js](tests/helpers/sandbox.js) — `useFetch`·`useEnv`·`keepEnv`·`useGlobal`·`onCleanup`. 한 시험에서 여러 번 써도 나중 것부터 되돌린다. 청소 API 가짜 환경 도우미도 어떤 순서로 되돌려도 원래 상태로 돌아간다.
+- 2번: 청소 API에 끼운 가짜 DB는 쓰고 나면 뺀다(s78은 이미, s157 맞춤).
+- 3번: 실제/가상 표기는 `REAL`·`SIMULATED` 두 가지로 일관됨을 확인(데모는 실행 모드라 따로) — 바꿀 것 없음.
+- 4번: TC-R06·TCR-03에서 끝남.
+- 5번: [시험 목록](tests/tc-registry.yaml)의 `db` 칸 — 통합 시험은 `pglite`·`pglite-or-temp-schema`·`none`, 운영 연결 시험은 `production-read-only`·`none`. `verify:tc`가 파일 내용과 대조하고, 운영 DB를 쓰면 읽기 전용 거래(`BEGIN READ ONLY`)가 있는지 본다(s85를 읽기 전용 거래로 바꿈).
+- 6번: [isolationGuard.js](tests/helpers/isolationGuard.js)를 `npm test`·`test:integration`이 불러온다 — 앞 시험이 남긴 환경변수·fetch·시계·console, 남은 임시 파일, 시험이 끝났는데 60초 안에 끝나지 않는 프로세스(닫지 않은 서버·타이머)를 실패로 만든다. [s165](tests/handler/s165.isolation-guard.test.js)가 장치와 도우미를 실제로 돌려 확인.
+- 완료 조건: 모든 시험 파일을 하나씩 따로 돌린 결과와 전체 실행 결과가 같다(TCR-04 커밋 메시지). 파일은 프로세스가 따로라 서로 영향을 줄 수 없고, 파일 안의 순서 의존은 감시 장치가 잡는다.
+
 작업:
 
 1. env save/restore, fake clock, fetch/WebSocket 복원 helper를 통합한다.
@@ -507,7 +517,7 @@ TCR-02에서 별도 승인을 받아 machine-readable registry를 만든다. 이
 | 1 | ~~TC-R01~03 · s37 discovery 격리~~ — 해결(RF-42, TCR-01) | 목록 조회만으로 외부 호출 가능했음 | — |
 | 2 | ~~TC-R04~06 · gate·skip·network 정책 확정~~ — 해결 | “전체 통과” 의미부터 고정해야 함 | 현재 명령 baseline |
 | 3 | ~~TC-R07~10 · ID와 level 부여~~ — 파일 단위로 해결(TCR-02). R10의 integration 안 live 시험 분리는 TCR-03 | 이후 이동·분리의 기준 | — |
-| 4 | env/network/DB helper 통합 | 순서 의존·운영 접근 예방 | level 분류 |
+| 4 | ~~env/network/DB helper 통합~~ — 해결(TCR-04) | 순서 의존·운영 접근 예방 | level 분류 |
 | 5 | 대형 suite·중복 TC 정리 | 안전한 분류 뒤에 해야 회귀 손실을 막음 | TC ID와 대체 근거 |
 | 6 | ~~CI·artifact~~(TCR-06)·문서 연결(TCR-07 일부) | 구조가 안정된 뒤 최종 gate 적용 | 명령과 registry 완성 |
 
@@ -546,7 +556,7 @@ TCR-02에서 별도 승인을 받아 machine-readable registry를 만든다. 이
 - [x] 일반 discovery·list·PR·CI의 외부 네트워크와 운영 쓰기가 0이다. (RF-42·43, TC-R06, TCR-06)
 - [x] live read/write가 분리되고 write에는 승인·cleanup 근거가 있다. (TCR-01)
 - [ ] pass·fail·skip·quarantine이 별도로 보고된다.
-- [ ] 단독 실행과 전체 실행의 결과가 같다.
+- [x] 단독 실행과 전체 실행의 결과가 같다. (TCR-04)
 - [ ] SCN/TR/IF/ERR에서 관련 TC와 결과 근거로 이동할 수 있다. (매니저 키 → 시험 목록 id는 TCR-07에서 연결. IF/ERR은 남음)
 - [ ] 기존 링크와 legacy ID의 이전표가 있다.
 - [ ] 제품 소스 동작을 바꾸지 않고 테스트 구조만 정리했음을 확인한다.
@@ -566,6 +576,6 @@ TCR-02에서 별도 승인을 받아 machine-readable registry를 만든다. 이
 | 3 | TC registry 형식 | YAML |
 | 4 | `verify:all` 정리 | `verify:pr`(빠른 격리 검사)와 `verify:full`(+ 통합·화면 E2E)로 나누고 `verify:all`은 `verify:full`을 가리킨다. 통합 시험용 PGlite는 개발용 의존성으로 추가한다 |
 
-다음 단계: ~~TC-R06~~ · ~~TCR-06 일부~~ · ~~TCR-02(파일 단위)~~ · ~~TCR-03~~ 끝남 · ~~TCR-07 "닿는 시험" 계산~~ 끝남 → TCR-04(env·fetch·DB 복원 도우미 통합)·TCR-05(T0 떼어 내기·중복 정리·큰 파일 나누기)·TCR-07 나머지(IF/SEQ·ERR 연결, ui-test-guide 분류)·TCR-08(최종 확인).
+다음 단계: ~~TC-R06~~ · ~~TCR-06 일부~~ · ~~TCR-02(파일 단위)~~ · ~~TCR-03~~ 끝남 · ~~TCR-07 "닿는 시험" 계산~~ · ~~TCR-04~~ 끝남 → TCR-05(T0 떼어 내기·중복 정리·큰 파일 나누기)·TCR-07 나머지(IF/SEQ·ERR 연결, ui-test-guide 분류)·TCR-08(최종 확인).
 
 추가 결정(2026-11-30): CI는 push·PR마다 `verify:full`을 돌린다. TCR-03은 계획서대로 수준별 폴더로 전부 재배치한다. TCR-07의 매니저 지도 "닿는 시험" 칸은 시험 목록 id로 표시한다.

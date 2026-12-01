@@ -49,12 +49,16 @@ test('운영에 닿는 시험은 tests/live 이거나 명시적 허락이 있는
 // ── 규칙이 어긋남을 실제로 잡는지 — 작은 가짜 목록으로 ──
 
 const FILES = ['tests/unit/s01.a.test.js', 'tests/integration/s02.b-sql.test.js', 'tests/live/s03.c.test.js', 'tests/browser/e2e/s04.d.spec.js'];
-const SOURCES = { 'tests/browser/e2e/s04.d.spec.js': "const LIVE = process.env.RUN_LIVE_HA === '1';" };
+const SOURCES = {
+  'tests/browser/e2e/s04.d.spec.js': "const LIVE = process.env.RUN_LIVE_HA === '1';",
+  'tests/integration/s02.b-sql.test.js': "const sql = await createCleaningSqlFixture();",
+  'tests/live/s03.c.test.js': "const c = new pg.Client({ connectionString: process.env.POSTGRES_URL }); await c.query('BEGIN READ ONLY');",
+};
 const readFake = f => { if (!(f in SOURCES)) throw new Error('no file'); return SOURCES[f]; };
 const base = () => [
   { id: 'TC-WRK-A', file: FILES[0], title: '가', domain: 'WRK', levels: ['T1'], runner: 'node-test', gate: 'pr', mode: ['isolated'], legacy_ids: ['s01'] },
-  { id: 'TC-SCH-B-SQL', file: FILES[1], title: '나', domain: 'SCH', levels: ['T3'], runner: 'node-test', gate: 'full', mode: ['isolated'], legacy_ids: ['s02'] },
-  { id: 'TC-EXT-C', file: FILES[2], title: '다', domain: 'EXT', levels: ['T6'], runner: 'node-test', gate: 'live', mode: ['live-read'], legacy_ids: ['s03'] },
+  { id: 'TC-SCH-B-SQL', file: FILES[1], title: '나', domain: 'SCH', levels: ['T3'], runner: 'node-test', gate: 'full', mode: ['isolated'], db: 'pglite-or-temp-schema', legacy_ids: ['s02'] },
+  { id: 'TC-EXT-C', file: FILES[2], title: '다', domain: 'EXT', levels: ['T6'], runner: 'node-test', gate: 'live', mode: ['live-read'], db: 'production-read-only', legacy_ids: ['s03'] },
   { id: 'TC-UI-D', file: FILES[3], title: '라', domain: 'UI', levels: ['T5', 'T6'], runner: 'playwright', gate: 'full', mode: ['isolated', 'live-write'], legacy_ids: ['s04'] },
 ];
 const check = (entries, files = FILES) => checkRegistry(entries, { files, readSource: readFake });
@@ -132,6 +136,20 @@ test('운영에 닿는 mode 규칙: tests/live 는 isolated 불가, 그 밖에�
   // 바로 불러오는 도우미가 허락 값을 읽으면 된다(통합 s30 의 helpers/setup.js 처럼)
   assert.doesNotMatch(withSource("import { HA } from './helpers/setup.js';", { 'tests/browser/e2e/helpers/setup.js': "const live = process.env.RUN_LIVE_HA === '1';" }), NO_GATE);
   assert.match(broken(e => { e[0].mode = ['live-write']; e[0].levels = ['T1']; }).join('\n'), /levels 에 T6 가 있어야 함/);
+});
+
+test('db 칸: 통합·운영 연결 시험만, 파일이 쓰는 방식과 같아야 하고, 운영 DB 는 읽기 전용 거래가 있어야 한다', () => {
+  assert.match(broken(e => { delete e[1].db; }).join('\n'), /2번째.*db 는 pglite·pglite-or-temp-schema·none 중 하나여야 함/);
+  assert.match(broken(e => { e[1].db = 'pglite'; }).join('\n'), /db 가 pglite 인데 파일은 pglite-or-temp-schema 로 보인다/);
+  assert.match(broken(e => { e[0].db = 'none'; }).join('\n'), /1번째.*db 칸은 통합·운영 연결 시험에만 적는다/);
+  assert.match(broken(e => { e[2].db = 'none'; }).join('\n'), /db 가 none 인데 파일은 production-read-only 로 보인다/);
+  const noReadOnly = checkRegistry(base(), { files: FILES, readSource: f => f === 'tests/live/s03.c.test.js'
+    ? 'new pg.Client({ connectionString: process.env.POSTGRES_URL })' : readFake(f) }).join('\n');
+  assert.match(noReadOnly, /운영 DB 를 쓰는데 읽기 전용 거래\(BEGIN READ ONLY\)가 없음/);
+  const pool = checkRegistry(base(), { files: FILES, readSource: f => f === 'tests/live/s03.c.test.js'
+    ? "await c.query('BEGIN READ ONLY'); new Pool({ connectionString: process.env.POSTGRES_URL }).query('UPDATE x')" : readFake(f) }).join('\n');
+  assert.match(pool, /운영 DB 를 Pool 로 연다/);
+  assert.match(broken(e => { e[2].mode = ['live-write']; }).join('\n'), /운영 DB 를 읽는 시험이면 mode 에 live-read 가 있어야 함/);
 });
 
 test('빠진 칸·옛 번호 누락·형식 오류를 잡는다', () => {

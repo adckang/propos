@@ -6,17 +6,24 @@ import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 const root = new URL('../../', import.meta.url).pathname;
+
+// 한 시험 안에서 이 도구를 여러 번 만들고 만든 순서대로 되돌려도(t.after 는 등록 순서대로 돈다) 원래 상태로
+// 돌아가게 한다(TCR-04) — 살아 있는 도구를 쌓아 두고, 맨 위가 아닌 도구를 먼저 되돌리면 그 도구가 되돌릴 값을
+// 바로 위 도구에 넘긴다. 예전에는 첫 도구가 원래 fetch 로 되돌린 뒤 둘째 도구가 첫 도구의 가짜 fetch 로 덮어썼다.
+const active = [];
+
 export async function cleaningDeclineFixture({ responses = [], advance, slack, notify, icalSync, guestComplaint, profile = 'hybrid', calendar, environment = {}, transactions = false } = {}) {
   const key = '__declineFixture_' + randomUUID().replaceAll('-', '');
   const pending = [...responses];
   const queries = [], advances = [], slackCalls = [], blocked = [], errors = [], unexpectedQueries = [], icalSyncCalls = [];
   const tokenCalls = [], calendarRequests = [], completionCalls = [], kvCalls = [], notifyCalls = [];
   const guestComplaintCalls = [];
-  const previousFetch = globalThis.fetch;
+  const record = { previousFetch: globalThis.fetch, saved: null };
   const env = { PROPOS_DATA_PROFILE: profile, PROPOS_AUTH_MODE: 'enforce',
     PROPOS_ADMIN_PASSWORD: 'fixture-admin-password', PROPOS_SESSION_SECRET: 'fixture-session-secret-not-a-real-key',
     ...(calendar && { GOOGLE_WEBHOOK_SECRET: calendar.secret ?? 'fixture-webhook-secret' }), ...environment };
-  const saved = Object.fromEntries(Object.keys(env).map(k => [k, process.env[k]]));
+  record.saved = Object.fromEntries(Object.keys(env).map(k => [k, process.env[k]]));
+  active.push(record);
   const fail = (kind) => { blocked.push(kind); throw new Error(`Unexpected external I/O blocked: ${kind}`); };
   const db = { async query(sql, params) {
     queries.push({ sql, params });
@@ -62,10 +69,24 @@ export async function cleaningDeclineFixture({ responses = [], advance, slack, n
     calendarRequests.push({ url: String(url), options });
     return calendar.fetch(url, options);
   };
+  const setEnv = (k, v) => { if (v === undefined) delete process.env[k]; else process.env[k] = v; };
   function restore() {
-    globalThis.fetch = previousFetch; delete globalThis[key];
-    for (const [k, v] of Object.entries(saved)) {
-      if (v === undefined) delete process.env[k]; else process.env[k] = v;
+    delete globalThis[key];
+    const at = active.indexOf(record);
+    if (at === -1) return; // 이미 되돌렸다
+    active.splice(at, 1);
+    const upper = active[at]; // 이 도구 뒤에 만들어져 아직 살아 있는 도구
+    if (!upper) {
+      globalThis.fetch = record.previousFetch;
+      for (const [k, v] of Object.entries(record.saved)) setEnv(k, v);
+      return;
+    }
+    // 지금 값은 위 도구의 것 — 위 도구가 되돌릴 때 이 도구 이전 상태로 가도록 넘긴다.
+    // 환경변수는 그 값을 바꾼 가장 가까운 위 도구에 넘기고, 위에서 아무도 바꾸지 않은 것만 지금 되돌린다.
+    upper.previousFetch = record.previousFetch;
+    for (const [k, v] of Object.entries(record.saved)) {
+      const owner = active.slice(at).find(other => k in other.saved);
+      if (owner) owner.saved[k] = v; else setEnv(k, v);
     }
   }
   const stubs = {

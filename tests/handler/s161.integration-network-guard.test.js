@@ -35,10 +35,10 @@ const GOOGLE = 'https://oauth2.googleapis.com/token';
 const CALENDAR_EVENTS = 'https://www.googleapis.com/calendar/v3/calendars/cal%40group.calendar.google.com/events?maxResults=1';
 const SITE = 'https://www.proposonline.com/api/events/write';
 
-test('격리 시험 명령(npm test · 수준별 명령 · 통합 시험)은 모두 시험 파일보다 먼저 같은 차단 장치를 불러온다', () => {
+test('격리 시험 명령(npm test · 수준별 명령 · 통합 시험)은 모두 시험 파일보다 먼저 같은 차단 장치와 격리 감시 장치(TCR-04)를 불러온다', () => {
   const pkg = JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8'));
   for (const name of ['test', 'test:contract', 'test:unit', 'test:handler', 'test:functional', 'test:integration']) {
-    assert.match(pkg.scripts[name], /^(\S+=\S+ )*node --import \.\/tests\/helpers\/productionFetchTrap\.js --test tests\//, name);
+    assert.match(pkg.scripts[name], /^(\S+=\S+ )*node --import \.\/tests\/helpers\/productionFetchTrap\.js --import \.\/tests\/helpers\/isolationGuard\.js --test tests\//, name);
   }
   assert.match(pkg.scripts['test:integration'], / --test tests\/integration\/\*\.test\.js$/);
   // 운영 연결 시험 폴더(tests/live)는 격리 명령에 들어가지 않는다

@@ -69,7 +69,7 @@ async function harness() {
     },
     requests: () => io.calls.sms.length + io.calls.push.length,
     slackTexts: () => io.calls.slack.map(args => String(args[0])),
-    async close() { io.restore(); globalThis.fetch = fixtureFetch; await f.close(); },
+    async close() { globalThis.fetch = fixtureFetch; io.restore(); await f.close(); }, // 늦게 깐 것부터 되돌린다(TCR-04)
   };
   return h;
 }

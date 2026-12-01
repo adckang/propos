@@ -70,7 +70,7 @@ async function harness() {
       } finally { api.restore(); }
     },
     requests: () => io.calls.sms.length + io.calls.push.length,
-    async close() { io.restore(); globalThis.fetch = fixtureFetch; await f.close(); },
+    async close() { globalThis.fetch = fixtureFetch; io.restore(); await f.close(); }, // 늦게 깐 것부터 되돌린다(TCR-04)
   };
 }
 

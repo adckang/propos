@@ -24,6 +24,11 @@
 #               폴더가 정한다: contract·unit·handler·functional·browser/smoke → pr, integration·browser/e2e → full, live → live
 #   mode        isolated(운영에 닿지 않음) · live-read(운영을 읽기만) · live-write(운영에 흔적을 남김)
 #               한 파일에 둘 이상이면 모두 적는다. live-* 는 RUN_LIVE_* 등 명시적 허락이 있을 때만 돈다.
+#   db          DB 를 어떻게 격리하는지(통합·운영 연결 시험만, TCR-04):
+#                 pglite                 연습용 내장 DB(PGlite)만
+#                 pglite-or-temp-schema  연습용 DB 도우미 — PGlite, 또는 CLEANING_TEST_DATABASE_URL 이면 격리 Postgres 의 임시 스키마
+#                 production-read-only   운영 DB 를 읽기 전용 거래(BEGIN READ ONLY) 안에서만 조회
+#                 none                   DB 를 쓰지 않는다
 #   legacy_ids  예전 번호(sNN, RF-25 등)
 #
 # 검사: npm run verify:tc (verify:pr·verify:full 에 포함). 빠진 파일·없는 파일·겹치는 id·규칙에 맞지 않는 값이 있으면 실패한다.
@@ -1598,6 +1603,16 @@
   mode: [isolated]
   legacy_ids: [s164]
 
+- id: TC-TEST-ISOLATION-GUARD
+  file: tests/handler/s165.isolation-guard.test.js
+  title: "시험끼리 환경변수·fetch·시계·임시 파일·타이머가 새지 않게 지키는 장치와 되돌리기 도우미"
+  domain: TEST
+  levels: [T2]
+  runner: node-test
+  gate: pr
+  mode: [isolated]
+  legacy_ids: [s165]
+
 - id: TC-DEMO-DAY-BEFORE-FLOW
   file: tests/functional/s01.functional.test.js
   title: "UC-001 기능 테스트 (S01 D-1 자동화)"
@@ -1656,6 +1671,7 @@
   runner: node-test
   gate: full
   mode: [isolated]
+  db: none
   legacy_ids: [s30, IT-003, IT-004]
 
 - id: TC-STA-WATCHER-HA-LIVE
@@ -1666,6 +1682,7 @@
   runner: node-test
   gate: live
   mode: [live-write]
+  db: none
   legacy_ids: [s30, IT-001, IT-002]
 
 - id: TC-REC-PROPERTY-NAME-UNIQUE-SQL
@@ -1676,6 +1693,7 @@
   runner: node-test
   gate: full
   mode: [isolated]
+  db: pglite-or-temp-schema
   legacy_ids: [s69]
 
 - id: TC-REC-REAL-ONLY-SQL
@@ -1686,6 +1704,7 @@
   runner: node-test
   gate: full
   mode: [isolated]
+  db: pglite-or-temp-schema
   legacy_ids: [s71]
 
 - id: TC-WRK-PROPERTY-CLEANING-STATUS-SQL
@@ -1696,6 +1715,7 @@
   runner: node-test
   gate: full
   mode: [isolated]
+  db: pglite-or-temp-schema
   legacy_ids: [s82]
 
 - id: TC-WRK-REAL-CLEANER-ASSIGNMENT
@@ -1706,6 +1726,7 @@
   runner: node-test
   gate: live
   mode: [live-read]
+  db: production-read-only
   legacy_ids: [s85]
 
 - id: TC-WRK-CALENDAR-CLEANING-TIMES-SQL
@@ -1716,6 +1737,7 @@
   runner: node-test
   gate: full
   mode: [isolated]
+  db: pglite-or-temp-schema
   legacy_ids: [s89]
 
 - id: TC-RPT-PRE-STAY-CONTEXT
@@ -1726,6 +1748,7 @@
   runner: node-test
   gate: live
   mode: [live-read]
+  db: production-read-only
   legacy_ids: [s95]
 
 - id: TC-WRK-CLEANING-INITIAL-DELIVERY
@@ -1736,6 +1759,7 @@
   runner: node-test
   gate: full
   mode: [isolated]
+  db: pglite-or-temp-schema
   legacy_ids: [s109]
 
 - id: TC-WRK-WORKER-TOKEN-SQL
@@ -1746,6 +1770,7 @@
   runner: node-test
   gate: full
   mode: [isolated]
+  db: pglite-or-temp-schema
   legacy_ids: [s111]
 
 - id: TC-SCH-VANISHED-RESERVATIONS-SQL
@@ -1756,6 +1781,7 @@
   runner: node-test
   gate: full
   mode: [isolated]
+  db: pglite-or-temp-schema
   legacy_ids: [s113]
 
 - id: TC-SCH-RESERVATION-CHANGES-SQL
@@ -1766,6 +1792,7 @@
   runner: node-test
   gate: full
   mode: [isolated]
+  db: pglite-or-temp-schema
   legacy_ids: [s115]
 
 - id: TC-SCH-MONTHLY-RESERVATION-SQL
@@ -1776,6 +1803,7 @@
   runner: node-test
   gate: full
   mode: [isolated]
+  db: pglite-or-temp-schema
   legacy_ids: [s118]
 
 - id: TC-RPT-MAINTENANCE-STATE-SQL
@@ -1786,6 +1814,7 @@
   runner: node-test
   gate: full
   mode: [isolated]
+  db: pglite-or-temp-schema
   legacy_ids: [s119]
 
 - id: TC-REC-SIMULATED-SEED-TRANSACTION-SQL
@@ -1796,6 +1825,7 @@
   runner: node-test
   gate: full
   mode: [isolated]
+  db: pglite-or-temp-schema
   legacy_ids: [s121]
 
 - id: TC-REC-CLEANING-DEMO-CONTRACT-SQL
@@ -1806,6 +1836,7 @@
   runner: node-test
   gate: full
   mode: [isolated]
+  db: pglite-or-temp-schema
   legacy_ids: [s127]
 
 - id: TC-WRK-WORKER-REGISTER-GUARD-SQL
@@ -1816,6 +1847,7 @@
   runner: node-test
   gate: full
   mode: [isolated]
+  db: pglite-or-temp-schema
   legacy_ids: [s137]
 
 - id: TC-WRK-DAY-BEFORE-REMINDER-SQL
@@ -1826,6 +1858,7 @@
   runner: node-test
   gate: full
   mode: [isolated]
+  db: pglite-or-temp-schema
   legacy_ids: [s139]
 
 - id: TC-WRK-SAME-DAY-KOREAN-DATE-SQL
@@ -1836,6 +1869,7 @@
   runner: node-test
   gate: full
   mode: [isolated]
+  db: pglite-or-temp-schema
   legacy_ids: [s140]
 
 - id: TC-STA-ANOMALY-SCHEMA-SQL
@@ -1846,6 +1880,7 @@
   runner: node-test
   gate: full
   mode: [isolated]
+  db: pglite
   legacy_ids: [s147, RF-25]
 
 - id: TC-SCH-RESERVATION-IDENTITY-SQL
@@ -1856,6 +1891,7 @@
   runner: node-test
   gate: full
   mode: [isolated]
+  db: pglite-or-temp-schema
   legacy_ids: [s148, RF-25]
 
 - id: TC-STA-ANOMALY-RECORDING-SQL
@@ -1866,6 +1902,7 @@
   runner: node-test
   gate: full
   mode: [isolated]
+  db: pglite-or-temp-schema
   legacy_ids: [s149, RF-25]
 
 - id: TC-STA-POLICY-SETTINGS-SQL
@@ -1876,6 +1913,7 @@
   runner: node-test
   gate: full
   mode: [isolated]
+  db: pglite-or-temp-schema
   legacy_ids: [s150, RF-25]
 
 - id: TC-WRK-CLEANING-ASSIGNMENT-HISTORY-SQL
@@ -1886,6 +1924,7 @@
   runner: node-test
   gate: full
   mode: [isolated]
+  db: pglite-or-temp-schema
   legacy_ids: [s151, RF-32]
 
 - id: TC-STA-CLEANING-UNASSIGNED-DETECTOR-SQL
@@ -1896,6 +1935,7 @@
   runner: node-test
   gate: full
   mode: [isolated]
+  db: pglite-or-temp-schema
   legacy_ids: [s152, RF-25]
 
 - id: TC-STA-NOISE-DETECTOR-SQL
@@ -1906,6 +1946,7 @@
   runner: node-test
   gate: full
   mode: [isolated]
+  db: pglite-or-temp-schema
   legacy_ids: [s153, RF-25]
 
 - id: TC-STA-VACANT-ENERGY-DETECTOR-SQL
@@ -1916,6 +1957,7 @@
   runner: node-test
   gate: full
   mode: [isolated]
+  db: pglite-or-temp-schema
   legacy_ids: [s154, RF-25]
 
 - id: TC-STA-DEVICE-OFFLINE-DETECTOR-SQL
@@ -1926,6 +1968,7 @@
   runner: node-test
   gate: full
   mode: [isolated]
+  db: pglite-or-temp-schema
   legacy_ids: [s155, RF-25]
 
 - id: TC-STA-GUEST-COMPLAINT-SENSOR-SQL
@@ -1936,6 +1979,7 @@
   runner: node-test
   gate: full
   mode: [isolated]
+  db: pglite-or-temp-schema
   legacy_ids: [s156, RF-25]
 
 - id: TC-WRK-WORKER-REQUEST-HISTORY
@@ -1946,6 +1990,7 @@
   runner: node-test
   gate: full
   mode: [isolated]
+  db: pglite-or-temp-schema
   legacy_ids: [s157]
 
 - id: TC-SCH-CLEANING-DAY-SLOTS-SQL
@@ -1956,6 +2001,7 @@
   runner: node-test
   gate: full
   mode: [isolated]
+  db: pglite-or-temp-schema
   legacy_ids: [s158]
 
 - id: TC-SCH-CHECKOUT-TIME-CHANGE-SQL
@@ -1966,6 +2012,7 @@
   runner: node-test
   gate: full
   mode: [isolated]
+  db: pglite-or-temp-schema
   legacy_ids: [s160]
 
 - id: TC-UI-DASHBOARD
@@ -1995,6 +2042,7 @@
   runner: node-test
   gate: live
   mode: [live-read]
+  db: production-read-only
   legacy_ids: [s37]
 
 - id: TC-EXT-LIVE-WRITE
@@ -2005,4 +2053,5 @@
   runner: node-test
   gate: live
   mode: [live-write]
+  db: none
   legacy_ids: [s37]

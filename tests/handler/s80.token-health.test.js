@@ -33,6 +33,7 @@
  */
 
 import { describe, test, beforeEach } from 'node:test';
+import { useFetch } from '../helpers/sandbox.js';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -49,11 +50,11 @@ const slackMessages = [];
 const kvCommands = []; // [cmd, key, ...] 전체 로그 — "set이 매번 실제로 호출되는지"(TTL 갱신) 같은
                         // 값만으로는 구분 안 되는 동작을 검증하려면 호출 자체를 봐야 한다.
 
-function installFetchMock() {
+function installFetchMock(t) {
   kvStore.clear();
   slackMessages.length = 0;
   kvCommands.length = 0;
-  global.fetch = async (url, opts) => {
+  const fake = async (url, opts) => {
     const u = String(url);
     if (u.includes('hooks.slack.test')) {
       slackMessages.push(JSON.parse(opts.body).text);
@@ -72,6 +73,8 @@ function installFetchMock() {
     }
     throw new Error(`예상 못 한 fetch 호출: ${u}`);
   };
+  // 시험마다 깔 때는 그 시험이 끝나면 되돌린다(TCR-04). 파일 맨 위의 한 번은 모듈을 불러올 때 쓰려고 그대로 둔다.
+  if (t) useFetch(t, fake); else global.fetch = fake;
 }
 
 process.env.PROPOS_SLACK_WEBHOOK = 'https://hooks.slack.test/webhook';
@@ -86,7 +89,7 @@ const { reportTokenFailure, reportTokenSuccess, markRenewed, checkStaleness, isR
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 describe('_tokenHealth — reportTokenFailure: 같은 실패는 3시간에 한 번만 알림', () => {
-  beforeEach(installFetchMock);
+  beforeEach((t) => installFetchMock(t));
 
   test('첫 실패 → Slack 1건 발송 + failing_since/last_alert_at 기록', async () => {
     await reportTokenFailure(kv, 't1', 'T1 토큰', new Error('boom'));
@@ -128,7 +131,7 @@ describe('_tokenHealth — reportTokenFailure: 같은 실패는 3시간에 한 �
 });
 
 describe('_tokenHealth — reportTokenSuccess: 실패 상태였을 때만 복구 알림', () => {
-  beforeEach(installFetchMock);
+  beforeEach((t) => installFetchMock(t));
 
   test('실패 기록 없이 성공 → 알림 없음(정상 흐름을 스팸하지 않음)', async () => {
     await reportTokenSuccess(kv, 't2', 'T2 토큰');
@@ -163,7 +166,7 @@ describe('_tokenHealth — reportTokenSuccess: 실패 상태였을 때만 복구
 });
 
 describe('_tokenHealth — markRenewed / checkStaleness: 갱신 지연 사전 경고', () => {
-  beforeEach(installFetchMock);
+  beforeEach((t) => installFetchMock(t));
 
   test('갱신 기록이 전혀 없으면(배포 직후 등) 조용히 건너뜀 — 오탐 방지', async () => {
     await checkStaleness(kv, 'watchX', 'Watch X', 6 * DAY_MS);
@@ -195,7 +198,7 @@ describe('_tokenHealth — markRenewed / checkStaleness: 갱신 지연 사전 �
 });
 
 describe('_tokenHealth — isRenewalDue: "지금 시도해야 하는지" (요일 대신 경과 시간 기반 재시도 게이트)', () => {
-  beforeEach(installFetchMock);
+  beforeEach((t) => installFetchMock(t));
 
   test('기록이 전혀 없으면(최초 배포 등) true — 한 번도 안 갱신됐으면 시도해야 함', async () => {
     assert.equal(await isRenewalDue(kv, 'watchY', 6 * DAY_MS), true);

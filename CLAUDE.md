@@ -47,6 +47,7 @@ npm run verify:pr    빠른 격리 검증 (유닛·기능·시나리오·배포�
 npm run verify:full  전체 격리 검증 (pr + 통합 + 화면 E2E) + 로그 — verify:all 과 같음
 npm run verify:scenarios  시나리오 드리프트 확인
 npm run verify:tc    시험 목록 검사 — 새 시험 파일은 tests/tc-registry.yaml 에 한 줄 추가
+                     (시험 안에서 fetch·환경변수를 바꿀 때는 tests/helpers/sandbox.js — 안 되돌리면 npm test 가 실패)
 npm run trace:tests  매니저 지도(documentation_traceability.md)의 "닿는 시험" 다시 계산 — 시험이 불러오는 코드가 바뀌면
 ```
 

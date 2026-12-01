@@ -1,7 +1,7 @@
 import '../helpers/isolateDataDir.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -12,8 +12,9 @@ const setupUrl = new URL('../integration/helpers/setup.js', import.meta.url).hre
 const watcherUrl = new URL('../integration/helpers/watcherHelper.js', import.meta.url).href;
 const haHelperUrl = new URL('../integration/helpers/haHelper.js', import.meta.url).href;
 
-test('통합 워처 helper는 상속받은 저장 경로와 운영 인증값을 격리한다', () => {
+test('통합 워처 helper는 상속받은 저장 경로와 운영 인증값을 격리한다', t => {
   const canary = mkdtempSync(join(tmpdir(), 'propos-integration-canary-'));
+  t.after(() => rmSync(canary, { recursive: true, force: true })); // 끝나면 지운다(TCR-04)
   const files = ['monitoring-state.json', 'monitoring-config.json'];
   const sentinel = JSON.stringify({ testCanary: true });
   for (const file of files) writeFileSync(join(canary, file), sentinel);

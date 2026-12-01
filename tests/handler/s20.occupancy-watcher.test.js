@@ -109,9 +109,11 @@ beforeEach(() => {
   resetWatcher();
   mockFetch();
 });
+// 시험이 끝나면 원래 fetch(운영 주소 차단 장치)로 되돌린다 — 예전엔 undefined 로 바꿔 첫 시험 뒤로 차단 장치가 사라졌다(TCR-04)
+const ORIGINAL_FETCH = globalThis.fetch;
 afterEach(() => {
   stopWatcher();
-  global.fetch = undefined;
+  global.fetch = ORIGINAL_FETCH;
 });
 
 // ── TC-OW-001: WebSocket 정상 연결 + 이벤트 수신 ─────────────────────────────

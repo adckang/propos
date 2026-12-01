@@ -1,4 +1,5 @@
 import { test } from 'node:test';
+import { keepEnv } from '../helpers/sandbox.js';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -62,7 +63,8 @@ test('explicit DEMO middleware serves fixtures and rejects device operations wit
   }
 });
 
-test('actual Vite middleware forwards query, auth cookies, status and write body without a local watcher', async () => {
+test('actual Vite middleware forwards query, auth cookies, status and write body without a local watcher', async (t) => {
+  keepEnv(t, 'NODE_ENV'); // Vite 개발 서버가 NODE_ENV 를 바꾼다 — 다음 시험으로 새지 않게(TCR-04)
   const cfg = config();
   assert.ok(cfg.server.proxy?.['/api'], 'must not start the old local watcher while reproducing this failure');
   const seen = [];

@@ -11,7 +11,8 @@ async function declineFromHistory(pool, token) {
   _setDbForTest(pool);
   const req = { method: 'GET', query: { slug: ['d'], token, format: 'api', source: 'history' } };
   const res = { status(code) { this.code = code; return this; }, json(body) { this.body = body; }, setHeader() {} };
-  await handler(req, res);
+  // 부른 뒤 끼운 DB 를 뺀다 — 남은 DB 를 다음 호출이 조용히 쓰지 않게(s78 과 같은 방식, TCR-04)
+  try { await handler(req, res); } finally { _setDbForTest(null); }
   return res;
 }
 

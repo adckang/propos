@@ -12,7 +12,7 @@ const trap = fileURLToPath(new URL('../helpers/productionFetchTrap.js', import.m
 
 test('npm test 는 모든 테스트 파일보다 먼저 운영 주소 차단 장치를 불러온다', () => {
   const pkg = JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8'));
-  assert.match(pkg.scripts.test, /^node --import \.\/tests\/helpers\/productionFetchTrap\.js --test /);
+  assert.match(pkg.scripts.test, /^node --import \.\/tests\/helpers\/productionFetchTrap\.js (--import \S+ )*--test /);
 });
 
 test('막는 주소: 운영 사이트·Pi 워처·Vercel·Slack·DB·KV·Google·집 HA / 그 밖(테스트용 가짜 주소·로컬)은 막지 않는다', () => {

@@ -12,6 +12,21 @@ export const DOMAINS = {
 };
 export const LEVELS = ['T0', 'T1', 'T2', 'T3', 'T4', 'T5', 'T6'];
 export const MODES = ['isolated', 'live-read', 'live-write'];
+// DB 를 어떻게 격리하는지 — 통합·운영 연결 시험만 적는다(TCR-04)
+export const DB_MODES = {
+  integration: ['pglite', 'pglite-or-temp-schema', 'none'],
+  live: ['production-read-only', 'none'],
+};
+
+// 파일 내용으로 본 DB 사용 방식 — 목록의 db 칸이 이것과 같아야 한다
+export function dbModeOf(dir, source) {
+  if (dir === 'integration') {
+    if (source.includes('createCleaningSqlFixture')) return 'pglite-or-temp-schema';
+    return source.includes('PGLITE_TEST_ROOT') ? 'pglite' : 'none';
+  }
+  if (dir === 'live') return /POSTGRES_URL/.test(source) ? 'production-read-only' : 'none';
+  return null;
+}
 // 수준별 폴더(TCR-03, refactoring_TC.md 5.3절). browser/ 아래는 두 단계 이름을 하나의 폴더로 본다.
 export const TEST_DIRS = ['contract', 'unit', 'handler', 'functional', 'integration', 'browser/smoke', 'browser/e2e', 'live'];
 
@@ -149,6 +164,26 @@ export function checkRegistry(entries, { files, readSource }) {
       if (levelList.includes('T6') && !live.length) problems.push(`${where}: T6(실연동)가 있으면 mode 에 live-read 또는 live-write 가 있어야 함`);
       if (live.length && location.dir !== 'live' && !readsLiveOptIn(file, readSource)) {
         problems.push(`${where}: 운영에 닿는 시험인데 파일(또는 바로 불러오는 도우미)이 허락 값(${LIVE_OPT_IN_VARS.join('·')})을 읽지 않음`);
+      }
+    }
+
+    const allowedDb = DB_MODES[location.dir];
+    if (!allowedDb && entry.db !== undefined) problems.push(`${where}: db 칸은 통합·운영 연결 시험에만 적는다`);
+    if (allowedDb) {
+      let source = '';
+      try { source = readSource(file); } catch { /* 없는 파일은 위에서 잡았다 */ }
+      const expected = dbModeOf(location.dir, source);
+      if (!allowedDb.includes(entry.db)) problems.push(`${where}: db 는 ${allowedDb.join('·')} 중 하나여야 함`);
+      else if (entry.db !== expected) problems.push(`${where}: db 가 ${entry.db} 인데 파일은 ${expected} 로 보인다`);
+      if (expected === 'production-read-only' && !/BEGIN READ ONLY/.test(source)) {
+        problems.push(`${where}: 운영 DB 를 쓰는데 읽기 전용 거래(BEGIN READ ONLY)가 없음`);
+      }
+      // Pool 로 열면 거래 없이 바로 쓰는 문장을 보낼 수 있다 — 운영 DB 는 읽기 전용 거래를 연 Client 로만
+      if (expected === 'production-read-only' && /\bPool\s*\(/.test(source)) {
+        problems.push(`${where}: 운영 DB 를 Pool 로 연다 — 읽기 전용 거래를 연 연결로만 조회한다`);
+      }
+      if (entry.db === 'production-read-only' && Array.isArray(mode) && !mode.includes('live-read')) {
+        problems.push(`${where}: 운영 DB 를 읽는 시험이면 mode 에 live-read 가 있어야 함`);
       }
     }
 

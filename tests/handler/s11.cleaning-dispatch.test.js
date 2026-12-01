@@ -4,6 +4,7 @@
  */
 
 import { describe, test, mock } from "node:test";
+import { useFetch } from '../helpers/sandbox.js';
 import assert from "node:assert/strict";
 import { installDeliveryIO } from '../helpers/cleaningDeliveryFixture.js';
 
@@ -322,15 +323,15 @@ describe("advanceJob — DB mock", () => {
     return db;
   }
 
-  test("PENDING 상태 + VIP_1 없음 → VIP_1 status 업뎃 후 재귀로 VIP_2 시도", async () => {
+  test("PENDING 상태 + VIP_1 없음 → VIP_1 status 업뎃 후 재귀로 VIP_2 시도", async (t) => {
     // VIP_1 없음, VIP_2도 없음, VIP_3도 없음 → BULK 전환
     const db = makeMockDb({ cleaner: null });
     const smsCalls = [];
     // fetch mock: SMS 발송 캡처
-    global.fetch = async (url, opts) => {
+    useFetch(t, async (url, opts) => {
       smsCalls.push({ url, opts });
       return { ok: true, json: async () => ({}) };
-    };
+    });
 
     const job = {
       id: "job-1",
@@ -376,10 +377,10 @@ describe("advanceJob — DB mock", () => {
     assert.ok(statusUpdates.some((c) => c.params?.includes?.("NOTIFYING_VIP_1")));
   });
 
-  test("NOTIFYING_BULK 상태 → advanceJob 즉시 반환 (followup 크론 영역)", async () => {
+  test("NOTIFYING_BULK 상태 → advanceJob 즉시 반환 (followup 크론 영역)", async (t) => {
     const db = makeMockDb();
     const smsCalls = [];
-    global.fetch = async () => ({ ok: true, json: async () => ({}) });
+    useFetch(t, async () => ({ ok: true, json: async () => ({}) }));
 
     const job = {
       id: "job-3",

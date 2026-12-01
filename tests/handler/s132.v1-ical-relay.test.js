@@ -3,6 +3,7 @@
 // iCal URL 은 저장소에도 두지 않는다). 브라우저는 우리 API 만 부른다(D-012) — 이미 있는 iCal 중계 `/api/ical`(관리자 로그인)을 쓴다.
 // 실제 화면 파일을 묶어, 화면 안의 iCal 함수(_ical)를 그대로 불러 시험한다.
 import { test } from 'node:test';
+import { useFetch } from '../helpers/sandbox.js';
 import assert from 'node:assert/strict';
 import { build } from 'esbuild';
 import { readFileSync } from 'node:fs';
@@ -32,9 +33,8 @@ async function loadPanelIcal() {
 
 function stubFetch(t, respond) {
   const calls = [];
-  const saved = globalThis.fetch;
-  globalThis.fetch = async (url, init) => { calls.push({ url: String(url), init }); return respond(String(url)); };
-  t.after(() => { globalThis.fetch = saved; });
+  // 한 시험에서 여러 번 깔아도 나중 것부터 되돌린다(TCR-04)
+  useFetch(t, async (url, init) => { calls.push({ url: String(url), init }); return respond(String(url)); });
   return calls;
 }
 

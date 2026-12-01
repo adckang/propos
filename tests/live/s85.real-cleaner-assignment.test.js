@@ -40,12 +40,22 @@ function loadLocalEnv() {
 loadLocalEnv();
 
 const runLive = process.env.RUN_LIVE_DB === '1';
+
+// 운영 DB 는 읽기 전용 거래 안에서만 조회한다 — 실수로 쓰는 문장이 들어와도 DB 가 거절한다(TCR-04, s37·s95 와 같은 방식).
+async function readOnlyDb() {
+  const client = new pg.Client({ connectionString: process.env.POSTGRES_URL, connectionTimeoutMillis: 8000 });
+  await client.connect();
+  try { await client.query('BEGIN READ ONLY'); } catch (error) { await client.end(); throw error; }
+  return {
+    query: (sql, params) => client.query(sql, params),
+    async end() { try { await client.query('ROLLBACK'); } finally { await client.end(); } },
+  };
+}
 const runLiveGoogle = process.env.RUN_LIVE_GOOGLE === '1';
 
 test('실DB: 파주201 청소 작업의 담당자 연결 상태 진단', { skip: !runLive && 'RUN_LIVE_DB=1 필요 — 운영 DB 진단' }, async () => {
   assert.ok(process.env.POSTGRES_URL, 'POSTGRES_URL이 필요합니다.');
-  const { Pool } = pg;
-  const pool = new Pool({ connectionString: process.env.POSTGRES_URL });
+  const pool = await readOnlyDb();
 
   try {
     const { rows } = await pool.query(`
@@ -127,8 +137,7 @@ test('실Google API: 파주201 배정 이벤트의 참석자 순서와 cleaners 
   const refreshToken = process.env.GOOGLE_CALENDAR_REFRESH_TOKEN || process.env.GOOGLE_REFRESH_TOKEN;
   assert.ok(refreshToken, 'Calendar refresh token이 필요합니다.');
 
-  const { Pool } = pg;
-  const pool = new Pool({ connectionString: process.env.POSTGRES_URL });
+  const pool = await readOnlyDb();
   try {
     const { rows: [property] } = await pool.query(`
       SELECT google_calendar_id,
