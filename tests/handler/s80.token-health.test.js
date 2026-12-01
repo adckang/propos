@@ -28,12 +28,16 @@
  * 레이어:
  *   L1 — _tokenHealth.js의 실제 동작(throttle, 복구 알림, staleness 판정, TTL 갱신)을
  *        @vercel/kv가 내부적으로 쓰는 fetch를 가짜로 바꿔 진짜로 실행해서 검증.
- *   L2 — _calendar.js/api/cron/[...slug].js/_dispatch.js/_notify.js 소스 계약
- *        (실제로 이 레이어를 거치는지, kv 주입 여부, postSlack 중복이 제거됐는지).
+ *   L2 — 실제 호출부를 실행해 이 레이어를 거치는지 확인(TCR-05, 예전엔 소스 글자 검사):
+ *        토큰 함수(getGoogleToken/getGmailToken)는 가짜 구글로, 관리자 재등록(calendar-watch·
+ *        gmail-watch)은 api 파일에서 함수를 꺼내, 아침 정기 작업의 Calendar Watch 갱신은 실제 크론
+ *        핸들러로. Gmail Watch 자동 갱신은 s36 이 실제 핸들러로 본다.
+ *   글자 검사로 남긴 것 — kv 를 모든 호출 자리에서 넘기는지(실행으로는 모든 자리를 못 돈다),
+ *        _calendar.js 의 kv 직접 import 금지, _notify.js 의 Slack 구현 중복 금지, 청소 관리 화면 버튼(화면 단계에서 바꿀 것).
  */
 
 import { describe, test, beforeEach } from 'node:test';
-import { useFetch } from '../helpers/sandbox.js';
+import { useFetch, useEnv, useGlobal } from '../helpers/sandbox.js';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -225,85 +229,236 @@ describe('_tokenHealth — isRenewalDue: "지금 시도해야 하는지" (요일
   });
 });
 
-// ── L2: 실제 호출부가 이 레이어를 거치는지 소스 계약으로 확인 ──────────────────
-describe('소스 계약 — getGoogleToken/getGmailToken이 kv를 주입받아 _tokenHealth를 거친다', () => {
-  const src = read('server/cleaning/_calendar.js');
+// ── 실제 호출부가 이 레이어를 거치는지 — 실제 코드를 가짜 구글·가짜 KV·가짜 Slack 으로 실행(TCR-05) ──────
+// 예전엔 소스에 `reportTokenFailure(kv, "google_calendar"` 같은 글자가 있는지만 봤다(글자만 맞으면 동작이 틀려도 통과).
 
-  test('@vercel/kv를 직접 import하지 않는다(CLAUDE.md: api/ 폴더에서만 import)', () => {
-    assert.doesNotMatch(
-      src,
-      /from\s*["']@vercel\/kv["']/,
-      'server/ 모듈이 @vercel/kv를 직접 import하면 안 됨 — kv는 인자로 받아야 함(주석에서 설명으로 언급하는 것은 무관)'
-    );
+// 구글 토큰 발급(oauth2)·캘린더/Gmail 구독 요청만 이 시험이 대답하고, 나머지(KV·Slack)는 위의 가짜로 넘긴다
+function withGoogle(t, reply) {
+  const base = globalThis.fetch;
+  const requests = [];
+  requests.others = []; // 구글 밖으로 나간 요청(가짜 KV·Slack 포함) — 정기 작업은 단계마다 오류를 삼키므로 따로 기록한다
+  useFetch(t, async (url, opts) => {
+    const u = String(url);
+    if (u.startsWith('https://oauth2.googleapis.com/') || u.startsWith('https://www.googleapis.com/') || u.startsWith('https://gmail.googleapis.com/')) {
+      requests.push({ url: u, opts });
+      const { status = 200, body } = await reply(u, opts);
+      return { ok: status >= 200 && status < 300, status, json: async () => body, text: async () => JSON.stringify(body) };
+    }
+    requests.others.push(u);
+    return base(url, opts);
+  });
+  return requests;
+}
+
+// 토큰 캐시가 모듈 안에 있어 시험마다 새로 불러온다(같은 _tokenHealth·가짜 KV 를 쓴다)
+let freshCount = 0;
+const freshCalendar = () => import(`../../server/cleaning/_calendar.js?s80=${++freshCount}`);
+
+for (const [fnName, name, label] of [['getGoogleToken', 'google_calendar', 'Google Calendar 토큰'], ['getGmailToken', 'google_gmail', 'Gmail 토큰']]) {
+  describe(`${fnName}(kv) — 토큰 발급 실패·복구가 공용 레이어(_tokenHealth)로 알려진다`, () => {
+    beforeEach((t) => installFetchMock(t));
+
+    test('발급이 거절되면 오류를 그대로 던지고, 장애를 기록하고, Slack 에 한 번 알린다', async (t) => {
+      withGoogle(t, () => ({ status: 400, body: { error: 'invalid_grant' } }));
+      const mod = await freshCalendar();
+      await assert.rejects(mod[fnName](kv), /Google OAuth 실패: .*invalid_grant/);
+      assert.ok(kvStore.has(`token_health:${name}:failing_since`), '장애 시작 시각이 남아야 다음 복구 때 알린다');
+      assert.equal(slackMessages.length, 1);
+      assert.match(slackMessages[0], new RegExp(`${label} 발급 실패`));
+    });
+
+    test('장애 뒤 발급이 되면 토큰을 돌려주고, 복구를 알리고, 장애 기록을 지운다', async (t) => {
+      kvStore.set(`token_health:${name}:failing_since`, Date.now() - 3600_000);
+      const requests = withGoogle(t, () => ({ body: { access_token: 'fixture-access', expires_in: 3600 } }));
+      const mod = await freshCalendar();
+      assert.equal(await mod[fnName](kv), 'fixture-access');
+      assert.equal(requests.length, 1);
+      assert.match(requests[0].opts.body.toString(), /grant_type=refresh_token/);
+      assert.equal(kvStore.has(`token_health:${name}:failing_since`), false);
+      assert.equal(slackMessages.length, 1);
+      assert.match(slackMessages[0], /복구됨/);
+    });
+  });
+}
+
+const gmailStarts = [];
+describe('관리자 Watch 재등록(calendar-watch·gmail-watch) — 실제 함수 실행', async () => {
+  const { extractFunction } = await import('../helpers/sourceCode.js');
+  const { saveCalendarWatchExpiration } = await import('../../server/cleaning/_calendar.js');
+  const API = 'api/cleaning/[...slug].js';
+  const deps = {
+    kv, markRenewed, reportTokenSuccess, saveCalendarWatchExpiration,
+    getGoogleToken: async () => 'fixture-token', getGmailToken: async () => 'fixture-token',
+    sendJson: (_res, code, body) => ({ code, body }),
+    readBody: async (req) => req.body ?? {},
+    rememberGmailStart: async (_kv, historyId) => { gmailStarts.push(historyId); },
+    BASE_URL: 'https://propos.test', CALENDAR_API: 'https://www.googleapis.com/calendar/v3', GMAIL_API: 'https://gmail.googleapis.com/gmail/v1',
+  };
+  const registerCalendarWatch = extractFunction(API, 'registerCalendarWatch', deps);
+  const registerGmailWatch = extractFunction(API, 'registerGmailWatch', deps);
+  beforeEach((t) => { installFetchMock(t); gmailStarts.length = 0; });
+
+  test('캘린더 구독 상태는 캘린더마다 따로 — 없으면 unknown, 만료 전이면 active, 지났으면 expired', async () => {
+    const future = String(Date.now() + 3 * DAY_MS), past = String(Date.now() - DAY_MS);
+    await saveCalendarWatchExpiration(kv, 'cal-A', future);
+    kvStore.set('calendar_watch_expiration:cal-B', past);
+    const get = (id) => registerCalendarWatch({ method: 'GET', query: id ? { calendar_id: id } : {} }, {});
+    assert.deepEqual(await get(), { code: 200, body: { ok: true, status: 'unknown' } });
+    const active = await get('cal-A');
+    assert.equal(active.body.status, 'active');
+    assert.equal(Number(active.body.expiration), Number(future), 'KV 는 숫자 모양 글자를 숫자로 돌려준다');
+    assert.equal((await get('cal-B')).body.status, 'expired');
+    assert.equal((await get('cal-C')).body.status, 'unknown', '다른 캘린더의 기록과 섞이지 않는다');
   });
 
-  test('_tokenHealth에서 reportTokenFailure/reportTokenSuccess를 import한다', () => {
-    assert.match(src, /import\s*\{\s*reportTokenFailure,\s*reportTokenSuccess\s*\}\s*from\s*["']\.\/_tokenHealth\.js["']/);
+  test('캘린더 재등록이 되면 그 캘린더의 만료 시각을 남기고, 갱신으로 기록하고, 장애를 풀어 복구를 알린다', async (t) => {
+    kvStore.set('token_health:calendar_watch:failing_since', Date.now() - DAY_MS);
+    const expiration = String(Date.now() + 7 * DAY_MS);
+    const requests = withGoogle(t, () => ({ body: { id: 'channel-1', expiration } }));
+    const r = await registerCalendarWatch({ method: 'POST', body: { calendar_id: 'cal-A' } }, {});
+    assert.equal(r.code, 200);
+    assert.equal(requests[0].url, 'https://www.googleapis.com/calendar/v3/calendars/cal-A/events/watch');
+    assert.equal(requests[0].opts.headers.Authorization, 'Bearer fixture-token');
+    assert.equal(JSON.parse(requests[0].opts.body).address, 'https://propos.test/api/cleaning/calendar-webhook');
+    assert.equal((await registerCalendarWatch({ method: 'GET', query: { calendar_id: 'cal-A' } }, {})).body.status, 'active');
+    assert.ok(kvStore.has('token_health:calendar_watch:last_renewed_at'), '수동 복구도 갱신으로 기록 — 안 하면 다음 날까지 지연 경고가 남는다');
+    assert.equal(kvStore.has('token_health:calendar_watch:failing_since'), false);
+    assert.equal(slackMessages.length, 1);
+    assert.match(slackMessages[0], /Calendar Watch 갱신 복구됨/);
   });
 
-  test('getGoogleToken(kv) — 실패 시 reportTokenFailure(kv, "google_calendar", ...) 호출 후 재throw', () => {
-    const m = src.match(/export async function getGoogleToken\(kv\)[\s\S]*?\n}/);
-    assert.ok(m, 'getGoogleToken(kv) 정의를 찾지 못함');
-    assert.match(m[0], /reportTokenFailure\(kv, "google_calendar"/);
-    assert.match(m[0], /reportTokenSuccess\(kv, "google_calendar"/);
-    assert.match(m[0], /throw e;/);
+  test('구글이 캘린더 재등록을 거절하면 502 — 만료 시각·갱신 기록·장애 상태를 건드리지 않는다', async (t) => {
+    kvStore.set('token_health:calendar_watch:failing_since', Date.now() - DAY_MS);
+    withGoogle(t, () => ({ status: 403, body: { error: 'forbidden' } }));
+    const r = await registerCalendarWatch({ method: 'POST', body: { calendar_id: 'cal-A' } }, {});
+    assert.equal(r.code, 502);
+    assert.equal(kvStore.has('calendar_watch_expiration:cal-A'), false);
+    assert.equal(kvStore.has('token_health:calendar_watch:last_renewed_at'), false);
+    assert.ok(kvStore.has('token_health:calendar_watch:failing_since'));
+    assert.deepEqual(slackMessages, []);
+    assert.equal((await registerCalendarWatch({ method: 'POST', body: {} }, {})).code, 400, 'calendar_id 없으면 400');
   });
 
-  test('getGmailToken(kv)도 동일하게 "google_gmail" 이름으로 레이어를 거친다', () => {
-    const m = src.match(/export async function getGmailToken\(kv\)[\s\S]*?\n}/);
-    assert.ok(m, 'getGmailToken(kv) 정의를 찾지 못함');
-    assert.match(m[0], /reportTokenFailure\(kv, "google_gmail"/);
-    assert.match(m[0], /reportTokenSuccess\(kv, "google_gmail"/);
+  test('Gmail 재등록이 되면 갱신으로 기록하고 장애를 풀어 복구를 알린다', async (t) => {
+    useEnv(t, { GOOGLE_PUBSUB_TOPIC: 'projects/fixture/topics/gmail' });
+    kvStore.set('token_health:gmail_watch:failing_since', Date.now() - DAY_MS);
+    const expiration = String(Date.now() + 7 * DAY_MS);
+    const requests = withGoogle(t, () => ({ body: { historyId: '7', expiration } }));
+    const r = await registerGmailWatch({ method: 'POST' }, {});
+    assert.equal(r.code, 200);
+    assert.equal(requests[0].url, 'https://gmail.googleapis.com/gmail/v1/users/me/watch');
+    assert.deepEqual(JSON.parse(requests[0].opts.body), { topicName: 'projects/fixture/topics/gmail', labelIds: ['INBOX'], labelFilterBehavior: 'INCLUDE' });
+    const status = await registerGmailWatch({ method: 'GET' }, {});
+    assert.equal(status.body.status, 'active', '관리 화면이 다시 물으면 방금 남긴 만료 시각으로 답한다');
+    assert.equal(Number(status.body.expiration), Number(expiration));
+    const ttl = kvCommands.find(([cmd, key]) => cmd === 'set' && key === 'gmail_watch_expiration');
+    assert.ok(ttl && ttl.includes('ex'), '만료 시각은 보관 기간을 붙여 남긴다');
+    assert.deepEqual(gmailStarts, ['7'], '구독 응답의 번호를 읽기 시작점 후보로 넘긴다');
+    assert.ok(kvStore.has('token_health:gmail_watch:last_renewed_at'));
+    assert.equal(kvStore.has('token_health:gmail_watch:failing_since'), false);
+    assert.match(slackMessages.join('\n'), /Gmail Watch 갱신 복구됨/);
   });
 });
 
-describe('소스 계약 — api/cleaning/[...slug].js의 모든 호출부가 kv를 넘긴다', () => {
-  const src = read('api/cleaning/[...slug].js');
+describe('아침 정기 작업 — Calendar Watch 자동 갱신 (실제 핸들러, 의존은 기록용 가짜)', async () => {
+  const { actualCronModule, cronResponse, installCronIO } = await import('../helpers/cronHandlerFixture.js');
+  const TUESDAY_0800_KST = '2026-11-16T23:00:00.000Z';
+  const DAY15_0800_KST = '2026-11-14T23:00:00.000Z'; // 15일에만 월간 작업이 돈다
+  beforeEach((t) => installFetchMock(t));
 
-  test('getGoogleToken()/getGmailToken() — 괄호 빈 호출이 하나도 남지 않았다', () => {
-    assert.doesNotMatch(src, /getGoogleToken\(\)/, 'kv 없이 호출하는 곳이 남아있으면 런타임 에러');
-    assert.doesNotMatch(src, /getGmailToken\(\)/);
+  async function morning(t, { now = TUESDAY_0800_KST, due = true, calendars = ['cal-A', 'cal-B'], reply = () => ({ body: { expiration: '1' } }), behavior = {} } = {}) {
+    useGlobal(t, Date, 'now', () => Date.parse(now));
+    const requests = withGoogle(t, reply);
+    const { default: handler } = await actualCronModule();
+    const fixture = installCronIO({ behavior: {
+      isRenewalDue: async (_kv, name) => due && name === 'calendar_watch',
+      getGoogleToken: async () => 'fixture-token',
+      'db.query': async (sql) => /google_calendar_id/.test(sql) ? { rows: calendars.map(id => ({ google_calendar_id: id })) } : { rows: [] },
+      ...behavior,
+    } });
+    t.after(() => fixture.restore());
+    const res = cronResponse();
+    await handler({ method: 'GET', url: '/api/cron/morning', query: {}, headers: { authorization: 'Bearer fixture-cron-secret' } }, res);
+    const named = name => fixture.calls.filter(c => c.name === name).map(c => c.args);
+    assert.deepEqual(requests.others, [], '아침 작업이 구글 밖으로 예상 못 한 요청을 보냈다(단계가 오류를 삼켜 다른 단언으로는 안 보인다)');
+    return { res, requests, named };
+  }
+
+  test('캘린더 하나가 실패해도 갱신 자체는 살아 있으므로 갱신으로 기록하고, 성공한 캘린더만 만료 시각을 남긴다', async (t) => {
+    const { res, requests, named } = await morning(t, {
+      reply: (url) => url.includes('/cal-B/') ? { status: 500, body: {} } : { body: { expiration: '1800000000000' } },
+    });
+    assert.equal(res.code, 200);
+    assert.deepEqual(requests.map(r => r.url.split('/calendars/')[1]), ['cal-A/events/watch', 'cal-B/events/watch']);
+    assert.deepEqual(named('saveCalendarWatchExpiration').map(a => a.slice(1)), [['cal-A', '1800000000000']]);
+    assert.deepEqual(named('markRenewed').map(a => a[1]), ['calendar_watch'], '전부 성공일 때만 기록하면 하나가 계속 깨질 때 매일 지연 경고가 남는다');
+    assert.deepEqual(named('reportTokenSuccess').map(a => a.slice(1, 3)), [['calendar_watch', 'Calendar Watch 갱신']]);
+    assert.ok(named('postSlack').some(a => a[0] === '[PROPOS] 📅 Calendar Watch 자동 갱신 완료 (1/2개 캘린더)'));
+    assert.deepEqual(named('reportTokenFailure'), []);
+    assert.ok(res.body.ran.includes('calendar-watch-renewed'));
   });
 
-  test('getGoogleToken(kv)/getGmailToken(kv) 호출이 실제로 존재한다(12곳)', () => {
-    const calls = (src.match(/get(Google|Gmail)Token\(kv\)/g) ?? []).length;
-    assert.ok(calls >= 10, `호출부가 너무 적음(${calls}) — kv 주입 누락 의심`);
+  // 지금 동작을 고정한다 — 바꿀지는 사용자 결정 대기(docs/refactoring.md RF-59)
+  test('모든 캘린더가 실패해도 갱신 기록은 남기되, 복구는 알리지 않는다', async (t) => {
+    const { named } = await morning(t, { reply: () => ({ status: 500, body: {} }) });
+    assert.deepEqual(named('markRenewed').map(a => a[1]), ['calendar_watch']);
+    assert.deepEqual(named('reportTokenSuccess'), []);
+    assert.ok(named('postSlack').some(a => a[0] === '[PROPOS] 📅 Calendar Watch 자동 갱신 완료 (0/2개 캘린더)'));
+  });
+
+  test('토큰이 안 나오면 공용 레이어로만 장애를 알리고(따로 Slack 을 보내지 않음), 갱신으로 기록하지 않는다', async (t) => {
+    const boom = new Error('token dead');
+    const { res, requests, named } = await morning(t, { behavior: { getGoogleToken: async () => { throw boom; } } });
+    assert.equal(res.code, 200);
+    assert.equal(requests.length, 0);
+    assert.deepEqual(named('reportTokenFailure').map(a => a.slice(1)), [['calendar_watch', 'Calendar Watch 갱신', boom]]);
+    assert.deepEqual(named('markRenewed'), []);
+    assert.ok(!named('postSlack').some(a => /Calendar Watch/.test(a[0])), JSON.stringify(named('postSlack')));
+  });
+
+  test('갱신할 때가 아니면 캘린더를 묻지도 구독을 요청하지도 않는다', async (t) => {
+    const { requests, named } = await morning(t, { due: false });
+    assert.equal(requests.length, 0);
+    assert.deepEqual(named('markRenewed'), []);
+    assert.ok(!named('db.query').some(a => /google_calendar_id/.test(a[0])));
+  });
+
+  const STEPS = ['ical-sync', 'watcher-reservation', 'daily-plan', 'worker-health-check', 'monthly-cleaning', 'cleaning-followup'];
+
+  test('15일 아침에는 앞 단계 여섯 개가 모두 돈다(아래 실패 시험의 기준)', async (t) => {
+    const { res } = await morning(t, { now: DAY15_0800_KST, due: false });
+    assert.deepEqual(STEPS.filter(step => !res.body.ran.includes(step)), []);
+  });
+
+  test('앞 단계 여섯 개가 모두 실패해도 아침 작업은 끝나고, 매일 두 구독의 지연 점검은 돈다(6일 — 7일 만료 전에 미리 알림)', async (t) => {
+    const { res, named } = await morning(t, { now: DAY15_0800_KST, due: false, behavior: {
+      'db.query': new Error('db down'), getStatsForPeriod: new Error('stats down'),
+      syncAllPropertiesIcal: new Error('ical down'), pushCurrentReservationsToWatchers: new Error('pi down'),
+    } });
+    assert.equal(res.code, 200);
+    assert.deepEqual(STEPS.filter(step => res.body.ran.includes(step)), [], '실패한 단계는 했다고 적지 않는다');
+    assert.deepEqual(named('checkStaleness').map(a => a.slice(1)),
+      [['gmail_watch', 'Gmail Watch', 6 * DAY_MS], ['calendar_watch', 'Calendar Watch', 6 * DAY_MS]]);
+    assert.deepEqual(named('isRenewalDue').map(a => a.slice(1)), [['gmail_watch', 6 * DAY_MS], ['calendar_watch', 6 * DAY_MS]]);
   });
 });
 
-describe('소스 계약 — registerCalendarWatch가 Gmail Watch와 같은 모양으로 GET 상태 조회를 지원한다', () => {
-  const src = read('api/cleaning/[...slug].js');
-  const fnMatch = src.match(/async function registerCalendarWatch[\s\S]*?\n}\n/);
-
-  test('registerCalendarWatch 함수를 찾을 수 있다', () => {
-    assert.ok(fnMatch, 'registerCalendarWatch 함수를 찾지 못함');
+// ── 글자로만 지킬 수 있는 약속 — 실행으로는 모든 호출 자리를 다 돌릴 수 없다 ─────────────────
+describe('소스 계약 — 토큰 함수는 kv 를 넘겨받아 쓴다', () => {
+  test('_calendar.js 는 @vercel/kv 를 직접 불러오지 않는다(kv 는 인자로 받는다 — 시험에서 가짜로 바꿀 수 있게)', () => {
+    assert.doesNotMatch(read('server/cleaning/_calendar.js'), /from\s*["']@vercel\/kv["']/);
   });
 
-  test('GET이면 calendar_id별 저장된 만료일로 상태(unknown/active/expired)를 반환한다', () => {
-    const body = fnMatch[0];
-    assert.match(body, /if \(req\.method === "GET"\)/);
-    assert.match(body, /req\.query\?\.calendar_id/);
-    assert.match(body, /kv\.get\(`calendar_watch_expiration:\$\{calendarId\}`\)/);
-  });
-
-  test('POST 성공 시 calendar_id별로 만료일을 KV에 저장한다(캘린더가 여러 개여도 서로 안 섞임)', () => {
-    const body = fnMatch[0];
-    // 2026-11-13: 저장은 6일마다 아침 자동 갱신과 같은 함수로(키 `calendar_watch_expiration:<calendarId>`·보관 기간은 s117 이 실행해 확인)
-    assert.match(body, /await saveCalendarWatchExpiration\(kv, calendarId, result\.expiration\);/);
-  });
-
-  test('POST 성공 시 기존 Calendar Watch 장애 상태를 해제한다', () => {
-    assert.match(fnMatch[0], /await reportTokenSuccess\(kv, "calendar_watch", "Calendar Watch 갱신"\);/);
-  });
-});
-
-describe('소스 계약 — 수동 Gmail Watch 재등록 성공 시 장애 상태를 해제한다', () => {
-  const src = read('api/cleaning/[...slug].js');
-  const fnMatch = src.match(/async function registerGmailWatch[\s\S]*?\n}\n/);
-
-  test('registerGmailWatch 성공 경로에 reportTokenSuccess가 있다', () => {
-    assert.ok(fnMatch, 'registerGmailWatch 함수를 찾지 못함');
-    assert.match(fnMatch[0], /await reportTokenSuccess\(kv, "gmail_watch", "Gmail Watch 갱신"\);/);
+  for (const file of ['api/cleaning/[...slug].js', 'api/cron/[...slug].js']) {
+    test(`${file} — getGoogleToken()/getGmailToken() 을 kv 없이 부르는 곳이 없다(장애가 기록되지 않는다)`, () => {
+      const src = read(file);
+      assert.doesNotMatch(src, /getGoogleToken\(\)/);
+      assert.doesNotMatch(src, /getGmailToken\(\)/);
+      assert.ok((src.match(/get(Google|Gmail)Token\(kv\)/g) ?? []).length >= 1, '부르는 곳을 찾지 못함 — 이름이 바뀌었으면 이 시험도 고친다');
+    });
+  }
+  test('api/cleaning 은 토큰을 kv 와 함께 여러 곳(10곳 이상)에서 부른다', () => {
+    assert.ok((read('api/cleaning/[...slug].js').match(/get(Google|Gmail)Token\(kv\)/g) ?? []).length >= 10);
   });
 });
 
@@ -331,116 +486,17 @@ describe('소스 계약 — CleaningManager.jsx에 Gmail Watch와 짝을 이루�
   });
 });
 
-describe('소스 계약 — api/cron/[...slug].js의 Watch 갱신이 kv를 주입받아 레이어를 거친다', () => {
-  const src = read('api/cron/[...slug].js');
-
-  test('getGoogleToken()/getGmailToken() — 괄호 빈 호출이 하나도 남지 않았다', () => {
-    assert.doesNotMatch(src, /getGoogleToken\(\)/);
-    assert.doesNotMatch(src, /getGmailToken\(\)/);
+describe('Slack 보내기는 _slack.js 한 곳', () => {
+  test('_dispatch.js 의 postSlack 은 _slack.js 의 것과 같은 함수다(따로 구현하지 않는다)', async () => {
+    const dispatch = await import('../../server/cleaning/_dispatch.js');
+    const slack = await import('../../server/cleaning/_slack.js');
+    assert.equal(dispatch.postSlack, slack.postSlack);
   });
 
-  test('_tokenHealth에서 reportTokenFailure/reportTokenSuccess/markRenewed/checkStaleness/isRenewalDue를 import한다', () => {
-    assert.match(src, /from\s*["']\.\.\/\.\.\/server\/cleaning\/_tokenHealth\.js["']/);
-    assert.match(src, /isRenewalDue/, 'isRenewalDue import가 없으면 재발방지 게이트 자체가 없다는 뜻');
-  });
-
-  test('(재발방지) 요일(kstDayOfWeek) 의존이 완전히 제거됐다 — 특정 요일의 장애가 일주일간 방치되던 원인', () => {
-    assert.doesNotMatch(
-      src,
-      /kstDayOfWeek/,
-      '요일 기반 게이트가 남아있으면, 그 요일에 하필 토큰이 죽었을 때 다음 시도까지 일주일이 걸리는 결함이 재발한다'
-    );
-  });
-
-  test('(재발방지) Gmail Watch·Calendar Watch 갱신이 각자 isRenewalDue(kv, name, WATCH_STALE_MS)로 독립 게이트된다', () => {
-    assert.match(
-      src,
-      /if \(await isRenewalDue\(kv, "gmail_watch", WATCH_STALE_MS\)\) \{/,
-      'Gmail Watch 블록이 경과시간 기반 게이트를 거치지 않으면, 실패 후 다음 날 자동 재시도가 안 됨'
-    );
-    assert.match(
-      src,
-      /if \(await isRenewalDue\(kv, "calendar_watch", WATCH_STALE_MS\)\) \{/,
-      'Calendar Watch 블록이 경과시간 기반 게이트를 거치지 않으면, 실패 후 다음 날 자동 재시도가 안 됨'
-    );
-  });
-
-  test('Gmail Watch 갱신 실패 시 reportTokenFailure(kv, "gmail_watch", ...) 호출', () => {
-    assert.match(src, /reportTokenFailure\(kv, "gmail_watch", "Gmail Watch 갱신"/);
-  });
-
-  test('Calendar Watch 갱신 실패 시 reportTokenFailure(kv, "calendar_watch", ...) 호출 (기존 중복 postSlack 제거됨)', () => {
-    assert.match(src, /reportTokenFailure\(kv, "calendar_watch", "Calendar Watch 갱신"/);
-    assert.doesNotMatch(
-      src,
-      /Calendar Watch 갱신 실패: \$\{e\.message\}/,
-      '기존에 있던 중복 postSlack 호출이 남아있으면 안 됨(이제 reportTokenFailure 하나로 통일)'
-    );
-  });
-
-  test('Watch 자동 갱신 성공 시 기존 장애 상태를 해제한다', () => {
-    assert.match(src, /reportTokenSuccess\(kv, "gmail_watch", "Gmail Watch 갱신"\)/);
-    assert.match(src, /reportTokenSuccess\(kv, "calendar_watch", "Calendar Watch 갱신"\)/);
-  });
-
-  test('(버그 수정 확인) markRenewed("calendar_watch")가 전체 성공 조건에 더 안 묶여있다', () => {
-    assert.doesNotMatch(
-      src,
-      /if \(calWatchCount === calProps\.length\) await markRenewed/,
-      '캘린더 하나만 영구히 깨져도 markRenewed가 영원히 안 되는 조건이 남아있으면 안 됨'
-    );
-    assert.match(src, /await markRenewed\(kv, "calendar_watch"\);/);
-  });
-
-  test('(버그 수정 확인) Gmail Watch 성공 메시지가 expiration 없을 때 안전하게 "알 수 없음"으로 폴백한다', () => {
-    assert.match(src, /const expLabel = w\.expiration \? toKstDateKey\(Number\(w\.expiration\)\) : "알 수 없음";/);
-    assert.doesNotMatch(
-      src,
-      /만료: \$\{new Date\(Number\(w\.expiration\)\)\.toISOString\(\)\.slice\(0, 10\)\}/,
-      'expiration 누락 시 RangeError로 throw되는 옛 패턴이 남아있으면 안 됨'
-    );
-  });
-
-  test('성공 시 markRenewed(kv, ...) 기록, 매일 checkStaleness(kv, ...)로 만료 전 사전 경고', () => {
-    assert.match(src, /markRenewed\(kv, "gmail_watch"\)/);
-    assert.match(src, /markRenewed\(kv, "calendar_watch"\)/);
-    assert.match(src, /checkStaleness\(kv, "gmail_watch", "Gmail Watch", WATCH_STALE_MS\)/);
-    assert.match(src, /checkStaleness\(kv, "calendar_watch", "Calendar Watch", WATCH_STALE_MS\)/);
-  });
-
-  test('(버그 수정 확인) daily-plan/worker-health-check/cleaning-followup/monthly-cleaning이 개별 try/catch로 격리돼, 하나가 실패해도 뒤의 checkStaleness가 계속 돈다', () => {
-    assert.match(src, /try \{ await handleDailyPlan\(db, nullRes\); ran\.push\("daily-plan"\); \}/);
-    assert.match(src, /try \{ await handleWorkerHealthCheck\(db, nullRes\); ran\.push\("worker-health-check"\); \}/);
-    assert.match(src, /try \{ await handleCleaningFollowup\(db, nullRes\); ran\.push\("cleaning-followup"\); \}/);
-    assert.match(src, /try \{ await handleMonthlyClean\(db, nullRes, \{ startedAt: morningStartedAt \}\); ran\.push\("monthly-cleaning"\); \}/);
-  });
-
-  test('WATCH_STALE_MS는 7일 만료보다 짧게(여유를 두고 미리 경고)', () => {
-    const m = src.match(/const WATCH_STALE_MS = ([^;]+);/);
-    assert.ok(m, 'WATCH_STALE_MS 정의를 찾지 못함');
-    // eslint-disable-next-line no-eval
-    const ms = (0, eval)(m[1]);
-    assert.ok(ms < 7 * DAY_MS, `7일보다 짧아야 미리 경고가 됨 (현재 ${ms}ms)`);
-  });
-});
-
-describe('소스 계약 — postSlack 중복 제거 (_dispatch.js, _notify.js가 _slack.js 하나만 쓴다)', () => {
-  test('_dispatch.js는 postSlack을 직접 구현하지 않고 _slack.js에서 재export한다', () => {
-    const src = read('server/cleaning/_dispatch.js');
-    assert.match(src, /export\s*\{\s*postSlack\s*\}\s*from\s*["']\.\/_slack\.js["']/);
-    assert.doesNotMatch(src, /const SLACK_WEBHOOK = process\.env\.PROPOS_SLACK_WEBHOOK/);
-  });
-
-  test('_notify.js는 자체 postSlackInternal 없이 _slack.js의 postSlack을 쓴다', () => {
+  test('_notify.js 는 자기 Slack 보내기 없이 _slack.js 의 postSlack 을 쓴다', () => {
     const src = read('server/cleaning/_notify.js');
     assert.match(src, /import\s*\{\s*postSlack\s*\}\s*from\s*["']\.\/_slack\.js["']/);
     assert.doesNotMatch(src, /postSlackInternal/);
     assert.doesNotMatch(src, /const SLACK_WEBHOOK = process\.env\.PROPOS_SLACK_WEBHOOK/);
-  });
-
-  test('_slack.js에 실제 구현이 정확히 한 곳만 있다', () => {
-    const src = read('server/cleaning/_slack.js');
-    assert.match(src, /const SLACK_WEBHOOK = process\.env\.PROPOS_SLACK_WEBHOOK/);
-    assert.match(src, /export async function postSlack/);
   });
 });

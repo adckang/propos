@@ -445,6 +445,12 @@ TCR-02에서 별도 승인을 받아 machine-readable registry를 만든다. 이
 | s53 "선택 콜백에 ID와 발생 시각" | s64 "행 클릭 시 property_id와 occurred_at"(같은 검사) | 발생 시각을 빼면 s64 실패 |
 | 다크 색 검사 7곳(s54·s55·s56·s57·s58·s59·s61), innerHTML·alert 검사(s54, s76 일부) | [s166](tests/contract/s166.code-rules.test.js) — 앱 코드 전체(src·api·server·worker-app·public·index.html)의 다크 색·innerHTML 류(outerHTML·insertAdjacentHTML·dangerouslySetInnerHTML 포함)·브라우저 alert/confirm. 예전엔 검사가 없는 새 화면 파일은 규칙을 어겨도 통과했다 | 화면·CSS·그림·서버·휴대폰 앱에 위반을 넣으면 실패, 주석·직접 만든 confirm 은 통과 |
 
+소스 글자 검사를 실제 실행 시험으로 바꾸기(서버 코드부터, 파일 하나씩) — 바꾼 시험이 결함을 잡는지 제품 코드를 일부러 망가뜨려 확인한 뒤 옛 검사를 지운다. 모든 호출 자리를 실행으로 돌 수 없는 약속(예: 모든 호출이 kv 를 넘긴다)은 글자 검사로 남긴다:
+
+| 파일 | 바꾼 것 | 남긴 글자 검사 | 변형 검사 |
+| --- | --- | --- | --- |
+| s80 토큰 상태 | 30개 중 21개 → 실행 시험 14개: 토큰 발급 실패·복구 알림(가짜 구글), 관리자 Calendar/Gmail Watch 재등록(api 에서 함수를 꺼내 실행), 아침 정기 작업의 Calendar Watch 갱신·여섯 단계 격리(15일 월간 작업 포함)·지연 점검(실제 크론 핸들러). Gmail Watch 자동 갱신은 s36 이 이미 실행해 본다 | 9개 — kv 를 모든 호출 자리에서 넘김, `_calendar.js` 의 kv 직접 import 금지, `_notify.js` Slack 구현 중복 금지, 청소 관리 화면 버튼 4개(화면 단계) | 제품 코드 22가지(아침 작업 단계 격리 다섯 곳 포함, 15일 월간 작업까지) + s36 3가지 모두 실패 |
+
 작업:
 
 1. 같은 입력·기대 결과·fixture를 가진 TC 후보를 찾는다.
