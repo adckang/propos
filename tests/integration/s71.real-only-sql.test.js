@@ -76,6 +76,10 @@ test('SQL: the follow-up job requests, reopens, reminds and escalates only REAL 
     ids[`${key}Escalate`] = await job(pool, property, { status: 'BULK_REMINDED', startAt: start(3) });
     await notif(pool, ids[`${key}Escalate`], cleanerId, property, { sentAgo: 4 * HOUR, remindedAgo: 3 * HOUR });
   }
+  const now = Date.now();
+  const pastPending = await job(pool, REAL, {
+    status: 'PENDING', startAt: now - 2 * HOUR, dispatchAfter: new Date(now - 3 * HOUR),
+  });
   const advanced = [], reopened = [], reminded = [], slack = [];
   const res = await runCron(t, sql, 'cleaning-followup', {
     advanceJob: async (_db, j) => { advanced.push(j.id); return { ok: true }; },
@@ -86,6 +90,7 @@ test('SQL: the follow-up job requests, reopens, reminds and escalates only REAL 
   });
 
   assert.equal(res.code, 200);
+  assert.ok(!advanced.includes(pastPending), 'a pending job whose cleaning start has passed is not requested');
   assert.deepEqual(res.body, { ok: true, advanced: 1, reminded: 1, escalated: 1 });
   assert.deepEqual(advanced, [ids.realReady]);
   assert.deepEqual(reopened.map(s => s.propertyId), [REAL]);

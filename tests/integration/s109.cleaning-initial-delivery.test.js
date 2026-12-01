@@ -119,7 +119,9 @@ test('SQL: the bulk stage leaves out cleaners without the app and names them onc
   await advance(await f.currentJob());
   assert.equal((await f.currentJob()).status, 'NOTIFYING_BULK');
   assert.deepEqual(io.calls.push.map(message => message.token), ['bulk-token']); assert.equal(io.calls.sms.length, 0);
-  assert.equal((await f.notifications()).length, 1);
+  const notifications = await f.notifications();
+  assert.equal(notifications.length, 1);
+  assert.equal(notifications[0].channel, 'FCM', 'the bulk notification records its delivery channel');
   assert.equal(io.calls.slack.length, 1);
   assert.match(slackLines(io)[0], /Fixture Cleaner/); assert.doesNotMatch(slackLines(io)[0], /Bulk App/);
 }));

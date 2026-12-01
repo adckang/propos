@@ -45,3 +45,17 @@ for (const [label, busyCheckout, busy] of [['00:30 KST the same Korean day', EAR
     assert.equal(first.rows.length > 0, busy, 'first request');
   });
 }
+
+// TCR-05: 예전엔 s11 이 `status NOT IN (... 'CANCELLED')` 글자를 봤다. 끝난 요청(취소·배정·완료·배정 실패)에 묶인 담당자는 그날 바쁘지 않다
+for (const status of ['CANCELLED', 'ASSIGNED', 'COMPLETED', 'ESCALATED']) {
+  test(`SQL: the same Korean day's ${status} job does not keep its cleaner busy — VIP, BULK and the first request agree`, { skip: !enabled }, async t => {
+    const { pool, cleanerId, other } = await setup(t, EARLY);
+    await pool.query(`UPDATE cleaning_jobs SET status=$1 WHERE id <> $2`, [status, other.id]);
+    const vip = await pool.query(await vipSql(), [cleanerId, other.checkout_at, other.id]);
+    assert.equal(vip.rows.length, 0, 'VIP');
+    const bulk = await pool.query(await bulkSql(), [other.checkout_at, other.id]);
+    assert.ok(bulk.rows.some(c => c.id === cleanerId), 'BULK candidates');
+    const first = await pool.query(await initialSql(), [cleanerId, other.checkout_at, other.id]);
+    assert.equal(first.rows.length, 0, 'first request');
+  });
+}

@@ -493,13 +493,15 @@ describe('월간 배치(매월 15일) — 실제 핸들러 실행 (RF-19, 시나
 
 describe('소스 계약 — 작업을 만드는 모든 곳', () => {
   test('동기화·관리자 일괄 등록은 planJobDispatch 를 쓰고 14일 규칙을 따로 두지 않는다', () => {
-    for (const name of ['syncAllPropertiesIcal', 'syncJobs']) {
-      const body = name === 'syncAllPropertiesIcal'
-        ? icalSyncSource.slice(exportedFunctionNode(icalSyncAst, name).start) // 전체 + 숙소 하나
-        : (node => handlerSource.slice(node.start, node.end))(handlerAst.program.body.find(n => n.type === 'FunctionDeclaration' && n.id?.name === name));
-      assert.ok(/planJobDispatch\(/.test(body), `${name}: 공통 규칙 사용`);
-      assert.ok(!/<=\s*14\s*\?/.test(body), `${name}: 14일 규칙을 따로 두지 않는다`);
-      assert.ok(/dispatch_after/.test(body), `${name}: 발송 시각 저장`);
+    const syncAll = exportedFunctionNode(icalSyncAst, 'syncAllPropertiesIcal');
+    const syncJobs = handlerAst.program.body.find(node => node.type === 'FunctionDeclaration' && node.id?.name === 'syncJobs');
+    const sources = {
+      syncAllPropertiesIcal: icalSyncSource.slice(syncAll.start),
+      syncJobs: handlerSource.slice(syncJobs.start, syncJobs.end),
+    };
+    for (const [name, body] of Object.entries(sources)) {
+      assert.match(body, /\bplanJobDispatch\s*\(/, `${name}: 공통 규칙 사용`);
+      assert.doesNotMatch(body, /<=\s*14\s*\?/, `${name}: 14일 규칙을 따로 두지 않는다`);
     }
   });
 
@@ -527,16 +529,7 @@ describe('소스 계약 — 작업을 만드는 모든 곳', () => {
     assert.ok(!/toISOString\(\)\.slice\(0, 10\)/.test(script), 'UTC 날짜를 쓰지 않는다');
   });
 
-  test('크론은 청소 시작이 이미 지난 "요청 전" 작업을 발송하지 않는다(어떤 경로로 만들어졌든 마지막 확인)', () => {
-    const cron = read('api/cron/[...slug].js');
-    const ast = parse(cron, { sourceType: 'module' });
-    const node = ast.program.body.find(n => n.type === 'FunctionDeclaration' && n.id?.name === 'handleCleaningFollowup');
-    const body = cron.slice(node.start, node.end);
-    const ready = /const \{ rows: readyJobs \} = await db\.query\(\s*`([^`]*)`/.exec(body);
-    assert.ok(ready, 'readyJobs 조회');
-    assert.ok(/status = 'PENDING'/.test(ready[1]) && /dispatch_after <= NOW\(\)/.test(ready[1]));
-    assert.ok(/cleaning_start_at > NOW\(\)/.test(ready[1]), '시작이 지난 작업 제외');
-  });
+  // 매일 요청 작업이 청소 시작이 지난 요청 전 작업을 보내지 않는 것은 통합 s71이 실제 크론과 SQL로 확인한다(TCR-05)
 
   test('cleaning_jobs 를 만드는 곳은 발송 시각을 정하거나, 따로 정하는 이유가 있는 곳뿐이다', () => {
     const sites = {
