@@ -138,6 +138,23 @@ test('Calendar 예약 시각 — 실제 SQL, 반복 실행, 완료 상태 경쟁
       }
       await db.query("UPDATE cleaning_jobs SET status='ASSIGNED',data_origin='REAL',assigned_cleaner_id=$1,google_event_id=$2", [cleanerId, event.id]);
     });
+    // TCR-05: 예전엔 s86 이 이 조건의 SQL 글자를 봤다
+    await t.test('담당자 없이 "배정 완료"로 잘못 남은 작업은 캘린더 예약으로 담당자를 채워 복구한다(자동 알림·수동 스캔 모두)', async () => {
+      const req = { method: 'POST', headers: { 'x-goog-resource-uri': 'https://example.invalid/calendars/s89-calendar/events',
+        'x-goog-channel-token': process.env.GOOGLE_WEBHOOK_SECRET } };
+      for (const name of ['handleCalendarWebhook', 'handleCalendarScan']) {
+        events = [event];
+        await db.query("UPDATE cleaning_jobs SET status='ASSIGNED',data_origin='REAL',assigned_cleaner_id=NULL,google_event_id=NULL");
+        writes = 0;
+        const res = { status(code) { this.code = code; return this; }, end() {}, json() {} };
+        await load(name, deps)(req, res);
+        assert.equal(res.code, 200);
+        assert.equal(writes, 1, `${name}: 담당자 없는 배정을 찾지 못했다`);
+        const after = await fixture.currentJob();
+        assert.equal(after.assigned_cleaner_id, cleanerId, name);
+        assert.equal(after.google_event_id, event.id, name);
+      }
+    });
     await t.test('기존 배정 복구도 전체 조회 실패이면 저장하지 않는다', async () => {
       writes = 0; notices = 0; keepPaging = true;
       await assert.rejects(repair('fixture-property'), /Calendar 조회 실패/);

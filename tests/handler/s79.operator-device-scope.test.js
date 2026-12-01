@@ -414,16 +414,21 @@ describe('실제 핸들러: /api/ha', () => {
     const second = await call({ slug: 'state', query: { entityId: 'light.a' }, cookie });
     assert.ok(![401, 403, 503].includes(second.statusCode), String(second.statusCode));
   });
-  test('★ HA 가 응답하지 않아도(멈춤) 제한 시간 안에 503 으로 끝난다 — 플랫폼이 먼저 끊어 504 가 되지 않게', async () => {
+  // 시간 경쟁이 없으면 이 시험이 영원히 기다린다 — 시험 제한 시간으로 실패가 되게(TCR-05)
+  test('★ HA 가 응답하지 않아도(멈춤) 제한 시간 안에 503 으로 끝나고, HA 로 나간 요청 자체도 끊는다', { timeout: 5_000 }, async () => {
     mod._setAreaLookupForTest(null);       // 실제 조회 함수 사용
     mod._setAreaTimeoutForTest(40);
-    restoreFetch(); stubFetch(() => new Promise(() => {})); // 영원히 응답하지 않는 HA
+    let signal;
+    restoreFetch(); stubFetch((_url, init) => { signal = init?.signal; return new Promise(() => {}); }); // 영원히 응답하지 않는(신호도 무시하는) HA
     const t0 = Date.now();
     const r = await call({ slug: 'state', query: { entityId: 'light.a' }, cookie: opCookie() });
     mod._setAreaTimeoutForTest(null);
     assert.equal(r.statusCode, 503);
     assert.equal(r.body.code, 'HA_UNAVAILABLE');
     assert.ok(Date.now() - t0 < 2000);
+    assert.ok(signal, 'HA 로 나간 요청에 취소 신호가 없다 — 멈춘 HA 에 끊기지 않은 요청이 쌓인다');
+    await new Promise((resolve) => setTimeout(resolve, 80));
+    assert.equal(signal.aborted, true, '제한 시간이 지나면 요청을 끊는다');
   });
   test('배정이 없는 운영자는 어떤 요청도 403', async () => {
     _setAuthDbForTest(fakeDb([]));
@@ -616,6 +621,7 @@ describe('실제 핸들러: /api/monitoring 과 /api/camera/snapshot', () => {
   });
 });
 
+// HA 제한 시간·값싼 형식 검사·CCTV 경로(아래 "입력 방어")·저장된 이름 규칙(s47)은 실제 실행 시험이 본다(TCR-05)
 describe('코드 계약 (리뷰 반영)', () => {
   const read = (f) => readFileSync(new URL(`../../${f}`, import.meta.url), 'utf8');
   test('화면: 워처 장애 시에도 브라우저가 자동 감지·장치 제어를 대신하지 않는다', () => {
@@ -626,26 +632,16 @@ describe('코드 계약 (리뷰 반영)', () => {
     assert.doesNotMatch(r, /callService\('homeassistant', 'turn_on', \{ area_id: syncConfig\.name/);
     assert.doesNotMatch(r, /Toast\.show\('입실 준비 시작/);
   });
-  test('공용 DB 풀: 연결 오류 리스너가 있고, 접속 주소가 없으면 localhost 로 붙지 않고 명시적으로 실패한다', () => {
-    const d = read('server/auth/authDb.js');
-    assert.match(d, /pool\.on\('error'/);
-    assert.match(d, /if \(!process\.env\.POSTGRES_URL\) throw/);
-  });
-  test('HA 영역 조회: 제한 시간에 실제 요청을 취소(AbortSignal)하고 시간 경쟁도 함께 쓴다 / renderHaTemplate 가 신호를 받는다', () => {
-    const h = read('api/ha/[...slug].js');
-    assert.match(h, /signal: AbortSignal\.timeout\(AREA_LOOKUP_TIMEOUT_MS\)/);
-    assert.match(h, /withTimeout\(renderHaTemplate\(/);
-    assert.match(read('server/haProxy.js'), /renderHaTemplate\(template, \{ signal \} = \{\}\)/);
-  });
-  test('모니터링·CCTV: 값싼 형식 검사(워처 id 문자열)를 워처 목록 조회보다 먼저 한다 / CCTV path 는 문자열로 강제', () => {
-    const m = read('api/monitoring/[...slug].js');
-    assert.ok(m.indexOf('typeof wantedWatcher !== "string"') < m.indexOf('await watcherLookup()'));
-    const c = read('api/camera/snapshot.js');
-    assert.ok(c.indexOf("typeof watcherId !== 'string'") < c.indexOf('await watcherLookup()'));
-    assert.match(c, /typeof req\.query\?\.path === 'string'/);
-  });
-  test('서버 숙소 저장: 이미 저장된 이름이면 HA 템플릿 금지 문자 규칙을 적용하지 않는다', () => {
-    assert.match(read('api/cleaning/[...slug].js'), /validatePropertyName\(name, \{ unchangedFrom: savedRow\?\.name \}\)/);
+  test('공용 DB 풀: 접속 주소가 없으면 localhost 로 붙지 않고 바로 실패하고, 만든 풀에는 유휴 연결 오류 리스너가 있다 (실제 실행)', async (t) => {
+    const { getAuthDb } = await import('../../server/auth/authDb.js');
+    _setAuthDbForTest(null);
+    useEnv(t, { POSTGRES_URL: undefined });
+    assert.throws(() => getAuthDb(), /POSTGRES_URL/);
+    useEnv(t, { POSTGRES_URL: 'postgres://nobody@127.0.0.1:1/none' }); // 닫힌 주소 — 풀을 만들 뿐 연결하지 않는다
+    const pool = getAuthDb();
+    t.after(async () => { _setAuthDbForTest(null); await pool.end(); });
+    assert.ok(pool.listenerCount('error') >= 1, '리스너가 없으면 유휴 연결 오류가 프로세스를 죽인다');
+    assert.equal(getAuthDb(), pool, '한 번 만든 풀을 다시 쓴다');
   });
 });
 
@@ -670,8 +666,11 @@ describe('실제 핸들러: 입력 방어', () => {
     mon._setForTest({ db: fakeDb(), lookup });
     const res2 = mkRes();
     await mon.default(mkReq({ url: '/api/monitoring/state', query: { slug: ['state'] }, cookie: opCookie() }), res2);
+    const res3 = mkRes(); // 워처 id 를 두 번 보내 배열이 된 경우도 글자가 아니므로 같은 자리에서 거절
+    await mon.default(mkReq({ url: '/api/monitoring/state', query: { slug: ['state'], watcherId: ['watcher1', 'watcher2'] }, cookie: opCookie() }), res3);
     mon._setForTest();
     assert.equal(res2.statusCode, 403);
+    assert.equal(res3.statusCode, 403);
     assert.equal(lookups, 0);
   });
 });

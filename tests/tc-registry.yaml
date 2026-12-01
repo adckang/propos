@@ -955,9 +955,9 @@
 
 - id: TC-WRK-CALENDAR-ASSIGNMENT-MATCHING
   file: tests/unit/s86.calendar-assignment-matching.test.js
-  title: "Google Calendar 참석자 → 청소자 매칭 및 기존 ASSIGNED(NULL) 복구 계약"
+  title: "Google Calendar 참석자 → 청소자 매칭 (복구 동작은 통합 s89)"
   domain: WRK
-  levels: [T1, T0]
+  levels: [T1]
   runner: node-test
   gate: pr
   mode: [isolated]
@@ -2005,7 +2005,7 @@
 
 - id: TC-SCH-CLEANING-DAY-SLOTS-SQL
   file: tests/integration/s158.cleaning-day-slots-sql.test.js
-  title: "청소가 있는 날의 칸은 1년 앞까지 열리고, 칸 변경은 확인 후 반영된다 — 실제 SQL"
+  title: "청소가 있는 날의 칸은 1년 앞까지 열리고, 칸 변경은 확인 후 반영된다 — 실제 SQL · 청소 통계(취소는 배정 요청 필요로)"
   domain: SCH
   levels: [T3]
   runner: node-test

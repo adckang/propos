@@ -214,3 +214,30 @@ test('청소 일정 목록 — 일정마다 퇴실이 없어졌는지 함께 준
     assert.equal(one.body.checkout_gone, true, '4단계(일정 하나)도 같은 값');
   } finally { await h.f.close(); }
 });
+
+// TCR-05: 예전엔 s49 가 통계 SQL 글자(`FILTER (WHERE status = 'CANCELLED') AS needs_request` 등)를 봤다. 연습용 DB 로 실제 집계를 돌린다.
+test('청소 통계 — 취소된 청소는 "배정 요청 필요"로만 센다(요청 중·전체에 넣지 않는다), 상세 목록에도 나온다', { skip: !enabled }, async () => {
+  const h = await fixture();
+  try {
+    const { periodToRemainingRange } = await import('../../src/domain/periodDomain.js');
+    const { resolveServerDataProfile } = await import('../../src/config/dataProfile.js');
+    const range = periodToRemainingRange('next_month');
+    const day = n => toKstDateKey(new Date(range.from.getTime() + n * DAY + 12 * 3_600_000));
+    await h.cleaning(day(1), 'CANCELLED');
+    await h.cleaning(day(2), 'PENDING');
+    await h.cleaning(day(3), 'ESCALATED');
+    await h.cleaning(day(4), 'ASSIGNED');
+    await h.cleaning(day(5), 'CANCELLED'); // 취소 2건·실패 1건 — 둘을 바꿔 세면 숫자가 달라지게
+    const source = readFileSync(new URL('../../api/cleaning/[...slug].js', import.meta.url), 'utf8');
+    const node = parse(source, { sourceType: 'module' }).program.body.find(n => n.type === 'FunctionDeclaration' && n.id?.name === 'getCleaningStats');
+    const deps = { db: h.f.pool, periodToRemainingRange, resolveServerDataProfile, scopeQueryIds: () => null, sendJson: (res, code, body) => res.status(code).json(body) };
+    const getCleaningStats = new Function(...Object.keys(deps), `return (${source.slice(node.start, node.end)});`)(...Object.values(deps));
+    const res = { status(code) { this.code = code; return this; }, json(body) { this.body = body; return this; } };
+    await getCleaningStats({ method: 'GET', query: { period: 'next_month', items: 'true' } }, res, null);
+    assert.equal(res.code, 200);
+    const { total, assigned, requesting, failed, needsRequest } = res.body;
+    assert.deepEqual({ total, assigned, requesting, failed, needsRequest }, { total: 3, assigned: 1, requesting: 1, failed: 1, needsRequest: 2 });
+    assert.deepEqual(res.body.needsRequestItems.map(item => toKstDateKey(item.checkout_at)), [day(1), day(5)], '취소된 건이 "배정 요청 필요" 목록에');
+    assert.deepEqual(res.body.failedItems.map(item => toKstDateKey(item.checkout_at)), [day(3)]);
+  } finally { await h.f.close(); }
+});

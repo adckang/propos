@@ -327,8 +327,9 @@ describe('getStatsForPeriod — 청소 지표 6·7 주입 (R6)', () => {
     assert.equal(s.cleaningAssigned, 0);
   });
 
-  test('미래 기간(next_week/tomorrow)은 cleaning_jobs 를 조회하지 않는다', async () => {
-    for (const period of ['next_week', 'tomorrow', 'next_month', 'next_hour']) {
+  // 몇 주·며칠 뒤(weeks_ahead_2·days_ahead_3)까지 넣는다 — 미래 판정이 기간 이름 목록이 아니라 기간 시제여야 통과한다(D-017, TCR-05)
+  test('미래 기간(next_week/tomorrow·몇 주·며칠 뒤)은 cleaning_jobs 를 조회하지 않는다', async () => {
+    for (const period of ['next_week', 'tomorrow', 'next_month', 'next_hour', 'weeks_ahead_2', 'days_ahead_3']) {
       const db = makeDb();
       await run(period, { db });
       assert.equal(db.calls.filter(c => c.isJobs).length, 0, period);

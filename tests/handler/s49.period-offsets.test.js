@@ -406,11 +406,7 @@ describe('타임라인 위치 → 레포트 기간 배선', () => {
   // 통계·실패 상세 API 가 새 기간 이름(weeks_ago_2 · days_ahead_3 …)을 받아들이는지는 s92 B 가
   // 실제 핸들러(운영·데모 경로)를 호출해 기간 전체 표로 검증한다.
 
-  test('서버 청소 지표: 미래 판정은 하드코딩 목록이 아니라 기간 시제', () => {
-    const svc = read('src/application/reportingService.js');
-    assert.ok(!/FUTURE_PERIODS\s*=/.test(svc));
-    assert.match(svc, /describePeriod\(period\)\?\.tense === "future"/);
-  });
+  // 서버 청소 지표의 미래 판정(기간 시제)은 s45 "미래 기간은 cleaning_jobs 를 조회하지 않는다"가 실행해 본다(TCR-05)
 });
 
 // ══════════════════════════════════════════════════════════════════════════
@@ -424,27 +420,6 @@ describe('청소 취소 → "배정 요청 필요"', () => {
     assert.deepEqual(r, { assigned: 0, needsRequest: 1, requesting: 0, failed: 0 });
   });
 
-  test('통계 API는 CANCELLED 건수를 "배정 요청 필요"(needsRequest)로 내려준다', () => {
-    const src = read('api/cleaning/[...slug].js');
-    assert.match(src, /COUNT\(\*\) FILTER \(WHERE status = 'CANCELLED'\)\s+AS needs_request/);
-    assert.match(src, /needsRequest\s*=\s*parseInt\(rows\[0\]\.needs_request/);
-  });
-
-  test('취소된 건은 "배정 요청 필요" 상세 목록에도 나온다', () => {
-    const src = read('api/cleaning/[...slug].js');
-    // [failedResult, needsRequestResult, itemResult] = Promise.all([쿼리1, 쿼리2, 쿼리3]) — 두 번째 쿼리가 취소 건
-    const start = src.indexOf('const [failedResult, needsRequestResult, itemResult] = await Promise.all([');
-    assert.ok(start > 0, 'Promise.all 구조를 찾지 못함');
-    const queries = src.slice(start).split('db.query(').slice(1, 4);
-    assert.equal(queries.length, 3);
-    assert.match(queries[0], /j\.status = 'ESCALATED'/, '첫 번째(failedResult)는 배정 실패');
-    assert.match(queries[1], /j\.status = 'CANCELLED'/, '두 번째(needsRequestResult)는 취소 = 배정 요청 필요');
-  });
-
-  test('진행 상태(배정 요청중)에는 취소 건을 섞지 않는다', () => {
-    const src = read('api/cleaning/[...slug].js');
-    const m = src.match(/status IN \('PENDING'[^)]*\)\)\s+AS requesting/);
-    assert.ok(m, 'requesting 집계 SQL을 찾지 못함');
-    assert.ok(!m[0].includes('CANCELLED'));
-  });
+  // 통계 API 가 취소를 "배정 요청 필요"로만 세고(요청 중·전체 제외) 상세 목록에 싣는 것은 tests/integration/s158 "청소 통계"가
+  // 연습용 DB 로 실제 집계를 돌려 본다(TCR-05 — 예전엔 SQL 글자 검사 3개)
 });

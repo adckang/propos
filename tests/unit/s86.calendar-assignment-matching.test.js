@@ -7,21 +7,8 @@
 
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
-import path from 'node:path';
 
 import { attendeeEmailsForCleaner, matchCleanerAttendee } from '../../src/domain/calendarAssignmentDomain.js';
-
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
-const read = (rel) => readFileSync(path.join(ROOT, rel), 'utf8');
-const apiSource = read('api/cleaning/[...slug].js');
-
-function functionBlock(name, nextName) {
-  const m = apiSource.match(new RegExp(`async function ${name}[\\s\\S]*?(?=\\nasync function ${nextName}|\\nconst |\\nexport default)`));
-  assert.ok(m, `${name} 블록을 찾지 못함`);
-  return m[0];
-}
 
 describe('Calendar 담당자 매칭 도메인', () => {
   test('주최자가 첫 번째 참석자여도 등록된 청소 담당자를 찾는다', () => {
@@ -55,31 +42,5 @@ describe('Calendar 담당자 매칭 도메인', () => {
   });
 });
 
-describe('Calendar Webhook/Scan — 담당자 없는 ASSIGNED 오염 방지 및 복구', () => {
-  // RF-14(2026-11-13): 캘린더 알림(Webhook)·수동 Scan 은 같은 배정 함수(server/cleaning/_calendarAssign.js)를 쓴다 — 규칙은 그 함수에서 본다
-  const shared = read('server/cleaning/_calendarAssign.js');
-  const delegates = () => {
-    for (const [name, next] of [['handleCalendarWebhook', 'handleGmailWebhook'], ['handleCalendarScan', 'registerGmailWatch']]) {
-      assert.match(functionBlock(name, next), /await assignFromCalendarEvents\(db, \{ property: propCfg, events/, `${name} 가 공용 배정 함수를 쓴다`);
-    }
-  };
-
-  test('Webhook·Scan 은 attendees[0]만 사용하지 않고 공용 담당자 매칭을 사용한다', () => {
-    delegates();
-    assert.match(shared, /await resolveCalendarCleaner\(evt\)/);
-    assert.doesNotMatch(shared, /evt\.attendees\??\.\[?0\]?\??\.email/);
-    assert.match(apiSource, /const calendarAssignDeps = \{[^}]*resolveCalendarCleaner[^}]*\};/);
-  });
-
-  test('Webhook/Scan 모두 assigned_cleaner_id가 없는 ASSIGNED 작업을 복구 대상으로 포함한다', () => {
-    delegates();
-    assert.match(shared, /status\s*=\s*'ASSIGNED'\s+AND\s+\(assigned_cleaner_id\s+IS\s+NULL/);
-    assert.match(shared, /status!='ASSIGNED' OR assigned_cleaner_id IS NULL OR \(assigned_cleaner_id=\$1 AND google_event_id=\$2\)/);
-  });
-
-  test('담당자 매칭 실패 시에도 ASSIGNED + NULL을 새로 저장하지 않는다', () => {
-    delegates();
-    assert.match(shared, /if \(!cleaner\) \{[^]*?await alertUnregisteredCleaner\(evt\.id, [^]*?\);\s*continue;\s*\n\s*\}/, '등록되지 않은 담당자면 알리고 건너뜀');
-    assert.ok(shared.indexOf('if (!cleaner) {') < shared.indexOf("UPDATE cleaning_jobs SET status='ASSIGNED'"), '저장 전에 건너뜀');
-  });
-});
+// 웹훅·수동 스캔이 공용 담당자 매칭을 쓰고(첫 참석자만 보지 않음) 미등록 담당자를 배정으로 저장하지 않는 것은 s14·s89 가,
+// 담당자 없이 "배정 완료"로 잘못 남은 작업을 캘린더 예약으로 복구하는 것은 tests/integration/s89 가 실제로 실행해 본다(TCR-05)
