@@ -645,15 +645,6 @@ describe('화면 배선 — 숙소 이름 · 구어체 한 줄 · 시간, 심각
     assert.match(button, /aria-label=/);
   });
 
-  test('새 파일에 금지된 다크 색이 없고 innerHTML 도 쓰지 않는다', () => {
-    const FORBIDDEN = ['#02080d', '#030f18', '#0a1f2e', '#00d4ff', '#00ff88'];
-    for (const rel of ['src/domain/violationDetailDomain.js', 'src/components/v2/reporting/ViolationRow.jsx']) {
-      const src = read(rel);
-      for (const c of FORBIDDEN) assert.ok(!src.toLowerCase().includes(c), `${rel} 에 ${c}`);
-      assert.ok(!/innerHTML/.test(src), rel);
-    }
-  });
-
   test('도메인은 화면 코드를 import 하지 않는 순수 함수 파일 (화면 ↔ 비즈니스 로직 분리)', () => {
     const domain = read('src/domain/violationDetailDomain.js');
     assert.ok(!/from ['"]react['"]/.test(domain));

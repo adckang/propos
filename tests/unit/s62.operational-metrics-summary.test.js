@@ -101,11 +101,7 @@ describe('computeOperationalMetrics — 7개 지표, 짧은 라벨', () => {
 // 단순화해 달라고 요청. 등급 기준은 표 하단 "안심지수"와 같은 평균 점수를 그대로 재사용한다.
 // ══════════════════════════════════════════════════════════════════════════
 describe('summarizeOperationalMetrics — 5단계 등급 + 실패 총건수', () => {
-  test('사용자 예시 숫자 → "양호해요 (실패 10건)" (지난주=past)', () => {
-    // RF-26(2026-11-17): 등급 점수는 성공률 대상 3개(92·83·100)의 평균 91.67 → 92 → "양호해요".
-    // (예전엔 7개 평균 88 → "보통이에요"였다.) 실패 총건수는 실제 감지 실패 전부 = 1+2+1+3+1+2+0 = 10
-    assert.equal(summarizeOperationalMetrics('last_week', EXAMPLE_STATS), '지난주 양호해요 (실패 10건)');
-  });
+  // 사용자 예시 숫자(EXAMPLE_STATS) → "지난주 양호해요 (실패 10건)"은 s124 "요약 등급은 비율 대상 점수로…"가 같은 입력으로 확인한다.
 
   test('진행중 기간(이번 주)은 "지금까지"를 붙이지 않는다', () => {
     const s = summarizeOperationalMetrics('this_week', EXAMPLE_STATS);

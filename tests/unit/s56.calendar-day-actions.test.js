@@ -306,11 +306,6 @@ describe('MonthlyCalendar — 체류/공실 → ListView 날짜 이동, 입실/�
     assert.match(src, /emptyMessage="문제 없음"/);
     assert.ok(!/청소 예정 없음/.test(src), '옛 "청소 예정" 문구(다른 selectedDay 경로)가 남아 있으면 안 됨');
   });
-
-  test('새 코드는 다크 색을 재사용하지 않는다', () => {
-    const FORBIDDEN = ['#02080d', '#030f18', '#0a1f2e', '#00d4ff', '#00ff88'];
-    for (const c of FORBIDDEN) assert.ok(!src.toLowerCase().includes(c), c);
-  });
 });
 
 // ══════════════════════════════════════════════════════════════════════════

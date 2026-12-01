@@ -75,9 +75,7 @@ describe('지표 상세 목록 (DrilldownSheet)', () => {
     assert.match(src, /<ViolationRow[\s\S]*?name=\{resolvePropertyName\(properties, item\.property_id\)\}/);
   });
 
-  test('항목을 눌렀을 때 선택 콜백에는 ID와 발생 시각을 넘긴다 (상세 이동 + 그 날짜로 진입, D-028)', () => {
-    assert.match(src, /onSelectRoom\?\.\(item\.property_id, item\.occurred_at\)/);
-  });
+  // 항목을 누르면 ID와 발생 시각을 함께 넘기는 것(D-028)은 s64 "행 클릭 시 property_id와 occurred_at을 둘 다 콜백에 전달"이 확인한다.
 });
 
 describe('숙소 이름 목록이 상세 목록까지 전달된다', () => {

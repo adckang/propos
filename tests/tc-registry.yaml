@@ -1613,6 +1613,16 @@
   mode: [isolated]
   legacy_ids: [s165]
 
+- id: TC-UI-CODE-RULES
+  file: tests/contract/s166.code-rules.test.js
+  title: "앱 코드 전체(src·api·server·worker-app·public)에 다크 색·innerHTML 류·브라우저 alert/confirm 이 없다 (CLAUDE.md 코드 규칙)"
+  domain: UI
+  levels: [T0]
+  runner: node-test
+  gate: pr
+  mode: [isolated]
+  legacy_ids: [s166]
+
 - id: TC-DEMO-DAY-BEFORE-FLOW
   file: tests/functional/s01.functional.test.js
   title: "UC-001 기능 테스트 (S01 D-1 자동화)"

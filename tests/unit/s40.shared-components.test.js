@@ -111,6 +111,8 @@ describe('computeMetricRowDisplay — ratio 모드', () => {
   });
 });
 
+// 로딩 중 표시는 noData=true 로만 나온다 — noData 없이 null/null 을 넘기면 '해당 없음'(데이터 없음)이 된다.
+// 예전에 기기 준비율이 로딩 중에 noData 없이 null/null 을 넘겨 '해당 없음'이 떴다(옛 s41 B).
 describe('computeMetricRowDisplay — noData 모드', () => {
 
   test('noData=true → countText=—, ratioText=준비 중, failCount=0', () => {

@@ -7,21 +7,16 @@
  *        pctColor(avgScore) 호출 시 ReferenceError (안심지수 렌더 크래시)
  *      — 목표: export 후 EventMatrixPanel이 import해 사용
  *
- *   B. 로딩 상태 계약 — noData vs null/null 구분
- *      — FutureMatrixPanel 기기 준비율: deviceLoading=true 시
- *        noData 없이 numerator=null, denominator=null 전달 → isEmpty → '해당 없음'
- *      — 동일 패턴의 청소 할당율: noData={cleaningLoading} 정상 전달 → '준비 중'
- *      — 계약: 로딩 중 표시는 반드시 noData=true로만 실현 가능함을 명시
+ * 시작 시 A 그룹은 전부 FAIL (pctColor/pctBg not exported). 구현 후 전부 PASS.
  *
- * 시작 시 A 그룹은 전부 FAIL (pctColor/pctBg not exported).
- * B 그룹은 이미 PASS (computeMetricRowDisplay 동작 확인용 regression guard).
- * 구현 후 전부 PASS.
+ * (예전 B 그룹 "로딩 상태 계약 — noData vs null/null"은 같은 입력·더 많은 단언을 가진
+ *  s40 "computeMetricRowDisplay — noData 모드 / ratio 모드"와 겹쳐 지웠다 — TCR-05.)
  */
 
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { computeMetricRowDisplay, pctColor, pctBg } from '../../src/domain/metricRowDomain.js';
+import { pctColor, pctBg } from '../../src/domain/metricRowDomain.js';
 
 // ══════════════════════════════════════════════════════════════════════════
 // A. pctColor named export
@@ -76,43 +71,5 @@ describe('pctBg — named export', () => {
 
   test('pct=69 → red bg (#fee2e2)', () => {
     assert.equal(pctBg(69), '#fee2e2');
-  });
-});
-
-// ══════════════════════════════════════════════════════════════════════════
-// B. 로딩 상태 계약 — noData=true vs null/null 구분
-//    이 그룹은 구현 전에도 PASS.
-//    목적: FutureMatrixPanel 기기 준비율 픽스 후 동작 계약을 regression-guard.
-//
-//    계약:
-//      로딩 중 → noData=true 전달 필수 → '준비 중'
-//      데이터 없음(isEmpty) → noData 없음, null/null 전달 → '해당 없음'
-//      두 상태의 ratioText는 반드시 달라야 한다.
-// ══════════════════════════════════════════════════════════════════════════
-
-describe('로딩 상태 계약 — noData vs isEmpty 구분', () => {
-
-  test('noData=true → ratioText 준비 중 (로딩 의도 명시)', () => {
-    const r = computeMetricRowDisplay({ numerator: null, denominator: null, noData: true });
-    assert.equal(r.ratioText, '준비 중');
-  });
-
-  test('noData 없음 + null/null → ratioText 해당 없음 (isEmpty 케이스)', () => {
-    const r = computeMetricRowDisplay({ numerator: null, denominator: null });
-    assert.equal(r.ratioText, '해당 없음');
-    // 기기 준비율이 deviceLoading=true 상태에서 noData 없이 null/null을 전달하면
-    // 이 경로로 빠져 '해당 없음'이 표시된다 — 잘못된 동작.
-  });
-
-  test('noData=true와 null/null 의 ratioText는 달라야 한다', () => {
-    const loading = computeMetricRowDisplay({ numerator: null, denominator: null, noData: true });
-    const empty   = computeMetricRowDisplay({ numerator: null, denominator: null });
-    assert.notEqual(loading.ratioText, empty.ratioText,
-      'noData(준비 중)와 isEmpty(해당 없음)는 반드시 다른 문자열이어야 한다');
-  });
-
-  test('noData=true → failCount=0 (로딩 중에는 드릴다운 없음)', () => {
-    const r = computeMetricRowDisplay({ numerator: 5, denominator: 10, noData: true });
-    assert.equal(r.failCount, 0);
   });
 });

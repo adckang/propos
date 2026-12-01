@@ -399,7 +399,7 @@ describe('적용 범위 계약 (소스)', () => {
     const g = read('src/components/AuthGate.jsx');
     assert.match(g, /status === 401/);
     assert.match(g, /credentials: "same-origin"/);
-    assert.ok(!/alert\(|innerHTML|localStorage/.test(g), 'alert/innerHTML/localStorage 금지');
+    assert.ok(!/localStorage/.test(g), '인증 상태를 localStorage 에 두지 않는다');
   });
 });
 
@@ -431,10 +431,9 @@ describe('운영자 관리 (D-034) — 소스 계약', () => {
     assert.match(g, /required && role === "admin" \? <button[\s\S]*?운영자 관리/);
     assert.match(g, /import OperatorManager/);
   });
-  test('화면: 로그인 폼은 이메일을 보낸다(비면 관리자) / 관리 창은 alert·innerHTML 없이 Toast', () => {
+  test('화면: 로그인 폼은 이메일을 보낸다(비면 관리자) / 관리 창은 쿠키로 요청한다', () => {
     assert.match(read('src/components/AuthGate.jsx'), /JSON\.stringify\(\{ email, password \}\)/);
     const m = read('src/components/OperatorManager.jsx');
-    assert.ok(!/alert\(|confirm\(|innerHTML/.test(m));
     assert.match(m, /credentials: "same-origin"/);
   });
 });

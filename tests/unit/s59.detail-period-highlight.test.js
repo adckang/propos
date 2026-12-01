@@ -98,9 +98,4 @@ describe('PropertyDetailView — 레포트 기간 하이라이트 박스 배선'
   test('기간이 창(±7일) 밖이면 아예 렌더링하지 않는다', () => {
     assert.match(src, /\{periodHighlightPx && \(/);
   });
-
-  test('새 코드는 다크 색을 재사용하지 않는다', () => {
-    const FORBIDDEN = ['#02080d', '#030f18', '#0a1f2e', '#00d4ff', '#00ff88'];
-    for (const c of FORBIDDEN) assert.ok(!src.toLowerCase().includes(c), c);
-  });
 });

@@ -48,11 +48,6 @@ describe('MonthlyViewFilter — ListViewFilter의 3버튼 네비게이터와 같
   test('data-testid는 그대로 유지 (다른 테스트가 이 셀렉터에 의존)', () => {
     assert.match(filterSrc, /data-testid="monthly-view-filter"/);
   });
-
-  test('다크 색을 재사용하지 않는다', () => {
-    const FORBIDDEN = ['#02080d', '#030f18', '#0a1f2e', '#00d4ff', '#00ff88'];
-    for (const c of FORBIDDEN) assert.ok(!filterSrc.toLowerCase().includes(c), c);
-  });
 });
 
 describe('MonthlyView — 네비게이터가 레포트보다 먼저, 그 아래 숙소 선택·캘린더 (실제 렌더링 순서)', () => {

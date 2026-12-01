@@ -126,9 +126,4 @@ describe('MonthlyCalendar — 이번달은 칸 단위로 지난 날짜(문제 �
     );
     assert.ok(lastHook < early, '훅이 early return 뒤에 있음');
   });
-
-  test('새 코드는 다크 색을 재사용하지 않는다', () => {
-    const FORBIDDEN = ['#02080d', '#030f18', '#0a1f2e', '#00d4ff', '#00ff88'];
-    for (const c of FORBIDDEN) assert.ok(!src.toLowerCase().includes(c), c);
-  });
 });
