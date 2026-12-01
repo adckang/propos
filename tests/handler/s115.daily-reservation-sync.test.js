@@ -13,61 +13,13 @@ import * as calendar from '../../server/cleaning/_calendar.js';
 
 const read = rel => readFileSync(new URL(`../../${rel}`, import.meta.url), 'utf8');
 const cron = read('api/cron/[...slug].js');
-const api = read('api/cleaning/[...slug].js');
 
-const block = (text, startMarker, endMarker) => {
-  const start = text.indexOf(startMarker);
-  assert.ok(start >= 0, `${startMarker} 없음`);
-  return text.slice(start, text.indexOf(endMarker, start));
-};
-
-describe('정기 작업이 예약을 먼저 가져온다', () => {
-  test('아침 8시: 브리핑·요청 작업·15일 월간 작업보다 먼저, 실패해도 나머지는 돈다', () => {
-    const morning = block(cron, 'if (action === "morning")', 'if (action === "evening")');
-    const at = name => morning.indexOf(name);
-    const sync = morning.indexOf('await syncAllPropertiesIcal(db, { kv })');
-    assert.ok(sync > 0, '아침 작업에 예약 가져오기');
-    for (const later of ['handleDailyPlan(db', 'handleCleaningFollowup(db', 'handleMonthlyClean(db']) {
-      assert.ok(at(later) > sync, `${later} 보다 먼저`);
-    }
-    assert.match(morning, /try \{ await syncAllPropertiesIcal\(db, \{ kv \}\); ran\.push\("ical-sync"\); \}\s*catch \(e\) \{ console\.error\("\[morning\] ical-sync 실패:"/);
-    assert.ok(at('handleMonthlyClean(db') < at('handleCleaningFollowup(db'), '15일엔 칸을 막은 뒤 요청 작업이 남은 막힌 청소 날을 연다');
-  });
-
-  test('밤 10시: 요청 작업보다 먼저, 실패해도 요청 작업·결산은 돈다', () => {
-    const evening = block(cron, 'if (action === "evening")', 'return res.status(404)');
-    const sync = evening.indexOf('await syncAllPropertiesIcal(db, { kv })');
-    assert.ok(sync > 0 && evening.indexOf('handleCleaningFollowup(db') > sync);
-    assert.match(evening, /try \{ await syncAllPropertiesIcal\(db, \{ kv \}\); \}\s*catch \(e\) \{ console\.error\("\[evening\] ical-sync 실패:"/);
-  });
-
-  test('예약 가져오기는 한 곳(공용 모듈)에만 있고 화면 API·메일 알림·정기 작업이 같이 쓴다', () => {
-    assert.ok(!/async function syncAllPropertiesIcal/.test(api), '화면 API 에 사본이 남아 있으면 안 된다');
-    assert.match(api, /import \{ syncAllPropertiesIcal \} from "\.\.\/\.\.\/server\/cleaning\/_icalSync\.js";/);
-    assert.match(cron, /import \{ syncAllPropertiesIcal \} from "\.\.\/\.\.\/server\/cleaning\/_icalSync\.js";/);
-    // 예약 확정 메일(RF-39 이후 처리 규칙은 _gmailHistory.js): 같은 공용 모듈을 부르는지 — 실제 동작은 s36이 실제 핸들러로 확인
-    assert.match(api, /syncAllPropertiesIcal\(db, \{ kv \}\)\.catch\(/, '예약 확정 메일');
-    assert.match(api, /await syncAllPropertiesIcal\(countingDb, \{ kv, filterPropertyId: property_id \?\? null \}\);/, '수동·화면 15분');
-  });
-});
+// 정기 작업 순서(아침: 예약 가져오기 → 브리핑·요청 작업, 15일엔 월간 작업 → 요청 작업 / 밤: 예약 가져오기 → 요청 작업)와 가져오기 실패
+// 격리는 s34·s80 이 실제 크론 핸들러로, 예약 확정 메일의 다시 가져오기는 s36 이, 수동 가져오기는 아래 실행 시험이 본다(TCR-05)
 
 describe('청소가 있는 날은 칸이 열려 있다 (DEC-26)', () => {
-  test('15일 월간 작업은 칸을 지우지 않는다 — 청소 일정을 먼저 만들고, 청소 없는 날만 막는다', () => {
-    const monthly = block(cron, 'async function handleMonthlyClean', '\n}\n');
-    const step3 = monthly.slice(monthly.indexOf('// [3]'), monthly.indexOf('// [4]'));
-    assert.ok(!/DELETE FROM property_calendar_blockers/.test(step3), '월간 작업은 칸 기록을 지우지 않는다');
-    assert.ok(!/deleteBlockerEvent\(/.test(monthly), '월간 작업은 구글 캘린더의 칸을 지우지 않는다');
-  });
-
-  test('첫 요청을 보내는 곳(매일 요청 작업·수동 발송)도 그날 칸이 막혀 있으면 연다 — 날짜는 한국 날짜', () => {
-    assert.match(cron, /advanceJob\(db, job, \{ deleteBlocker: makeCronBlockerDeleter\(db\) \}\)/);
-    assert.match(api, /advanceJob\(db, job, \{ deleteBlocker: makeBlockerDeleter\(\) \}\)/);
-    for (const [name, text] of [['매일 요청 작업', cron], ['수동 발송', api]]) {
-      const deleter = block(text, name === '매일 요청 작업' ? 'function makeCronBlockerDeleter' : 'function makeBlockerDeleter', '\n}\n');
-      assert.match(deleter, /await openCleaningSlot\(db, \{ propertyId: job\.property_id, date: toKstDateKey\(job\.checkout_at\), kv \}\);/, `${name}: 공용 칸 열기 + 한국 날짜`);
-    }
-  });
-
+  // 15일 월간 작업이 칸을 지우지 않는 것은 tests/integration/s158 이, 첫 요청과 함께 그날 칸을 여는 것은 매일 요청 작업(s36)·
+  // 수동 발송(아래 실행 시험)이 본다(TCR-05)
   test('청소가 있는데 칸이 아직 막힌 날은 매일 요청 작업이 실제로 연다 — 실행해서 확인(12월 퇴실 날처럼 예전 규칙으로 막힌 날 포함)', async () => {
     const { parse } = await import('@babel/parser');
     const ast = parse(cron, { sourceType: 'module' });
@@ -93,18 +45,7 @@ describe('청소가 있는 날은 칸이 열려 있다 (DEC-26)', () => {
 });
 
 describe('칸을 일괄로 막는 곳은 청소가 있는 날을 막지 않는다', () => {
-  test('15일 월간 작업과 수동 일괄 생성이 같은 판단 함수를 쓰고, 막기 전에 건너뛴다', () => {
-    const monthly = block(cron, 'async function handleMonthlyClean', '\n}\n');
-    const bootstrap = block(api, 'async function bootstrapBlockers', '\n}\n');
-    for (const [name, text, dates] of [['15일 월간 작업', monthly, 'blockDates'], ['수동 일괄 생성', bootstrap, 'targetDates']]) {
-      const decide = text.indexOf(`keepOpen = await cleaningDaysToKeepOpen(db, prop.property_id, ${dates});`);
-      const monthlySkip = 'if (keepOpen.has(date) || alreadyBlocked.has(date)) { blockersSkipped++; continue; }';
-      const skip = text.indexOf(monthlySkip) >= 0 ? text.indexOf(monthlySkip) : text.indexOf('if (keepOpen.has(date)) { skipped++; continue; }');
-      assert.ok(decide > 0 && skip > decide, `${name}: 판단 후 건너뛰기`);
-      assert.ok(skip < text.indexOf('createBlockerEvent('), `${name}: 막기 전에`);
-    }
-  });
-
+  // 15일 월간 작업(tests/integration/s158)과 수동 일괄 생성(s30 실제 핸들러)이 청소 있는 날을 막기 전에 건너뛰는 것은 실행 시험이 본다(TCR-05)
   test('판단은 한국 날짜로, 고른 날짜 안에서만 — 규칙 자체(취소·퇴실 없어진 요청 전 일정 제외)는 s158 이 실제 SQL 로 확인', async () => {
     let captured;
     const days = await calendar.cleaningDaysToKeepOpen({ query: async (sql, params) => {
@@ -177,5 +118,42 @@ describe('칸 열기 — 구글에서 지워졌을 때만 기록을 지운다(�
     const nothing = fakeDb({ blocker: null });
     assert.equal(await calendar.openCleaningSlot(nothing, { propertyId: 'p', date: '2026-11-29', kv }), false);
     assert.deepEqual(nothing.deleted, []);
+  });
+});
+
+// TCR-05: 예전엔 api 파일에 `advanceJob(db, job, { deleteBlocker: makeBlockerDeleter() })`·`filterPropertyId: property_id` 같은 글자가
+// 있는지만 봤다. 이제 함수를 꺼내 실행한다(매일 요청 작업 쪽은 s36 이 실제 핸들러로 본다).
+describe('수동 발송·수동 예약 가져오기 (실제 함수)', async () => {
+  const { extractFunction } = await import('../helpers/sourceCode.js');
+  const { toKstDateKey } = await import('../../server/cleaning/_dispatch.js');
+  const API = 'api/cleaning/[...slug].js';
+
+  test('운영자가 직접 첫 요청을 보내면 그날 칸을 연다 — 날짜는 한국 날짜(한국 오전 9시 전 퇴실도 그날)', async () => {
+    const opened = [];
+    const db = { query: async () => ({ rows: [{ id: 'j1', property_id: '파주201', status: 'PENDING', data_origin: 'REAL', checkout_at: '2026-12-14T23:30:00Z' }] }) };
+    const makeBlockerDeleter = extractFunction(API, 'makeBlockerDeleter', {
+      db, kv: {}, toKstDateKey, openCleaningSlot: async (_db, { propertyId, date }) => { opened.push(`${propertyId}/${date}`); },
+    });
+    const dispatchJob = extractFunction(API, 'dispatchJob', {
+      db, makeBlockerDeleter, canAccessProperty: () => true,
+      advanceJob: async (_db, job, options) => { await options?.deleteBlocker?.(job); return { ok: true }; },
+      sendJson: (_res, code, body) => ({ code, body }),
+    });
+    await dispatchJob({}, 'j1', { all: true });
+    assert.deepEqual(opened, ['파주201/2026-12-15'], '퇴실 2026-12-15 08:30(한국) — UTC 날짜(12-14)로 열면 다른 날 칸이 열린다');
+  });
+
+  test('숙소를 지정한 수동 예약 가져오기는 그 숙소만, 지정이 없으면 전체를 가져온다', async () => {
+    const filters = [];
+    const handleIcalSync = extractFunction(API, 'handleIcalSync', {
+      readBody: async (req) => req.body, isAdminScope: () => true, canAccessProperty: () => true,
+      db: { query: async () => ({ rows: [{ property_id: '파주201', ical_url: 'https://example.invalid/feed.ics' }] }) },
+      syncAllPropertiesIcal: async (_db, options) => { filters.push(options.filterPropertyId); },
+      repairCalendarAssignments: async () => ({ scanned: 0, repaired: 0 }), kv: {}, console,
+      sendJson: (_res, code, body) => ({ code, body }),
+    });
+    assert.equal((await handleIcalSync({ method: 'POST', body: { property_id: '파주201' } }, {}, { all: true })).code, 200);
+    assert.equal((await handleIcalSync({ method: 'POST', body: {} }, {}, { all: true })).code, 200);
+    assert.deepEqual(filters, ['파주201', null]);
   });
 });
