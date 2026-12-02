@@ -25,8 +25,10 @@ if (problems.length) {
 }
 
 const s = summarize(entries);
+const caseCount = entries.reduce((total, entry) => total + (entry.case_ids?.length ?? 0), 0);
 const line = obj => Object.entries(obj).sort((a, b) => b[1] - a[1]).map(([k, v]) => `${k} ${v}`).join(' · ');
 console.log(`[verify:tc] 시험 파일 ${s.total}개가 모두 목록에 있고 규칙에 맞습니다.`);
+console.log(`  케이스 ID: ${caseCount}개`);
 console.log(`  영역: ${line(s.domain)}`);
 console.log(`  수준: ${line(s.levels)}`);
 console.log(`  검증: ${line(s.gate)} · 방식: ${line(s.mode)}`);

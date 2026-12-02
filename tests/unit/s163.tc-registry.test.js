@@ -89,6 +89,32 @@ test('id 규칙: 모양, 겹침, 영역과 domain 일치, 변경 이력 번호 �
   assert.match(broken(e => { e[0].id = 'TC-XYZ-A'; e[0].domain = 'XYZ'; }).join('\n'), /모르는 domain XYZ/);
 });
 
+test('케이스 ID는 실제 시험 제목과 일치하고 묶음 ID와도 겹치지 않는다', () => {
+  const entries = base();
+  entries[0].case_ids = ['TC-WRK-A-001'];
+  const declaration = "test('[TC-WRK-A-001] 정상 동작', () => {});";
+  const checkCases = source => checkRegistry(entries, {
+    files: FILES,
+    readSource: file => file === FILES[0] ? source : readFake(file),
+  });
+  assert.deepEqual(checkCases(declaration), []);
+  assert.deepEqual(checkCases("test.skip('E2E-001 [TC-WRK-A-001] 제목', () => {});"), []);
+  assert.match(checkCases(declaration + declaration).join('\n'), /같은 케이스 ID가 여러 시험 제목에 있음: TC-WRK-A-001/);
+  assert.match(checkCases('// ' + declaration).join('\n'), /시험 제목에 없는 케이스 ID: TC-WRK-A-001/);
+
+  entries[0].case_ids = ['TC-WRK-A-001', 'TC-WRK-A-001'];
+  assert.match(checkCases(declaration).join('\n'), /겹침: TC-WRK-A-001/);
+  entries[0].case_ids = ['TC-UI-D-001'];
+  assert.match(checkCases(declaration).join('\n'), /TC-WRK-A-<3자리 순번>/);
+  entries[0].case_ids = ['TC-WRK-A-001'];
+  entries[1].id = 'TC-WRK-A-001';
+  entries[1].domain = 'WRK';
+  assert.match(checkCases(declaration).join('\n'), /겹침: TC-WRK-A-001/);
+
+  delete entries[0].case_ids;
+  assert.match(checkCases(declaration).join('\n'), /목록에 없는 케이스 ID: TC-WRK-A-001/);
+});
+
 test('파일 위치가 정하는 값: 실행기와 검증 단계', () => {
   assert.match(broken(e => { e[3].runner = 'node-test'; }).join('\n'), /runner 는 playwright/);
   assert.match(broken(e => { e[1].gate = 'pr'; }).join('\n'), /gate 는 full 여야 함\(integration 폴더/);

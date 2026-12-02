@@ -2099,6 +2099,18 @@
   legacy_ids: [s160]
 
 - id: TC-UI-DASHBOARD
+  case_ids:
+    - TC-UI-DASHBOARD-001
+    - TC-UI-DASHBOARD-002
+    - TC-UI-DASHBOARD-003
+    - TC-UI-DASHBOARD-004
+    - TC-UI-DASHBOARD-005
+    - TC-UI-DASHBOARD-006
+    - TC-UI-DASHBOARD-007
+    - TC-UI-DASHBOARD-008
+    - TC-UI-DASHBOARD-009
+    - TC-UI-DASHBOARD-010
+    - TC-UI-DASHBOARD-011
   file: tests/browser/e2e/s40.dashboard.spec.js
   title: "대시보드 화면 흐름 — 데모 서버, 실제 HA 시험(E2E-003)은 명시적 허락 시만"
   domain: UI
@@ -2109,6 +2121,14 @@
   legacy_ids: [s40, s53, s56, s64]
 
 - id: TC-UI-APP-SMOKE
+  case_ids:
+    - TC-UI-APP-SMOKE-001
+    - TC-UI-APP-SMOKE-002
+    - TC-UI-APP-SMOKE-003
+    - TC-UI-APP-SMOKE-004
+    - TC-UI-APP-SMOKE-005
+    - TC-UI-APP-SMOKE-006
+    - TC-UI-APP-SMOKE-007
   file: tests/browser/smoke/app.smoke.spec.js
   title: "주요 화면·청소 관리·운영자 인증·숙소 이름 변경과 CSP (가짜 API)"
   domain: UI

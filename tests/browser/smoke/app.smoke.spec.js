@@ -66,7 +66,7 @@ async function openCleaning(page) {
   await page.getByRole('button', { name: '청소', exact: true }).click();
 }
 
-test('청소 숙소 설정에서 Gmail·Calendar Watch 상태를 조회하고 해당 구독만 재등록한다', async ({ page, baseURL }) => {
+test('[TC-UI-APP-SMOKE-001] 청소 숙소 설정에서 Gmail·Calendar Watch 상태를 조회하고 해당 구독만 재등록한다', async ({ page, baseURL }) => {
   const registrations = [];
   const calendarChecks = [];
   const expires = Date.parse('2026-12-09T09:00:00+09:00');
@@ -111,7 +111,7 @@ test('청소 숙소 설정에서 Gmail·Calendar Watch 상태를 조회하고 �
   ]);
 });
 
-test('청소 절차 점검에서 일정과 칸을 조회하고 확인한 요청 전 일정만 발송한다', async ({ page, baseURL }) => {
+test('[TC-UI-APP-SMOKE-002] 청소 절차 점검에서 일정과 칸을 조회하고 확인한 요청 전 일정만 발송한다', async ({ page, baseURL }) => {
   await page.clock.setFixedTime(new Date('2026-12-02T10:00:00+09:00'));
   const day = '2026-12-03';
   const job = {
@@ -186,7 +186,7 @@ test('청소 절차 점검에서 일정과 칸을 조회하고 확인한 요청 
   ]);
 });
 
-test('운영자 로그인과 세션 만료 뒤에는 관리자 창이 닫히고 배정 숙소만 보인다', async ({ page, baseURL }) => {
+test('[TC-UI-APP-SMOKE-003] 운영자 로그인과 세션 만료 뒤에는 관리자 창이 닫히고 배정 숙소만 보인다', async ({ page, baseURL }) => {
   const origin = new URL(baseURL).origin;
   const operatorEmail = 'operator@example.test';
   const outside = { ...CLEANING_PROPERTY, property_id: '다른 숙소', name: '다른 숙소', data_origin: 'SIMULATED' };
@@ -310,7 +310,7 @@ test('운영자 로그인과 세션 만료 뒤에는 관리자 창이 닫히고 
   expect(controlWrites).toEqual([]);
 });
 
-test('숙소 이름 변경은 서버 이전이 성공해야 화면 설정과 워처 이름을 바꾼다', async ({ page, baseURL }) => {
+test('[TC-UI-APP-SMOKE-004] 숙소 이름 변경은 서버 이전이 성공해야 화면 설정과 워처 이름을 바꾼다', async ({ page, baseURL }) => {
   const origin = new URL(baseURL).origin;
   const newName = '이름 변경 검증 숙소';
   let property = CLEANING_PROPERTY;
@@ -375,7 +375,7 @@ test('숙소 이름 변경은 서버 이전이 성공해야 화면 설정과 워
 });
 
 test.describe("PROPOS smoke", () => {
-  test("landing and key pages render without runtime errors", async ({ page }) => {
+  test("[TC-UI-APP-SMOKE-005] landing and key pages render without runtime errors", async ({ page }) => {
     const pageErrors = [];
     const consoleErrors = [];
     const failedResponses = [];
@@ -498,7 +498,7 @@ test.describe("PROPOS smoke", () => {
     expect(failedResponses).toEqual([]);
   });
 
-  test("CSP: 위 흐름 밖의 화면(로그인·개인정보·약관·목록/상세)도 운영 정책을 지킨다", async ({ page }) => {
+  test("[TC-UI-APP-SMOKE-006] CSP: 위 흐름 밖의 화면(로그인·개인정보·약관·목록/상세)도 운영 정책을 지킨다", async ({ page }) => {
     const pageErrors = [];
     page.on("pageerror", error => { pageErrors.push(String(error)); });
 
@@ -520,7 +520,7 @@ test.describe("PROPOS smoke", () => {
     expect(pageErrors).toEqual([]);
   });
 
-  test("CSP: 정책은 필요한 곳(같은 사이트·Clarity·구글 폰트)만 열고 그 밖은 막는다 — 비어 있는 정책이 아님", async ({ page }) => {
+  test("[TC-UI-APP-SMOKE-007] CSP: 정책은 필요한 곳(같은 사이트·Clarity·구글 폰트)만 열고 그 밖은 막는다 — 비어 있는 정책이 아님", async ({ page }) => {
     await page.goto("/privacy-policy");
     await expect(page.getByRole("heading", { name: "개인정보처리방침" })).toBeVisible();
     await page.evaluate(async () => {

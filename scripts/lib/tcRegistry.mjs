@@ -3,6 +3,7 @@
 // 다르거나, 운영에 닿는 시험이 명시적 허락 없이 도는 것처럼 적혀 있으면 문제로 돌려준다.
 import { readFileSync, readdirSync, existsSync, statSync } from 'node:fs';
 import path from 'node:path';
+import { parse } from '@babel/parser';
 import { LIVE_OPT_IN_VARS } from './verificationReport.mjs';
 
 export const DOMAINS = {
@@ -32,6 +33,53 @@ export const TEST_DIRS = ['contract', 'unit', 'handler', 'functional', 'integrat
 
 const ID = /^TC-([A-Z]+)-[A-Z0-9]+(?:-[A-Z0-9]+)*$/;
 const REQUIRED = ['id', 'file', 'title', 'domain', 'levels', 'runner', 'gate', 'mode'];
+const CASE_TITLE = /^(?:E2E-\d{3} )?\[(TC-[A-Z0-9-]+-\d{3})\](?:\s|$)/;
+const CASE_TEST_MODIFIERS = new Set(['only', 'skip', 'todo', 'fixme']);
+
+function caseIdsOf(source) {
+  if (!source.includes('[TC-')) return [];
+  const ids = [];
+  const ast = parse(source, { sourceType: 'unambiguous', plugins: ['jsx'], attachComment: false });
+  // Inspect literal test calls. A comment or a string containing an example isn't a test declaration.
+  JSON.stringify(ast, (_key, node) => {
+    if (node?.type !== 'CallExpression') return node;
+    const { callee, arguments: [title] } = node;
+    const direct = callee.type === 'Identifier' && /^(test|it)$/.test(callee.name);
+    const modified = callee.type === 'MemberExpression' && !callee.computed &&
+      /^(test|it)$/.test(callee.object.name) && CASE_TEST_MODIFIERS.has(callee.property.name);
+    if ((direct || modified) && title?.type === 'StringLiteral') {
+      const match = title.value.match(CASE_TITLE);
+      if (match) ids.push(match[1]);
+    }
+    return node;
+  });
+  return ids;
+}
+
+function checkCaseIds(entry, source, recordId) {
+  const { id, case_ids: expected } = entry;
+  const problems = [];
+  if (expected !== undefined && !isStringList(expected)) return ['case_ids 는 비어 있지 않은 문자열 목록이어야 함'];
+
+  const actual = caseIdsOf(source);
+  const actualIds = new Set();
+  const expectedIds = new Set(expected);
+  for (const caseId of expected ?? []) {
+    if (!caseId.startsWith(id + '-') || !/^\d{3}$/.test(caseId.slice(id.length + 1))) {
+      problems.push(`케이스 ID ${caseId} 는 ${id}-<3자리 순번> 형식이어야 함`);
+    }
+    recordId(caseId);
+  }
+  for (const caseId of actual) {
+    if (actualIds.has(caseId)) problems.push(`같은 케이스 ID가 여러 시험 제목에 있음: ${caseId}`);
+    actualIds.add(caseId);
+    if (!expectedIds.has(caseId)) problems.push(`목록에 없는 케이스 ID: ${caseId}`);
+  }
+  for (const caseId of expectedIds) {
+    if (!actualIds.has(caseId)) problems.push(`시험 제목에 없는 케이스 ID: ${caseId}`);
+  }
+  return problems;
+}
 
 // 파일 위치가 정하는 값 — package.json·Playwright 설정이 폴더 단위로 시험을 모으므로 목록과 어긋나면 안 된다.
 //   node:test 폴더(contract·unit·handler·functional·integration·live): npm 명령이 `tests/<폴더>/*.test.js` 로 맨 위 단계만 모은다.
@@ -122,7 +170,11 @@ export function checkRegistry(entries, { files, readSource }) {
     if (typeof id === 'string' && /-(?:RF|DEC|ACT|D|S|UC|IT)\d+(?:-|$)/.test(id)) {
       problems.push(`${where}: id 에 변경 이력·옛 시나리오 번호(RF·DEC·ACT·D·S·UC·IT)가 들어 있음 — legacy_ids 로 옮긴다`);
     }
-    if (ids.has(id)) problems.push(`${where}: id 가 ${ids.get(id)}번째와 겹침`); else ids.set(id, index + 1);
+    const recordId = value => {
+      if (ids.has(value)) problems.push(`${where}: id 가 ${ids.get(value)}번째와 겹침: ${value}`);
+      else ids.set(value, index + 1);
+    };
+    if (typeof id === 'string') recordId(id);
 
     if (typeof title !== 'string' || !title.trim()) problems.push(`${where}: title 이 비어 있음`);
     if (!(domain in DOMAINS)) problems.push(`${where}: 모르는 domain ${domain}`);
@@ -167,11 +219,17 @@ export function checkRegistry(entries, { files, readSource }) {
       }
     }
 
+    let source = '';
+    try { source = readSource(file); } catch { /* 파일 인벤토리는 위에서 대조한다 */ }
+    try {
+      for (const problem of checkCaseIds(entry, source, recordId)) problems.push(`${where}: ${problem}`);
+    } catch (error) {
+      problems.push(`${where}: 케이스 ID를 읽지 못함: ${error.message}`);
+    }
+
     const allowedDb = DB_MODES[location.dir];
     if (!allowedDb && entry.db !== undefined) problems.push(`${where}: db 칸은 통합·운영 연결 시험에만 적는다`);
     if (allowedDb) {
-      let source = '';
-      try { source = readSource(file); } catch { /* 없는 파일은 위에서 잡았다 */ }
       const expected = dbModeOf(location.dir, source);
       if (!allowedDb.includes(entry.db)) problems.push(`${where}: db 는 ${allowedDb.join('·')} 중 하나여야 함`);
       else if (entry.db !== expected) problems.push(`${where}: db 가 ${entry.db} 인데 파일은 ${expected} 로 보인다`);

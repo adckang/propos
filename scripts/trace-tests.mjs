@@ -12,7 +12,11 @@ const DOC = path.join(root, 'documentation_traceability.md');
 const write = process.argv.includes('--write');
 
 const registry = parse(readFileSync(path.join(root, 'tests', 'tc-registry.yaml'), 'utf8'));
-const filesById = new Map(registry.map(entry => [entry.id, path.resolve(root, entry.file)]));
+const filesById = new Map();
+for (const entry of registry) {
+  const file = path.resolve(root, entry.file);
+  for (const id of [entry.id, ...(entry.case_ids ?? [])]) filesById.set(id, file);
+}
 const evidenceDocs = [
   'actor_ui_scenarios.md',
   'runtime_interfaces_and_collaboration.md',

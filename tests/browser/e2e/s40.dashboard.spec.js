@@ -45,7 +45,7 @@ test.beforeEach(async ({ page }, testInfo) => {
 // ────────────────────────────────────────────────────────────────────────────
 // E2E-001  페이지 로드 → DashboardView 렌더
 // ────────────────────────────────────────────────────────────────────────────
-test('E2E-001 대시보드 페이지 로드', async ({ page }) => {
+test('E2E-001 [TC-UI-DASHBOARD-001] 대시보드 페이지 로드', async ({ page }) => {
   const pageErrors = [];
   page.on('pageerror', e => pageErrors.push(String(e)));
 
@@ -80,7 +80,7 @@ test('E2E-001 대시보드 페이지 로드', async ({ page }) => {
 // ────────────────────────────────────────────────────────────────────────────
 // E2E-002  상태 카드 클릭 → 리스트 뷰 전환
 // ────────────────────────────────────────────────────────────────────────────
-test('E2E-002 OCCUPIED 카드 클릭 → 리스트 뷰 전환', async ({ page }) => {
+test('E2E-002 [TC-UI-DASHBOARD-002] OCCUPIED 카드 클릭 → 리스트 뷰 전환', async ({ page }) => {
   await page.goto('/');
   await page.locator('[data-testid="status-details-toggle"]').click();
   await expect(page.locator('[data-testid="status-card-OCCUPIED"]')).toBeVisible();
@@ -93,7 +93,7 @@ test('E2E-002 OCCUPIED 카드 클릭 → 리스트 뷰 전환', async ({ page })
   ).toBeVisible({ timeout: 3000 });
 });
 
-test('E2E-004 월간 필터·숙소 복수선택·날짜 상세가 함께 동작한다', async ({ page }) => {
+test('E2E-004 [TC-UI-DASHBOARD-004] 월간 필터·숙소 복수선택·날짜 상세가 함께 동작한다', async ({ page }) => {
   await page.goto('/');
 
   const report = page.locator('[data-testid="selected-property-report"]');
@@ -243,7 +243,7 @@ async function expectDetailForCleaningFailure(page, period) {
   expect(new URL((await detailRequest).url()).searchParams.get('period')).toBe(period);
 }
 
-test('E2E-005 지난달 지표의 상세 행에 리스트와 같은 숙소 이름이 보인다', async ({ page }) => {
+test('E2E-005 [TC-UI-DASHBOARD-005] 지난달 지표의 상세 행에 리스트와 같은 숙소 이름이 보인다', async ({ page }) => {
   const report = await openPastReport(page);
   await report.getByText('자세히').click();
   await report.getByRole('button', { name: /지난달 레포트/ }).click();
@@ -256,7 +256,7 @@ test('E2E-005 지난달 지표의 상세 행에 리스트와 같은 숙소 이�
   await expect(row).toHaveCount(0);
 });
 
-test('E2E-006 발견된 패턴 팝업 세 가지와 문제 발생일의 숙소 상세 이동', async ({ page }) => {
+test('E2E-006 [TC-UI-DASHBOARD-006] 발견된 패턴 팝업 세 가지와 문제 발생일의 숙소 상세 이동', async ({ page }) => {
   const report = await openPastReport(page, [
     REPEATED_CLEANING_OVERRUN,
     { type: 'REPEAT', metricKey: 'cleaning_assign', metricLabel: '청소 배정', propertyId: 'P012', propertyName: '개포 L호', sentence: '청소 배정 누락이 반복됐어요' },
@@ -286,7 +286,7 @@ test('E2E-006 발견된 패턴 팝업 세 가지와 문제 발생일의 숙소 �
   await expectDetailForCleaningFailure(page, 'days_ago_6');
 });
 
-test('E2E-007 리스트의 발견된 패턴에서도 문제 발생일의 숙소 상세로 이동한다', async ({ page }) => {
+test('E2E-007 [TC-UI-DASHBOARD-007] 리스트의 발견된 패턴에서도 문제 발생일의 숙소 상세로 이동한다', async ({ page }) => {
   await stubCleaningReport(page, {
     period: 'this_week',
     insights: [{ ...REPEATED_CLEANING_OVERRUN, periodKey: 'this_week', reportPeriod: '2026-W45' }],
@@ -323,7 +323,7 @@ async function openNextMonth(page, propertyNames = ['개포 L호'], cleanerName 
   await page.getByRole('button', { name: '다음달' }).click();
 }
 
-test('E2E-008 다음 달 청소 레포트는 배정 목록에서 리스트의 숙소 이름을 우선한다', async ({ page }) => {
+test('E2E-008 [TC-UI-DASHBOARD-008] 다음 달 청소 레포트는 배정 목록에서 리스트의 숙소 이름을 우선한다', async ({ page }) => {
   await openNextMonth(page);
   const report = page.getByTestId('selected-property-report');
   await report.getByText('자세히').click();
@@ -340,7 +340,7 @@ test('E2E-008 다음 달 청소 레포트는 배정 목록에서 리스트의 �
   }
 });
 
-test('E2E-009 다음 달 달력에서 입퇴실, 청소 담당자, 미배정 내역을 날짜별로 연다', async ({ page }) => {
+test('E2E-009 [TC-UI-DASHBOARD-009] 다음 달 달력에서 입퇴실, 청소 담당자, 미배정 내역을 날짜별로 연다', async ({ page }) => {
   await openNextMonth(page);
   const calendar = page.getByTestId('monthly-calendar');
   await expect(calendar.getByRole('heading')).toHaveText('2026년 12월');
@@ -394,7 +394,7 @@ test('E2E-009 다음 달 달력에서 입퇴실, 청소 담당자, 미배정 내
   expect(new URL((await detailRequest).url()).searchParams.get('property_ids')).toBe('P012');
 });
 
-test('E2E-010 다음 달 체류·공실을 누르면 그날 상태의 숙소만 리스트에 표시된다', async ({ page }) => {
+test('E2E-010 [TC-UI-DASHBOARD-010] 다음 달 체류·공실을 누르면 그날 상태의 숙소만 리스트에 표시된다', async ({ page }) => {
   const dashboard = page.getByRole('button', { name: '← 대시보드' });
   for (const [testId, expected, filteredOut] of [
     ['future-occupied-btn', '개포 L호', '서래마을 A호'],
@@ -431,7 +431,7 @@ test('E2E-010 다음 달 체류·공실을 누르면 그날 상태의 숙소만 
   await expect(page.getByText('개포 L호', { exact: true })).toHaveCount(0);
 });
 
-test('E2E-011 달력에 이름 없는 배정은 담당자 미정으로 표시되고 숙소 상세를 연다', async ({ page }) => {
+test('E2E-011 [TC-UI-DASHBOARD-011] 달력에 이름 없는 배정은 담당자 미정으로 표시되고 숙소 상세를 연다', async ({ page }) => {
   await openNextMonth(page, ['개포 L호'], null);
   await page.getByTestId('future-cleaning-assigned').click();
   await page.getByRole('button', { name: '개포 L호 담당자 미정' }).click();
@@ -441,7 +441,7 @@ test('E2E-011 달력에 이름 없는 배정은 담당자 미정으로 표시되
 // ────────────────────────────────────────────────────────────────────────────
 // E2E-003  (HA 필요) 도어 토글 → 워처 상태 API 갱신 확인
 // ────────────────────────────────────────────────────────────────────────────
-test('E2E-003 HA 도어 토글 → /api/monitoring/state lastEventAt 갱신', async ({ page }) => {
+test('E2E-003 [TC-UI-DASHBOARD-003] HA 도어 토글 → /api/monitoring/state lastEventAt 갱신', async ({ page }) => {
   test.skip(!HA_AVAILABLE || !REAL_DATA_PROFILE, 'RUN_LIVE_HA=1, real 프로필, HA 환경변수 필요');
 
   await page.goto('/');

@@ -15,6 +15,8 @@
 | history | TC-SYS-HA-001~002, TC-SYS-CC-001~002의 v1 문구·화면 배치 | 현재 시스템 화면의 진입과 단계 탐색은 [TC-UI-APP-SMOKE](../tests/browser/smoke/app.smoke.spec.js)가 확인한다. |
 | gap | UC-001의 [시퀀스 대비 미구현 항목](#legacy-ui-gaps) | 알림 ACK, PIN 유효기간, 메시지·스마트홈 씬 상세의 UI 검증 절차가 없다. |
 
+브라우저 시험 제목과 실행 로그에 케이스 ID가 나온다. 청소 관리, 운영자 인증, 숙소 이름 변경은 [TC-UI-APP-SMOKE-001](../tests/browser/smoke/app.smoke.spec.js)부터, 달력의 숙소 범위와 담당자 표시는 [TC-UI-DASHBOARD-010](../tests/browser/e2e/s40.dashboard.spec.js)과 [TC-UI-DASHBOARD-011](../tests/browser/e2e/s40.dashboard.spec.js)에서 찾을 수 있다.
+
 v1 수동 절차는 데모 환경에서 커맨드 센터의 화면 버전을 v1로 선택해 확인한다. 아래 화면 문구와 경로는 2026-04-13 기준으로 보존한다.
 
 ## 실행 환경
