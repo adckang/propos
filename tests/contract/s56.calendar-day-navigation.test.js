@@ -1,6 +1,6 @@
 /**
  * s56 — 대시보드 달력의 공용 집계와 화면 연결 계약.
- * 입퇴실 팝업, 청소 상태별 상세, 체류·공실 목록 이동은 s40(E2E-009·010)이 검증한다.
+ * 입퇴실 팝업, 청소 상태별 상세, 체류·공실 목록 이동은 s40(E2E-009~011)이 검증한다.
  */
 
 import { describe, test } from 'node:test';
@@ -27,10 +27,6 @@ describe('MonthlyCalendar — 집계 도우미와 기존 팝업 경로', () => {
 
   test('배정요청중 목록은 buildCleaningIssueRows(\'requesting\', …) 로 만든다 (D-019와 같은 규칙)', () => {
     assert.match(src, /buildCleaningIssueRows\('requesting', popupCleaning\.requesting, Date\.now\(\)\)/);
-  });
-
-  test('배정 담당자 이름이 비어 있을 때는 담당자 미정을 표시한다', () => {
-    assert.match(src, /sub=\{cleanerName \|\| '담당자 미정'\}/);
   });
 
   test('팝업에서 항목을 누르면 팝업을 닫고 그 숙소를 선택한다 (존재하지 않는 ID는 안전하게 무시)', () => {

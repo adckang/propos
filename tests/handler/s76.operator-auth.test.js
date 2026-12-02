@@ -539,13 +539,7 @@ describe('운영자 관리 (D-034) — 소스 계약', () => {
     const v = JSON.parse(read('vercel.json'));
     assert.ok(v.rewrites.some((r) => r.source === '/api/cleaning/operators/:id'));
   });
-  test('화면: 운영자 관리 버튼은 로그인이 필수이고 관리자일 때만 보인다 (off/log 에서는 화면이 안 바뀐다)', () => {
-    const g = read('src/components/AuthGate.jsx');
-    assert.match(g, /required && role === "admin" \? <button[\s\S]*?운영자 관리/);
-    assert.match(g, /import OperatorManager/);
-  });
-  test('화면: 로그인 폼은 이메일을 보낸다(비면 관리자) / 관리 창은 쿠키로 요청한다', () => {
-    assert.match(read('src/components/AuthGate.jsx'), /JSON\.stringify\(\{ email, password \}\)/);
+  test('화면: 관리 창은 쿠키로 요청한다', () => {
     const m = read('src/components/OperatorManager.jsx');
     assert.match(m, /credentials: "same-origin"/);
   });
@@ -575,9 +569,6 @@ describe('독립 코드 리뷰 반영 (D-034) — 회귀 방지', () => {
       /setIcalAlreadySet\(!!\(found\.ical_url \|\| found\.ical_configured\)\)/,
       '운영자에게 숨긴 ical_url만 검사하면 서버 동기화 버튼이 영구히 비활성화된다'
     );
-  });
-  test('계정 관리 화면은 가벼운 이름 목록만 받는다 (예약·게스트·캘린더 주소를 내려받지 않는다)', () => {
-    assert.match(read('src/components/OperatorManager.jsx'), /\/api\/cleaning\/properties\?view=names/);
   });
   // 비밀번호를 바꾸면 옛 세션이 끊기는 것(지문 확인)은 s78 "정지된 운영자·비밀번호가 바뀐 뒤의 옛 세션"이 실행해 본다
 });

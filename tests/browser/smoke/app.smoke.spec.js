@@ -186,6 +186,194 @@ test('청소 절차 점검에서 일정과 칸을 조회하고 확인한 요청 
   ]);
 });
 
+test('운영자 로그인과 세션 만료 뒤에는 관리자 창이 닫히고 배정 숙소만 보인다', async ({ page, baseURL }) => {
+  const origin = new URL(baseURL).origin;
+  const operatorEmail = 'operator@example.test';
+  const outside = { ...CLEANING_PROPERTY, property_id: '다른 숙소', name: '다른 숙소', data_origin: 'SIMULATED' };
+  const logins = [];
+  const namesQueries = [];
+  const syncs = [];
+  const operatorWatcherPolls = [];
+  const controlWrites = [];
+  let activeRole;
+  await page.route(url => url.origin === origin && url.pathname.startsWith('/api/auth/'), async route => {
+    const request = route.request();
+    const { pathname } = new URL(request.url());
+    if (pathname === '/api/auth/me' && request.method() === 'GET') {
+      const cookie = await request.headerValue('cookie');
+      const authenticated = !!activeRole && cookie?.includes('fixture_session=' + activeRole);
+      return route.fulfill({ json: { required: true, authenticated: !!authenticated, role: authenticated ? activeRole : undefined } });
+    }
+    if (pathname === '/api/auth/login' && request.method() === 'POST') {
+      const body = request.postDataJSON();
+      logins.push(body);
+      activeRole = body.email ? 'operator' : 'admin';
+      return route.fulfill({ json: { ok: true }, headers: { 'set-cookie': 'fixture_session=' + activeRole + '; HttpOnly; Path=/' } });
+    }
+    return route.fallback();
+  });
+  await page.route(url => url.origin === origin && url.pathname.startsWith('/api/cleaning/operators'), async route => {
+    if (route.request().method() === 'PATCH') {
+      activeRole = null;
+      return route.fulfill({ status: 401, json: { error: '세션 만료' } });
+    }
+    if (route.request().method() !== 'GET') return route.fallback();
+    return route.fulfill({ json: [{ id: 'fixture-operator', email: operatorEmail, active: true, property_ids: [CLEANING_PROPERTY.property_id] }] });
+  });
+  await page.route(url => url.origin === origin && (
+    url.pathname === '/api/properties' ||
+    url.pathname.startsWith('/api/monitoring/') ||
+    url.pathname === '/api/ha/service'
+  ), async route => {
+    const request = route.request();
+    const url = new URL(request.url());
+    if (activeRole !== 'operator') return route.fallback();
+    if (url.pathname === '/api/properties' && request.method() === 'GET') {
+      return route.fulfill({ json: [{ id: CLEANING_PROPERTY.property_id, watcherId: 'fixture-watcher' }] });
+    }
+    if (url.pathname === '/api/monitoring/state' && request.method() === 'GET') {
+      const watcherId = url.searchParams.get('watcherId');
+      if (!watcherId) return route.fulfill({ status: 403, json: { error: '권한 없음' } });
+      operatorWatcherPolls.push(watcherId);
+      return route.fulfill({ status: 503, json: { error: '워처 응답 없음' } });
+    }
+    if (url.pathname === '/api/ha/service' || url.pathname === '/api/monitoring/event' ||
+      (url.pathname === '/api/monitoring/state' && request.method() !== 'GET')) {
+      controlWrites.push(url.pathname);
+    }
+    return route.fallback();
+  });
+  await mockCleaningApi(page, baseURL, (request, url) => {
+    if (url.pathname === '/api/cleaning/properties' && request.method() === 'GET') {
+      if (url.searchParams.has('view')) {
+        namesQueries.push(url.searchParams.get('view'));
+        return [CLEANING_PROPERTY, outside].map(({ property_id, name }) => ({ property_id, name }));
+      }
+      return activeRole === 'operator' ? [{ ...CLEANING_PROPERTY, ical_configured: true }] : [CLEANING_PROPERTY, outside];
+    }
+    if (url.pathname === '/api/cleaning/cleaners' && request.method() === 'GET') return [];
+    if (url.pathname === '/api/cleaning/ical-sync' && request.method() === 'POST') {
+      syncs.push(request.postDataJSON());
+      return { created: 0 };
+    }
+  });
+
+  await page.goto('/');
+  const heading = page.getByRole('heading', { name: 'PROPOS 운영자 로그인' });
+  const password = page.getByLabel('비밀번호', { exact: true });
+  const signIn = page.getByRole('button', { name: '로그인', exact: true });
+  const manage = page.getByRole('button', { name: '운영자 관리' });
+  await expect(heading).toBeVisible();
+  await expect(page.getByText('현황 대시보드')).toHaveCount(0);
+  await password.fill('fixture-admin-password');
+  await signIn.click();
+  const switcher = page.getByTestId('property-multi-select-toggle');
+  const menu = page.getByTestId('property-multi-select-menu');
+  await switcher.click();
+  await expect(menu.getByText(outside.name, { exact: true })).toBeVisible();
+  await switcher.click();
+  await manage.click();
+
+  const dialog = page.getByRole('dialog', { name: '운영자 관리' });
+  await expect(dialog.getByText(operatorEmail)).toBeVisible();
+  expect(namesQueries).toEqual(['names']);
+  await dialog.getByRole('button', { name: '정지', exact: true }).click();
+  await expect(heading).toBeVisible();
+  await expect(dialog).toHaveCount(0);
+
+  await page.getByRole('textbox', { name: '이메일' }).fill(operatorEmail);
+  await password.fill('fixture-operator-password');
+  await signIn.click();
+  await expect(page.getByRole('button', { name: '로그아웃' })).toBeVisible();
+  await expect(manage).toHaveCount(0);
+  expect(logins).toEqual([
+    { email: '', password: 'fixture-admin-password' },
+    { email: operatorEmail, password: 'fixture-operator-password' },
+  ]);
+  await switcher.click();
+  await expect(menu.getByText(CLEANING_PROPERTY.name, { exact: true })).toBeVisible();
+  await expect(menu.getByText(outside.name, { exact: true })).toHaveCount(0);
+  await switcher.click();
+
+  await page.getByRole('button', { name: '청소', exact: true }).click();
+  await expect(page.getByRole('button', { name: /절차 점검/ })).toHaveCount(0);
+  await page.getByRole('button', { name: '숙소 설정' }).click();
+  await expect.poll(() => syncs).toEqual([{ property_id: CLEANING_PROPERTY.property_id }]);
+  await page.getByRole('button', { name: '서버 직접 동기화' }).click();
+  await expect(page.getByText(/서버 iCal 동기화 완료/)).toBeVisible();
+  expect(syncs).toEqual([
+    { property_id: CLEANING_PROPERTY.property_id },
+    { property_id: CLEANING_PROPERTY.property_id },
+  ]);
+  await expect.poll(() => operatorWatcherPolls.length).toBeGreaterThanOrEqual(2);
+  expect([...new Set(operatorWatcherPolls)]).toEqual(['fixture-watcher']);
+  expect(controlWrites).toEqual([]);
+});
+
+test('숙소 이름 변경은 서버 이전이 성공해야 화면 설정과 워처 이름을 바꾼다', async ({ page, baseURL }) => {
+  const origin = new URL(baseURL).origin;
+  const newName = '이름 변경 검증 숙소';
+  let property = CLEANING_PROPERTY;
+  let acceptRename = false;
+  const saves = [];
+  const watcherWrites = [];
+  const piWrites = [];
+  await page.route(url => url.origin === origin && [
+    '/api/cleaning/properties', '/api/properties', '/api/monitoring/config',
+  ].includes(url.pathname), async route => {
+    const request = route.request();
+    const { pathname } = new URL(request.url());
+    if (pathname === '/api/cleaning/properties') {
+      if (request.method() === 'GET') return route.fulfill({ json: [property] });
+      if (request.method() === 'POST') {
+        saves.push(request.postDataJSON());
+        if (!acceptRename) return route.fulfill({ status: 409, json: { error: '다른 숙소 이름이 이미 사용 중이에요' } });
+        property = { ...property, property_id: newName, name: newName };
+        return route.fulfill({ json: { ok: true } });
+      }
+    }
+    if (pathname === '/api/properties' && request.method() === 'PUT') {
+      piWrites.push(request.postDataJSON());
+      return route.fulfill({ json: { ok: true } });
+    }
+    if (pathname === '/api/monitoring/config' && request.method() === 'POST') {
+      watcherWrites.push(request.postDataJSON());
+      return route.fulfill({ json: { ok: true } });
+    }
+    return route.fallback();
+  });
+  const savedConfig = () => page.evaluate(() => JSON.parse(localStorage.getItem('propos_calendar_sync')));
+  await page.goto('/');
+  await expect.poll(savedConfig).toMatchObject({ id: property.property_id, name: property.name });
+  await page.getByTitle('캘린더 설정', { exact: true }).click();
+  const name = page.getByPlaceholder('파주 게스트하우스');
+  const save = page.getByRole('button', { name: '저장 및 동기화' });
+  await expect(name).toHaveValue(CLEANING_PROPERTY.name);
+  await name.fill('쉼표,숙소');
+  await save.click();
+  await expect(page.getByText(/쉼표.*사용/)).toBeVisible();
+  expect(saves).toEqual([]);
+
+  await name.fill(newName);
+  await save.click();
+  await expect(page.getByText(/청소 DB 동기화 실패.*이미 사용 중/)).toBeVisible();
+  await expect(name).toHaveValue(newName);
+  expect(await savedConfig()).toMatchObject({ id: CLEANING_PROPERTY.property_id, name: CLEANING_PROPERTY.name });
+  expect(watcherWrites).toEqual([]);
+  expect(piWrites).toEqual([]);
+
+  acceptRename = true;
+  await save.click();
+  await expect(name).toHaveCount(0);
+  expect(await savedConfig()).toMatchObject({ id: newName, name: newName });
+  expect(saves).toHaveLength(2);
+  for (const body of saves) {
+    expect(body).toMatchObject({ previous_property_id: CLEANING_PROPERTY.property_id, property_id: newName, name: newName });
+  }
+  await expect.poll(() => watcherWrites).toMatchObject([{ areaName: newName }]);
+  await expect.poll(() => piWrites).toMatchObject([[{ id: newName, name: newName }]]);
+});
+
 test.describe("PROPOS smoke", () => {
   test("landing and key pages render without runtime errors", async ({ page }) => {
     const pageErrors = [];
@@ -212,6 +400,7 @@ test.describe("PROPOS smoke", () => {
     // ── RSM 대시보드 기본 화면 (앱 기본값) → 홈으로 이동 ──────
     await page.goto("/");
     await expect(page.getByText("현황 대시보드")).toBeVisible();
+    await expect(page.getByRole('button', { name: '운영자 관리' })).toHaveCount(0);
     await returnButton().click(); // ← 홈 → landing
 
     // ── 랜딩 ──────────────────────────────────────────────

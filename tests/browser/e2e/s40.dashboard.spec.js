@@ -301,11 +301,11 @@ test('E2E-007 리스트의 발견된 패턴에서도 문제 발생일의 숙소 
   await expectDetailForCleaningFailure(page, 'days_ago_2');
 });
 
-async function openNextMonth(page, propertyNames = ['개포 L호']) {
+async function openNextMonth(page, propertyNames = ['개포 L호'], cleanerName = '데모 청소 담당자') {
   await page.clock.setFixedTime(REPORT_NOW);
   const jobs = [
     { status: 'NOTIFYING_VIP_1', checkout_at: '2026-12-03T11:00:00+09:00' },
-    { status: 'ASSIGNED', checkout_at: '2026-12-11T11:00:00+09:00', cleaner_name: '데모 청소 담당자' },
+    { status: 'ASSIGNED', checkout_at: '2026-12-11T11:00:00+09:00', cleaner_name: cleanerName },
     { status: 'ESCALATED', checkout_at: '2026-12-16T11:00:00+09:00' },
   ].map(job => ({ ...job, property_id: 'P012', property_name: '서버에 저장된 개포 숙소 이름' }));
   await page.route(url => url.pathname === '/api/cleaning/stats' && url.searchParams.get('period') === 'next_month', route =>
@@ -412,6 +412,15 @@ test('E2E-010 다음 달 체류·공실을 누르면 그날 상태의 숙소만 
     await expect(page.getByRole('button', { name: '공실 1', exact: true })).toBeVisible();
     await expect(page.getByText(expected, { exact: true })).toBeVisible();
     await expect(page.getByText(filteredOut, { exact: true })).toHaveCount(0);
+
+    const nextDayRequest = page.waitForRequest(request => {
+      const url = new URL(request.url());
+      return url.pathname === '/api/stats' && url.searchParams.get('period') === 'days_ahead_31';
+    });
+    await page.getByRole('button', { name: '내일', exact: true }).click();
+    await nextDayRequest;
+    await expect(page.getByText(expected, { exact: true })).toBeVisible();
+    await expect(page.getByText(filteredOut, { exact: true })).toHaveCount(0);
   }
   await dashboard.click();
   const normalListRequest = page.waitForRequest(request => new URL(request.url()).pathname === '/api/stats');
@@ -420,6 +429,13 @@ test('E2E-010 다음 달 체류·공실을 누르면 그날 상태의 숙소만 
   expect(new URL((await normalListRequest).url()).searchParams.get('period')).toBe('this_week');
   await expect(page.getByText('서래마을 A호', { exact: true })).toBeVisible();
   await expect(page.getByText('개포 L호', { exact: true })).toHaveCount(0);
+});
+
+test('E2E-011 달력에 이름 없는 배정은 담당자 미정으로 표시되고 숙소 상세를 연다', async ({ page }) => {
+  await openNextMonth(page, ['개포 L호'], null);
+  await page.getByTestId('future-cleaning-assigned').click();
+  await page.getByRole('button', { name: '개포 L호 담당자 미정' }).click();
+  await expect(page.getByRole('button', { name: '← 목록' })).toBeVisible();
 });
 
 // ────────────────────────────────────────────────────────────────────────────
