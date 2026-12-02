@@ -135,8 +135,11 @@ describe("이벤트 종류 목록", () => {
     assert.deepEqual(deriveRoomState('scheduled_cleaning_finished'), deriveRoomState('cleaning_finished'));
     assert.ok(!ANCHOR_EVENT_TYPES.includes('cleaning_activity_started') && !ANCHOR_EVENT_TYPES.includes('cleaning_activity_finished'));
     assert.ok(!ANCHOR_EVENT_TYPES.includes('late_checkout_detected') && !FOLLOW_EVENT_TYPES.includes('late_checkout_detected'));
-    assert.equal(FOLLOW_EVENT_TYPES.length, 10);
-    assert.ok(FOLLOW_EVENT_TYPES.includes('optimization_failed'));
+    assert.deepEqual([...FOLLOW_EVENT_TYPES].sort(), [
+      'checkin_prep_time_reached', 'complaint_detected', 'complaint_resolved', 'energy_waste_detected',
+      'energy_waste_resolved', 'optimization_cancelled', 'optimization_failed', 'optimization_finished',
+      'vacant_energy_waste_detected', 'vacant_energy_waste_resolved',
+    ]);
     assert.equal(new Set([...ANCHOR_EVENT_TYPES, ...FOLLOW_EVENT_TYPES]).size, ANCHOR_EVENT_TYPES.length + FOLLOW_EVENT_TYPES.length);
     assert.deepEqual(deriveRoomState('cleaning_finished', ['checkin_prep_time_reached', 'optimization_failed']), st('PRE_STAY_READY', 'OPTIMIZATION_FAILED'));
   });
