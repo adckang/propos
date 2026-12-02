@@ -173,13 +173,13 @@ test('가장 최근의 실제 HA 결과를 격리 요약에 표시하고 그 시
 
   const name = 'E2E-003 [TC-UI-DASHBOARD-003] 도어 토글';
   const startedAt = '2026-12-02T06:35:20.000Z';
-  const saveRun = (id, profile, status, result) => {
+  const saveRun = (id, profile, status, result, annotations = []) => {
     const dir = path.join(baseDir, 'live-ha', id);
     mkdirSync(dir, { recursive: true });
     const report = {
       config: { webServer: { env: { PROPOS_DATA_PROFILE: profile } } },
       stats: { startTime: startedAt },
-      suites: [{ specs: [{ title: name, tests: [{ status, results: [{ status: result }] }] }] }],
+      suites: [{ specs: [{ title: name, tests: [{ status, annotations, results: [{ status: result }] }] }] }],
     };
     writeFileSync(path.join(dir, 'e2e-003.json'), JSON.stringify(report));
   };
@@ -198,11 +198,14 @@ test('가장 최근의 실제 HA 결과를 격리 요약에 표시하고 그 시
   const md = buildSummaryMarkdown(summary);
   assert.match(md, /최근 실제 HA E2E-003: \*\*통과\*\* · 2026-12-02 15:35:20 KST/);
   assert.match(md, /실행 기록\]\(\.\.\/live-ha\/2026-12-02_15-35-20\/e2e-003\.json\)/);
+  assert.match(md, /종전 판정 기준.*동일 도어 처리 판정의 운영 기록은 아직 없습니다/);
   assert.match(md, /\| 화면 E2E\(데모 서버\) \| 통과 \| 10 \| 10 \| 0 \| 1 \|/);
   assert.doesNotMatch(md, /건너뛴 시험과 이유/);
   assert.match(buildSummaryMarkdown({ ...summary, liveHa: null }), /\[실연동 기록 없음\].*TC-UI-DASHBOARD-003/);
 
-  saveRun('2026-12-02_15-35-22', 'real', 'unexpected', 'failed');
+  saveRun('2026-12-02_15-35-22', 'real', 'unexpected', 'failed', [{ type: 'verdict', description: 'door-observation' }]);
   const liveHa = await readLatestLiveHaResult(baseDir);
-  assert.match(buildSummaryMarkdown({ ...summary, liveHa }), /최근 실제 HA E2E-003: \*\*실패\*\*/);
+  const updated = buildSummaryMarkdown({ ...summary, liveHa });
+  assert.match(updated, /최근 실제 HA E2E-003: \*\*실패\*\*/);
+  assert.doesNotMatch(updated, /종전 판정 기준/);
 });

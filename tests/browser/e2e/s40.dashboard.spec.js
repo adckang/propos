@@ -489,8 +489,9 @@ test('E2E-011 [TC-UI-DASHBOARD-011] 달력에 이름 없는 배정은 담당자 
 // ────────────────────────────────────────────────────────────────────────────
 // E2E-003  (HA 필요) 도어 토글 → 워처의 센서 변경 처리 확인
 // ────────────────────────────────────────────────────────────────────────────
-test('E2E-003 [TC-UI-DASHBOARD-003] HA 도어 토글 → /api/monitoring/state에서 동일 도어 처리 확인', async ({ page, baseURL }) => {
+test('E2E-003 [TC-UI-DASHBOARD-003] HA 도어 토글 → /api/monitoring/state에서 동일 도어 처리 확인', async ({ page, baseURL }, testInfo) => {
   test.skip(!LIVE_HA_RUN, 'RUN_LIVE_HA=1, LIVE_WRITE_CONFIRM=yes, real 프로필 필요');
+  testInfo.annotations.push({ type: 'verdict', description: 'door-observation' });
   test.setTimeout(60_000);
   assert.ok(HA_BASE_URL && HA_TOKEN, 'PROPOS_HA_BASE_URL과 PROPOS_HA_TOKEN 필요');
   assert.ok(ADMIN_PASSWORD, 'PROPOS_E2E_ADMIN_PASSWORD 필요');

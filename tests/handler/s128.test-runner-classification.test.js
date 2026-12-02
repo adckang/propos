@@ -266,5 +266,8 @@ test('실제 HA E2E는 명시적 허락·환경변수만 쓰고, 실패해도 �
   assert.ok(finallyBody, 'E2E-003 에 finally 복원 블록이 있어야 한다');
   assert.match(finallyBody, /toggle\(originalDoorState === 'on'\)/);
   assert.match(finallyBody, /await setWatcherArea\(originalArea\);\s*\} catch/);
-  assert.match(finallyBody, /await expect\.poll\(getDoorState,[^\n]+\.toBe\(originalDoorState\);\s*\} catch/);
+  const observedRestore = finallyBody.match(/await expect\.poll\(([\s\S]*?)\s*\} catch/)?.[1] ?? '';
+  assert.match(observedRestore, /getEntityState\(switchEntityId\)\)\.state/);
+  assert.match(observedRestore, /getEntityState\(doorEntityId\)\)\.state/);
+  assert.match(observedRestore, /\.toEqual\(\[originalDoorState, originalDoorState\]\);/);
 });

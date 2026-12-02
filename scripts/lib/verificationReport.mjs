@@ -129,7 +129,10 @@ export async function readLatestLiveHaResult(baseDir) {
     const status = report.errors?.length ? 'failed' : ({
       expected: passed ? 'passed' : 'failed', unexpected: 'failed', flaky: passed ? 'flaky' : 'failed', skipped: 'skipped',
     })[test.status];
-    if (status) return { id: LIVE_HA_CASE, status, startedAt: report.stats.startTime, reportPath };
+    if (status) return {
+      id: LIVE_HA_CASE, status, startedAt: report.stats.startTime, reportPath,
+      doorObservation: test.annotations?.some(annotation => annotation.type === 'verdict' && annotation.description === 'door-observation') ?? false,
+    };
   }
   return null;
 }
@@ -204,6 +207,7 @@ export function buildSummaryMarkdown(summary, { liveReportPrefix = '../' } = {})
       timeZone: 'Asia/Seoul', dateStyle: 'short', timeStyle: 'medium',
     }).format(new Date(liveHa.startedAt));
     lines.push(`- 최근 실제 HA E2E-003: **${LIVE_STATUS_LABEL[liveHa.status]}** · ${time} KST · [실행 기록](${liveReportPrefix}${liveHa.reportPath})`);
+    if (!liveHa.doorObservation) lines.push('- 이 실연동 기록은 종전 판정 기준입니다. 동일 도어 처리 판정의 운영 기록은 아직 없습니다.');
   }
   lines.push(
     `- 걸린 시간: ${formatDuration(summary.durationMs)}`,
