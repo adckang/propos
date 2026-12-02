@@ -2,10 +2,11 @@
 #
 # 시험 파일 하나 = 묶음(suite) 하나. 파일 이름의 sNN 은 요구사항 번호가 아니라 작성 순번이라
 # 같은 번호를 여러 파일이 나눠 쓴다(TC-R07·R08). 시험은 아래 id 로 찾는다 — 파일을 옮기거나
-# 이름을 바꿔도 id 는 바꾸지 않는다. 나중에 묶음 안의 시험 하나하나에 번호를 붙이면 `<id>-001` 꼴이 된다.
+# 이름을 바꿔도 id 는 바꾸지 않는다. 묶음 안의 시험에 번호를 붙일 때는 `<id>-001` 꼴을 쓴다.
 #
 # 칸
 #   id          TC-<domain>-<계약>. 변경 이력 번호(RF·DEC·ACT·D)는 쓰지 않는다 — legacy_ids 로.
+#   case_ids    개별 시험 제목에 붙인 ID 목록. verify:tc 가 제목과 대조한다.
 #   file        시험 파일 경로
 #   title       무엇을 지키는 시험인지 한 줄
 #   domain      주인. 업무 매니저 SCH 스케줄 · DEV 디바이스 · STA 상태 · WRK 작업 · RPT 레포트,
@@ -1769,6 +1770,14 @@
   legacy_ids: [s69]
 
 - id: TC-REC-REAL-ONLY-SQL
+  case_ids:
+    - TC-REC-REAL-ONLY-SQL-001
+    - TC-REC-REAL-ONLY-SQL-002
+    - TC-REC-REAL-ONLY-SQL-003
+    - TC-REC-REAL-ONLY-SQL-004
+    - TC-REC-REAL-ONLY-SQL-005
+    - TC-REC-REAL-ONLY-SQL-006
+    - TC-REC-REAL-ONLY-SQL-007
   file: tests/integration/s71.real-only-sql.test.js
   title: "실제 숙소·작업에만 담당자 요청·재안내·Slack이 나가고, 모든 표는 REAL/SIMULATED만 받는다"
   domain: REC
@@ -1945,6 +1954,13 @@
   legacy_ids: [s139]
 
 - id: TC-WRK-SAME-DAY-KOREAN-DATE-SQL
+  case_ids:
+    - TC-WRK-SAME-DAY-KOREAN-DATE-SQL-001
+    - TC-WRK-SAME-DAY-KOREAN-DATE-SQL-002
+    - TC-WRK-SAME-DAY-KOREAN-DATE-SQL-003
+    - TC-WRK-SAME-DAY-KOREAN-DATE-SQL-004
+    - TC-WRK-SAME-DAY-KOREAN-DATE-SQL-005
+    - TC-WRK-SAME-DAY-KOREAN-DATE-SQL-006
   file: tests/integration/s140.same-day-korean-date-sql.test.js
   title: "같은 날 판정은 한국 날짜 하나의 규칙 — 실제 SQL"
   domain: WRK

@@ -34,28 +34,42 @@ async function setup(t, busyCheckout) {
   return { pool, cleanerId, other };
 }
 
-for (const [label, busyCheckout, busy] of [['00:30 KST the same Korean day', EARLY, true], ['00:30 KST the next Korean day', NEXT_DAY, false]]) {
-  test(`SQL: a cleaner asked for a cleaning at ${label} ${busy ? 'is' : 'is not'} busy that day — VIP, BULK and the first request agree`, { skip: !enabled }, async t => {
-    const { pool, cleanerId, other } = await setup(t, busyCheckout);
-    const vip = await pool.query(await vipSql(), [cleanerId, other.checkout_at, other.id]);
-    assert.equal(vip.rows.length > 0, busy, 'VIP');
-    const bulk = await pool.query(await bulkSql(), [other.checkout_at, other.id]);
-    assert.equal(bulk.rows.some(c => c.id === cleanerId), !busy, 'BULK candidates');
-    const first = await pool.query(await initialSql(), [cleanerId, other.checkout_at, other.id]);
-    assert.equal(first.rows.length > 0, busy, 'first request');
-  });
+async function assertBusyOnKoreanDate(t, busyCheckout, busy) {
+  const { pool, cleanerId, other } = await setup(t, busyCheckout);
+  const vip = await pool.query(await vipSql(), [cleanerId, other.checkout_at, other.id]);
+  assert.equal(vip.rows.length > 0, busy, 'VIP');
+  const bulk = await pool.query(await bulkSql(), [other.checkout_at, other.id]);
+  assert.equal(bulk.rows.some(c => c.id === cleanerId), !busy, 'BULK candidates');
+  const first = await pool.query(await initialSql(), [cleanerId, other.checkout_at, other.id]);
+  assert.equal(first.rows.length > 0, busy, 'first request');
 }
 
+test('[TC-WRK-SAME-DAY-KOREAN-DATE-SQL-001] SQL: a cleaner asked for a cleaning at 00:30 KST the same Korean day is busy that day — VIP, BULK and the first request agree',
+  { skip: !enabled }, t => assertBusyOnKoreanDate(t, EARLY, true));
+
+test('[TC-WRK-SAME-DAY-KOREAN-DATE-SQL-002] SQL: a cleaner asked for a cleaning at 00:30 KST the next Korean day is not busy that day — VIP, BULK and the first request agree',
+  { skip: !enabled }, t => assertBusyOnKoreanDate(t, NEXT_DAY, false));
+
 // TCR-05: 예전엔 s11 이 `status NOT IN (... 'CANCELLED')` 글자를 봤다. 끝난 요청(취소·배정·완료·배정 실패)에 묶인 담당자는 그날 바쁘지 않다
-for (const status of ['CANCELLED', 'ASSIGNED', 'COMPLETED', 'ESCALATED']) {
-  test(`SQL: the same Korean day's ${status} job does not keep its cleaner busy — VIP, BULK and the first request agree`, { skip: !enabled }, async t => {
-    const { pool, cleanerId, other } = await setup(t, EARLY);
-    await pool.query(`UPDATE cleaning_jobs SET status=$1 WHERE id <> $2`, [status, other.id]);
-    const vip = await pool.query(await vipSql(), [cleanerId, other.checkout_at, other.id]);
-    assert.equal(vip.rows.length, 0, 'VIP');
-    const bulk = await pool.query(await bulkSql(), [other.checkout_at, other.id]);
-    assert.ok(bulk.rows.some(c => c.id === cleanerId), 'BULK candidates');
-    const first = await pool.query(await initialSql(), [cleanerId, other.checkout_at, other.id]);
-    assert.equal(first.rows.length, 0, 'first request');
-  });
+async function assertEndedJobDoesNotKeepCleanerBusy(t, status) {
+  const { pool, cleanerId, other } = await setup(t, EARLY);
+  await pool.query(`UPDATE cleaning_jobs SET status=$1 WHERE id <> $2`, [status, other.id]);
+  const vip = await pool.query(await vipSql(), [cleanerId, other.checkout_at, other.id]);
+  assert.equal(vip.rows.length, 0, 'VIP');
+  const bulk = await pool.query(await bulkSql(), [other.checkout_at, other.id]);
+  assert.ok(bulk.rows.some(c => c.id === cleanerId), 'BULK candidates');
+  const first = await pool.query(await initialSql(), [cleanerId, other.checkout_at, other.id]);
+  assert.equal(first.rows.length, 0, 'first request');
 }
+
+test("[TC-WRK-SAME-DAY-KOREAN-DATE-SQL-003] SQL: the same Korean day's CANCELLED job does not keep its cleaner busy — VIP, BULK and the first request agree",
+  { skip: !enabled }, t => assertEndedJobDoesNotKeepCleanerBusy(t, 'CANCELLED'));
+
+test("[TC-WRK-SAME-DAY-KOREAN-DATE-SQL-004] SQL: the same Korean day's ASSIGNED job does not keep its cleaner busy — VIP, BULK and the first request agree",
+  { skip: !enabled }, t => assertEndedJobDoesNotKeepCleanerBusy(t, 'ASSIGNED'));
+
+test("[TC-WRK-SAME-DAY-KOREAN-DATE-SQL-005] SQL: the same Korean day's COMPLETED job does not keep its cleaner busy — VIP, BULK and the first request agree",
+  { skip: !enabled }, t => assertEndedJobDoesNotKeepCleanerBusy(t, 'COMPLETED'));
+
+test("[TC-WRK-SAME-DAY-KOREAN-DATE-SQL-006] SQL: the same Korean day's ESCALATED job does not keep its cleaner busy — VIP, BULK and the first request agree",
+  { skip: !enabled }, t => assertEndedJobDoesNotKeepCleanerBusy(t, 'ESCALATED'));

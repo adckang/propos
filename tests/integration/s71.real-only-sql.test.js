@@ -56,7 +56,7 @@ async function runCron(t, sql, action, behavior) {
 }
 const statusOf = async (pool, id) => (await pool.query('SELECT status FROM cleaning_jobs WHERE id=$1', [id])).rows[0].status;
 
-test('SQL: the follow-up job requests, reopens, reminds and escalates only REAL jobs', { skip: !enabled }, async t => {
+test('[TC-REC-REAL-ONLY-SQL-001] SQL: the follow-up job requests, reopens, reminds and escalates only REAL jobs', { skip: !enabled }, async t => {
   const sql = await database(t);
   const { pool, cleanerId } = sql;
   const start = (days) => Date.now() + (10 + days) * DAY;
@@ -105,7 +105,7 @@ test('SQL: the follow-up job requests, reopens, reminds and escalates only REAL 
   assert.equal(simNotif[0].reminded_at, null);
 });
 
-test('SQL: the monthly batch blocks, polls and schedules only REAL properties and jobs', { skip: !enabled }, async t => {
+test('[TC-REC-REAL-ONLY-SQL-002] SQL: the monthly batch blocks, polls and schedules only REAL properties and jobs', { skip: !enabled }, async t => {
   const sql = await database(t);
   const { pool } = sql;
   // 다음 달 마지막 이틀 — 오늘이 어느 날이든 청소 2주 전이 아직 오지 않은 날(예전 11·12일은 매달 27일쯤부터 "2주 안"이 돼 실패했다)
@@ -141,7 +141,7 @@ test('SQL: the monthly batch blocks, polls and schedules only REAL properties an
 
 // ── DB 규칙: 출처 칸과 숙소 연결 ────────────────────────────────────────────────
 
-test('SQL: every table accepts only REAL or SIMULATED as the origin, and defaults to REAL', { skip: !enabled }, async t => {
+test('[TC-REC-REAL-ONLY-SQL-003] SQL: every table accepts only REAL or SIMULATED as the origin, and defaults to REAL', { skip: !enabled }, async t => {
   const sql = await database(t);
   const { pool, cleanerId } = sql;
   const jobId = await job(pool, REAL, { status: 'PENDING', startAt: Date.now() + 20 * DAY });
@@ -163,7 +163,7 @@ test('SQL: every table accepts only REAL or SIMULATED as the origin, and default
   }
 });
 
-test('SQL: a reservation number is unique per property, and reservations and jobs need a registered property', { skip: !enabled }, async t => {
+test('[TC-REC-REAL-ONLY-SQL-004] SQL: a reservation number is unique per property, and reservations and jobs need a registered property', { skip: !enabled }, async t => {
   const sql = await database(t);
   const { pool } = sql;
   const reservation = (property, uid) => pool.query(`INSERT INTO property_reservations(property_id,reservation_uid,check_in,check_out,source_system,data_origin)
@@ -184,7 +184,7 @@ test('SQL: a reservation number is unique per property, and reservations and job
 });
 
 // RF-36(2026-11-19 사용자 승인 "넣어"): 운영 DB의 숙소 연결(FK)을 스키마 파일에도 — 이 임시 DB가 운영과 같게 만들어진다.
-test('SQL: blockers and events also need a registered property (as in production)', { skip: !enabled }, async t => {
+test('[TC-REC-REAL-ONLY-SQL-005] SQL: blockers and events also need a registered property (as in production)', { skip: !enabled }, async t => {
   const sql = await database(t);
   const schema = await readFile(new URL('../../data/schema.sql', import.meta.url), 'utf8');
   await sql.engine.exec(schema.slice(schema.indexOf('CREATE TABLE IF NOT EXISTS events')));
@@ -198,7 +198,7 @@ const constraintNames = async (pool) => (await pool.query(`SELECT conrelid::regc
   WHERE conrelid::regclass::text IN ('property_cleaning_config','property_reservations','cleaning_jobs','cleaning_notifs','property_calendar_blockers','events')
     AND contype IN ('f','u','c') ORDER BY 1`)).rows.map(r => r.k);
 
-test('SQL: a DB built from the schema files has the same constraints as production', { skip: !enabled }, async t => {
+test('[TC-REC-REAL-ONLY-SQL-006] SQL: a DB built from the schema files has the same constraints as production', { skip: !enabled }, async t => {
   const sql = await database(t);
   const schema = await readFile(new URL('../../data/schema.sql', import.meta.url), 'utf8');
   await sql.engine.exec(schema.slice(schema.indexOf('CREATE TABLE IF NOT EXISTS events')));
@@ -209,7 +209,7 @@ test('SQL: a DB built from the schema files has the same constraints as producti
   for (const r of rows) assert.equal(r.def, 'FOREIGN KEY (property_id) REFERENCES property_cleaning_config(property_id) ON UPDATE CASCADE', r.conname);
 });
 
-test('SQL: the event link is added whichever schema file is applied first', { skip: !process.env.PGLITE_TEST_ROOT }, async () => {
+test('[TC-REC-REAL-ONLY-SQL-007] SQL: the event link is added whichever schema file is applied first', { skip: !process.env.PGLITE_TEST_ROOT }, async () => {
   const { resolve } = await import('node:path');
   const { pathToFileURL } = await import('node:url');
   const { PGlite } = await import(pathToFileURL(resolve(process.env.PGLITE_TEST_ROOT, 'node_modules/@electric-sql/pglite/dist/index.js')));
