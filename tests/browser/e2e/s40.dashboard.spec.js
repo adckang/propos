@@ -20,6 +20,9 @@ const ADMIN_PASSWORD = process.env.PROPOS_E2E_ADMIN_PASSWORD;
 // playwright.e2e.config.mjs 와 같은 규칙 — 이 조합일 때만 개발 서버가 운영 API에 연결된다.
 const LIVE_HA_RUN = RUN_LIVE_HA && process.env.LIVE_WRITE_CONFIRM === 'yes' &&
   process.env.PROPOS_DATA_PROFILE === 'real';
+const DEMO_OCCUPIED_PROPERTIES = [
+  '서래마을 A호', '반포 B호', '청담 C호', '방배 D호', '논현 E호', '신사 F호', '역삼 G호',
+];
 
 // 화면 시험은 데모 서버에서만 돈다. 서버가 혹시 운영에 연결돼 있어도 쓰기·외부 전송이
 // 나가지 않도록 브라우저 쪽에서도 막는다 — 운영 쪽 주소는 전부, 그 밖의 곳은 조회(GET)만 통과
@@ -70,9 +73,7 @@ test('E2E-001 [TC-UI-DASHBOARD-001] 대시보드 페이지 로드', async ({ pag
     await expect(page.locator(`[data-testid="status-card-${status}"]`)).toBeVisible();
   }
 
-  // 상태 필터 문구 끝의 카운트는 숫자여야 함
-  const occupiedText = await page.locator('[data-testid="count-occupied"]').textContent();
-  assert.ok(/\d+$/.test(occupiedText?.trim() ?? ''), `체류중 카운트가 숫자여야 함 (받음: ${occupiedText})`);
+  await expect(page.getByTestId('count-occupied')).toHaveText(`체류중 ${DEMO_OCCUPIED_PROPERTIES.length}`);
 
   expect(pageErrors).toEqual([]);
 });
@@ -91,6 +92,12 @@ test('E2E-002 [TC-UI-DASHBOARD-002] OCCUPIED 카드 클릭 → 리스트 뷰 전
   await expect(
     page.getByRole('button', { name: /← (대시보드|뒤로)/ }).first()
   ).toBeVisible({ timeout: 3000 });
+  for (const name of DEMO_OCCUPIED_PROPERTIES) {
+    await expect(page.getByText(name, { exact: true }).first()).toBeVisible();
+  }
+  for (const name of ['압구정 H호', '개포 L호']) {
+    await expect(page.getByText(name, { exact: true })).toHaveCount(0);
+  }
 });
 
 test('E2E-004 [TC-UI-DASHBOARD-004] 월간 필터·숙소 복수선택·날짜 상세가 함께 동작한다', async ({ page }) => {
