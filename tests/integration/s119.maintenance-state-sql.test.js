@@ -77,13 +77,11 @@ test('정비 상태 — 실제 저장 SQL·현재 보고서 복원', { skip: !en
       const report = await getMonthlyCalendarData('this_month', {
         db, propertyIds: ['fixture-property'], now: new Date('2026-11-01T00:20:00+09:00'),
       });
-      assert.equal(report.stateSegments.length, 1);
-      assert.equal(report.stateSegments[0].start, '2026-10-31T15:00:00.000Z');
-      assert.equal(report.stateSegments[0].end, '2026-10-31T15:20:00.000Z');
-      assert.equal(report.stateSegments[0].subStatus, 'OPTIMIZED');
-      assert.deepEqual((await states(['fixture-property'])).get('fixture-property'), {
-        mainStatus: report.stateSegments[0].mainStatus, subStatus: report.stateSegments[0].subStatus,
-      });
+      const expected = { mainStatus: 'PRE_STAY_READY', subStatus: 'OPTIMIZED' };
+      assert.deepEqual(report.stateSegments.map(({ mainStatus, subStatus, start, end }) => ({ mainStatus, subStatus, start, end })), [
+        { ...expected, start: '2026-10-31T15:00:00.000Z', end: '2026-10-31T15:20:00.000Z' },
+      ]);
+      assert.deepEqual((await states(['fixture-property'])).get('fixture-property'), expected);
     });
 
     await t.test('월 시작 전 주요 이벤트의 동시각 순서도 현재 보고서와 일치한다', async () => {
@@ -97,7 +95,10 @@ test('정비 상태 — 실제 저장 SQL·현재 보고서 복원', { skip: !en
         const report = await getMonthlyCalendarData('this_month', {
           db, propertyIds: ['fixture-property'], now: new Date('2026-11-01T00:20:00+09:00'),
         });
-        assert.equal(report.stateSegments[0]?.subStatus, 'MAINTENANCE');
+        assert.deepEqual(report.stateSegments.map(({ mainStatus, subStatus, start, end }) => ({ mainStatus, subStatus, start, end })), [
+          { ...vacant('MAINTENANCE'), start: '2026-10-31T15:00:00.000Z', end: '2026-10-31T15:20:00.000Z' },
+        ]);
+        assert.deepEqual((await states(['fixture-property'])).get('fixture-property'), vacant('MAINTENANCE'));
       }
     });
 
@@ -193,6 +194,12 @@ test('정비 상태 — 실제 저장 SQL·현재 보고서 복원', { skip: !en
       await store('maintenance_started', time);
       await store('check_in_detected', time, { propertyId: 'other-property' });
       await store('maintenance_finished', time, { propertyId: 'simulated-property' });
+      const { rows } = await db.query('SELECT property_id, data_origin FROM events ORDER BY property_id');
+      assert.deepEqual(rows, [
+        { property_id: 'fixture-property', data_origin: 'REAL' },
+        { property_id: 'other-property', data_origin: 'REAL' },
+        { property_id: 'simulated-property', data_origin: 'SIMULATED' },
+      ]);
       const all = await states(null);
       assert.equal(all.size, 3);
       assert.deepEqual(all.get('fixture-property'), vacant('MAINTENANCE'));

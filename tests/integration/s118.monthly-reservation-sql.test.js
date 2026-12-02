@@ -17,8 +17,12 @@ after(() => mock.timers.reset());
 const enabled = !!(process.env.PGLITE_TEST_ROOT || process.env.CLEANING_TEST_DATABASE_URL);
 const source = readFileSync(new URL('../../api/cron/[...slug].js', import.meta.url), 'utf8');
 const node = parse(source, { sourceType: 'module' }).program.body.find(n => n.type === 'FunctionDeclaration' && n.id?.name === 'handleMonthlyClean');
-const days = calendar.getNextMonthDates();
-const date = days[12], inDate = days[10];
+const date = '2026-12-13';
+const inDate = '2026-12-11';
+const checkIn = '2026-12-11T06:00:00.000Z';
+const checkOut = '2026-12-13T02:00:00.000Z';
+const cleaningEnd = '2026-12-13T05:00:00.000Z';
+const dispatchAfter = '2026-11-29T02:00:00.000Z';
 
 function feed({ uid = 'booking-1', blocked = false } = {}) {
   return ['BEGIN:VCALENDAR', 'BEGIN:VEVENT', `DTSTART;VALUE=DATE:${inDate.replaceAll('-', '')}`,
@@ -28,9 +32,9 @@ function feed({ uid = 'booking-1', blocked = false } = {}) {
 
 const scenarios = [
   { name: '예약 불가·번호 없음: 예약도 청소도 생성하지 않음', uid: null, blocked: true, persist: false, jobs: 0, failed: 0 },
-  { name: '정상 숙박·번호 없음: 기존 예약의 합성키·출처로 연결', uid: null, persist: true, jobs: 1, failed: 0 },
-  { name: '정상 숙박·번호 있음: 기존 예약 관계·출처 보존', uid: 'booking-1', persist: true, jobs: 1, failed: 0 },
-  { name: '줄 접힌 번호: 기존 예약과 같은 키로 저장', uid: 'booking-\r\n 1', persist: true, jobs: 1, failed: 0 },
+  { name: '정상 숙박·번호 없음: 기존 예약의 합성키·출처로 연결', uid: null, savedUid: `fixture-property:${checkIn}`, jobs: 1, failed: 0 },
+  { name: '정상 숙박·번호 있음: 기존 예약 관계·출처 보존', uid: 'booking-1', savedUid: 'booking-1', jobs: 1, failed: 0 },
+  { name: '줄 접힌 번호: 기존 예약과 같은 키로 저장', uid: 'booking-\r\n 1', savedUid: 'booking-1', jobs: 1, failed: 0 },
   { name: '두 번째 피드에만 등장한 예약: FK를 우회하지 않음', uid: 'not-yet-stored', persist: false, jobs: 0, failed: 1 },
   { name: '번호 없는 미저장 예약도 FK를 우회하지 않음', uid: null, persist: false, jobs: 0, failed: 1 },
 ];
@@ -41,11 +45,10 @@ for (const scenario of scenarios) test(`월간 SQL — ${scenario.name}`, { skip
     await f.pool.query('DELETE FROM cleaning_jobs WHERE id=$1', [f.jobId]);
     await f.pool.query("UPDATE property_cleaning_config SET ical_url='https://example.invalid/feed.ics',checkout_hour=11,cleaning_duration_hours=3");
     const text = feed(scenario);
-    const reservations = airbnbEventsToReservations(parseVEvents(text));
-    if (scenario.persist) for (const reservation of reservations) {
+    if (scenario.savedUid) {
       await f.pool.query(`INSERT INTO property_reservations(property_id,reservation_uid,check_in,check_out,source_system,data_origin)
         VALUES('fixture-property',$1,$2,$3,'AIRBNB_ICAL','REAL')`,
-      [reservationUidOf('fixture-property', reservation), reservation.checkIn.toISOString(), reservation.checkOut.toISOString()]);
+      [scenario.savedUid, checkIn, checkOut]);
     }
     const deps = { ...calendar, calcCleaningTimes, planJobDispatch, toKstDateKey, sameDayJobAtOtherTime,
       parseVEvents, airbnbEventsToReservations, reservationUidOf,
@@ -57,16 +60,21 @@ for (const scenario of scenarios) test(`월간 SQL — ${scenario.name}`, { skip
     const res = { status(code) { this.code = code; return this; }, json(body) { this.body = body; return this; } };
     await handler(f.pool, res);
     assert.equal(res.code, 200);
+    assert.equal(res.body.jobsCreated, scenario.jobs);
     assert.equal(res.body.jobsFailed, scenario.failed);
+    const { rows: savedReservations } = await f.pool.query('SELECT reservation_uid FROM property_reservations');
+    assert.deepEqual(savedReservations.map(row => row.reservation_uid), scenario.savedUid ? [scenario.savedUid] : []);
     const { rows } = await f.pool.query('SELECT * FROM cleaning_jobs');
     assert.equal(rows.length, scenario.jobs);
     if (!rows.length) return;
-    const key = reservationUidOf('fixture-property', reservations[0]);
-    assert.equal(rows[0].reservation_uid, key);
-    assert.equal(rows[0].source_ref, key);
+    assert.equal(rows[0].reservation_uid, scenario.savedUid);
+    assert.equal(rows[0].source_ref, scenario.savedUid);
     assert.equal(rows[0].data_origin, 'REAL');
-    assert.equal(toKstDateKey(rows[0].checkout_at), date);
-    assert.equal(new Date(rows[0].dispatch_after).getTime(), new Date(rows[0].cleaning_start_at).getTime() - 14 * 86_400_000);
+    assert.equal(rows[0].source, 'MONTHLY_BATCH');
+    assert.equal(new Date(rows[0].checkout_at).toISOString(), checkOut);
+    assert.equal(new Date(rows[0].cleaning_start_at).toISOString(), checkOut);
+    assert.equal(new Date(rows[0].cleaning_end_at).toISOString(), cleaningEnd);
+    assert.equal(new Date(rows[0].dispatch_after).toISOString(), dispatchAfter);
     const originalId = rows[0].id;
     await handler(f.pool, res);
     assert.equal(res.body.jobsCreated, 0);
@@ -74,7 +82,7 @@ for (const scenario of scenarios) test(`월간 SQL — ${scenario.name}`, { skip
     const after = (await f.pool.query('SELECT * FROM cleaning_jobs')).rows;
     assert.equal(after.length, 1, '동일 피드 재실행은 청소 작업을 늘리지 않음');
     assert.equal(after[0].id, originalId);
-    assert.equal(after[0].reservation_uid, key);
-    assert.equal(after[0].source_ref, key);
+    assert.equal(after[0].reservation_uid, scenario.savedUid);
+    assert.equal(after[0].source_ref, scenario.savedUid);
   } finally { await f.close(); }
 });

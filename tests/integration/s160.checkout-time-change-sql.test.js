@@ -118,10 +118,15 @@ test('청소 시간만 바꾸면(3 → 4시간) 요청 전 일정의 끝 시각�
     await h.importReservations();
     await h.f.pool.query(`UPDATE cleaning_jobs SET status='ASSIGNED', assigned_cleaner_id=$1 WHERE id=$2`, [h.f.cleanerId, (await h.jobsOn(50))[0].id]);
     const { res, slack } = await h.saveSettings({ checkout_hour: 11, cleaning_duration_hours: 4 });
+    assert.equal(res.code, 200);
     assert.deepEqual(res.body.slot_change, { moved: 2, kept: 0 }, '요청 전 일정 둘(40·60일 뒤)의 끝 시각');
-    const [pending] = await h.jobsOn(40);
-    assert.equal(new Date(pending.checkout_at).toISOString(), at(40, 11));
-    assert.equal(new Date(pending.cleaning_end_at).toISOString(), at(40, 15));
+    for (const [days, status, endHour] of [[40, 'PENDING', 15], [50, 'ASSIGNED', 14], [60, 'PENDING', 15]]) {
+      const [job] = await h.jobsOn(days);
+      assert.equal(job.status, status, `${days}일 뒤 일정 상태`);
+      assert.equal(new Date(job.checkout_at).toISOString(), at(days, 11));
+      assert.equal(new Date(job.cleaning_start_at).toISOString(), at(days, 11));
+      assert.equal(new Date(job.cleaning_end_at).toISOString(), at(days, endHour));
+    }
     assert.doesNotMatch(slack[0], /옛 시간 그대로 둔/);
     await h.importReservations();
     for (const days of [40, 50, 60]) assert.equal((await h.jobsOn(days)).length, 1);
