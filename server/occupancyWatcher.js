@@ -113,6 +113,10 @@ let msgId          = 0;     // HA WebSocket 메시지 ID (요청마다 증가)
 // entityStateMap: { entityId → HA state 객체 }  (이 숙소 엔티티만)
 let entityStateMap = {};
 let areaEntityIds  = new Set();
+let entityMapAreaName = null;
+// REST 초기값과 재연결 이력만으로는 실시간 도어 변경의 처리 근거가 생기지 않는다.
+const pendingDoorStates = new Map();
+const processedDoorStates = new Map();
 
 // ── 처리 동기화 ───────────────────────────────────────────────────────────────
 let debounceTimer  = null;
@@ -230,7 +234,7 @@ function roomLabel(friendly) {
 
 const OUTDOOR_RE = /현재|실외|외부|outdoor/i;
 
-function buildSnapshotFromStates(stateMap, now = Date.now()) {
+function buildSnapshotFromStates(stateMap, now = Date.now(), observedDoors) {
   const snap = {
     acMode: null, acPower: null, acTemp: null, acHumidity: null,
     smokeDetected: false,
@@ -276,7 +280,14 @@ function buildSnapshotFromStates(stateMap, now = Date.now()) {
       continue;
     }
     if (domain === 'binary_sensor' && dc === 'smoke')        { if (val === 'on') snap.smokeDetected  = true; continue; }
-    if (domain === 'binary_sensor' && dc === 'door')         { if (val === 'on') snap.doorOpen       = true; continue; }
+    if (domain === 'binary_sensor' && dc === 'door') {
+      if (val === 'on') snap.doorOpen = true;
+      const observed = observedDoors && pendingDoorStates.get(entityId);
+      if (observed && observed.state === val && observed.lastChanged === state.last_changed) {
+        observedDoors.push(observed);
+      }
+      continue;
+    }
     if (domain === 'binary_sensor' && dc === 'motion')       { if (val === 'on') snap.motionDetected = true; continue; }
     if (domain === 'sensor'        && dc === 'sound_pressure') {
       const n = parseNum(val);
@@ -547,7 +558,9 @@ async function processNow(now = Date.now()) {
         completedManualEvents.push(request);
       } catch (error) { request.reject(error); }
     }
-    const snap        = buildSnapshotFromStates(entityStateMap, now);
+    const observedDoors = !isReplaying && entityMapAreaName === config?.areaName && pendingDoorStates.size ? [] : null;
+    const generation = watcherGeneration;
+    const snap        = buildSnapshotFromStates(entityStateMap, now, observedDoors);
     const vacantEnergySources = buildVacantEnergySources(entityStateMap, config?.devices);
     const deviceAvailability = buildDeviceAvailability(
       entityStateMap, config?.devices, config?.deviceMaintenanceUntil, now,
@@ -603,6 +616,13 @@ async function processNow(now = Date.now()) {
 
     lastEventAt = now;
     lastError   = null;
+    if (observedDoors && generation === watcherGeneration) {
+      for (const observed of observedDoors) {
+        const { entityId } = observed;
+        if (pendingDoorStates.get(entityId) === observed) pendingDoorStates.delete(entityId);
+        processedDoorStates.set(entityId, { ...observed, doorOpen: snap.doorOpen });
+      }
+    }
     for (const request of completedManualEvents) request.resolve({ ok: true, roomState: { ...roomState } });
   } catch (err) {
     for (const request of completedManualEvents) request.reject(err);
@@ -770,6 +790,17 @@ function cleanupOldSnapshots() {
 }
 
 // ── WebSocket 이벤트 핸들러 ────────────────────────────────────────────────────
+function applyLiveEntityState(entityId, newState) {
+  entityStateMap[entityId] = newState;
+  if (entityMapAreaName === config?.areaName && areaEntityIds.has(entityId) && entityId.startsWith('binary_sensor.')
+    && newState.attributes?.device_class === 'door' && ['on', 'off'].includes(newState.state)
+    && typeof newState.last_changed === 'string' && Number.isFinite(Date.parse(newState.last_changed))) {
+    pendingDoorStates.set(entityId, { entityId, state: newState.state, lastChanged: newState.last_changed });
+  } else {
+    pendingDoorStates.delete(entityId);
+  }
+}
+
 function handleStateChanged(entityId, newState) {
   // 스냅샷 신호 — area 필터 밖에서도 항상 수신
   if (SNAPSHOT_INPUT_ENTITY && entityId === SNAPSHOT_INPUT_ENTITY) {
@@ -788,7 +819,7 @@ function handleStateChanged(entityId, newState) {
     return;
   }
 
-  entityStateMap[entityId] = newState;
+  applyLiveEntityState(entityId, newState);
   triggerDebounce();
 }
 
@@ -835,7 +866,7 @@ async function replayHistory(sinceMs) {
 
     // 재처리 중 쌓인 WebSocket 이벤트를 entityStateMap에 반영
     for (const { entityId, newState } of wsEventBuffer) {
-      entityStateMap[entityId] = newState;
+      applyLiveEntityState(entityId, newState);
     }
     wsEventBuffer = [];
 
@@ -850,15 +881,19 @@ async function replayHistory(sinceMs) {
 let initVersion = 0;
 
 async function initEntityMap() {
-  if (!config?.areaName) return;
+  const areaName = config?.areaName;
+  if (!areaName) return;
   const myVersion = ++initVersion;
   try {
-    const raw = await renderHaTemplate(`{{ area_entities('${config.areaName}') | list | tojson }}`);
+    const raw = await renderHaTemplate(`{{ area_entities('${areaName}') | list | tojson }}`);
     const ids = JSON.parse(raw);
     if (myVersion !== initVersion) return; // 더 새로운 초기화가 시작됐으면 버림
 
     if (!Array.isArray(ids) || !ids.length) {
       areaEntityIds = new Set(); entityStateMap = {};
+      entityMapAreaName = areaName;
+      pendingDoorStates.clear();
+      processedDoorStates.clear();
       console.warn(`[Watcher] area '${config.areaName}' 엔티티 없음`);
       return;
     }
@@ -868,6 +903,9 @@ async function initEntityMap() {
 
     areaEntityIds  = new Set(ids);
     entityStateMap = {};
+    entityMapAreaName = areaName;
+    for (const entityId of pendingDoorStates.keys()) if (!areaEntityIds.has(entityId)) pendingDoorStates.delete(entityId);
+    for (const entityId of processedDoorStates.keys()) if (!areaEntityIds.has(entityId)) processedDoorStates.delete(entityId);
     for (const [id, state] of Object.entries(states)) {
       if (state) entityStateMap[id] = state;
     }
@@ -976,8 +1014,8 @@ function scheduleReconnect() {
 }
 
 // ── 공개 API ─────────────────────────────────────────────────────────────────
-export function getMonitoringState() {
-  return {
+export function getMonitoringState(doorEntityId) {
+  const state = {
     roomState,
     eventLog:      eventLog.slice(-20),
     softEventLog:  softEventLog.slice(-20),
@@ -995,6 +1033,12 @@ export function getMonitoringState() {
     eventDeliveryConfigured: Boolean(EVENT_API_URL && PI_SECRET),
     statePersistenceFailed,
   };
+  if (doorEntityId) {
+    const ready = !isReplaying && entityMapAreaName === config?.areaName && areaEntityIds.has(doorEntityId)
+      && entityStateMap[doorEntityId]?.attributes?.device_class === 'door';
+    state.doorObservation = { ready, lastProcessed: ready ? processedDoorStates.get(doorEntityId) ?? null : null };
+  }
+  return state;
 }
 
 export function setMonitoringConfig(cfg) {
@@ -1007,6 +1051,11 @@ export function setMonitoringConfig(cfg) {
     nextConfig.reservation = planned.reservation;
     if (planned.deferred) nextConfig.pendingReservation = planned.pendingReservation; // null도 "예약 없음"으로 대기
     else if (!planned.keepPending) delete nextConfig.pendingReservation;
+  }
+  if (config?.areaName !== nextConfig.areaName) {
+    entityMapAreaName = null;
+    pendingDoorStates.clear();
+    processedDoorStates.clear();
   }
   config = nextConfig;
   persistConfig(config);
@@ -1093,6 +1142,9 @@ export function startWatcher() {
 export function stopWatcher() {
   watcherStopped = true;
   watcherGeneration++;
+  entityMapAreaName = null;
+  pendingDoorStates.clear();
+  processedDoorStates.clear();
   eventDeliveryEnabled = false;
   eventDeliveryGeneration++;
   eventDeliveryAbortController?.abort();

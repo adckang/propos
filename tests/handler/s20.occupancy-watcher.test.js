@@ -176,6 +176,42 @@ describe('TC-OW-001: WebSocket 정상 연결 + 이벤트 수신', () => {
     assert.deepEqual(processed.mock.calls.map(call => call.arguments[0].snap.motionDetected), [true]);
   });
 
+  test('도어 관측값은 감시 영역의 WebSocket 상태를 판정에 사용한 뒤에만 기록한다', async t => {
+    const door = 'binary_sensor.door_test';
+    const motion = 'binary_sensor.motion_test';
+    const initial = { state: 'on', last_changed: '2026-12-03T01:00:00Z', attributes: { device_class: 'door' } };
+    mockFetch({ template: JSON.stringify([door, motion]), states: { [door]: initial } });
+    setMonitoringConfig({ areaName: '테스트룸', reservation: null });
+    startWatcher();
+    await wait(100);
+    const ws = MockWebSocket.instances.at(-1);
+    ws.triggerAuthOk();
+    const processed = t.mock.method(OccupancyMonitor.prototype, 'process');
+    const observe = () => getMonitoringState(door).doorObservation;
+    const receive = (entity_id, new_state) => ws.triggerMessage({ type: 'event', event: {
+      event_type: 'state_changed', data: { entity_id, new_state },
+    } });
+
+    assert.deepEqual(observe(), { ready: true, lastProcessed: null });
+    assert.equal(Object.hasOwn(getMonitoringState(), 'doorObservation'), false);
+    const before = getMonitoringState().lastEventAt;
+    receive(motion, { state: 'on', attributes: { device_class: 'motion' } });
+    receive('binary_sensor.other_door', initial);
+    await wait(600);
+    assert.ok(getMonitoringState().lastEventAt > before);
+    assert.deepEqual(processed.mock.calls.map(call => call.arguments[0].snap.doorOpen), [true]);
+    assert.equal(observe().lastProcessed, null);
+
+    const lastChanged = '2026-12-03T01:01:00Z';
+    receive(door, { ...initial, state: 'off', last_changed: lastChanged });
+    assert.equal(observe().lastProcessed, null, 'debounce 전에 완료로 표시하지 않는다');
+    await wait(600);
+    assert.deepEqual(processed.mock.calls.map(call => call.arguments[0].snap.doorOpen), [true, false]);
+    assert.deepEqual(observe(), { ready: true, lastProcessed: { entityId: door, state: 'off', lastChanged, doorOpen: false } });
+    setMonitoringConfig({ areaName: '다른룸' });
+    assert.deepEqual(observe(), { ready: false, lastProcessed: null });
+  });
+
   test('이 숙소 엔티티가 아닌 state_changed는 무시', async () => {
     mockFetch({ template: '["binary_sensor.motion_test"]' });
     setMonitoringConfig({ areaName: '테스트룸', reservation: null });

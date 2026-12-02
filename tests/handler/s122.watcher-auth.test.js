@@ -140,7 +140,7 @@ async function startActualWatcherServer(env) {
     'node:http': `export default { createServer(fn) { ${g}.handler = fn; return { listen(_port, cb) { cb?.(); }, close() {} }; } };`,
     '../server/occupancyWatcher.js': `export const startWatcher = ${rec('startWatcher')}; export const stopWatcher = () => {};
       export const shutdownPreparation = async () => {};
-      export const getMonitoringState = () => { ${g}.calls.push('getMonitoringState'); return {}; };
+      export const getMonitoringState = doorEntityId => { ${g}.calls.push('getMonitoringState'); return doorEntityId ? {doorEntityId} : {}; };
       export const setMonitoringConfig = ${rec('setMonitoringConfig')}; export const setRoomState = ${rec('setRoomState')};`,
     '../server/propertiesStore.js': `export const loadProperties = () => { ${g}.calls.push('loadProperties'); return []; };
       export const saveProperties = ${rec('saveProperties')};`,
@@ -255,6 +255,23 @@ describe('실제 워처 서버 — 기록', () => {
     assert.equal(res.status, 200);
     assert.ok(w.io.calls.includes('getMonitoringState'));
     assert.deepEqual(untimed(w.io.warns), ['[watcher-auth] 키가 없거나 틀린 요청 GET /api/monitoring/state']);
+  });
+
+  test('도어 관측값은 기록 모드에서도 유효한 워처 공유키가 있어야 조회된다', async t => {
+    const w = await startActualWatcherServer({ PROPOS_PI_SECRET: KEY, PROPOS_WATCHER_AUTH_MODE: 'log' });
+    t.after(() => w.stop());
+    const state = '/api/monitoring/state';
+    const doorEntityId = 'binary_sensor.door_test';
+    const query = `${state}?doorEntityId=${doorEntityId}`;
+    assert.equal((await w.request('GET', query)).status, 401);
+    assert.equal((await w.request('GET', query, { 'x-pi-secret': 'wrong' })).status, 401);
+    const signed = { 'x-pi-secret': KEY };
+    assert.equal((await w.request('GET', `${query}&doorEntityId=${doorEntityId}`, signed)).status, 400);
+    assert.equal(w.io.calls.filter(call => call === 'getMonitoringState').length, 0);
+    const result = await w.request('GET', query, signed);
+    assert.equal(result.status, 200);
+    assert.deepEqual(JSON.parse(result.body), { doorEntityId });
+    assert.deepEqual(JSON.parse((await w.request('GET', state)).body), {});
   });
 
   test('워처가 남기는 줄은 시작 기록부터 거절 기록까지 모두 지금 한국 시각으로 시작한다 (RF-30)', async t => {

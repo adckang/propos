@@ -527,6 +527,33 @@ describe('실제 핸들러: /api/monitoring 과 /api/camera/snapshot', () => {
     assert.equal((await callMon({ slug: 'config', method: 'POST', query: { watcherId: 'watcher1' }, body: {}, cookie })).statusCode, 403); // 설정 전송은 관리자 전용
     assert.equal((await callMon({ slug: 'event', method: 'POST', query: { watcherId: 'watcher1' }, body: { type: 'cleaning_finished', propertyId: '파주201' }, cookie })).statusCode, 403);
   });
+  test('도어 관측 조회는 인증 전환 모드에서도 실제 관리자 세션에만 중계한다', async () => {
+    const doorEntityId = 'binary_sensor.door_test';
+    const query = { watcherId: 'watcher1', doorEntityId };
+    restoreFetch();
+    const doorObservation = { ready: true, lastProcessed: { entityId: doorEntityId, state: 'on', doorOpen: true, lastChanged: '2026-12-03T01:01:00Z' } };
+    stubFetch(url => jsonReply(new URL(url).searchParams.has('doorEntityId') ? { doorObservation } : { ok: true, doorObservation }));
+    for (const mode of ['enforce', 'off', 'log']) {
+      process.env.PROPOS_AUTH_MODE = mode;
+      assert.equal((await callMon({ query })).statusCode, 401, mode);
+      assert.equal((await callMon({ query, cookie: opCookie() })).statusCode, 403, mode);
+    }
+    assert.equal(outbound.length, 0);
+    assert.equal((await callMon({ query: { ...query, doorEntityId: [doorEntityId, doorEntityId] }, cookie: adminCookie() })).statusCode, 400);
+    assert.equal(outbound.length, 0);
+    const admin = await callMon({ query, cookie: adminCookie() });
+    assert.equal(admin.statusCode, 200);
+    assert.equal(admin.headers['Cache-Control'], 'private, no-store');
+    assert.deepEqual(admin.body, { doorObservation });
+    assert.deepEqual(outbound, [{ url: `http://pi.test/api/monitoring/state?doorEntityId=${doorEntityId}`, method: 'GET', headers: {
+      'Content-Type': 'application/json', 'x-pi-secret': PI_KEY,
+    } }]);
+    process.env.PROPOS_AUTH_MODE = 'enforce';
+    const ordinary = await callMon({ query: { watcherId: 'watcher1' }, cookie: opCookie() });
+    assert.equal(ordinary.statusCode, 200);
+    assert.deepEqual(ordinary.body, { ok: true });
+    assert.equal(outbound.at(-1).url, 'http://pi.test/api/monitoring/state');
+  });
   test('RF-21: 상태 조회·덮어쓰기·설정·청소/정비 요청·사진을 워처에 물을 때 모두 공유키를 붙인다', async () => {
     const cookie = adminCookie();
     await callMon({ query: { watcherId: 'watcher1' }, cookie });

@@ -8,8 +8,8 @@
 
 import { DATA_PROFILE, resolveServerDataProfile } from "../../src/config/dataProfile.js";
 
-import { requireScope } from "../../server/auth/operatorAuth.js";
-import { isAdminScope } from "../../server/auth/operatorAccounts.js";
+import { requireAdminSession, requireScope } from "../../server/auth/operatorAuth.js";
+import { ADMIN_SCOPE, isAdminScope } from "../../server/auth/operatorAccounts.js";
 import { createWatcherPropertyLookup, operatorMayUseWatcher, resolveWatcherUrl, watcherRequestHeaders, watcherRejectedServer, WATCHER_AUTH_REJECTED } from "../../server/auth/watcherScope.js";
 import { _setAuthDbForTest, getAuthDb } from "../../server/auth/authDb.js";
 
@@ -39,15 +39,26 @@ export default async function handler(req, res) {
   if (resolveServerDataProfile(process.env) === DATA_PROFILE.DEMO) {
     return sendJson(res, 403, { error: "demo profile cannot access the Pi watcher", dataProfile: "demo" });
   }
-  // D-033/D-035: 먼저 누구인지 확인한다. 관리자는 제한 없음. 운영자는 "자기 숙소에 연결된 워처의 상태 조회(GET)"만 —
-  // 설정 전송(config)과 상태 쓰기(POST/PUT)는 관리자 전용.
-  let scope;
-  try { scope = await requireScope(req, res, getAuthDb); }
-  catch (err) { console.error("[monitoring] 신원 확인 실패:", err.message); return sendJson(res, 503, { error: "잠시 후 다시 시도해주세요" }); }
-  if (!scope) return;
   const action = (req.query?.slug
     ? (Array.isArray(req.query.slug) ? req.query.slug[0] : req.query.slug)
     : (req.url || "").split("?")[0].split("/").filter(Boolean)[2]) || "";
+  const doorEntityId = action === "state" && req.method === "GET" ? req.query?.doorEntityId : undefined;
+  const wantsDoorObservation = doorEntityId !== undefined;
+
+  // 도어 관측값에는 인증 전환 모드에서도 서명된 관리자 세션을 요구한다.
+  let scope;
+  if (wantsDoorObservation) {
+    if (!requireAdminSession(req, res)) return;
+    res.setHeader("Cache-Control", "private, no-store");
+    if (typeof doorEntityId !== "string" || !/^binary_sensor\.[a-z0-9_]+$/.test(doorEntityId)) {
+      return sendJson(res, 400, { error: "Invalid door entity ID" });
+    }
+    scope = ADMIN_SCOPE;
+  } else {
+    try { scope = await requireScope(req, res, getAuthDb); }
+    catch (err) { console.error("[monitoring] 신원 확인 실패:", err.message); return sendJson(res, 503, { error: "잠시 후 다시 시도해주세요" }); }
+    if (!scope) return;
+  }
 
   if (!isAdminScope(scope)) {
     if (!(action === "state" && req.method === "GET")) return sendJson(res, 403, { error: "관리자만 할 수 있어요", code: "FORBIDDEN" });
@@ -84,7 +95,8 @@ export default async function handler(req, res) {
     }
 
     if (action === "state") {
-      const upstream = `${watcherUrl.replace(/\/$/, "")}/api/monitoring/state`;
+      const upstream = `${watcherUrl.replace(/\/$/, "")}/api/monitoring/state`
+        + (wantsDoorObservation ? `?${new URLSearchParams({ doorEntityId })}` : "");
       const options = { method: req.method, headers: watcherRequestHeaders({ "Content-Type": "application/json" }) };
       if (req.method === "POST" || req.method === "PUT") {
         options.body = JSON.stringify(await readBody(req));
@@ -93,6 +105,7 @@ export default async function handler(req, res) {
       if (watcherRejectedServer(r.status)) { sendJson(res, 502, isAdminScope(scope) ? WATCHER_AUTH_REJECTED : { error: "워처에서 상태를 가져오지 못했어요" }); return; }
       const body = await r.json().catch(() => ({}));
       if (!isAdminScope(scope) && !r.ok) { sendJson(res, 502, { error: "워처에서 상태를 가져오지 못했어요" }); return; } // 운영자에게 워처의 오류 내용을 그대로 주지 않는다
+      if (!wantsDoorObservation && body && typeof body === "object") delete body.doorObservation;
       sendJson(res, r.status, body);
       return;
     }

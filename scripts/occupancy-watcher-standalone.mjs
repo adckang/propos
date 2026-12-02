@@ -32,13 +32,14 @@ const logUnauthenticated = createUnauthenticatedLogger({
 });
 
 // ── HTTP 서버 ─────────────────────────────────────────────────────────────────
-function sendJson(res, status, body) {
+function sendJson(res, status, body, headers = {}) {
   const json = JSON.stringify(body);
   res.writeHead(status, {
     'Content-Type': 'application/json',
     'Access-Control-Allow-Origin': '*',
     'Access-Control-Allow-Methods': 'GET, POST, PUT, OPTIONS',
     'Access-Control-Allow-Headers': 'Content-Type',
+    ...headers,
   });
   res.end(json);
 }
@@ -67,6 +68,16 @@ const server = http.createServer(async (req, res) => {
   }
 
   if (req.method === 'GET' && url.pathname === '/api/monitoring/state') {
+    const doorEntityIds = url.searchParams.getAll('doorEntityId');
+    if (doorEntityIds.length) {
+      if (access !== 'allow') { sendJson(res, 401, { error: 'Unauthorized' }); return; }
+      if (doorEntityIds.length !== 1 || !/^binary_sensor\.[a-z0-9_]+$/.test(doorEntityIds[0])) {
+        sendJson(res, 400, { error: 'Invalid door entity ID' });
+        return;
+      }
+      sendJson(res, 200, getMonitoringState(doorEntityIds[0]), { 'Cache-Control': 'private, no-store' });
+      return;
+    }
     sendJson(res, 200, getMonitoringState());
     return;
   }

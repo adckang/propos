@@ -3,7 +3,7 @@
  *
  * E2E-001: 페이지 로드 → 대시보드 렌더 확인
  * E2E-002: 상태 카드 클릭 → 리스트 뷰 전환 확인
- * E2E-003: (실제 HA) 시험용 도어 토글 → 운영 워처 상태 API 갱신 확인
+ * E2E-003: (실제 HA) 시험용 도어 토글 → 운영 워처의 동일 센서 변경 처리 확인
  *
  * 실행: npm run test:e2e
  * 서버: playwright.e2e.config.mjs 가 데모 프로필 전용 개발 서버(5174)를 자동 기동한다.
@@ -487,9 +487,9 @@ test('E2E-011 [TC-UI-DASHBOARD-011] 달력에 이름 없는 배정은 담당자 
 });
 
 // ────────────────────────────────────────────────────────────────────────────
-// E2E-003  (HA 필요) 도어 토글 → 워처 상태 API 갱신 확인
+// E2E-003  (HA 필요) 도어 토글 → 워처의 센서 변경 처리 확인
 // ────────────────────────────────────────────────────────────────────────────
-test('E2E-003 [TC-UI-DASHBOARD-003] HA 도어 토글 → /api/monitoring/state lastEventAt 갱신', async ({ page, baseURL }) => {
+test('E2E-003 [TC-UI-DASHBOARD-003] HA 도어 토글 → /api/monitoring/state에서 동일 도어 처리 확인', async ({ page, baseURL }) => {
   test.skip(!LIVE_HA_RUN, 'RUN_LIVE_HA=1, LIVE_WRITE_CONFIRM=yes, real 프로필 필요');
   test.setTimeout(60_000);
   assert.ok(HA_BASE_URL && HA_TOKEN, 'PROPOS_HA_BASE_URL과 PROPOS_HA_TOKEN 필요');
@@ -518,8 +518,11 @@ test('E2E-003 [TC-UI-DASHBOARD-003] HA 도어 토글 → /api/monitoring/state l
   await page.goto('/');
   await expect(page.locator('[data-testid="dashboard-summary"]')).toBeVisible();
 
-  const getWatcherState = async () => {
-    const response = await page.request.get('/api/monitoring/state', apiOptions);
+  const switchEntityId = 'input_boolean.propos_test_door';
+  const doorEntityId = 'binary_sensor.propos_test_door';
+  const getWatcherState = async (includeDoor = false) => {
+    const query = includeDoor ? `?${new URLSearchParams({ doorEntityId })}` : '';
+    const response = await page.request.get(`/api/monitoring/state${query}`, apiOptions);
     expect(response.status(), '운영 워처 상태 조회 HTTP 상태').toBe(200);
     return response.json();
   };
@@ -529,7 +532,8 @@ test('E2E-003 [TC-UI-DASHBOARD-003] HA 도어 토글 → /api/monitoring/state l
     await expect.poll(async () => (await getWatcherState()).config?.areaName,
       { timeout: 6000, message: '운영 워처 감시 영역 확인' }).toBe(areaName);
   };
-  const origState = await getWatcherState();
+  const origState = await getWatcherState(true);
+  assert.ok(Object.hasOwn(origState, 'doorObservation'), '운영 워처의 도어 처리 관측 API가 필요합니다');
   const originalArea = origState.config?.areaName;
   assert.ok(typeof originalArea === 'string' && originalArea.trim(), '복원할 운영 워처 감시 영역 필요');
   assert.ok(origState.wsConnected, '시험 전 운영 워처 HA WebSocket 연결 확인');
@@ -540,53 +544,54 @@ test('E2E-003 [TC-UI-DASHBOARD-003] HA 도어 토글 → /api/monitoring/state l
     const res = await fetch(`${HA_BASE_URL}/api/services/input_boolean/${service}`, {
       method:  'POST',
       headers: { Authorization: `Bearer ${HA_TOKEN}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ entity_id: 'input_boolean.propos_test_door' }),
+      body: JSON.stringify({ entity_id: switchEntityId }),
       redirect: 'error',
       signal: AbortSignal.timeout(6000),
     });
     return res.ok;
   };
-  const getDoorState = async () => {
-    const res = await fetch(`${HA_BASE_URL}/api/states/input_boolean.propos_test_door`, {
+  const getEntityState = async (entityId) => {
+    const res = await fetch(`${HA_BASE_URL}/api/states/${entityId}`, {
       headers: { Authorization: `Bearer ${HA_TOKEN}` },
       redirect: 'error',
       signal: AbortSignal.timeout(6000),
     });
-    assert.ok(res.ok, `시험 도어 상태 조회 성공 (HTTP ${res.status})`);
-    return (await res.json()).state;
+    assert.ok(res.ok, `${entityId} 상태 조회 (HTTP ${res.status})`);
+    return res.json();
   };
 
-  const originalDoorState = await getDoorState();
+  const originalDoorState = (await getEntityState(switchEntityId)).state;
   assert.ok(['on', 'off'].includes(originalDoorState), `시험 전 도어 상태 확인 (${originalDoorState})`);
+  const originalSensor = await getEntityState(doorEntityId);
+  expect(originalSensor.state, '시험 전 스위치와 도어 센서 상태 일치').toBe(originalDoorState);
+  expect(originalSensor.attributes?.device_class).toBe('door');
 
   // 워처 설정과 시험 도어는 각각 복원 결과를 다시 읽어 확인한다.
   const restoreFailures = [];
   let doorChanged = false;
   try {
     await setWatcherArea('test room');
-    await page.waitForTimeout(2000); // 엔티티 맵 재구성 대기
+    await expect.poll(async () => (await getWatcherState(true)).doorObservation?.ready,
+      { timeout: 6000, message: '시험 도어가 워처의 감시 영역에 로드됐는지 확인' }).toBe(true);
 
-    // false로 리셋 → debounce 완료 대기 → beforeAt 기록 → true로 토글 (state_changed 보장)
+    const doorOpen = originalDoorState === 'off';
+    const state = doorOpen ? 'on' : 'off';
     doorChanged = true;
-    assert.ok(await toggle(false), 'HA REST 도어 초기화 성공');
-    await page.waitForTimeout(800);
-
-    const beforeAt = (await getWatcherState()).lastEventAt;
-    assert.ok(Number.isFinite(beforeAt) && beforeAt > 0, '운영 워처 기준 시각 확인');
-
-    assert.ok(await toggle(true), 'HA REST 도어 토글 성공');
-
-    // debounce(500ms) + 처리 여유 → 최대 5초 내에 lastEventAt 갱신 확인
-    let afterState;
-    const deadline = Date.now() + 5000;
-    while (Date.now() < deadline) {
-      await page.waitForTimeout(300);
-      afterState = await getWatcherState();
-      if (afterState.lastEventAt > beforeAt) break;
-    }
-
-    assert.ok(afterState?.lastEventAt > beforeAt, `워처 lastEventAt 갱신됨 (before: ${beforeAt}, after: ${afterState?.lastEventAt})`);
-    assert.ok(afterState.wsConnected, 'HA WebSocket 연결 유지 중');
+    assert.ok(await toggle(doorOpen), 'HA REST 도어 토글 성공');
+    let changedSensor;
+    await expect.poll(async () => {
+      changedSensor = await getEntityState(doorEntityId);
+      return changedSensor.state;
+    }, { timeout: 6000, message: 'HA 시험 도어 센서 상태 전환' }).toBe(state);
+    const lastChanged = changedSensor.last_changed;
+    assert.ok(Number.isFinite(Date.parse(lastChanged)) && lastChanged !== originalSensor.last_changed, 'HA의 새 센서 변경 시각 확인');
+    await expect.poll(async () => {
+      const observed = await getWatcherState(true);
+      return { connected: observed.wsConnected, processed: observed.doorObservation?.lastProcessed };
+    }, { timeout: 7000, message: '워처가 동일한 HA 도어 상태 변경을 판정에 사용' }).toEqual({
+      connected: true,
+      processed: { entityId: doorEntityId, state, lastChanged, doorOpen },
+    });
   } finally {
     try {
       await setWatcherArea(originalArea);
@@ -596,7 +601,9 @@ test('E2E-003 [TC-UI-DASHBOARD-003] HA 도어 토글 → /api/monitoring/state l
     if (doorChanged) {
       try {
         assert.ok(await toggle(originalDoorState === 'on'), '시험 도어 상태 복원 요청 성공');
-        await expect.poll(getDoorState, { timeout: 6000 }).toBe(originalDoorState);
+        await expect.poll(async () => [
+          (await getEntityState(switchEntityId)).state, (await getEntityState(doorEntityId)).state,
+        ], { timeout: 6000 }).toEqual([originalDoorState, originalDoorState]);
       } catch {
         restoreFailures.push('HA 시험 도어 상태');
       }
