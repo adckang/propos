@@ -40,6 +40,152 @@ test.afterEach(() => {
   expect(cspViolations, '운영 CSP 위반').toEqual([]);
 });
 
+const CLEANING_PROPERTY = {
+  property_id: '청소 검증 숙소',
+  name: '청소 검증 숙소',
+  data_origin: 'REAL',
+  checkout_hour: 11,
+  cleaning_duration_hours: 2.5,
+};
+const CALENDAR_ID = 'cleaning+fixture@example.test';
+
+async function mockCleaningApi(page, baseURL, respond) {
+  const origin = new URL(baseURL).origin;
+  await page.route(url => url.origin === origin && (url.pathname.startsWith('/api/cleaning/') ||
+    url.pathname === '/api/gmail/watch'), async route => {
+    const request = route.request();
+    const url = new URL(request.url());
+    const response = respond(request, url);
+    if (response === undefined) return route.fallback();
+    return route.fulfill({ json: response });
+  });
+}
+
+async function openCleaning(page) {
+  await page.goto('/');
+  await page.getByRole('button', { name: '청소', exact: true }).click();
+}
+
+test('청소 숙소 설정에서 Gmail·Calendar Watch 상태를 조회하고 해당 구독만 재등록한다', async ({ page, baseURL }) => {
+  const registrations = [];
+  const calendarChecks = [];
+  const expires = Date.parse('2026-12-09T09:00:00+09:00');
+  await mockCleaningApi(page, baseURL, (request, url) => {
+    if (request.method() === 'GET') {
+      if (url.pathname === '/api/cleaning/properties') return [CLEANING_PROPERTY];
+      if (url.pathname === '/api/cleaning/cleaners') return [];
+      if (url.pathname === '/api/gmail/watch') return { status: 'active', expiration: expires };
+      if (url.pathname === '/api/cleaning/calendar-watch') {
+        calendarChecks.push(url.searchParams.get('calendar_id'));
+        return { status: 'expired', expiration: expires };
+      }
+    }
+    if (request.method() === 'POST' && ['/api/gmail/watch', '/api/cleaning/calendar-watch'].includes(url.pathname)) {
+      registrations.push([url.pathname, request.postDataJSON()]);
+      return { expiration: expires };
+    }
+  });
+
+  await openCleaning(page);
+  await page.getByRole('button', { name: '숙소 설정' }).click();
+  const gmail = page.getByRole('button', { name: 'Gmail Watch 재등록' });
+  const calendar = page.getByRole('button', { name: 'Calendar Watch 재등록' });
+  await expect(page.getByRole('button', { name: /Watch 재등록/ })).toHaveText([
+    'Gmail Watch 재등록', 'Calendar Watch 재등록',
+  ]);
+  await expect(calendar).toBeDisabled();
+  await expect(page.getByText('위 Google Calendar ID를 입력 후 설정 저장 필요')).toBeVisible();
+  expect(calendarChecks).toEqual([]);
+
+  await gmail.click();
+  await expect(page.getByText(/Gmail Watch 등록 완료/)).toBeVisible();
+  await page.getByPlaceholder('abc@group.calendar.google.com').fill(CALENDAR_ID);
+  await expect(page.getByText('❌ 만료됨 — 재등록이 필요해요')).toBeVisible();
+  expect(calendarChecks).toEqual([CALENDAR_ID]);
+  await calendar.click();
+  await expect(page.getByText(/Calendar Watch 등록 완료/)).toBeVisible();
+  await expect(page.getByText(/✅ 정상/)).toHaveCount(2);
+  expect(registrations).toEqual([
+    ['/api/gmail/watch', null],
+    ['/api/cleaning/calendar-watch', { calendar_id: CALENDAR_ID }],
+  ]);
+});
+
+test('청소 절차 점검에서 일정과 칸을 조회하고 확인한 요청 전 일정만 발송한다', async ({ page, baseURL }) => {
+  await page.clock.setFixedTime(new Date('2026-12-02T10:00:00+09:00'));
+  const day = '2026-12-03';
+  const job = {
+    id: 'pending-job',
+    property_id: CLEANING_PROPERTY.property_id,
+    checkout_at: `${day}T11:00:00+09:00`,
+    cleaning_start_at: `${day}T11:00:00+09:00`,
+    dispatch_after: '2026-12-02T18:00:00+09:00',
+    status: 'PENDING',
+  };
+  const jobQueries = [];
+  const blockers = [];
+  const watchChecks = [];
+  const scans = [];
+  const writes = [];
+  let dispatched = false;
+  const currentJob = () => ({ ...job, status: dispatched ? 'NOTIFYING_VIP_1' : job.status });
+  await mockCleaningApi(page, baseURL, (request, url) => {
+    const query = Object.fromEntries(url.searchParams);
+    if (request.method() === 'GET') {
+      if (url.pathname === '/api/cleaning/properties') return [{ ...CLEANING_PROPERTY, google_calendar_id: CALENDAR_ID }];
+      if (url.pathname === '/api/cleaning/cleaners') return [];
+      if (url.pathname === '/api/cleaning/jobs') { jobQueries.push(query); return [currentJob()]; }
+      if (url.pathname === `/api/cleaning/jobs/${job.id}`) return { ...currentJob(), notifs: [] };
+      if (url.pathname === '/api/cleaning/blockers') { blockers.push(query); return { days: [] }; }
+      if (url.pathname === '/api/cleaning/calendar-watch') { watchChecks.push(query); return { status: 'unknown' }; }
+      if (url.pathname === '/api/cleaning/calendar-scan') { scans.push(query); return { blockers: 0, bookings: [] }; }
+      return;
+    }
+    writes.push([request.method(), url.pathname, request.postDataJSON()]);
+    if (request.method() === 'POST' && url.pathname === '/api/cleaning/dispatch') {
+      dispatched = true;
+      return { ok: true };
+    }
+    if (request.method() === 'POST' && url.pathname === '/api/cleaning/calendar-scan') return { ok: true };
+  });
+
+  await openCleaning(page);
+  await page.getByRole('button', { name: '청소 일정', exact: true }).click();
+  await page.getByText(CLEANING_PROPERTY.name, { exact: true }).click();
+  await expect(page.getByRole('button', { name: '발송 시작' })).toBeVisible();
+  await expect(page.getByRole('button', { name: /초기화/ })).toHaveCount(0);
+  await page.getByRole('button', { name: /절차 점검/ }).click();
+  await expect(page.getByRole('button', { name: /연결 확인/ })).toHaveAttribute('aria-expanded', 'true');
+  await page.getByRole('button', { name: /날짜별 칸 상태/ }).click();
+  const dayRow = page.getByText('12/3(목)', { exact: true }).locator('../..');
+  await dayRow.getByRole('button', { name: '구글에서 확인' }).click();
+  await expect(dayRow).toContainText('구글 캘린더: 칸 막힘 0개 · 담당자 예약 0건');
+  expect(scans).toEqual([{ calendar_id: CALENDAR_ID, date: day, property_id: job.property_id }]);
+  expect(watchChecks).toContainEqual({ calendar_id: CALENDAR_ID });
+  expect(jobQueries).toContainEqual({ property_id: job.property_id, from: '2026-12-02', limit: '200' });
+  expect(blockers).toContainEqual({ property_id: job.property_id, from: '2026-12-02', to: '2027-01-12' });
+  await page.getByRole('button', { name: /청소 일정과 요청 예정일/ }).click();
+  await expect(page.getByText('12/3(목) 퇴실', { exact: true })).toBeVisible();
+  expect(writes).toEqual([]);
+
+  await page.getByRole('button', { name: /실제 일정으로 진행/ }).click();
+  await page.getByRole('combobox').filter({ has: page.getByRole('option', { name: '고르세요' }) }).selectOption(job.id);
+  await expect(page.getByText('① 그날 칸')).toBeVisible();
+  const send = page.getByRole('button', { name: '지금 요청 보내기' });
+  await expect(send).toBeDisabled();
+  await page.getByRole('checkbox', { name: '실제 담당자에게 요청이 가는 것을 확인했어요' }).check();
+  await send.click();
+  await expect(page.getByText(/요청을 보냈어요/)).toBeVisible();
+  await expect(send).toHaveCount(0);
+  expect(blockers).toContainEqual({ property_id: job.property_id, from: day, to: day });
+  await page.getByRole('button', { name: /캘린더 다시 확인\(예약했는데/ }).click();
+  await expect(page.getByText(/캘린더를 다시 확인했어요/)).toBeVisible();
+  expect(writes).toEqual([
+    ['POST', '/api/cleaning/dispatch', { job_id: job.id }],
+    ['POST', '/api/cleaning/calendar-scan', { calendar_id: CALENDAR_ID, date: day }],
+  ]);
+});
+
 test.describe("PROPOS smoke", () => {
   test("landing and key pages render without runtime errors", async ({ page }) => {
     const pageErrors = [];

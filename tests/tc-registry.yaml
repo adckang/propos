@@ -2110,12 +2110,13 @@
 
 - id: TC-UI-APP-SMOKE
   file: tests/browser/smoke/app.smoke.spec.js
-  title: "주요 화면이 런타임 오류 없이 뜨고 CSP를 지킨다 (가짜 API)"
+  title: "주요 화면·청소 관리 흐름과 CSP (가짜 API)"
   domain: UI
   levels: [T4]
   runner: playwright
   gate: pr
   mode: [isolated]
+  legacy_ids: [s70, s80, s117]
 
 - id: TC-EXT-LIVE-READ
   file: tests/live/s37.live-read.test.js

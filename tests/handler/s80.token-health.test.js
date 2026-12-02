@@ -485,30 +485,6 @@ describe('소스 계약 — 토큰 함수는 kv 를 넘겨받아 쓴다', () => 
   });
 });
 
-describe('소스 계약 — CleaningManager.jsx에 Gmail Watch와 짝을 이루는 Calendar Watch 재등록 버튼이 있다', () => {
-  const src = read('src/components/v2/CleaningManager.jsx');
-
-  test('calendarWatchBlock이 /api/cleaning/calendar-watch를 GET(상태조회)·POST(재등록) 둘 다로 호출한다', () => {
-    assert.match(src, /apiFetch\(`\/api\/cleaning\/calendar-watch\?calendar_id=/, 'GET 상태 조회 호출이 없음');
-    assert.match(src, /apiFetch\('\/api\/cleaning\/calendar-watch', \{\s*\n\s*method: 'POST'/, 'POST 재등록 호출이 없음');
-  });
-
-  test('"Calendar Watch 재등록" 버튼 레이블이 실제로 렌더링된다', () => {
-    assert.match(src, /Calendar Watch 재등록/);
-  });
-
-  test('calendar_id(form.google_calendar_id)가 비어있으면 버튼이 비활성화되고 안내 문구가 보인다', () => {
-    const blockMatch = src.match(/const calendarWatchBlock = \([\s\S]*?\n  \);/);
-    assert.ok(blockMatch, 'calendarWatchBlock 정의를 찾지 못함');
-    assert.match(blockMatch[0], /disabled=\{calWatchLoading \|\| !calendarId\}/);
-    assert.match(blockMatch[0], /Google Calendar ID를 입력 후 설정 저장 필요/);
-  });
-
-  test('calendarWatchBlock이 실제로 렌더링된다(gmailWatchBlock 바로 뒤)', () => {
-    assert.match(src, /\{gmailWatchBlock\}\s*\n\s*\{calendarWatchBlock\}/);
-  });
-});
-
 describe('Slack 보내기는 _slack.js 한 곳', () => {
   test('_dispatch.js 의 postSlack 은 _slack.js 의 것과 같은 함수다(따로 구현하지 않는다)', async () => {
     const dispatch = await import('../../server/cleaning/_dispatch.js');

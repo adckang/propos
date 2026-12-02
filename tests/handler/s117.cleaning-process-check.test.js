@@ -227,7 +227,7 @@ describe('④ 화면 — 원래 절차만 쓰고, 실제 요청은 확인 체크
     assert.deepEqual(posts.sort(), ['/api/cleaning/calendar-scan', '/api/cleaning/dispatch'], '쓰기는 원래 절차의 수동 발송·캘린더 다시 확인 두 가지뿐');
   });
 
-  test('실제 요청은 요청 전 일정에서, 확인 체크를 한 뒤에만', () => {
+  test('발송 핸들러도 요청 전 일정과 확인 체크를 검사한다', () => {
     const ast = parse(panel, { sourceType: 'module', plugins: ['jsx'] });
     const body = (() => {
       let found = '';
@@ -239,8 +239,6 @@ describe('④ 화면 — 원래 절차만 쓰고, 실제 요청은 확인 체크
     })();
     assert.match(body, /if \(!selectedJob \|\| selectedJob\.status !== 'PENDING' \|\| !confirmed\) return;/);
     assert.ok(body.indexOf("'/api/cleaning/dispatch'") > body.indexOf('!confirmed'));
-    assert.match(panel, /disabled=\{!confirmed \|\| busy\}/);
-    assert.match(panel, /실제 담당자에게 요청이 가는 것을 확인했어요/);
   });
 
   test('판단 규칙은 도메인에 — 화면은 표시만(4단계 그날 칸도 같은 규칙)', () => {
