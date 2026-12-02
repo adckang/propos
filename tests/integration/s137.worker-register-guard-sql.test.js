@@ -70,10 +70,12 @@ const cases = [
 test('SQL: a number not pre-registered by the host is not created', { skip: !enabled }, async t => {
   const sql = await createCleaningSqlFixture();
   t.after(() => sql.close());
+  await sql.pool.query(
+    `INSERT INTO cleaners (name, phone, email, tier, active) VALUES ('Other', '010-9876-5433', 'new@example.invalid', 'BULK', true)`);
   const { rows } = await sql.pool.query(await registerSql(), [PHONE, 'new@example.invalid', 'new-token']);
   assert.equal(rows.length, 0);
-  const { rows: saved } = await sql.pool.query('SELECT id FROM cleaners WHERE phone=$1', [PHONE]);
-  assert.equal(saved.length, 0);
+  const { rows: saved } = await sql.pool.query('SELECT phone, fcm_token FROM cleaners WHERE email=$1 OR phone=$2', ['new@example.invalid', PHONE]);
+  assert.deepEqual(saved, [{ phone: '010-9876-5433', fcm_token: null }]);
 });
 
 test('SQL: a wrong email cannot attach to a pre-registered phone', { skip: !enabled }, async t => {
@@ -91,21 +93,29 @@ for (const [label, token, status, accepted] of cases) {
   test(`SQL: existing number with ${label} → ${accepted ? 'takes the new token' : 'unchanged'}, email never changes`, { skip: !enabled }, async t => {
     const sql = await createCleaningSqlFixture();
     t.after(() => sql.close());
+    const tokenAt = token ? '2000-01-01T00:00:00.000Z' : null;
     await sql.pool.query(
-      `INSERT INTO cleaners (name, phone, email, tier, active, fcm_token, fcm_status)
-       VALUES ('Owner', $1, 'owner@example.invalid', 'VIP_1', true, $2, $3)`, [PHONE, token, status]);
+      `INSERT INTO cleaners (name, phone, email, tier, active, fcm_token, fcm_status, fcm_token_at)
+       VALUES ('Owner', $1, 'owner@example.invalid', 'VIP_1', true, $2, $3, $4)`, [PHONE, token, status, tokenAt]);
+    const { rows: [{ started }] } = await sql.pool.query('SELECT NOW() AS started');
     const { rows } = await sql.pool.query(await registerSql(), [PHONE, 'owner@example.invalid', 'new-token']);
     assert.equal(rows.length, accepted ? 1 : 0);
     // RF-57: 첫 연결 Slack은 관리자가 저장한 이름만 쓴다 — 연결 SQL이 그 이름을 돌려줘야 한다
     if (accepted) assert.equal(rows[0].name, 'Owner');
-    const { rows: [after] } = await sql.pool.query('SELECT email, tier, active, fcm_token, fcm_status, app_installed_at FROM cleaners WHERE phone=$1', [PHONE]);
+    const { rows: [after] } = await sql.pool.query('SELECT email, tier, active, fcm_token, fcm_status, app_installed_at, fcm_token_at, NOW() AS checked_at FROM cleaners WHERE phone=$1', [PHONE]);
     assert.equal(after.email, 'owner@example.invalid');
     assert.equal(after.tier, 'VIP_1');
     assert.equal(after.active, true);
     assert.equal(after.fcm_token, accepted ? 'new-token' : token);
     assert.equal(after.app_installed_at !== null, accepted);
-    // 같은 토큰의 재시도는 상태를 그대로 둔다(죽었다고 표시된 토큰을 되살리지 않는다)
-    assert.equal(after.fcm_status, accepted && token !== 'new-token' ? 'active' : status);
+    // 같은 토큰의 재시도는 상태와 토큰 발급 시각을 그대로 둔다.
+    const changedToken = accepted && token !== 'new-token';
+    assert.equal(after.fcm_status, changedToken ? 'active' : status);
+    if (changedToken) {
+      assert.ok(after.fcm_token_at && after.fcm_token_at >= started && after.fcm_token_at <= after.checked_at);
+    } else {
+      assert.equal(after.fcm_token_at?.toISOString() ?? null, tokenAt);
+    }
   });
 }
 

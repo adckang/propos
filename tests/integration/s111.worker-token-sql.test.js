@@ -74,6 +74,9 @@ test('Worker SQL: confirmed UUID identity follows PostgreSQL case normalization'
   await db.pool.query('UPDATE cleaners SET id=$1 WHERE id=$2', [id, db.cleanerId]);
   const res = await app.invoke('POST', { fcm_token: 'fixture-old', new_token: 'fixture-new', worker_id: id.toUpperCase() });
   assert.equal(res.code, 200);
+  assert.deepEqual(res.body, { ok: true });
+  const { rows } = await db.pool.query('SELECT id,fcm_token,fcm_status FROM cleaners WHERE id=$1', [id]);
+  assert.deepEqual(rows, [{ id, fcm_token: 'fixture-new', fcm_status: 'active' }]);
 }));
 
 test('Worker SQL: ambiguous legacy token owners cannot be mutated or guessed', { skip: !enabled }, () => run(async (db, app) => {
@@ -92,7 +95,11 @@ test('Worker SQL: concurrent API claims cannot assign one destination token to t
     app.invoke('POST', { fcm_token: 'fixture-other', new_token: 'fixture-shared', worker_id: other }),
   ]);
   assert.deepEqual(results.map(r => r.code).sort(), [200,409]);
-  assert.equal((await db.pool.query("SELECT COUNT(*)::int AS count FROM cleaners WHERE fcm_token='fixture-shared'")).rows[0].count, 1);
+  const winner = results.findIndex(result => result.code === 200);
+  const { rows } = await db.pool.query('SELECT id,fcm_token FROM cleaners');
+  const tokensById = new Map(rows.map(row => [row.id, row.fcm_token]));
+  assert.equal(tokensById.get(db.cleanerId), winner === 0 ? 'fixture-shared' : 'fixture-old');
+  assert.equal(tokensById.get(other), winner === 1 ? 'fixture-shared' : 'fixture-other');
 }));
 
 test('Worker SQL: storage failure rolls back, releases its client and redacts token details', { skip: !enabled }, () => run(async (db, app) => {
