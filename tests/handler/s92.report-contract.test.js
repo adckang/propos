@@ -14,6 +14,7 @@
  */
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
+import { Pool } from 'pg';
 import { getPeriodRange } from '../../src/domain/reportingDomain.js';
 import { periodToDateRange, describePeriod, monthsAgoRange, periodForOffset, periodCapabilities } from '../../src/domain/periodDomain.js';
 import { generateSummary, getMonthlyInsights, getPeriodInsights, getWeeklyInsights } from '../../src/application/reportingService.js';
@@ -69,11 +70,12 @@ describe('A. 기간 규칙 — 모든 기간의 시제·이름·날짜 범위', 
     assert.equal(describePeriod('months_ago_2'), null);
   });
 
-  for (const [period] of PERIODS) {
+  for (const [period, , , , , from, to] of PERIODS) {
     test(`화면용 범위 = 서버 범위 (끝만 배타/포함 차이): ${period}`, () => {
       const screen = periodToDateRange(period, NOW.getTime());
       const server = getPeriodRange(period, NOW);
       assert.ok(screen, `${period}: 화면용 범위 없음`);
+      assert.deepEqual([wall(screen.from), wall(new Date(screen.to.getTime() - 1))], [from, to]);
       assert.equal(screen.from.getTime(), server.from.getTime());
       assert.equal(screen.to.getTime() - 1, server.to.getTime());
     });
@@ -88,9 +90,13 @@ describe('A. 기간 규칙 — 모든 기간의 시제·이름·날짜 범위', 
   });
 
   test('패턴 분석의 "N개월 전" 범위 = 지난달/이번 달 범위', () => {
-    for (const [n, period] of [[0, 'this_month'], [1, 'last_month']]) {
+    for (const [n, period, monthKey, from, to] of [
+      [0, 'this_month', '2026-11', '2026-11-01T00:00:00.000', '2026-11-30T23:59:59.999'],
+      [1, 'last_month', '2026-10', '2026-10-01T00:00:00.000', '2026-10-31T23:59:59.999'],
+    ]) {
       const insight = monthsAgoRange(n, NOW.getTime());
       const server = getPeriodRange(period, NOW);
+      assert.deepEqual([insight.monthKey, wall(insight.from), wall(new Date(insight.to.getTime() - 1))], [monthKey, from, to]);
       assert.equal(insight.from.getTime(), server.from.getTime(), period);
       assert.equal(insight.to.getTime() - 1, server.to.getTime(), period);
     }
@@ -149,12 +155,12 @@ const CAPABILITIES = [
 ];
 const DEMO = { PROPOS_DATA_PROFILE: 'demo' };
 const REAL = { PROPOS_DATA_PROFILE: undefined };
-// 운영 경로는 DB 에 닿지 않는 주소로 호출 — 받아들인 요청은 DB 단계에서 500, 거절은 그 전에 400
-const accepted = status => status !== 400 && status !== 404;
+// 운영 경로에서 허용한 요청만 격리한 DB 조회까지 진행한다.
 
 describe('B. 서버 API — 기간별 통계·상세·캘린더·발견된 패턴 (데모와 운영이 같은 판정)', () => {
   for (const [period, stats, drilldown, calendar, insights] of CAPABILITIES) {
-    test(`${period}: 통계 ${stats ? 'O' : 'X'} · 상세 ${drilldown ? 'O' : 'X'} · 캘린더 ${calendar ? 'O' : 'X'} · 패턴 ${insights ? 'O' : 'X'}`, async () => {
+    test(`${period}: 통계 ${stats ? 'O' : 'X'} · 상세 ${drilldown ? 'O' : 'X'} · 캘린더 ${calendar ? 'O' : 'X'} · 패턴 ${insights ? 'O' : 'X'}`, async t => {
+      const query = t.mock.method(Pool.prototype, 'query', async () => { throw new Error('isolated DB'); });
       const urls = {
         stats: `/api/stats?period=${period}`,
         drilldown: `/api/stats/drilldown?period=${period}&metric=cleaning_time`,
@@ -162,10 +168,22 @@ describe('B. 서버 API — 기간별 통계·상세·캘린더·발견된 패�
       };
       const expected = { stats, drilldown, calendar };
       for (const [kind, url] of Object.entries(urls)) {
+        query.mock.resetCalls();
         const demo = await callHandler(statsHandler, url, { env: DEMO });
+        assert.equal(query.mock.callCount(), 0, `데모 ${kind}: DB 조회 없음`);
         const real = await callHandler(statsHandler, url, { env: REAL });
-        assert.equal(accepted(demo.status), expected[kind], `데모 ${kind} (${demo.status})`);
-        assert.equal(accepted(real.status), expected[kind], `운영 ${kind} (${real.status})`);
+        if (expected[kind]) {
+          assert.equal(demo.status, 200, `데모 ${kind}`);
+          assert.ok(query.mock.callCount() > 0, `운영 ${kind}: DB 조회 도달`);
+          assert.equal(real.status, 500, `운영 ${kind} (격리 DB 조회)`);
+        } else {
+          const error = { error: `invalid period: ${period}` };
+          assert.equal(demo.status, 400, `데모 ${kind}`);
+          assert.deepEqual(demo.json, error);
+          assert.equal(real.status, 400, `운영 ${kind}`);
+          assert.deepEqual(real.json, error);
+          assert.equal(query.mock.callCount(), 0, `운영 ${kind}: DB 조회 없음`);
+        }
       }
       if (stats) {
         const demo = await callHandler(statsHandler, urls.stats, { env: DEMO });
@@ -268,25 +286,35 @@ describe('C. 요약 문장 — 모든 기간의 정확한 문장', () => {
   });
 
   test('DEMO도 운영과 같은 요약 규칙을 따른다', () => {
-    for (const period of ['last_hour', 'yesterday', 'days_ago_5', 'last_week', 'weeks_ago_2', 'last_month', 'this_week']) {
+    for (const [period, summary] of [
+      ['last_hour', '지난 1시간 양호해요 (실패 10건)'],
+      ['yesterday', '어제 양호해요 (실패 10건)'],
+      ['days_ago_5', '5일 전 양호해요 (실패 10건)'],
+      ['last_week', '지난주 양호해요 (실패 10건)'],
+      ['weeks_ago_2', '2주 전 양호해요 (실패 10건)'],
+      ['last_month', '지난달 보통이에요 (실패 8건)'],
+      ['this_week', '이번 주 보통이에요 (실패 5건)'],
+    ]) {
       const demo = getDemoStats(period, { now: NOW });
-      assert.equal(demo.summary, generateSummary(period, demo.stats), period);
+      assert.equal(demo.summary, summary, `데모 ${period}`);
+      assert.equal(generateSummary(period, demo.stats), summary, `운영 요약 ${period}`);
     }
   });
 });
 
 describe('명시적 DEMO의 예정 요약 — 같은 응답의 입실 통계값 사용', () => {
-  for (const [scope, propertyIds] of [
-    ['전체', null],
-    ['일부 선택', PROPERTIES.slice(0, 3).map(property => property.id)],
-    ['선택 없음', []],
+  for (const [scope, propertyIds, checkIns] of [
+    ['전체', null, 8],
+    ['일부 선택', ['P001', 'P002', 'P013'], 1],
+    ['선택 없음', [], 0],
   ]) {
     for (const period of ['next_hour', 'tomorrow', 'next_week']) {
       test(`${scope} / ${period}: 통계와 요약의 입실 건수가 일치한다`, () => {
         const result = getDemoStats(period, { propertyIds, now: NOW });
         const matched = result.summary.match(/체크인 (\d+)건/);
         assert.ok(matched, '기존 예정 문장 형식 유지');
-        assert.equal(Number(matched[1]), result.stats.checkIns, '요약에 독립적으로 만든 입실 건수를 사용하지 않음');
+        assert.equal(result.stats.checkIns, checkIns, '선택 범위의 데모 입실 건수');
+        assert.equal(Number(matched[1]), checkIns, '요약의 입실 건수');
         assert.equal(result.dataProfile, 'demo');
         assert.ok(result.summary.includes('예정이에요.'));
       });
