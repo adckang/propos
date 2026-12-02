@@ -20,6 +20,7 @@ import {
 } from './helpers/watcherHelper.js';
 
 import { THRESHOLDS } from '../../src/config/monitoringThresholds.js';
+import { PreStayOptimizationController } from '../../src/application/preStayOptimizationController.js';
 
 let fixtureSequence = 0;
 
@@ -87,16 +88,21 @@ function preparationFixture(t, { temperatureAvailable = true, detectionSensors =
 // IT-003  캘린더 이벤트 — 종료된 예약과 입실 지연 예약 구분
 // ────────────────────────────────────────────────────────────────────────────
 describe('IT-003 캘린더 이벤트 — 예약 유효기간', () => {
-  test('퇴실까지 지난 예약은 준비를 시작하지 않는다', async t => {
+  test('퇴실까지 지난 예약은 준비를 시작하지 않는다', { timeout: 6000 }, async t => {
     const fixture = preparationFixture(t);
     await resetWatcher();
-    const previous = getMonitoringState().lastEventAt;
-    await wait(1);
+    const { promise: processed, resolve } = Promise.withResolvers();
+    const tick = PreStayOptimizationController.prototype.tick;
+    t.mock.method(PreStayOptimizationController.prototype, 'tick', async function (input) {
+      await tick.call(this, input);
+      if (input.config?.reservation?.uid === 'expired-reservation') resolve(getMonitoringState());
+    });
     setMonitoringConfig({ ...fixture.config, reservation: {
+      uid: 'expired-reservation',
       checkIn: new Date(Date.now() - 2 * 60 * 60_000).toISOString(),
       checkOut: new Date(Date.now() - 10 * 60_000).toISOString(),
     } });
-    const state = await waitForWatcherState(s => s.lastEventAt > previous);
+    const state = await processed;
     assert.deepEqual(state.roomState, { mainStatus: 'VACANT', subStatus: 'CLEANING_FINISHED' });
     assert.equal(state.preparation.run, null);
     assert.equal(fixture.calls.filter(call => call.path.endsWith('/set_temperature')).length, 0);

@@ -371,8 +371,8 @@ describe('실제 핸들러: /api/ha', () => {
     ]) {
       const before = haCalls().length;
       const r = await call({ ...opts, cookie });
-      assert.ok(![401, 403].includes(r.statusCode), `${opts.slug} → ${r.statusCode}`);
-      assert.ok(haCalls().length > before, `${opts.slug}: HA 로 요청이 나가야 함`);
+      assert.equal(r.statusCode, 200, opts.slug);
+      assert.equal(haCalls().length, before + 1, `${opts.slug}: HA 요청 1건`);
     }
   });
   test('★ 이력 조회 우회 차단: start 에 "&entityId=남의기기" 를 섞어도 검사가 본 값과 실제 조회 값이 같다', async () => {
@@ -383,10 +383,10 @@ describe('실제 핸들러: /api/ha', () => {
     assert.equal(haCalls().length, 0);
     // (2) 정상 요청은 통과하고, HA 로 나가는 URL 의 entityId 는 정확히 검사한 값 하나뿐이다
     const ok = await call({ slug: 'history', query: { entityId: 'light.a', start: '2026-01-01T00:00:00Z' }, cookie });
-    assert.ok(![401, 403].includes(ok.statusCode), String(ok.statusCode));
-    const urls = haCalls().map((o) => o.url);
-    assert.ok(urls.length >= 1);
-    for (const u of urls) { const q = new URL(u).searchParams; assert.deepEqual(q.getAll('entityId').length <= 1, true); assert.ok(!u.includes('lock.other')); }
+    assert.equal(ok.statusCode, 200);
+    const urls = haCalls().map(o => new URL(o.url));
+    assert.equal(urls.length, 1);
+    assert.deepEqual(urls[0].searchParams.getAll('filter_entity_id'), ['light.a']);
   });
   test('핸들러가 쿼리를 다시 해석해도 entityId 를 덮어쓸 수 없다 (핸들러 단독 검증: 인코딩 + 고정 키)', async () => {
     const { handleVercelHistory } = await import('../../server/haApiHandlers.js');
@@ -412,7 +412,8 @@ describe('실제 핸들러: /api/ha', () => {
     assert.equal(first.body.code, 'HA_UNAVAILABLE');
     fail = false;
     const second = await call({ slug: 'state', query: { entityId: 'light.a' }, cookie });
-    assert.ok(![401, 403, 503].includes(second.statusCode), String(second.statusCode));
+    assert.equal(second.statusCode, 200);
+    assert.deepEqual(second.body, { state: { state: 'on' } });
   });
   // 시간 경쟁이 없으면 이 시험이 영원히 기다린다 — 시험 제한 시간으로 실패가 되게(TCR-05)
   test('★ HA 가 응답하지 않아도(멈춤) 제한 시간 안에 503 으로 끝나고, HA 로 나간 요청 자체도 끊는다', { timeout: 5_000 }, async () => {
@@ -437,19 +438,24 @@ describe('실제 핸들러: /api/ha', () => {
   });
   test('관리자는 제한 없음(남의 기기도 통과)', async () => {
     const r = await call({ slug: 'state', query: { entityId: 'light.other' }, cookie: adminCookie() });
-    assert.ok(![401, 403].includes(r.statusCode), String(r.statusCode));
-    assert.ok(haCalls().length >= 1);
+    assert.equal(r.statusCode, 200);
+    assert.deepEqual(r.body, { state: { state: 'on' } });
+    assert.deepEqual(haCalls().map(call => new URL(call.url).pathname), ['/api/states/light.other']);
   });
-  test('off 모드: 기존 동작 그대로(로그인 없이 통과, DB 연결도 만들지 않는다)', async () => {
+  test('off 모드: 기존 동작 그대로(로그인 없이 통과, DB 연결도 만들지 않는다)', async t => {
     process.env.PROPOS_AUTH_MODE = 'off';
-    _setAuthDbForTest({ query() { throw new Error('off 모드에서 DB 를 쓰면 안 된다'); } });
+    useEnv(t, { POSTGRES_URL: undefined });
+    _setAuthDbForTest(null);
     const r = await call({ slug: 'state', query: { entityId: 'light.other' } });
-    assert.ok(![401, 403].includes(r.statusCode), String(r.statusCode));
+    assert.equal(r.statusCode, 200);
+    assert.deepEqual(r.body, { state: { state: 'on' } });
   });
-  test('관리자 세션은 DB 를 건드리지 않는다 (필요할 때만 연결)', async () => {
-    _setAuthDbForTest({ query() { throw new Error('관리자 요청에서 DB 를 쓰면 안 된다'); } });
+  test('관리자 세션은 DB 를 건드리지 않는다 (필요할 때만 연결)', async t => {
+    useEnv(t, { POSTGRES_URL: undefined });
+    _setAuthDbForTest(null);
     const r = await call({ slug: 'state', query: { entityId: 'light.a' }, cookie: adminCookie() });
-    assert.ok(![401, 403, 503].includes(r.statusCode), String(r.statusCode));
+    assert.equal(r.statusCode, 200);
+    assert.deepEqual(r.body, { state: { state: 'on' } });
   });
 });
 

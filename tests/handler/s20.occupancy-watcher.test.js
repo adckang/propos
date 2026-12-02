@@ -13,6 +13,7 @@
 import '../helpers/isolateDataDir.js'; // 감시 프로그램이 실제 data/ 를 덮어쓰지 않도록 (반드시 첫 import)
 import { describe, test, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
+import { OccupancyMonitor } from '../../src/application/occupancyMonitor.js';
 
 // ── MockWebSocket — addEventListener 방식 ─────────────────────────────────────
 class MockWebSocket {
@@ -130,9 +131,11 @@ describe('TC-OW-001: WebSocket 정상 연결 + 이벤트 수신', () => {
     ws.triggerAuthOk();
 
     assert.ok(getMonitoringState().wsConnected, 'auth_ok 후 wsConnected = true');
+    assert.equal(ws.sent.filter(message => message.type === 'auth' && message.access_token === 'test-token').length, 1);
+    assert.equal(ws.sent.filter(message => message.type === 'subscribe_events' && message.event_type === 'state_changed').length, 1);
   });
 
-  test('state_changed 이벤트 수신 후 debounce 완료 → lastEventAt 업데이트', async () => {
+  test('state_changed 이벤트 수신 후 debounce 완료 → lastEventAt 업데이트', async t => {
     mockFetch({
       template: '["binary_sensor.motion_test"]',
       states: {
@@ -149,6 +152,7 @@ describe('TC-OW-001: WebSocket 정상 연결 + 이벤트 수신', () => {
     const ws = MockWebSocket.instances.at(-1);
     ws.triggerAuthOk();
 
+    const processed = t.mock.method(OccupancyMonitor.prototype, 'process');
     const beforeAt = getMonitoringState().lastEventAt;
 
     ws.triggerMessage({
@@ -169,6 +173,7 @@ describe('TC-OW-001: WebSocket 정상 연결 + 이벤트 수신', () => {
       getMonitoringState().lastEventAt > beforeAt,
       'state_changed 후 lastEventAt이 갱신되어야 한다',
     );
+    assert.deepEqual(processed.mock.calls.map(call => call.arguments[0].snap.motionDetected), [true]);
   });
 
   test('이 숙소 엔티티가 아닌 state_changed는 무시', async () => {
@@ -282,7 +287,7 @@ describe('TC-OW-002: 끊김 + 재연결 + 히스토리 재처리', () => {
 // ── TC-OW-003: debounce — 여러 이벤트 → 1회만 처리 ─────────────────────────
 describe('TC-OW-003: debounce — 마지막 이벤트 500ms 후 정확히 1회만 처리', () => {
 
-  test('5개 이벤트 연속 전송 → debounce 진행 중엔 처리 안 됨, 완료 후 정확히 1회', async () => {
+  test('5개 이벤트 연속 전송 → debounce 진행 중엔 처리 안 됨, 완료 후 정확히 1회', async t => {
     mockFetch({
       template: '["binary_sensor.motion_test"]',
       states: {
@@ -298,6 +303,7 @@ describe('TC-OW-003: debounce — 마지막 이벤트 500ms 후 정확히 1회�
 
     const ws = MockWebSocket.instances.at(-1);
     ws.triggerAuthOk();
+    const processed = t.mock.method(OccupancyMonitor.prototype, 'process');
 
     const stateChange = (stateVal) => ws.triggerMessage({
       type: 'event',
@@ -338,6 +344,7 @@ describe('TC-OW-003: debounce — 마지막 이벤트 500ms 후 정확히 1회�
       getMonitoringState().lastEventAt, afterAt,
       '이후 추가 처리 없음 — 정확히 1회만 실행',
     );
+    assert.equal(processed.mock.callCount(), 1);
     assert.equal(getMonitoringState().lastError, null, '오류 없음');
   });
 });

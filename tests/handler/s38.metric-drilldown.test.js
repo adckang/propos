@@ -44,9 +44,9 @@ describe("detectCleaningTimeFailures — 청소 3시간 초과 건 감지", () =
     const failures = detectCleaningTimeFailures(events);
     assert.equal(failures.length, 1);
     assert.equal(failures[0].property_id, "room-101");
-    assert.ok(failures[0].detail.duration_hours > 3);
-    assert.ok(failures[0].detail.started_at);
-    assert.ok(failures[0].detail.finished_at);
+    assert.equal(failures[0].detail.duration_hours, 230 / 60);
+    assert.deepEqual(failures[0].detail.started_at, t("2026-09-08T10:00:00Z"));
+    assert.deepEqual(failures[0].detail.finished_at, t("2026-09-08T13:50:00Z"));
   });
 
   test("정확히 3시간(180분)은 통과 — 초과 아님", () => {
@@ -92,7 +92,9 @@ describe("detectCleaningTimeFailures — 청소 3시간 초과 건 감지", () =
     ];
     const failures = detectCleaningTimeFailures(events);
     assert.equal(failures.length, 1);
-    assert.ok(failures[0].detail.duration_hours > 3);
+    assert.equal(failures[0].detail.duration_hours, 4);
+    assert.deepEqual(failures[0].detail.started_at, t("2026-09-08T10:00:00Z"));
+    assert.deepEqual(failures[0].detail.finished_at, t("2026-09-08T14:00:00Z"));
   });
 
   test("빈 배열 → 빈 배열 반환", () => {
@@ -247,7 +249,7 @@ describe("getDrilldownForMetric — 지표별 실패 건 조회 서비스", () =
     assert.equal(result.metric, "cleaning_time");
     assert.equal(result.failCount, 1);
     assert.equal(result.items[0].property_id, "room-101");
-    assert.ok(result.items[0].detail.duration_hours > 3);
+    assert.equal(result.items[0].detail.duration_hours, 4.5);
   });
 
   test("metric=post_checkout_energy → 에너지 위반 건 반환", async () => {
@@ -264,6 +266,7 @@ describe("getDrilldownForMetric — 지표별 실패 건 조회 서비스", () =
     };
     const result = await getDrilldownForMetric("post_checkout_security", "last_week", { db: mockDb });
     assert.equal(result.failCount, 1);
+    assert.deepEqual(result.items, [{ property_id: "room-101", occurred_at: t("2026-09-08T10:00:00Z"), detail: {} }]);
   });
 
   test("metric=vacant_energy → vacant_energy_waste_detected 조회", async () => {
@@ -279,11 +282,19 @@ describe("getDrilldownForMetric — 지표별 실패 건 조회 서비스", () =
 
   test("metric=post_cleaning_security → post_cleaning_security_breach_detected 조회", async () => {
     const mockDb = {
-      query: async () => ({ rows: [] }),
+      query: async () => ({ rows: [
+        event("cleaning_finished", "room-202", t("2026-09-08T10:00:00Z")),
+        event("post_cleaning_security_breach_detected", "room-202", t("2026-09-08T10:15:00Z")),
+        event("post_checkout_security_breach_detected", "room-101", t("2026-09-08T11:00:00Z")),
+      ] }),
     };
     const result = await getDrilldownForMetric("post_cleaning_security", "last_week", { db: mockDb });
-    assert.equal(result.failCount, 0);
-    assert.deepEqual(result.items, []);
+    assert.equal(result.failCount, 1);
+    assert.deepEqual(result.items, [{
+      property_id: "room-202",
+      occurred_at: t("2026-09-08T10:15:00Z"),
+      detail: { anchor_at: "2026-09-08T10:00:00.000Z" },
+    }]);
   });
 
   test("metric=pre_stay_optimization → checkin_prep 미완료 건 반환", async () => {

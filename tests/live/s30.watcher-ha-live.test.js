@@ -26,6 +26,7 @@ import {
   waitForWatcherState,
 } from '../integration/helpers/watcherHelper.js';
 import { getEntityState, setInputBoolean, waitForEntityState } from '../integration/helpers/haHelper.js';
+import { OccupancyMonitor } from '../../src/application/occupancyMonitor.js';
 
 // 허락이 없으면 묶음 대신 이유를 단 건너뜀 시험 하나를 등록한다 — "0개 실행 · 통과"로 보이지 않게(tests/live/liveGate.js 와 같은 원칙).
 // 연결 확인(IT-001)은 RUN_LIVE_HA=1 만, 집 HA 시험 스위치를 바꾸는 IT-002 는 s37 쓰기 시험처럼 LIVE_WRITE_CONFIRM=yes 까지 있어야 돈다.
@@ -82,19 +83,25 @@ liveDescribe('IT-002 HA 이벤트 수신 → 처리', WRITE_SKIP, () => {
 
   after(() => stopWatcher());
 
-  test('input_boolean 토글 → lastEventAt 갱신', async () => {
+  test('input_boolean 토글 → lastEventAt 갱신', async t => {
     const entity = 'input_boolean.propos_test_door';
+    const door = 'binary_sensor.propos_test_door';
     const original = await getEntityState(entity);
     assert.ok(['on', 'off'].includes(original?.state), '시험 전 스위치 상태 확인');
+    assert.equal((await getEntityState(door)).state, original.state, '시험 도어 센서의 초기 상태 확인');
+    const doorOpen = original.state !== 'on';
+    const processing = t.mock.method(OccupancyMonitor.prototype, 'process');
     try {
       const before = getMonitoringState().lastEventAt;
-      await setInputBoolean(entity, original.state !== 'on');
-      const after = await waitForWatcherState(s => s.lastEventAt > before, 3000);
-      assert.ok(after.lastEventAt > before, 'HA 이벤트 후 processNow 실행됨 (lastEventAt 갱신)');
+      await setInputBoolean(entity, doorOpen);
+      await waitForEntityState(door, doorOpen ? 'on' : 'off');
+      const after = await waitForWatcherState(s => s.lastEventAt > before &&
+        processing.mock.calls.some(call => call.arguments[0].snap.doorOpen === doorOpen), 3000);
       assert.equal(after.lastError, null, '처리 오류 없음');
     } finally {
       await setInputBoolean(entity, original.state === 'on');
       await waitForEntityState(entity, original.state);
+      await waitForEntityState(door, original.state);
     }
   });
 });

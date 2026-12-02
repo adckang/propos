@@ -69,27 +69,32 @@ describe("getStatsForPeriod — now (실시간)", () => {
 });
 
 describe("getStatsForPeriod — 기간 이벤트", () => {
+  const now = new Date("2026-09-09T03:00:00Z");
+
   test("last_week → checkIns/checkOuts + range 반환", async () => {
-    const result = await getStatsForPeriod("last_week", { db: mockDb, kv: mockKvMulti });
+    const result = await getStatsForPeriod("last_week", { db: mockDb, kv: mockKvMulti, now });
     assert.equal(result.period, "last_week");
     assert.equal(result.stats.checkIns, 1);
     assert.equal(result.stats.checkOuts, 2);
-    assert.ok(result.range?.from, "range.from 없음");
-    assert.ok(result.range?.to, "range.to 없음");
+    assert.deepEqual(result.range, { from: "2026-08-30T15:00:00.000Z", to: "2026-09-06T14:59:59.999Z" });
     assert.ok(result.summary.length > 0);
   });
 
   test("this_week → stats + summary 반환", async () => {
-    const result = await getStatsForPeriod("this_week", { db: mockDb, kv: mockKvMulti });
+    const result = await getStatsForPeriod("this_week", { db: mockDb, kv: mockKvMulti, now });
     assert.equal(result.period, "this_week");
-    assert.equal(typeof result.stats.checkIns, "number");
+    assert.equal(result.stats.checkIns, 1);
+    assert.equal(result.stats.checkOuts, 2);
+    assert.deepEqual(result.range, { from: "2026-09-06T15:00:00.000Z", to: "2026-09-13T14:59:59.999Z" });
     assert.ok(result.summary.length > 0);
   });
 
   test("next_month → stats + summary 반환", async () => {
-    const result = await getStatsForPeriod("next_month", { db: mockDb, kv: mockKvMulti });
+    const result = await getStatsForPeriod("next_month", { db: mockDb, kv: mockKvMulti, now });
     assert.equal(result.period, "next_month");
-    assert.ok(result.range?.from);
+    assert.equal(result.stats.checkIns, 1);
+    assert.equal(result.stats.checkOuts, 2);
+    assert.deepEqual(result.range, { from: "2026-09-30T15:00:00.000Z", to: "2026-10-31T14:59:59.999Z" });
     assert.ok(result.summary.length > 0);
   });
 

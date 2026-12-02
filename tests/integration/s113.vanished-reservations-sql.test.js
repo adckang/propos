@@ -168,6 +168,12 @@ test('SQL: 미래 예약이 한꺼번에 절반 넘게(3건 이상) 사라지면
   assert.deepEqual(await retire(f, ['d']), { retired: [], skipped: 'MASS_VANISH' });
   for (const uid of ['a', 'b', 'c']) assert.equal(await statusOf(f.pool, 'fixture-property', uid), 'ACTIVE');
   assert.deepEqual((await retire(f, ['b', 'c', 'd'])).retired.map(row => row.reservation_uid), ['a'], '한두 건은 평소대로 정리');
+  for (const [uid, day] of [['e', 23], ['f', 25], ['g', 27]]) {
+    await reservation(f.pool, 'fixture-property', uid, `2026-11-${day - 2}T06:00:00Z`, `2026-11-${day}T02:00:00Z`);
+  }
+  const exactHalf = await retire(f, ['e', 'f', 'g']);
+  assert.equal(exactHalf.skipped, null);
+  assert.deepEqual(exactHalf.retired.map(row => row.reservation_uid).sort(), ['b', 'c', 'd']);
 }));
 
 test('SQL: 피드가 온전한 달력이 아니면(오류 페이지·빈 응답·잘린 응답) 아무것도 바꾸지 않는다', { skip: !enabled }, () => run({}, async f => {

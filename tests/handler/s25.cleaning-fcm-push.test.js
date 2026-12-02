@@ -294,6 +294,7 @@ describe('actual FCM producers — VIP, BULK, reminder and completion', () => {
     const f = await actualPush(t, { responses: [[PUSH_PROPERTY], [{ gone: false }], [cleaner], [{ id: 'fixture-notif', token: 'ABC123' }], [], [{ id: PUSH_JOB.id }]] });
     const { advanceJob } = await actualCleaningModule('server/cleaning/_dispatch.js');
     assert.deepEqual(await advanceJob(f.store.db, { ...PUSH_JOB, status: 'NOTIFYING_VIP_3' }), { ok: true });
+    assert.equal(f.calls.push.length, 1);
     assertPushMessage(f, { title: '[PROPOS] 청소 아르바이트 안내', body: 'Fixture Stay 2026-12-01 11:00 선착순' },
       { jobId: PUSH_JOB.id, token: 'ABC123', calendarUrl: PUSH_PROPERTY.google_calendar_booking_url, hostPhone: PUSH_PROPERTY.host_phone });
     assert.deepEqual(f.store.queries[4].params, ['FCM', 'fixture-notif']); assert.deepEqual(f.calls.sms, []);
@@ -330,6 +331,7 @@ describe('actual FCM producers — VIP, BULK, reminder and completion', () => {
     const res = { code: null, body: undefined, status(n) { this.code = n; return this; }, json(value) { this.body = value; return this; }, end() { return this; } };
     await handler({ method: 'GET', url: '/api/cron/cleaning-followup', query: {}, headers: { authorization: 'Bearer fixture-cron-secret' } }, res);
     assert.equal(res.code, 200); assert.deepEqual(res.body, { ok: true, advanced: 0, reminded: 1, escalated: 0 });
+    assert.equal(f.calls.push.length, 1);
     assertPushMessage(f, { title: '[PROPOS] 청소 재안내', body: 'Fixture Stay 청소 일정 아직 미확정입니다' },
       { jobId: PUSH_JOB.id, token: 'ABC123', calendarUrl: PUSH_PROPERTY.google_calendar_booking_url, hostPhone: PUSH_PROPERTY.host_phone });
     assert.equal(f.store.ends, 1); assert.deepEqual(f.calls.sms, []);

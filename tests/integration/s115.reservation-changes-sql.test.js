@@ -76,6 +76,14 @@ async function harness() {
   return h;
 }
 
+function assertGoneNotice(h, days) {
+  const [, month, day] = kstDate(days).split('-').map(Number);
+  const notices = h.slackTexts().filter(text => text.includes('그날 퇴실이 없어요'));
+  assert.equal(notices.length, 1);
+  assert.ok(notices[0].includes('Fixture Property'));
+  assert.ok(notices[0].includes(`${month}/${day}(`));
+}
+
 // ── 추가 ──────────────────────────────────────────────────────────────────
 
 test('추가 — 40일 뒤 퇴실: 예약·청소 일정이 생기고 칸은 바로 열린다, 요청은 청소 2주 전 (DEC-26)', { skip: !enabled }, async () => {
@@ -102,8 +110,9 @@ test('추가 — 5일 뒤 퇴실(2주 안): 그날 칸을 열고 1순위 담당�
     assert.equal(job.source, 'SHORT_NOTICE');
     assert.equal(job.status, 'NOTIFYING_VIP_1');
     assert.equal(h.requests(), 1, '1순위 담당자에게 요청 1건');
+    assert.deepEqual(h.io.calls.sms.map(call => call.body.phoneNumbers), [['+821000000000']]);
     assert.equal(await h.blockerOn(5), false, '칸이 열렸다');
-    assert.ok(h.slackTexts().some(text => text.includes('SHORT_NOTICE')), '운영자 알림');
+    assert.ok(h.slackTexts().some(text => text.includes(`SHORT_NOTICE 신규 예약: Fixture Property ${kstDate(5)}`)), '숙소와 퇴실 날짜를 운영자에게 알린다');
   } finally { await h.close(); }
 });
 
@@ -131,7 +140,8 @@ test('변경 — 같은 예약의 퇴실이 40일 → 42일로: 새 날짜에 �
     await h.run([{ uid: 'move@airbnb', in: 38, out: 40 }]);
     const before = h.slackTexts().length;
     await h.run([{ uid: 'move@airbnb', in: 40, out: 42 }]);
-    assert.equal(new Date((await h.reservation('move@airbnb')).check_out).toISOString().slice(0, 10) <= kstDate(42), true);
+    const expectedCheckout = new Date(`${kstDate(42)}T11:00:00+09:00`).toISOString();
+    assert.equal(new Date((await h.reservation('move@airbnb')).check_out).toISOString(), expectedCheckout);
     const moved = await h.jobOn(42);
     assert.equal(moved?.status, 'PENDING', '새 퇴실 날짜에 청소 일정');
     const old = await h.jobOn(40);
@@ -157,7 +167,7 @@ test('변경 — Airbnb 가 새 번호로 다시 내보내며 날짜도 바꿈: 
     await h.run([{ uid: 'new@airbnb', in: 40, out: 42 }, keep]);
     assert.equal((await h.reservation('old@airbnb')).status, 'CANCELLED', '두 번 연속 안 보이면 취소');
     assert.equal(await recon.isCheckoutCancelled(h.f.pool, await h.jobOn(40)), true);
-    assert.ok(h.slackTexts().some(text => text.includes(kstDate(40).slice(5).replace('-', '/')) || text.includes('퇴실')), '운영자 알림');
+    assertGoneNotice(h, 40);
   } finally { await h.close(); }
 });
 
@@ -177,7 +187,7 @@ test('취소 — 요청이 이미 나간 퇴실이 취소되면: 두 번 연속 
     assert.deepEqual(await h.obligation('cancel@airbnb'),
       { status: 'TARGET_REMOVED', end_reason: 'RESERVATION_CANCELLED' }, '예약 취소와 같은 SQL에서 현재 의무 종료');
     const job = await h.jobOn(5);
-    assert.ok(h.slackTexts().some(text => text.includes('퇴실')), '운영자 알림');
+    assertGoneNotice(h, 5);
     const next = await dispatch.advanceJob(h.f.pool, job);
     assert.equal(next.errorCode, 'RESERVATION_CANCELLED', '다음 담당자에게 요청하지 않는다');
     assert.equal(h.requests(), 1, '추가 요청 없음');
@@ -240,7 +250,8 @@ test('번호 없는 예약: "숙소:입실시각" 번호로 저장되고, 청소
     await h.run([{ uid: null, in: 40, out: 42 }, KEEP]);
     const { rows: [saved] } = await h.f.pool.query(
       `SELECT reservation_uid FROM property_reservations WHERE property_id=$1 AND reservation_uid LIKE $2`, [PROPERTY, `${PROPERTY}:%`]);
-    assert.ok(saved, '번호 없는 예약이 "숙소:입실시각" 번호로 저장되지 않았다');
+    const checkIn = new Date(`${kstDate(40)}T15:00:00+09:00`).toISOString();
+    assert.equal(saved?.reservation_uid, `${PROPERTY}:${checkIn}`);
     assert.equal((await h.jobOn(42)).reservation_uid, saved.reservation_uid, '청소 일정이 저장된 예약을 가리킨다');
   } finally { await h.close(); }
 });

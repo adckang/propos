@@ -50,19 +50,23 @@ test('Initial notify: FCM network uncertainty does not send SMS as fallback', as
     const { notify } = await actualCleaningModule('server/cleaning/_notify.js');
     const result = await notify({ query: async () => ({ rows: [] }) }, { id: 'fixture', phone: '01000000000', fcm_status: 'active', fcm_token: 'fixture' },
       { title: 'Fixture', body: 'Fixture', smsText: 'Fixture', deliveryId: 'fixture' });
+    assert.deepEqual(io.calls.push.map(message => message.token), ['fixture']);
     assert.equal(io.calls.sms.length, 0); assert.equal(result.outcome, 'UNKNOWN'); assert.equal(result.ok, false);
   } finally { io.restore(); }
 });
 
 test('createNotif: job/cleaner conflict refetches the existing row instead of regenerating tokens', async () => {
   const { createNotif } = await actualCleaningModule('server/cleaning/_dispatch.js');
-  let selects = 0, inserts = 0;
-  const db = { query: async sql => {
+  let inserts = 0;
+  const lookups = [];
+  const db = { query: async (sql, params) => {
     if (sql.includes('INSERT INTO')) { inserts++; throw Object.assign(new Error('fixture unique'), { code: '23505', constraint: 'cleaning_notifs_job_id_cleaner_id_key' }); }
-    selects++; return { rows: selects === 1 ? [] : [{ id: 'existing', token: 'FAKE01' }] };
+    lookups.push(params);
+    return { rows: lookups.length === 1 ? [] : [{ id: 'existing', token: 'FAKE01' }] };
   } };
   assert.deepEqual(await createNotif(db, { jobId: 'job', cleanerId: 'cleaner', tier: 'VIP_1' }), { id: 'existing', token: 'FAKE01' });
-  assert.equal(inserts, 1); assert.equal(selects, 2);
+  assert.equal(inserts, 1);
+  assert.deepEqual(lookups, [['job', 'cleaner'], ['job', 'cleaner']]);
 });
 
 test('Dispatch API: an unaccepted delivery does not report success', async () => {
@@ -73,7 +77,8 @@ test('Dispatch API: an unaccepted delivery does not report success', async () =>
     sendJson: (res, code, body) => Object.assign(res, { code, body }) };
   const dispatchJob = new Function(...Object.keys(deps), `return (${source.slice(node.start, node.end)});`)(...Object.values(deps));
   const res = {}; await dispatchJob(res, 'job', {});
-  assert.ok(res.code >= 400); assert.equal(res.body.ok, false);
+  assert.equal(res.code, 409);
+  assert.deepEqual(res.body, { ok: false, error: 'DELIVERY_FAILED', deliveryState: 'FAILED' });
 });
 
 test('Initial FCM: a definite unregistered token keeps the existing SMS fallback', async () => {
@@ -97,12 +102,13 @@ test('Initial FCM: timeout or missing receipt stays unknown without SMS', async 
   } finally { io.restore(); }
 });
 
-test('Initial SMS: rate limiting preserves Retry-After and is not retried by the adapter', async () => {
+test('Initial SMS: rate limiting preserves Retry-After and is not retried by the adapter', async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: new Date('2026-12-02T00:00:00Z') });
   const io = installDeliveryIO({ sms: async () => ({ ok: false, status: 429, headers: { get: () => '600' } }) });
   try {
     const { sendSms } = await actualCleaningModule('server/cleaning/_sms.js');
     const result = await sendSms('01000000000', 'Fixture', { detailed: true });
-    assert.equal(result.outcome, 'RETRYABLE'); assert.ok(result.retryAfterMs >= 599000); assert.equal(io.calls.sms.length, 1);
+    assert.equal(result.outcome, 'RETRYABLE'); assert.equal(result.retryAfterMs, 600_000); assert.equal(io.calls.sms.length, 1);
   } finally { io.restore(); }
 });
 
