@@ -104,7 +104,7 @@ for (const initial of ['on', 'off']) {
         globalThis.fetch = async (url, options = {}) => {
           const target = new URL(url);
           assert.equal(target.origin, 'http://ha.fixture.invalid');
-          if (target.pathname === '/api/states/input_boolean.propos_test_door') {
+          if (['/api/states/input_boolean.propos_test_door', '/api/states/binary_sensor.propos_test_door'].includes(target.pathname)) {
             return {ok:true, json:async()=>({state})};
           }
           const body = JSON.parse(options.body);
@@ -115,15 +115,25 @@ for (const initial of ['on', 'off']) {
           return {ok:true, json:async()=>({})};
         };
         const ha = await import(${JSON.stringify(haHelperUrl)});
-        const waitForWatcherState = async () => {
+        class OccupancyMonitor { process() {} }
+        const processing = { mock: { calls: [] } };
+        const context = { mock: { method(target, key) {
+          assert.equal(target, OccupancyMonitor.prototype);
+          assert.equal(key, 'process');
+          return processing;
+        } } };
+        const waitForWatcherState = async predicate => {
           if (${fails}) throw new Error('fixture monitoring failure');
-          return {lastEventAt:2, lastError:null};
+          processing.mock.calls.push({ arguments: [{ snap: { doorOpen: state === 'on' } }] });
+          const observed = {lastEventAt:2, lastError:null};
+          assert.equal(predicate(observed), true);
+          return observed;
         };
-        const exercise = new Function('assert', 'getEntityState', 'setInputBoolean', 'waitForEntityState', 'getMonitoringState', 'waitForWatcherState',
+        const exercise = new Function('assert', 'getEntityState', 'setInputBoolean', 'waitForEntityState', 'getMonitoringState', 'waitForWatcherState', 'OccupancyMonitor',
           'return (' + ${JSON.stringify(liveTestBody)} + ');')(assert, ha.getEntityState, ha.setInputBoolean, ha.waitForEntityState,
-            ()=>({lastEventAt:1}), waitForWatcherState);
-        if (${fails}) await assert.rejects(exercise(), /fixture monitoring failure/);
-        else await exercise();
+            ()=>({lastEventAt:1}), waitForWatcherState, OccupancyMonitor);
+        if (${fails}) await assert.rejects(exercise(context), /fixture monitoring failure/);
+        else await exercise(context);
         assert.equal(state, ${JSON.stringify(initial)});
         assert.deepEqual(commands, ${JSON.stringify(initial === 'on' ? ['off', 'on'] : ['on', 'off'])});
       `], {
