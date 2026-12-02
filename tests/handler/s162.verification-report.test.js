@@ -5,13 +5,13 @@
 // node:test 출력은 실제로 작은 시험 파일을 돌려 만든 것을 읽힌다(형식이 바뀌면 이 시험이 먼저 깨진다).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import {
   LIVE_OPT_IN_VARS, PROFILES, STEPS, buildSummaryMarkdown, classifySkips, isolatedEnv, judgeStep, parseNodeTestOutput,
-  parsePlaywrightReport,
+  parsePlaywrightReport, readLatestLiveHaResult,
 } from '../../scripts/lib/verificationReport.mjs';
 
 function runNodeTest(source, reporter, extraEnv = {}) {
@@ -156,12 +156,53 @@ test('결과 요약에는 실행·통과·실패 수, 건너뛴 이유, 기준 �
     ],
   });
   assert.match(md, /기준 커밋: `abc1234` \(커밋하지 않은 변경 포함\)/);
-  assert.match(md, /전체 판정: \*\*실패\*\*/);
+  assert.match(md, /격리 검증 판정: \*\*실패\*\*/);
   assert.match(md, /데이터베이스: PGlite/);
-  assert.match(md, /운영에 쓴 것: 없음/);
+  assert.match(md, /격리 검증 중 운영 쓰기: 없음/);
   assert.match(md, /\| 통합 시험\(연습용 DB\) \| 실패 \| 2 \| 2 \| 0 \| 1 \| 1 \| 3 \|/);
   assert.match(md, /\| 빌드 결과 일치 검사 \| 통과 \| — \| — \| — \| — \| — \|/);
   assert.match(md, /- 통합 시험\(연습용 DB\): 예상 밖 건너뜀 1개/);
   assert.match(md, /- \[예상 밖\] 통합 시험\(연습용 DB\) · sql — 이유 없음/);
-  assert.match(md, /- \[실연동 미실행\] 통합 시험\(연습용 DB\) · s85 — RUN_LIVE_DB=1 필요/);
+  assert.match(md, /- \[실연동 기록 없음\] 통합 시험\(연습용 DB\) · s85 — RUN_LIVE_DB=1 필요/);
+});
+
+test('가장 최근의 실제 HA 결과를 격리 요약에 표시하고 그 시험을 건너뜀 목록에서 뺀다', async t => {
+  const baseDir = mkdtempSync(path.join(tmpdir(), 's162-live-ha-'));
+  t.after(() => rmSync(baseDir, { recursive: true, force: true }));
+  assert.equal(await readLatestLiveHaResult(baseDir), null);
+
+  const name = 'E2E-003 [TC-UI-DASHBOARD-003] 도어 토글';
+  const startedAt = '2026-12-02T06:35:20.000Z';
+  const saveRun = (id, profile, status, result) => {
+    const dir = path.join(baseDir, 'live-ha', id);
+    mkdirSync(dir, { recursive: true });
+    const report = {
+      config: { webServer: { env: { PROPOS_DATA_PROFILE: profile } } },
+      stats: { startTime: startedAt },
+      suites: [{ specs: [{ title: name, tests: [{ status, results: [{ status: result }] }] }] }],
+    };
+    writeFileSync(path.join(dir, 'e2e-003.json'), JSON.stringify(report));
+  };
+  saveRun('2026-12-02_15-35-20', 'real', 'expected', 'passed');
+  saveRun('2026-12-02_15-35-21', 'demo', 'expected', 'passed');
+
+  const summary = {
+    runId: 'r1', profile: 'full', status: 'passed', durationMs: 1234,
+    run: { commit: 'abc1234', network: '운영 주소 차단', database: 'PGlite', liveWrites: '없음' },
+    liveHa: await readLatestLiveHaResult(baseDir),
+    steps: [{
+      ...STEPS.e2e, status: 'passed', problems: [], durationMs: 5000,
+      counts: counts({ tests: 11, skipped: 1, skips: [{ name, reason: 'RUN_LIVE_HA=1 필요' }] }),
+    }],
+  };
+  const md = buildSummaryMarkdown(summary);
+  assert.match(md, /최근 실제 HA E2E-003: \*\*통과\*\* · 2026-12-02 15:35:20 KST/);
+  assert.match(md, /실행 기록\]\(\.\.\/live-ha\/2026-12-02_15-35-20\/e2e-003\.json\)/);
+  assert.match(md, /\| 화면 E2E\(데모 서버\) \| 통과 \| 10 \| 10 \| 0 \| 1 \|/);
+  assert.doesNotMatch(md, /건너뛴 시험과 이유/);
+  assert.match(buildSummaryMarkdown({ ...summary, liveHa: null }), /\[실연동 기록 없음\].*TC-UI-DASHBOARD-003/);
+
+  saveRun('2026-12-02_15-35-22', 'real', 'unexpected', 'failed');
+  const liveHa = await readLatestLiveHaResult(baseDir);
+  assert.match(buildSummaryMarkdown({ ...summary, liveHa }), /최근 실제 HA E2E-003: \*\*실패\*\*/);
 });

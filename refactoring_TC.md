@@ -577,7 +577,7 @@ TCR-02에서 별도 승인을 받아 machine-readable registry를 만든다. 이
 - 개별 ID를 [당일 판정 SQL(s140)](tests/integration/s140.same-day-korean-date-sql.test.js)과 [실제 숙소·일정 처리 SQL(s71)](tests/integration/s71.real-only-sql.test.js)에도 적용했다. s140은 한국 날짜 경계 2건과 종료 상태 4건을 각각 찾을 수 있다.
 - TCR-07의 자동 집계는 코드 직접 참조를 기준으로 유지한다. 청소 후속 작업을 검증하는 s71의 `TC-REC-REAL-ONLY-SQL-001`은 [아침·저녁 작업의 대표 시험 목록](runtime_interfaces_and_collaboration.md#interface-test-evidence)에 연결했다.
 - **실제 HA 검증 완료(2026-12-02).** [IT-001·002](tests/live/s30.watcher-ha-live.test.js)는 실제 HA WebSocket 연결과 시험용 도어 토글 후 PROPOS 워처의 이벤트 처리를 확인했다. [E2E-003](tests/browser/e2e/s40.dashboard.spec.js)은 운영 관리자 로그인, 실제 Pi 워처의 `lastEventAt` 갱신, 원래 감시 영역과 시험 스위치의 복원을 확인했다. 실연동 실행 기록은 `artifacts/verification/live-ha/2026-12-02_15-35-20/e2e-003.json`에 있다.
-- 일반 게이트는 격리 환경에서 실행하고 E2E-003을 실연동 미실행으로 표시한다. `tests/live`의 운영 DB·Google·Slack·배포 API는 각 시험의 명시적 실행 조건을 충족할 때 확인한다.
+- 일반 게이트는 격리 환경에서 실행한다. 검증 요약에는 최근 E2E-003 실연동 결과와 실행 시각도 함께 표시한다. `tests/live`의 운영 DB·Google·Slack·배포 API는 각 시험의 명시적 실행 조건을 충족할 때 확인한다.
 
 작업:
 

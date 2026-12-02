@@ -81,9 +81,14 @@ RUN_LIVE_HA=1 LIVE_WRITE_CONFIRM=yes node --test tests/live/s30.watcher-ha-live.
 npm run test:e2e
 
 # E2E-003만 실행. 위에서 설정한 HA 주소·토큰과 로컬 관리자 시험 비밀번호를 사용한다.
+ha_report_dir="artifacts/verification/live-ha/$(TZ=Asia/Seoul date +%Y-%m-%d_%H-%M-%S)"
+mkdir -p "$ha_report_dir"
 RUN_LIVE_HA=1 LIVE_WRITE_CONFIRM=yes PROPOS_DATA_PROFILE=real NODE_OPTIONS=--use-system-ca \
+  PLAYWRIGHT_JSON_OUTPUT_FILE="$ha_report_dir/e2e-003.json" \
   node --env-file=.env.local node_modules/@playwright/test/cli.js test \
-  --config playwright.e2e.config.mjs --grep TC-UI-DASHBOARD-003
+  --config playwright.e2e.config.mjs --grep TC-UI-DASHBOARD-003 --reporter=list,json
+# 기존 격리 검증 요약에 최근 실연동 결과를 갱신한다.
+node scripts/run-verification.mjs --refresh-summary
 
 # 외부 서비스 연결 확인 s37 — 읽기(운영 DB 읽기 전용·Google·SMS·FCM·운영 API GET, 허락 없으면 전부 건너뜀)
 RUN_LIVE_CONNECTIVITY=1 node --env-file=.env.local --test tests/live/s37.live-read.test.js

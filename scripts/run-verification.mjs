@@ -7,6 +7,7 @@ import path from "node:path";
 import { spawn } from "node:child_process";
 import {
   PROFILES, buildSummaryMarkdown, describeRun, isolatedEnv, judgeStep, parseNodeTestOutput, parsePlaywrightReport,
+  readLatestLiveHaResult,
 } from "./lib/verificationReport.mjs";
 
 function formatTimestamp(date = new Date()) {
@@ -75,19 +76,35 @@ async function writeRunArtifacts(runDir, latestDir, summary, steps) {
     await writeFile(path.join(latestDir, `${step.id}.log`), step.output, "utf8");
   }
 
-  const summaryJson = JSON.stringify(summary, null, 2);
-  const summaryMd = buildSummaryMarkdown(summary);
+  await writeSummary(runDir, summary, "../../");
+  await writeSummary(latestDir, summary, "../");
+}
 
-  await writeFile(path.join(runDir, "summary.json"), summaryJson, "utf8");
-  await writeFile(path.join(runDir, "summary.md"), summaryMd, "utf8");
-  await writeFile(path.join(latestDir, "summary.json"), summaryJson, "utf8");
-  await writeFile(path.join(latestDir, "summary.md"), summaryMd, "utf8");
+async function writeSummary(dir, summary, liveReportPrefix) {
+  await writeFile(path.join(dir, "summary.json"), JSON.stringify(summary, null, 2), "utf8");
+  await writeFile(path.join(dir, "summary.md"), buildSummaryMarkdown(summary, { liveReportPrefix }), "utf8");
 }
 
 async function main() {
   const profile = process.argv[2];
+  const baseDir = path.join(process.cwd(), "artifacts", "verification");
+  const latestDir = path.join(baseDir, "latest");
+  if (profile === "--refresh-summary") {
+    const saved = await readFile(path.join(latestDir, "summary.json"), "utf8").catch(error => {
+      if (error.code === "ENOENT") return null;
+      throw error;
+    });
+    if (saved) {
+      const summary = { ...JSON.parse(saved), liveHa: await readLatestLiveHaResult(baseDir) };
+      await writeSummary(latestDir, summary, "../");
+      console.log("artifacts/verification/latest/summary.md");
+    } else {
+      console.log("아직 격리 검증 결과가 없습니다. 다음 격리 검증 보고서에 실연동 결과가 표시됩니다.");
+    }
+    return;
+  }
   if (!PROFILES[profile]) {
-    console.error(`사용법: node scripts/run-verification.mjs <${Object.keys(PROFILES).join("|")}>`);
+    console.error(`사용법: node scripts/run-verification.mjs <${Object.keys(PROFILES).join("|")}|--refresh-summary>`);
     process.exitCode = 2;
     return;
   }
@@ -98,9 +115,7 @@ async function main() {
   if (removed.length) console.log(`[verify] 실연동 허락 값을 빼고 실행합니다: ${removed.join(", ")}`);
   // 기준 커밋은 시험을 돌리기 전 상태로 남긴다 — 도중에 커밋·되돌리기를 해도 무엇을 검증했는지 바뀌지 않게.
   const run = describeRun({ profile, env: baseEnv, removedLiveVars: removed });
-  const baseDir = path.join(process.cwd(), "artifacts", "verification");
   const runDir = path.join(baseDir, "history", runId);
-  const latestDir = path.join(baseDir, "latest");
 
   await mkdir(runDir, { recursive: true });
   await rm(latestDir, { recursive: true, force: true });
@@ -121,6 +136,7 @@ async function main() {
     finishedAt: finishedAt.toISOString(),
     durationMs: finishedAt.getTime() - startedAt.getTime(),
     status: steps.every((step) => step.status === "passed") ? "passed" : "failed",
+    liveHa: await readLatestLiveHaResult(baseDir),
     steps: steps.map((step) => ({
       id: step.id,
       label: step.label,

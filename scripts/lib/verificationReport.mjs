@@ -6,6 +6,8 @@
 //     그 밖의 건너뜀(이유 없음 포함)은 "예상 밖 건너뜀"으로 실패.
 //   - 결과 요약을 읽지 못하면 실패.
 import { spawnSync } from 'node:child_process';
+import { readFile, readdir } from 'node:fs/promises';
+import path from 'node:path';
 
 export const STEPS = {
   unit: { id: 'unit-functional', label: '단위·기능 시험', kind: 'node-test', command: 'npm', args: ['test'] },
@@ -27,6 +29,7 @@ export const PROFILES = {
 };
 
 const LIVE_SKIP_REASON = /RUN_LIVE_/;
+const LIVE_HA_CASE = 'TC-UI-DASHBOARD-003';
 
 // 검증 단계에는 실연동 허락 값을 넘기지 않는다 — 셸에 지난 HA 시험의 RUN_LIVE_HA=1 등이 남아 있어도
 // verify 가 집 HA·Pi 워처·운영 DB 에 닿지 않게 한다. 실연동은 tests/live 나 해당 파일을 직접 실행할 때만.
@@ -71,19 +74,19 @@ export function parseNodeTestOutput(rawOutput) {
   };
 }
 
+function playwrightTests(suite) {
+  return [
+    ...(suite.suites ?? []).flatMap(playwrightTests),
+    ...(suite.specs ?? []).flatMap(spec => (spec.tests ?? []).map(test => ({ ...test, title: spec.title }))),
+  ];
+}
+
 // Playwright JSON 보고서에서 개수와 건너뛴 시험·이유를 읽는다.
 export function parsePlaywrightReport(report) {
   if (!report || typeof report !== 'object') return null;
-  const tests = [];
-  const walk = (suite) => {
-    for (const child of suite.suites ?? []) walk(child);
-    for (const spec of suite.specs ?? []) {
-      for (const t of spec.tests ?? []) tests.push({ title: spec.title, status: t.status, annotations: t.annotations ?? [] });
-    }
-  };
-  walk(report);
+  const tests = playwrightTests(report);
   const skippedTests = tests.filter(t => t.status === 'skipped');
-  const skips = skippedTests.filter(t => !t.annotations.some(annotation => annotation.type === 'fixme'));
+  const skips = skippedTests.filter(t => !t.annotations?.some(annotation => annotation.type === 'fixme'));
   return {
     tests: tests.length,
     pass: tests.filter(t => t.status === 'expected' || t.status === 'flaky').length,
@@ -93,9 +96,42 @@ export function parsePlaywrightReport(report) {
     quarantined: skippedTests.length - skips.length,
     skips: skips.map(t => ({
       name: t.title,
-      reason: t.annotations.filter(a => a.type === 'skip').map(a => a.description ?? '').join('; ').trim(),
+      reason: (t.annotations ?? []).filter(a => a.type === 'skip').map(a => a.description ?? '').join('; ').trim(),
     })),
   };
+}
+
+export async function readLatestLiveHaResult(baseDir) {
+  const liveDir = path.join(baseDir, 'live-ha');
+  let dirs;
+  try {
+    dirs = await readdir(liveDir, { withFileTypes: true });
+  } catch (error) {
+    if (error.code === 'ENOENT') return null;
+    throw error;
+  }
+  const runs = dirs.filter(entry => entry.isDirectory() && /^\d{4}-\d{2}-\d{2}_\d{2}-\d{2}-\d{2}$/.test(entry.name))
+    .map(entry => entry.name).sort().reverse();
+  for (const run of runs) {
+    const reportPath = `live-ha/${run}/e2e-003.json`;
+    let report;
+    try {
+      report = JSON.parse(await readFile(path.join(baseDir, reportPath), 'utf8'));
+    } catch (error) {
+      if (error.code === 'ENOENT' || error instanceof SyntaxError) continue;
+      throw error;
+    }
+    if (report?.config?.webServer?.env?.PROPOS_DATA_PROFILE !== 'real' || !Array.isArray(report.suites)) continue;
+    const tests = playwrightTests(report).filter(test => test.title?.includes(`[${LIVE_HA_CASE}]`));
+    if (tests.length !== 1 || !Number.isFinite(Date.parse(report.stats?.startTime))) continue;
+    const [test] = tests;
+    const passed = test.results?.at(-1)?.status === 'passed';
+    const status = report.errors?.length ? 'failed' : ({
+      expected: passed ? 'passed' : 'failed', unexpected: 'failed', flaky: passed ? 'flaky' : 'failed', skipped: 'skipped',
+    })[test.status];
+    if (status) return { id: LIVE_HA_CASE, status, startedAt: report.stats.startTime, reportPath };
+  }
+  return null;
 }
 
 export function classifySkips(skips) {
@@ -152,25 +188,34 @@ function formatDuration(durationMs) {
 }
 
 const STATUS_LABEL = { passed: '통과', failed: '실패' };
+const LIVE_STATUS_LABEL = { ...STATUS_LABEL, flaky: '재시도 후 통과', skipped: '미실행' };
 
-export function buildSummaryMarkdown(summary) {
-  const { run } = summary;
+export function buildSummaryMarkdown(summary, { liveReportPrefix = '../' } = {}) {
+  const { run, liveHa } = summary;
   const lines = [
     `# 검증 결과 — ${summary.profile}`,
     '',
     `- 실행 ID: \`${summary.runId}\``,
     `- 기준 커밋: \`${run.commit}\`${run.workingTreeChanged ? ' (커밋하지 않은 변경 포함)' : ''}`,
-    `- 전체 판정: **${STATUS_LABEL[summary.status]}**`,
+    `- 격리 검증 판정: **${STATUS_LABEL[summary.status]}**`,
+  ];
+  if (liveHa) {
+    const time = new Intl.DateTimeFormat('sv-SE', {
+      timeZone: 'Asia/Seoul', dateStyle: 'short', timeStyle: 'medium',
+    }).format(new Date(liveHa.startedAt));
+    lines.push(`- 최근 실제 HA E2E-003: **${LIVE_STATUS_LABEL[liveHa.status]}** · ${time} KST · [실행 기록](${liveReportPrefix}${liveHa.reportPath})`);
+  }
+  lines.push(
     `- 걸린 시간: ${formatDuration(summary.durationMs)}`,
     `- 외부 네트워크: ${run.network}`,
     `- 데이터베이스: ${run.database}`,
-    `- 운영에 쓴 것: ${run.liveWrites}`,
+    `- 격리 검증 중 운영 쓰기: ${run.liveWrites}`,
     '',
-    '## 단계',
+    '## 격리 검증 단계',
     '',
-    '| 단계 | 판정 | 실행 | 통과 | 실패 | 실연동 미실행 | 예상 밖 건너뜀 | 격리 | 시간 | 로그 |',
+    '| 단계 | 판정 | 실행 | 통과 | 실패 | 별도 실연동 대상 | 예상 밖 건너뜀 | 격리 | 시간 | 로그 |',
     '|------|------|-----:|-----:|-----:|-----:|-----:|-----:|------|-----|',
-  ];
+  );
   for (const step of summary.steps) {
     const c = step.counts;
     const cell = value => (c ? String(value) : '—');
@@ -187,16 +232,16 @@ export function buildSummaryMarkdown(summary) {
     lines.push('');
   }
 
-  const skipped = summary.steps.filter(step => step.counts?.skips.length);
-  if (skipped.length) {
-    lines.push('## 건너뛴 시험과 이유', '');
-    for (const step of skipped) {
-      const { live, unexpected } = classifySkips(step.counts.skips);
-      for (const s of unexpected) lines.push(`- [예상 밖] ${step.label} · ${s.name} — ${s.reason || '이유 없음'}`);
-      for (const s of live) lines.push(`- [실연동 미실행] ${step.label} · ${s.name} — ${s.reason}`);
+  const skipped = [];
+  for (const step of summary.steps) {
+    const { live, unexpected } = classifySkips(step.counts?.skips ?? []);
+    for (const s of unexpected) skipped.push(`- [예상 밖] ${step.label} · ${s.name} — ${s.reason || '이유 없음'}`);
+    for (const s of live) {
+      if (step.id === STEPS.e2e.id && liveHa && s.name.includes(`[${liveHa.id}]`)) continue;
+      skipped.push(`- [실연동 기록 없음] ${step.label} · ${s.name} — ${s.reason}`);
     }
-    lines.push('');
   }
+  if (skipped.length) lines.push('## 건너뛴 시험과 이유', '', ...skipped, '');
 
   lines.push('## 읽는 법', '', '- 이 파일을 먼저 본다.', '- 실패한 단계는 같은 이름의 `*.log`를 연다.');
   return `${lines.join('\n')}\n`;
