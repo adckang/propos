@@ -20,9 +20,11 @@ test('RF-32 배정 이력: 기존 행은 적용 시점 기준선만, 이후 실�
     WHERE id=$3`, [obligation.id, f.cleanerId, f.jobId]);
 
   const migration = await readFile(new URL('../../data/migrate-automation-anomalies.sql', import.meta.url), 'utf8');
+  const { rows: [{ startedAt }] } = await f.pool.query('SELECT NOW() AS "startedAt"');
   await f.engine.exec(migration);
   await f.engine.exec(migration);
-  let rows = (await f.pool.query(`SELECT assignment_state,assigned_cleaner_id,actor_type,change_reason,details
+  const { rows: [{ finishedAt }] } = await f.pool.query('SELECT NOW() AS "finishedAt"');
+  let rows = (await f.pool.query(`SELECT assignment_state,assigned_cleaner_id,actor_type,change_reason,occurred_at,details
     FROM cleaning_assignment_history WHERE cleaning_obligation_id=$1 ORDER BY occurred_at,recorded_at,id`, [obligation.id])).rows;
   assert.equal(rows.length, 1, '재실행해도 기준선 하나');
   assert.equal(rows[0].assignment_state, 'ASSIGNED');
@@ -30,8 +32,9 @@ test('RF-32 배정 이력: 기존 행은 적용 시점 기준선만, 이후 실�
   assert.equal(rows[0].actor_type, 'SYSTEM');
   assert.equal(rows[0].change_reason, 'MIGRATION_BASELINE');
   assert.equal(rows[0].details.baseline, true);
+  assert.ok(rows[0].occurred_at >= startedAt && rows[0].occurred_at <= finishedAt, '기준선 발생 시각은 실제 마이그레이션 실행 범위');
 
-  const cancelledAt = '2027-01-09T04:00:00Z';
+  const cancelledAt = new Date(finishedAt.getTime() + 60_000).toISOString();
   assert.equal((await f.pool.query(`SELECT record_cleaning_assignment_history(
     $1,$2,$3,'UNASSIGNED',NULL,'ADMIN','JOB_CANCELLED','admin-cancel:1',$4,'{}'::jsonb) AS inserted`,
   [PROPERTY, obligation.id, f.jobId, cancelledAt])).rows[0].inserted, true);
@@ -39,7 +42,7 @@ test('RF-32 배정 이력: 기존 행은 적용 시점 기준선만, 이후 실�
     $1,$2,$3,'UNASSIGNED',NULL,'ADMIN','JOB_CANCELLED','admin-cancel:retry',$4,'{}'::jsonb) AS inserted`,
   [PROPERTY, obligation.id, f.jobId, cancelledAt])).rows[0].inserted, false, '같은 상태 반복은 이력 아님');
 
-  const assignedAt = '2027-01-09T05:00:00Z';
+  const assignedAt = new Date(finishedAt.getTime() + 120_000).toISOString();
   assert.equal((await f.pool.query(`SELECT record_cleaning_assignment_history(
     $1,$2,$3,'ASSIGNED',$4,'CLEANER','CALENDAR_ASSIGNMENT','calendar:event-1',$5,'{}'::jsonb) AS inserted`,
   [PROPERTY, obligation.id, f.jobId, f.cleanerId, assignedAt])).rows[0].inserted, true);
@@ -51,6 +54,6 @@ test('RF-32 배정 이력: 기존 행은 적용 시점 기준선만, 이후 실�
     ['UNASSIGNED', 'ADMIN', 'JOB_CANCELLED'],
     ['ASSIGNED', 'CLEANER', 'CALENDAR_ASSIGNMENT'],
   ]);
-  assert.equal(new Date(rows[1].occurred_at).toISOString(), cancelledAt.replace('Z', '.000Z'));
-  assert.equal(new Date(rows[2].occurred_at).toISOString(), assignedAt.replace('Z', '.000Z'));
+  assert.equal(new Date(rows[1].occurred_at).toISOString(), cancelledAt);
+  assert.equal(new Date(rows[2].occurred_at).toISOString(), assignedAt);
 });

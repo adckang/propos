@@ -25,11 +25,13 @@ test('Worker history shows only app requests sent to the connected worker, regar
   await db.pool.query(`INSERT INTO cleaners(id,name,phone,email,tier,active,fcm_token)
     VALUES($1,'Other Worker','01000000001','other@example.invalid','VIP_1',true,'other-token')`, [otherId]);
   await db.pool.query(`UPDATE property_cleaning_config SET host_phone='01000000002'`);
+  await db.pool.query(`INSERT INTO property_cleaning_config(property_id,name,data_origin)
+    VALUES('simulated-worker-property','Simulated Property','SIMULATED')`);
   const futureDay = '2099-11-29T02:25:00Z';
-  const addJob = async (time, origin = 'REAL') => {
+  const addJob = async (time, origin = 'REAL', propertyId = 'fixture-property') => {
     const id = randomUUID();
     await db.pool.query(`INSERT INTO cleaning_jobs(id,property_id,checkout_at,cleaning_start_at,source,status,data_origin)
-      VALUES($1,'fixture-property',$2,$2,'SHORT_NOTICE','NOTIFYING_VIP_1',$3)`, [id, time, origin]);
+      VALUES($1,$2,$3,$3,'SHORT_NOTICE','NOTIFYING_VIP_1',$4)`, [id, propertyId, time, origin]);
     return id;
   };
   const insert = async (jobId, workerId, token, channel, origin = 'REAL') => {
@@ -44,13 +46,18 @@ test('Worker history shows only app requests sent to the connected worker, regar
   await insert(openJob, otherId, 'OTHR01', 'FCM');
   await insert(await addJob('2099-11-30T02:00:00Z'), db.cleanerId, 'FAIL01', null);
   await insert(await addJob('2099-12-01T02:00:00Z'), db.cleanerId, 'SMS001', 'SMS');
-  await insert(await addJob('2099-12-02T02:00:00Z', 'SIMULATED'), db.cleanerId, 'DEMO01', 'FCM', 'SIMULATED');
+  await insert(await addJob('2099-12-02T02:00:00Z', 'SIMULATED'), db.cleanerId, 'DEMO01', 'FCM');
+  await insert(await addJob('2099-12-03T02:00:00Z'), db.cleanerId, 'DEMO02', 'FCM', 'SIMULATED');
+  await insert(await addJob('2099-12-04T02:00:00Z', 'REAL', 'simulated-worker-property'), db.cleanerId, 'DEMO03', 'FCM');
+  const failedRequest = await insert(await addJob('2099-12-05T02:00:00Z'), db.cleanerId, 'FAIL02', 'FCM');
   await db.pool.query(`UPDATE cleaning_notifs SET sent_at='2026-11-02T00:00:00Z' WHERE id=$1`, [pastRequest]);
-  await db.pool.query(`UPDATE cleaning_notifs n SET initial_delivery_state='ACCEPTED', initial_accepted_at=NOW(),
-    initial_delivery_data=jsonb_build_object('kind','INITIAL_REQUEST','payload','{}'::jsonb,
-      'cleaner',jsonb_build_object('id',n.cleaner_id),'attempts',1,'expectedStatus','PENDING',
-      'nextStatus','NOTIFYING_VIP_1','propertyId',j.property_id,'checkoutAt',j.checkout_at,'cleaningStartAt',j.cleaning_start_at)
-    FROM cleaning_jobs j WHERE j.id=n.job_id AND n.id=$1`, [openRequest]);
+  for (const [id, state] of [[openRequest, 'ACCEPTED'], [failedRequest, 'FAILED']]) {
+    await db.pool.query(`UPDATE cleaning_notifs n SET initial_delivery_state=$2, initial_accepted_at=CASE WHEN $2='ACCEPTED' THEN NOW() END,
+      initial_delivery_data=jsonb_build_object('kind','INITIAL_REQUEST','payload','{}'::jsonb,
+        'cleaner',jsonb_build_object('id',n.cleaner_id),'attempts',1,'expectedStatus','PENDING',
+        'nextStatus','NOTIFYING_VIP_1','propertyId',j.property_id,'checkoutAt',j.checkout_at,'cleaningStartAt',j.cleaning_start_at)
+      FROM cleaning_jobs j WHERE j.id=n.job_id AND n.id=$1`, [id, state]);
+  }
 
   const get = (token, query) => app.invoke('GET', undefined, token ? { authorization: `Bearer ${token}` } : {}, {
     resource: 'requests', query: { slug: ['requests'], ...query },

@@ -925,3 +925,14 @@ TCR-02에서 별도 승인을 받아 machine-readable registry를 만든다. 이
 단언을 보완한 3건을 포함해 17건이 통과했다. 이번 등급은 **매우 좋음 12건 · 좋음 5건**이다. 실행 근거는 `artifacts/verification/tc-verdict/2026-12-02_priority-12/runs.json`과 `artifacts/verification/tc-verdict/2026-12-02_recheck-09/runs.json`에 있다.
 
 누적 **282건**의 현재 등급은 **매우 좋음 207건 · 좋음 74건 · 나쁨 1건**이다. 실행 목록 3,744건 중 281건을 검토했고, **3,463건**이 미검토다. 수동 IT-002 1건은 누적 등급에 포함했다.
+
+### 12.16 3단계 10차 및 4단계 7차 결과 — 배정·요청 이력 SQL 2건
+
+| 계약 | 관측한 값과 결함 실행 | 현재 충실도 |
+| --- | --- | --- |
+| [s151](tests/integration/s151.rf32-cleaning-assignment-history-sql.test.js) · 배정 이력 | 실제 마이그레이션과 이력 SQL을 PGlite에서 실행해 기준선 1건, 중복 억제, 상태·주체·이유·이벤트 시각을 확인한다. 기준선을 과거로 소급해도 이전에는 통과했다. DB가 반환한 실행 전후 시각 안에서만 기준선을 허용하자 실패했다. 후속 이벤트의 테스트 시각도 그 실행 시점을 기준으로 만들었다. | **매우 좋음** |
+| [s157](tests/integration/s157.worker-request-history.test.js) · 담당자 요청 이력 | 테스트 토큰으로 실제 API·SQL을 실행해 응답 전체, 응답 가능한 요청, 거절 후 DB 상태를 확인한다. 숙소·일정·발송 기록의 모의 출처와 실패 상태를 각각 독립 입력으로 추가했다. 조건을 하나씩 제거하자 해당 기록이 응답에 섞여 시험이 실패했다. SDK와 외부 알림은 대체했다. | **매우 좋음** |
+
+보완 뒤 원본 2건이 통과했다. 근거는 `artifacts/verification/tc-verdict/2026-12-02_priority-13/runs.json`과 `artifacts/verification/tc-verdict/2026-12-02_recheck-10/runs.json`에 있다.
+
+누적 **284건**의 현재 등급은 **매우 좋음 209건 · 좋음 74건 · 나쁨 1건**이다. 실행 목록 3,744건 중 283건을 검토했고, **3,461건**이 미검토다. 수동 IT-002 1건은 누적 등급에 포함했다.
