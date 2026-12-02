@@ -91,7 +91,7 @@ TC를 다음 순서로 추적할 수 있게 만든다.
 | `npm test` | contract + unit + handler + functional (폴더별 `test:contract`·`test:unit`·`test:handler`·`test:functional`), production fetch trap | integration·browser·live 제외 |
 | `npm run test:integration` | `tests/integration/*.test.js` + 운영 주소 차단 장치(예외 없음). 연습용 DB는 프로젝트에 설치된 PGlite | 건너뛰는 시험 없음. `verify:full`·CI에 포함 |
 | `npm run test:smoke` | Playwright + preview server + fixture API | CI와 `verify:pr`·`verify:full`에 포함 |
-| `npm run test:e2e` | Playwright + 데모 전용 dev server(5174, 기존 서버 재사용 안 함) + `tests/browser/e2e/*.spec.js` | `verify:full`·CI에 포함. 실제 HA 시험(E2E-003)은 `RUN_LIVE_HA=1` 등을 명시할 때만 |
+| `npm run test:e2e` | Playwright + 데모 전용 dev server(5174, 기존 서버 재사용 안 함) + `tests/browser/e2e/*.spec.js` | `verify:full`·CI에 포함. [실제 HA 시험(E2E-003)](docs/ha-integration-test-setup.md#3-테스트-실행)은 `RUN_LIVE_HA=1`, `LIVE_WRITE_CONFIRM=yes`, real 프로필과 관리자 인증이 필요하다 |
 | `npm run test:live:read` | s37 읽기 — 운영 DB(읽기 전용 거래)·Google·SMS·FCM·운영 API GET | `RUN_LIVE_CONNECTIVITY=1` 없으면 요청 없이 이유를 단 skip. CI·`verify:*` 미포함 |
 | `npm run test:live:write` | s37 쓰기 — 운영 캐시 시험 키(2분 만료, 지운 뒤 확인)·Slack 시험 메시지·운영 웹훅 2곳 | 위에 더해 `LIVE_WRITE_CONFIRM=yes`가 있어야만 실행. 남긴 것과 정리 결과를 끝에 출력 |
 | `npm run test:connectivity` | s37 읽기·쓰기만(호환용 이름) | 각 파일의 허락 조건이 그대로 적용됨. npm 명령은 `.env.local`을 읽지 않으므로 서비스 환경변수가 셸에 없으면 그 묶음은 이유를 단 skip — 보통은 `node --env-file=.env.local --test tests/live/…`로 직접 실행([ha-integration-test-setup.md](docs/ha-integration-test-setup.md)) |
@@ -576,7 +576,8 @@ TCR-02에서 별도 승인을 받아 machine-readable registry를 만든다. 이
 - TCR-02의 케이스별 ID는 브라우저 smoke·E2E부터 적용했다. 시험 제목의 `<묶음 ID>-<3자리 순번>`과 [시험 목록](tests/tc-registry.yaml)의 `case_ids`를 `verify:tc`가 대조한다. 기존 E2E 번호는 제목에 함께 남겼고, 케이스 ID로 [UI 검증 문서](docs/ui-test-guide.md#ui-guide-status)와 실행 로그를 연결한다.
 - 개별 ID를 [당일 판정 SQL(s140)](tests/integration/s140.same-day-korean-date-sql.test.js)과 [실제 숙소·일정 처리 SQL(s71)](tests/integration/s71.real-only-sql.test.js)에도 적용했다. s140은 한국 날짜 경계 2건과 종료 상태 4건을 각각 찾을 수 있다.
 - TCR-07의 자동 집계는 코드 직접 참조를 기준으로 유지한다. 청소 후속 작업을 검증하는 s71의 `TC-REC-REAL-ONLY-SQL-001`은 [아침·저녁 작업의 대표 시험 목록](runtime_interfaces_and_collaboration.md#interface-test-evidence)에 연결했다.
-- 실제 HA와 `tests/live`의 운영 DB·Google·Slack·배포 API는 각 시험의 명시적 실행 조건을 충족할 때 확인한다. 일반 게이트의 실연동 미실행 사유는 결과 보고서에 남긴다.
+- **실제 HA 검증 완료(2026-12-02).** [IT-001·002](tests/live/s30.watcher-ha-live.test.js)는 실제 HA WebSocket 연결과 시험용 도어 토글 후 PROPOS 워처의 이벤트 처리를 확인했다. [E2E-003](tests/browser/e2e/s40.dashboard.spec.js)은 운영 관리자 로그인, 실제 Pi 워처의 `lastEventAt` 갱신, 원래 감시 영역과 시험 스위치의 복원을 확인했다. 실연동 실행 기록은 `artifacts/verification/live-ha/2026-12-02_15-35-20/e2e-003.json`에 있다.
+- 일반 게이트는 격리 환경에서 실행하고 E2E-003을 실연동 미실행으로 표시한다. `tests/live`의 운영 DB·Google·Slack·배포 API는 각 시험의 명시적 실행 조건을 충족할 때 확인한다.
 
 작업:
 

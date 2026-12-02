@@ -3,11 +3,11 @@
  *
  * E2E-001: 페이지 로드 → 대시보드 렌더 확인
  * E2E-002: 상태 카드 클릭 → 리스트 뷰 전환 확인
- * E2E-003: (HA 필요) 도어 토글 → 폴링 후 watcher 배지 갱신 확인
+ * E2E-003: (실제 HA) 시험용 도어 토글 → 운영 워처 상태 API 갱신 확인
  *
  * 실행: npm run test:e2e
  * 서버: playwright.e2e.config.mjs 가 데모 프로필 전용 개발 서버(5174)를 자동 기동한다.
- *       E2E-003 을 고른 실행(RUN_LIVE_HA=1 + PROPOS_DATA_PROFILE=real)만 운영 연결 서버를 쓴다.
+ *       E2E-003을 고른 실행만 운영 연결 서버를 쓴다.
  */
 
 import { test, expect } from '@playwright/test';
@@ -16,10 +16,10 @@ import { isProductionHost } from '../../helpers/productionHosts.js';
 const RUN_LIVE_HA  = process.env.RUN_LIVE_HA === '1';
 const HA_BASE_URL  = process.env.PROPOS_HA_BASE_URL || '';
 const HA_TOKEN     = process.env.PROPOS_HA_TOKEN || '';
-const HA_AVAILABLE = RUN_LIVE_HA && !!(HA_BASE_URL && HA_TOKEN);
-const REAL_DATA_PROFILE = process.env.PROPOS_DATA_PROFILE === 'real';
+const ADMIN_PASSWORD = process.env.PROPOS_E2E_ADMIN_PASSWORD;
 // playwright.e2e.config.mjs 와 같은 규칙 — 이 조합일 때만 개발 서버가 운영 API에 연결된다.
-const LIVE_HA_RUN = RUN_LIVE_HA && REAL_DATA_PROFILE;
+const LIVE_HA_RUN = RUN_LIVE_HA && process.env.LIVE_WRITE_CONFIRM === 'yes' &&
+  process.env.PROPOS_DATA_PROFILE === 'real';
 
 // 화면 시험은 데모 서버에서만 돈다. 서버가 혹시 운영에 연결돼 있어도 쓰기·외부 전송이
 // 나가지 않도록 브라우저 쪽에서도 막는다 — 운영 쪽 주소는 전부, 그 밖의 곳은 조회(GET)만 통과
@@ -441,17 +441,50 @@ test('E2E-011 [TC-UI-DASHBOARD-011] 달력에 이름 없는 배정은 담당자 
 // ────────────────────────────────────────────────────────────────────────────
 // E2E-003  (HA 필요) 도어 토글 → 워처 상태 API 갱신 확인
 // ────────────────────────────────────────────────────────────────────────────
-test('E2E-003 [TC-UI-DASHBOARD-003] HA 도어 토글 → /api/monitoring/state lastEventAt 갱신', async ({ page }) => {
-  test.skip(!HA_AVAILABLE || !REAL_DATA_PROFILE, 'RUN_LIVE_HA=1, real 프로필, HA 환경변수 필요');
+test('E2E-003 [TC-UI-DASHBOARD-003] HA 도어 토글 → /api/monitoring/state lastEventAt 갱신', async ({ page, baseURL }) => {
+  test.skip(!LIVE_HA_RUN, 'RUN_LIVE_HA=1, LIVE_WRITE_CONFIRM=yes, real 프로필 필요');
+  test.setTimeout(60_000);
+  assert.ok(HA_BASE_URL && HA_TOKEN, 'PROPOS_HA_BASE_URL과 PROPOS_HA_TOKEN 필요');
+  assert.ok(ADMIN_PASSWORD, 'PROPOS_E2E_ADMIN_PASSWORD 필요');
+
+  // 브라우저의 자동 예약 동기화 등 운영 쓰기는 차단한다. 시험이 명시적으로 보내는
+  // 관리자 로그인과 워처 설정 요청은 page.request를 사용한다.
+  await page.route('**/*', route => {
+    const request = route.request();
+    const url = new URL(request.url());
+    if (!LOCAL_HOSTS.includes(url.hostname) || (url.pathname.startsWith('/api/') && request.method() !== 'GET')) {
+      return route.abort();
+    }
+    return route.continue();
+  });
+
+  const apiOptions = { timeout: 6000, maxRedirects: 0 };
+  const login = await page.request.post('/api/auth/login', {
+    ...apiOptions,
+    headers: { Origin: new URL(baseURL).origin },
+    data: { password: ADMIN_PASSWORD },
+  });
+  expect(login.status(), '운영 관리자 로그인 HTTP 상태').toBe(200);
+  expect((await login.json()).role, '운영 관리자 역할').toBe('admin');
 
   await page.goto('/');
   await expect(page.locator('[data-testid="dashboard-summary"]')).toBeVisible();
 
-  // ⚠️ real 프로필의 개발 서버는 /api/monitoring/* 를 운영 API로 넘긴다 — 이 시험은 집의 실제 Pi 워처 감시 영역을
-  // 몇 초간 'test room'으로 바꾸고 실제 HA의 input_boolean.propos_test_door 를 켜고 끈다.
-  // 원래 config와 스위치 상태를 저장한 뒤 시험한다. 중간 실패가 나도 finally에서 둘 다 복원한다.
-  const origState = await (await page.request.get('/api/monitoring/state')).json();
-  const origConfig = origState.config;
+  const getWatcherState = async () => {
+    const response = await page.request.get('/api/monitoring/state', apiOptions);
+    expect(response.status(), '운영 워처 상태 조회 HTTP 상태').toBe(200);
+    return response.json();
+  };
+  const setWatcherArea = async (areaName) => {
+    const response = await page.request.post('/api/monitoring/config', { ...apiOptions, data: { areaName } });
+    expect(response.ok(), `운영 워처 감시 영역 설정 HTTP ${response.status()}`).toBe(true);
+    await expect.poll(async () => (await getWatcherState()).config?.areaName,
+      { timeout: 6000, message: '운영 워처 감시 영역 확인' }).toBe(areaName);
+  };
+  const origState = await getWatcherState();
+  const originalArea = origState.config?.areaName;
+  assert.ok(typeof originalArea === 'string' && originalArea.trim(), '복원할 운영 워처 감시 영역 필요');
+  assert.ok(origState.wsConnected, '시험 전 운영 워처 HA WebSocket 연결 확인');
 
   // HA REST 헬퍼
   const toggle = async (value) => {
@@ -460,33 +493,38 @@ test('E2E-003 [TC-UI-DASHBOARD-003] HA 도어 토글 → /api/monitoring/state l
       method:  'POST',
       headers: { Authorization: `Bearer ${HA_TOKEN}`, 'Content-Type': 'application/json' },
       body: JSON.stringify({ entity_id: 'input_boolean.propos_test_door' }),
+      redirect: 'error',
+      signal: AbortSignal.timeout(6000),
     });
     return res.ok;
   };
   const getDoorState = async () => {
     const res = await fetch(`${HA_BASE_URL}/api/states/input_boolean.propos_test_door`, {
       headers: { Authorization: `Bearer ${HA_TOKEN}` },
+      redirect: 'error',
+      signal: AbortSignal.timeout(6000),
     });
-    assert.ok(res.ok, `시험 전 도어 상태 조회 성공 (HTTP ${res.status})`);
+    assert.ok(res.ok, `시험 도어 상태 조회 성공 (HTTP ${res.status})`);
     return (await res.json()).state;
   };
 
   const originalDoorState = await getDoorState();
   assert.ok(['on', 'off'].includes(originalDoorState), `시험 전 도어 상태 확인 (${originalDoorState})`);
 
-  // 복원은 둘 다 시도한 뒤에 확인한다 — finally 안에서 바로 던지면 하나가 실패할 때 나머지를 건너뛰고
-  // 시험 본문의 원래 실패 원인도 가려진다.
+  // 워처 설정과 시험 도어는 각각 복원 결과를 다시 읽어 확인한다.
   const restoreFailures = [];
+  let doorChanged = false;
   try {
-    await page.request.post('/api/monitoring/config', { data: { areaName: 'test room' } });
+    await setWatcherArea('test room');
     await page.waitForTimeout(2000); // 엔티티 맵 재구성 대기
 
     // false로 리셋 → debounce 완료 대기 → beforeAt 기록 → true로 토글 (state_changed 보장)
+    doorChanged = true;
     assert.ok(await toggle(false), 'HA REST 도어 초기화 성공');
     await page.waitForTimeout(800);
 
-    const beforeState = await (await page.request.get('/api/monitoring/state')).json();
-    const beforeAt = beforeState.lastEventAt ?? 0;
+    const beforeAt = (await getWatcherState()).lastEventAt;
+    assert.ok(Number.isFinite(beforeAt) && beforeAt > 0, '운영 워처 기준 시각 확인');
 
     assert.ok(await toggle(true), 'HA REST 도어 토글 성공');
 
@@ -495,19 +533,25 @@ test('E2E-003 [TC-UI-DASHBOARD-003] HA 도어 토글 → /api/monitoring/state l
     const deadline = Date.now() + 5000;
     while (Date.now() < deadline) {
       await page.waitForTimeout(300);
-      const res = await page.request.get('/api/monitoring/state');
-      afterState = await res.json();
+      afterState = await getWatcherState();
       if (afterState.lastEventAt > beforeAt) break;
     }
 
     assert.ok(afterState?.lastEventAt > beforeAt, `워처 lastEventAt 갱신됨 (before: ${beforeAt}, after: ${afterState?.lastEventAt})`);
     assert.ok(afterState.wsConnected, 'HA WebSocket 연결 유지 중');
   } finally {
-    const doorRestored = await toggle(originalDoorState === 'on').catch(() => false);
-    if (!doorRestored) restoreFailures.push(`도어 상태(${originalDoorState})`);
-    if (origConfig) {
-      const restored = await page.request.post('/api/monitoring/config', { data: origConfig }).catch(() => null);
-      if (!restored?.ok()) restoreFailures.push(`워처 설정(HTTP ${restored?.status() ?? '요청 실패'})`);
+    try {
+      await setWatcherArea(originalArea);
+    } catch {
+      restoreFailures.push('운영 워처 감시 영역');
+    }
+    if (doorChanged) {
+      try {
+        assert.ok(await toggle(originalDoorState === 'on'), '시험 도어 상태 복원 요청 성공');
+        await expect.poll(getDoorState, { timeout: 6000 }).toBe(originalDoorState);
+      } catch {
+        restoreFailures.push('HA 시험 도어 상태');
+      }
     }
     if (restoreFailures.length) console.error(`[E2E-003] 시험 뒤 복원 실패 — 직접 확인 필요: ${restoreFailures.join(', ')}`);
   }

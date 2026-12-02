@@ -218,15 +218,15 @@ function e2eWebServer(extraEnv) {
 
 test('Playwright E2E 서버는 기본으로 데모 프로필 전용 서버다 — 운영에 연결된 기존 개발 서버를 재사용하지 않는다', () => {
   // 개발 서버의 기본(hybrid)은 /api 를 운영으로 넘겨, 대시보드가 열리면 운영 iCal 동기화(POST)가 나간다.
-  for (const env of [{}, { PROPOS_DATA_PROFILE: 'hybrid' }, { PROPOS_DATA_PROFILE: 'real' }, { RUN_LIVE_HA: '1' }]) {
+  const liveEnv = { RUN_LIVE_HA: '1', PROPOS_DATA_PROFILE: 'real' };
+  for (const env of [{}, { PROPOS_DATA_PROFILE: 'hybrid' }, { PROPOS_DATA_PROFILE: 'real' }, liveEnv, { ...liveEnv, LIVE_WRITE_CONFIRM: '1' }]) {
     const { webServer, baseURL } = e2eWebServer(env);
     assert.equal(webServer.env?.PROPOS_DATA_PROFILE, 'demo', `${JSON.stringify(env)} 에서 데모가 아닌 서버를 띄운다`);
     assert.equal(webServer.reuseExistingServer, false, '이미 떠 있는 (운영 연결) 서버를 재사용하면 안 된다');
     assert.doesNotMatch(webServer.command, /--port 5173\b/, '평소 개발 서버 포트(5173)를 쓰면 안 된다');
     assert.equal(new URL(baseURL).port, new URL(webServer.url).port);
   }
-  // 실제 HA 시험(E2E-003)을 둘 다 명시해 고른 경우만 운영 연결 서버
-  assert.equal(e2eWebServer({ RUN_LIVE_HA: '1', PROPOS_DATA_PROFILE: 'real' }).webServer.env.PROPOS_DATA_PROFILE, 'real');
+  assert.equal(e2eWebServer({ ...liveEnv, LIVE_WRITE_CONFIRM: 'yes' }).webServer.env.PROPOS_DATA_PROFILE, 'real');
 });
 
 test('데모 화면 시험은 브라우저에서도 운영 주소·쓰기 요청을 막고, 실제 HA 시험 실행에서는 건너뛴다', () => {
@@ -237,7 +237,7 @@ test('데모 화면 시험은 브라우저에서도 운영 주소·쓰기 요청
   assert.match(guard, /page\.route\('\*\*\/\*'/);
   assert.match(guard, /isProductionHost\(url\.hostname\)/);
   assert.match(guard, /request\.method\(\) !== 'GET'/);
-  assert.match(dashboard, /const LIVE_HA_RUN = RUN_LIVE_HA && REAL_DATA_PROFILE;/);
+  assert.match(dashboard, /test\.skip\(!LIVE_HA_RUN,/);
 });
 
 test('package.json 은 운영 연결 시험을 별도 명령으로만 노출한다', () => {
@@ -256,16 +256,15 @@ test('package.json 은 운영 연결 시험을 별도 명령으로만 노출한�
 });
 
 test('실제 HA E2E는 명시적 허락·환경변수만 쓰고, 실패해도 도어·워처 설정을 모두 되돌린다', () => {
-  // E2E-003 은 집 HA 와 실제 Pi 워처를 바꾸므로 실행해서 확인할 수 없다 — 안전장치의 소스 계약만 고정한다.
+  // 일반 검증에서도 실연동 시험의 허락과 복원 경로를 확인한다.
   const dashboard = read('tests/browser/e2e/s40.dashboard.spec.js');
-  assert.match(dashboard, /const HA_AVAILABLE = RUN_LIVE_HA && /);
-  assert.match(dashboard, /process\.env\.RUN_LIVE_HA === '1'/);
+  assert.match(dashboard, /const LIVE_HA_RUN = RUN_LIVE_HA && process\.env\.LIVE_WRITE_CONFIRM === 'yes'/);
+  assert.match(dashboard, /process\.env\.PROPOS_E2E_ADMIN_PASSWORD/);
   assert.doesNotMatch(dashboard, /privateConfig|propos\.config\.json/, '로컬 비공개 설정 파일만 있어도 실제 HA 시험이 켜지면 안 된다');
 
   const finallyBody = dashboard.match(/\} finally \{([\s\S]*?)\n {2}\}\n/)?.[1] ?? '';
   assert.ok(finallyBody, 'E2E-003 에 finally 복원 블록이 있어야 한다');
   assert.match(finallyBody, /toggle\(originalDoorState === 'on'\)/);
-  assert.match(finallyBody, /monitoring\/config', \{ data: origConfig \}/);
-  // finally 안에서 바로 던지면 한쪽 복원 실패가 다른 쪽 복원을 건너뛰고 원래 실패 원인을 가린다.
-  assert.doesNotMatch(finallyBody, /assert\.|throw /);
+  assert.match(finallyBody, /await setWatcherArea\(originalArea\);\s*\} catch/);
+  assert.match(finallyBody, /await expect\.poll\(getDoorState,[^\n]+\.toBe\(originalDoorState\);\s*\} catch/);
 });

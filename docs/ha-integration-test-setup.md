@@ -67,6 +67,8 @@ HA 재시작 후 `binary_sensor.propos_test_door` 등 3개의 엔티티가 생�
 
 ## 3. 테스트 실행
 
+E2E-003에서만 사용할 관리자 비밀번호는 로컬 `.env.local`의 `PROPOS_E2E_ADMIN_PASSWORD`에 설정한다. 시험은 관리자 로그인 후 운영 Pi의 감시 영역을 테스트룸으로 바꿔 시험용 도어 이벤트를 확인하고, 워처 감시 영역과 시험 스위치를 각각 복원한 다음 다시 읽어서 확인한다.
+
 ```bash
 # 통합 테스트 (가짜 HA 응답으로 도는 IT-003/004 포함 — 운영 주소는 막힘)
 npm run test:integration
@@ -78,8 +80,10 @@ RUN_LIVE_HA=1 LIVE_WRITE_CONFIRM=yes node --test tests/live/s30.watcher-ha-live.
 # E2E 테스트 (데모 데이터 전용 dev 서버를 5174에 자동 기동, tests/browser/e2e 의 *.spec.js 만 실행 — 운영 API에 연결하지 않음)
 npm run test:e2e
 
-# E2E-003 (실제 HA + 실제 Pi 워처 설정을 잠깐 바꿨다가 되돌림 — 세 값 모두 명시해야 실행, 로컬 설정 파일은 읽지 않음)
-RUN_LIVE_HA=1 PROPOS_DATA_PROFILE=real PROPOS_HA_BASE_URL=http://... PROPOS_HA_TOKEN=... npm run test:e2e
+# E2E-003만 실행. 위에서 설정한 HA 주소·토큰과 로컬 관리자 시험 비밀번호를 사용한다.
+RUN_LIVE_HA=1 LIVE_WRITE_CONFIRM=yes PROPOS_DATA_PROFILE=real NODE_OPTIONS=--use-system-ca \
+  node --env-file=.env.local node_modules/@playwright/test/cli.js test \
+  --config playwright.e2e.config.mjs --grep TC-UI-DASHBOARD-003
 
 # 외부 서비스 연결 확인 s37 — 읽기(운영 DB 읽기 전용·Google·SMS·FCM·운영 API GET, 허락 없으면 전부 건너뜀)
 RUN_LIVE_CONNECTIVITY=1 node --env-file=.env.local --test tests/live/s37.live-read.test.js
@@ -100,4 +104,4 @@ RUN_LIVE_CONNECTIVITY=1 LIVE_WRITE_CONFIRM=yes node --env-file=.env.local --test
 | IT-004  | checkIn 45분 후 → OPTIMIZING 전환 | ❌       |
 | E2E-001 | 대시보드 페이지 로드              | ❌       |
 | E2E-002 | 상태 카드 클릭 → 리스트 뷰 전환  | ❌       |
-| E2E-003 | 도어 토글 → LIVE 배지 갱신        | ✅       |
+| E2E-003 | 도어 토글 → 운영 워처 상태 API의 `lastEventAt` 갱신, 감시 영역과 스위치 복원 | ✅ |
