@@ -531,7 +531,7 @@ TCR-02에서 별도 승인을 받아 machine-readable registry를 만든다. 이
 
 목표: TC catalog를 현재 문서 뼈대에 연결한다.
 
-**상태(2026-12-02): 문서 연결 완료.** [매니저 지도](documentation_traceability.md)의 "닿는 시험"은 코드 직접 참조를 기준으로 계산한다(`npm run trace:tests`, [s164](tests/unit/s164.trace-tests.test.js)). [SCN](actor_ui_scenarios.md#actor-scenarios), [IF·SEQ](runtime_interfaces_and_collaboration.md#interface-test-evidence), [ERR](error_observability.md#error-evidence)에 대표 시험을 연결했고, [UI 검증 문서](docs/ui-test-guide.md#ui-guide-status)는 active/manual/history/gap으로 분류했다. `npm run verify:trace`가 매니저 지도와 문서의 대표 시험 링크를 [시험 목록](tests/tc-registry.yaml)에 대조한다. 공용 도우미를 거친 실행 경로의 자동 집계는 별도 커버리지 작업이며 사용자 결정이 남아 있다.
+**상태(2026-12-02): 문서 연결 완료.** [매니저 지도](documentation_traceability.md)의 "닿는 시험"은 코드 직접 참조를 기준으로 계산한다(`npm run trace:tests`, [s164](tests/unit/s164.trace-tests.test.js)). [SCN](actor_ui_scenarios.md#actor-scenarios), [IF·SEQ](runtime_interfaces_and_collaboration.md#interface-test-evidence), [ERR](error_observability.md#error-evidence)에 대표 시험을 연결했고, [UI 검증 문서](docs/ui-test-guide.md#ui-guide-status)는 active/manual/history/gap으로 분류했다. `npm run verify:trace`가 매니저 지도와 문서의 대표 시험 링크를 [시험 목록](tests/tc-registry.yaml)에 대조한다. 공용 도우미를 거쳐 실행하는 대표 시험도 검증한 시나리오에 직접 연결한다.
 
 작업:
 
@@ -574,7 +574,7 @@ TCR-02에서 별도 승인을 받아 machine-readable registry를 만든다. 이
 - [E2E-010·011](tests/browser/e2e/s40.dashboard.spec.js)은 날짜를 옮겨도 달력에서 가져온 체류·공실 목록 범위가 유지되고, 이름 없는 배정은 담당자 미정으로 표시된 뒤 숙소 상세로 이동하는지 확인한다(s56). 추가 화면 검증에서 인증·숙소 이름·달력에 넣은 결함 8가지를 잡았다.
 - CSP·라우팅 설정, 공용 함수 사용, 화면 문구, 훅 호출 순서는 T0 계약으로 유지한다. 정확한 목록은 `verify:tc`와 [시험 목록](tests/tc-registry.yaml)의 `levels`에서 확인한다.
 - TCR-02의 케이스별 ID는 브라우저 smoke·E2E부터 적용했다. 시험 제목의 `<묶음 ID>-<3자리 순번>`과 [시험 목록](tests/tc-registry.yaml)의 `case_ids`를 `verify:tc`가 대조한다. 기존 E2E 번호는 제목에 함께 남겼고, 케이스 ID로 [UI 검증 문서](docs/ui-test-guide.md#ui-guide-status)와 실행 로그를 연결한다.
-- 도우미를 거치는 실행 경로의 추적은 TCR-07의 후속 범위다. 일반 검증은 대표 링크와 코드 직접 참조를 대조한다.
+- TCR-07의 자동 집계는 코드 직접 참조를 기준으로 유지한다. 청소 후속 작업을 도우미를 통해 실행하는 s71은 [아침·저녁 작업의 대표 시험 목록](runtime_interfaces_and_collaboration.md#interface-test-evidence)에 연결했다.
 - 실제 HA와 `tests/live`의 운영 DB·Google·Slack·배포 API는 각 시험의 명시적 실행 조건을 충족할 때 확인한다. 일반 게이트의 실연동 미실행 사유는 결과 보고서에 남긴다.
 
 작업:
