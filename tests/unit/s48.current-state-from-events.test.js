@@ -16,16 +16,13 @@
 import { describe, test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
-import path from "node:path";
+import { parse } from "@babel/parser";
 
 import { deriveRoomState, ANCHOR_EVENT_TYPES, FOLLOW_EVENT_TYPES } from "../../src/domain/roomStateFromEventsDomain.js";
 import { getLastKnownStatesFromDB } from "../../src/infrastructure/eventRepository.js";
 import { getStatsForPeriod } from "../../src/application/reportingService.js";
 import { makeStateDb } from "../helpers/stateEventsFixtures.js";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
-const read = (rel) => readFileSync(path.join(ROOT, rel), "utf8");
 const st = (main, sub) => ({ mainStatus: main, subStatus: sub });
 
 // ══════════════════════════════════════════════════════════════════════════
@@ -187,8 +184,9 @@ describe("getLastKnownStatesFromDB — 어느 숙소를 어떻게 읽는가", ()
 
   test("질의에 시간 제한이 없다 — 오래전 체크인도 지금 체류중이면 그대로 잡힌다", async () => {
     const db = makeStateDb({ LONGSTAY: ["check_in_detected"] });
-    await getLastKnownStatesFromDB(db, null);
-    assert.ok(!/interval|NOW\(\)|now\(\)/i.test(db.calls[0].sql), "만료/기간 조건이 들어 있으면 안 됨");
+    const states = await getLastKnownStatesFromDB(db, null);
+    assert.deepEqual([...states], [["LONGSTAY", st("OCCUPIED", "GOOD_CONDITION")]]);
+    assert.match(db.calls[0].sql, /WHERE type = ANY\(\$1::text\[\]\)\s+AND \(\$2::text\[\] IS NULL OR property_id = ANY\(\$2::text\[\]\)\)\s+ORDER BY property_id/);
   });
 });
 
@@ -226,8 +224,9 @@ for (const period of ["now", "today"]) {
     test("체크인한 지 몇 시간·며칠이 지나도 체류중 숫자가 줄어들지 않는다", async () => {
       const now = await run({ A: ["check_in_detected"] });
       const nextWeek = await run({ A: ["check_in_detected"] }, null, { now: new Date(Date.now() + 7 * 86400000) });
-      assert.deepEqual(nextWeek.stats, now.stats);
-      assert.equal(now.stats.occupied, 1);
+      const expected = { occupied: 1, preStayReady: 0, vacant: 0, vacantEnergyWaste: 0, cleaning: 0, anomalyCount: 0, total: 1 };
+      assert.deepEqual(now.stats, expected);
+      assert.deepEqual(nextWeek.stats, expected);
     });
 
     test("민원이 해결되면 이상 건수에서 빠진다 (방은 계속 체류중)", async () => {
@@ -269,8 +268,10 @@ for (const period of ["now", "today"]) {
     });
 
     test("같은 숙소를 두 번 골라도 한 번만 센다", async () => {
-      const { stats } = await run(MORNING, ["파주 201", "파주 201"]);
+      const db = makeStateDb(MORNING);
+      const { stats } = await getStatsForPeriod(period, { db, propertyIds: ["파주 201", "파주 201"] });
       assert.equal(stats.total, 1);
+      assert.deepEqual(db.calls[0].params[1], ["파주 201"]);
     });
 
     test("선택을 모두 해제하면 전부 0 (전체로 되돌아가지 않는다)", async () => {
@@ -288,8 +289,12 @@ for (const period of ["now", "today"]) {
     test("어떤 숙소를 조합해서 봐도 개별 숙소의 합과 같다 (모든 조합)", async () => {
       const ids = ["파주 201", "파주 202", "파주 203", "파주 204"];
       const fields = ["occupied", "preStayReady", "vacant", "cleaning", "anomalyCount", "total"];
-      const single = {};
-      for (const id of ids) single[id] = (await run(MORNING, [id])).stats;
+      const single = {
+        "파주 201": { occupied: 1, preStayReady: 0, vacant: 0, cleaning: 0, anomalyCount: 0, total: 1 },
+        "파주 202": { occupied: 1, preStayReady: 0, vacant: 0, cleaning: 0, anomalyCount: 1, total: 1 },
+        "파주 203": { occupied: 0, preStayReady: 0, vacant: 0, cleaning: 1, anomalyCount: 0, total: 1 },
+        "파주 204": { occupied: 0, preStayReady: 1, vacant: 0, cleaning: 0, anomalyCount: 0, total: 1 },
+      };
       const bad = [];
       for (let mask = 1; mask < 1 << ids.length; mask++) {
         const subset = ids.filter((_, i) => mask & (1 << i));
@@ -306,14 +311,15 @@ for (const period of ["now", "today"]) {
       const all = (await run(MORNING)).stats;
       const ids = Object.keys(MORNING);
       const sumTotal = (await Promise.all(ids.map((id) => run(MORNING, [id])))).reduce((s, r) => s + r.stats.total, 0);
+      assert.equal(all.total, 5);
       assert.equal(all.total, sumTotal);
     });
 
     test("요약 문장: 이상이 있으면 알리고, 없으면 정상 운영 중이라고 말한다", async () => {
       const bad = await run(MORNING);
-      assert.match(bad.summary, /이상 징후 1건/);
+      assert.equal(bad.summary, "현재 이상 징후 1건이 확인됐어요. 바로 확인이 필요해요.");
       const good = await run({ A: ["check_in_detected"], B: ["cleaning_finished"] });
-      assert.match(good.summary, /2개 숙소 정상 운영 중/);
+      assert.equal(good.summary, "현재 2개 숙소 정상 운영 중이에요.");
     });
   });
 }
@@ -322,14 +328,22 @@ for (const period of ["now", "today"]) {
 // D. 배선 계약 (L2)
 // ══════════════════════════════════════════════════════════════════════════
 describe("현재 상태 레포트는 더 이상 5분짜리 임시 저장소를 읽지 않는다 (L2)", () => {
-  const svc = read("src/application/reportingService.js");
-
   test("reportingService 가 KV 상태 함수(getRoomState/setRoomState)를 쓰지 않는다", () => {
-    assert.ok(!/getRoomState|setRoomState|kvStore/.test(svc));
+    const svc = readFileSync(new URL("../../src/application/reportingService.js", import.meta.url), "utf8");
+    const { tokens } = parse(svc, { sourceType: "module", tokens: true });
+    const names = new Set(["getRoomState", "setRoomState", "kvStore"]);
+    const references = tokens.filter(token => (token.type.label === "name" && names.has(token.value))
+      || (token.type.label === "string" && /(?:^|\/)kvStore(?:\.js)?$/.test(token.value)));
+    assert.deepEqual(references.map(token => token.value), []);
   });
 
-  test("현재 상태는 기록 기반 조회(getLastKnownStatesFromDB)로 계산한다", () => {
-    assert.ok(svc.includes("getLastKnownStatesFromDB("));
+  test("현재 상태는 기록 기반 조회(getLastKnownStatesFromDB)로 계산한다", async () => {
+    const db = makeStateDb({ A: ["check_in_detected", "complaint_detected"] });
+    const { stats } = await getStatsForPeriod("now", { db });
+    assert.equal(db.calls.length, 1);
+    assert.match(db.calls[0].sql, /FROM events/);
+    assert.equal(stats.occupied, 1);
+    assert.equal(stats.anomalyCount, 1);
   });
 
   test("한 숙소씩 반복 조회하지 않는다 (실제 now API 서비스의 질의 수 검증)", async () => {
@@ -342,7 +356,8 @@ describe("현재 상태 레포트는 더 이상 5분짜리 임시 저장소를 �
     }
   });
 
-  test("옛 한 숙소 조회(getLastKnownStateFromDB)는 남아 있지 않다", () => {
-    assert.ok(!/getLastKnownStateFromDB\b/.test(read("src/infrastructure/eventRepository.js")));
+  test("옛 한 숙소 조회(getLastKnownStateFromDB)는 공개 API에 남아 있지 않다", async () => {
+    const repository = await import("../../src/infrastructure/eventRepository.js");
+    assert.equal(Object.hasOwn(repository, "getLastKnownStateFromDB"), false);
   });
 });

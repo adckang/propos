@@ -192,7 +192,7 @@ test('정비 상태 — 실제 저장 SQL·현재 보고서 복원', { skip: !en
     await t.test('여러 숙소·혼합 데이터·선택 필터·기록 없는 숙소를 기존 계약대로 처리한다', async () => {
       const time = '2026-11-14T12:00:00+09:00';
       await store('maintenance_started', time);
-      await store('check_in_detected', time, { propertyId: 'other-property' });
+      await store('check_in_detected', '2000-01-01T00:00:00Z', { propertyId: 'other-property' });
       await store('maintenance_finished', time, { propertyId: 'simulated-property' });
       const { rows } = await db.query('SELECT property_id, data_origin FROM events ORDER BY property_id');
       assert.deepEqual(rows, [
