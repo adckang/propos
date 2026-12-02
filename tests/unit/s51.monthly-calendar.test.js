@@ -23,23 +23,28 @@ test('월간 문제 아이템은 감지 이벤트를 분류하고 해결 시각�
   ];
   const items = buildIssueItems(events);
 
-  assert.equal(items.length, 2);
-  assert.equal(items[0].category, 'OCCUPIED');
-  assert.equal(items[0].resolved_at, '2026-09-03T02:00:00.000Z');
-  assert.equal(items[1].category, 'VACANT');
+  assert.deepEqual(items, [
+    { property_id: 'p1', occurred_at: '2026-09-03T01:00:00.000Z', category: 'OCCUPIED', type: 'complaint_detected',
+      label: '민원 발생', resolved_at: '2026-09-03T02:00:00.000Z', detail: {} },
+    { property_id: 'p2', occurred_at: '2026-09-03T15:30:00.000Z', category: 'VACANT', type: 'vacant_energy_waste_detected',
+      label: '공실 중 에너지 낭비', resolved_at: null, detail: {} },
+  ]);
 });
 
 test('날짜 집계는 KST 자정을 기준으로 같은 날의 여러 분류를 함께 센다', () => {
   const items = [
     { property_id: 'p1', occurred_at: '2026-09-03T14:59:00Z', category: 'OCCUPIED', label: '민원' },
     { property_id: 'p1', occurred_at: '2026-09-03T15:01:00Z', category: 'CLEANING', label: '청소' },
+    { property_id: 'p2', occurred_at: '2026-09-04T03:00:00Z', category: 'VACANT', label: '공실' },
   ];
   const days = groupIssueItemsByKstDate(items);
 
   assert.equal(toKstDateKey(items[0].occurred_at), '2026-09-03');
   assert.equal(toKstDateKey(items[1].occurred_at), '2026-09-04');
-  assert.equal(days['2026-09-03'].total, 1);
-  assert.equal(days['2026-09-04'].categories.CLEANING, 1);
+  assert.deepEqual(days, {
+    '2026-09-03': { total: 1, categories: { OCCUPIED: 1 }, items: [items[0]] },
+    '2026-09-04': { total: 2, categories: { CLEANING: 1, VACANT: 1 }, items: [items[1], items[2]] },
+  });
 });
 
 test('청소 잡 문제도 동일한 날짜 문제 아이템 계약에 포함된다', () => {
@@ -50,9 +55,10 @@ test('청소 잡 문제도 동일한 날짜 문제 아이템 계약에 포함된
     type: 'cleaning_assignment_issue',
     label: '청소 미배정',
   }]);
-  assert.equal(items.length, 1);
-  assert.equal(items[0].category, 'CLEANING');
-  assert.equal(items[0].label, '청소 미배정');
+  assert.deepEqual(items, [{
+    property_id: 'p1', occurred_at: '2026-09-07T03:00:00.000Z', category: 'CLEANING',
+    type: 'cleaning_assignment_issue', label: '청소 미배정', resolved_at: null, detail: {},
+  }]);
 });
 
 test('단일 숙소 상태 구간은 월 시작 전 마지막 anchor부터 월 안 이벤트를 재생한다', () => {
@@ -142,13 +148,23 @@ test('다음달 날짜 합계는 레포트의 예약·점유·청소 예정 합�
     { property_id: 'p1', checkout_at: '2026-10-03T15:00:00Z', status: 'ASSIGNED' },
     { property_id: 'p2', checkout_at: '2026-10-04T15:00:00Z', status: 'ESCALATED' },
   ];
-  const days = Object.values(buildFutureCalendarDays(properties, range, cleaningItems));
+  const calendar = buildFutureCalendarDays(properties, range, cleaningItems);
+  const days = Object.values(calendar);
 
   assert.equal(days.reduce((sum, day) => sum + day.checkIns, 0), 2);
   assert.equal(days.reduce((sum, day) => sum + day.checkOuts, 0), 2);
   assert.equal(days.reduce((sum, day) => sum + day.occupiedRooms, 0), 4);
   assert.equal(days.reduce((sum, day) => sum + day.vacantRooms, 0), 58);
   assert.equal(days.reduce((sum, day) => sum + day.cleaningItems.length, 0), 2);
+  assert.deepEqual(calendar['2026-10-02'].checkInPropertyIds, ['p1']);
+  assert.deepEqual(calendar['2026-10-03'].checkInPropertyIds, ['p2']);
+  assert.deepEqual(calendar['2026-10-03'].occupiedPropertyIds, ['p1', 'p2']);
+  assert.deepEqual(calendar['2026-10-04'].occupiedPropertyIds, ['p2']);
+  assert.deepEqual(calendar['2026-10-04'].vacantPropertyIds, ['p1']);
+  assert.deepEqual(calendar['2026-10-04'].checkOutPropertyIds, ['p1']);
+  assert.deepEqual(calendar['2026-10-04'].cleaningItems, [cleaningItems[0]]);
+  assert.deepEqual(calendar['2026-10-05'].checkOutPropertyIds, ['p2']);
+  assert.deepEqual(calendar['2026-10-05'].cleaningItems, [cleaningItems[1]]);
 });
 
 test('단일 숙소 다음달 막대는 예약 체류 구간만 사용한다', () => {
@@ -165,8 +181,8 @@ test('단일 숙소 다음달 막대는 예약 체류 구간만 사용한다', (
   };
   const segments = buildFutureReservationSegments(property, range);
 
-  assert.equal(segments.length, 2);
-  assert.equal(segments[0].start.toISOString(), range.from.toISOString());
-  assert.equal(segments[0].mainStatus, 'OCCUPIED');
-  assert.equal(segments[1].end.toISOString(), '2026-10-12T15:00:00.000Z');
+  assert.deepEqual(segments, [
+    { mainStatus: 'OCCUPIED', start: new Date('2026-09-30T15:00:00Z'), end: new Date('2026-10-02T15:00:00Z'), isFuture: true },
+    { mainStatus: 'OCCUPIED', start: new Date('2026-10-10T15:00:00Z'), end: new Date('2026-10-12T15:00:00Z'), isFuture: true },
+  ]);
 });
