@@ -126,34 +126,52 @@ test('E2E-004 [TC-UI-DASHBOARD-004] 월간 필터·숙소 복수선택·날짜 �
   const menu = page.locator('[data-testid="property-multi-select-menu"]');
   await menu.getByRole('button', { name: 'ALL' }).click();
   await expect(propertySelect).toContainText('선택 없음');
-  await menu.locator('button').nth(1).click();
+  const singleCalendar = page.waitForResponse(response => new URL(response.url()).pathname === '/api/stats/calendar');
+  await menu.getByText('서래마을 A호', { exact: true }).click();
   await expect(propertySelect).toContainText('1개 선택');
-  const p001Calendar = await (await page.request.get('/api/stats/calendar?period=this_month&property_ids=P001')).json();
-  const p001IssueTotal = Object.values(p001Calendar.days ?? {}).reduce((sum, day) => sum + Number(day.total ?? 0), 0);
-  await expect.poll(() => calendar.getByRole('button', { name: /문제 \d+건/ }).evaluateAll(
-    buttons => buttons.reduce((sum, button) => sum + Number(button.textContent), 0)
-  )).toBe(p001IssueTotal);
+  const selected = await singleCalendar;
+  expect(selected.status()).toBe(200);
+  expect(Object.fromEntries(new URL(selected.url()).searchParams)).toEqual({ period: 'this_month', property_ids: 'P001' });
   await expect(calendar.locator('[data-testid="calendar-state-bar"]').first()).toBeVisible();
 
-  const p001Drilldown = await (await page.request.get('/api/stats/drilldown?period=this_month&metric=cleaning_time&property_ids=P001')).json();
-  const p003Drilldown = await (await page.request.get('/api/stats/drilldown?period=this_month&metric=cleaning_time&property_ids=P003')).json();
-  expect(p001Drilldown.failCount).toBe(0);
-  expect(p003Drilldown.failCount).toBe(p003Drilldown.items.length);
-  expect(p003Drilldown.items.every(item => item.property_id === 'P003')).toBeTruthy();
-  await menu.getByRole('button', { name: 'ALL' }).click();
-  await expect(propertySelect).toContainText('ALL');
-
+  await menu.getByText('청담 C호', { exact: true }).click();
+  await expect(propertySelect).toContainText('2개 선택');
+  await propertySelect.click();
+  const pastCalendar = page.waitForResponse(response => {
+    const url = new URL(response.url());
+    return url.pathname === '/api/stats/calendar' && url.searchParams.get('period') === 'last_month';
+  });
   await page.getByRole('button', { name: '지난달' }).click();
   // 화면의 달은 한국 날짜 기준이다 — 시험을 돌리는 컴퓨터의 시간대(CI 는 UTC)로 계산하면 한국 0~9시에 한 달이 어긋난다.
   const kstNow = new Date(Date.now() + 9 * 60 * 60_000); // UTC 칸으로 읽으면 한국 벽시계
   const lastMonth = new Date(Date.UTC(kstNow.getUTCFullYear(), kstNow.getUTCMonth() - 1, 1));
-  await expect(calendar.getByRole('heading')).toHaveText(`${lastMonth.getUTCFullYear()}년 ${lastMonth.getUTCMonth() + 1}월`);
+  const month = lastMonth.getUTCMonth() + 1;
+  const monthKey = `${lastMonth.getUTCFullYear()}-${String(month).padStart(2, '0')}`;
+  await expect(calendar.getByRole('heading')).toHaveText(`${lastMonth.getUTCFullYear()}년 ${month}월`);
+  const past = await pastCalendar;
+  expect(past.status()).toBe(200);
+  expect(Object.fromEntries(new URL(past.url()).searchParams)).toEqual({ period: 'last_month', property_ids: 'P001,P003' });
+  await expect(calendar.getByRole('button', { name: /문제 \d+건/ })).toHaveCount(3);
+  for (const day of ['03', '07', '14']) {
+    await expect(calendar.getByRole('button', { name: `${monthKey}-${day} 문제 1건` })).toHaveText('1');
+  }
 
-  const issueButton = calendar.getByRole('button', { name: /문제 \d+건/ }).first();
-  await expect(issueButton).toBeVisible();
-  await issueButton.click();
-  await expect(page.getByText(/문제 \d+건/).last()).toBeVisible();
+  await calendar.getByRole('button', { name: `${monthKey}-07 문제 1건` }).click();
+  await expect(page.getByText(`${month}월 7일 문제 1건`, { exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: /청소 시간 3시간 초과.*청담 C호/ })).toBeVisible();
   await page.getByRole('button', { name: '✕' }).click();
+
+  for (const [id, count] of [['P001', 0], ['P003', 2]]) {
+    const response = await page.request.get(`/api/stats/drilldown?period=last_month&metric=cleaning_time&property_ids=${id}`);
+    expect(response.status()).toBe(200);
+    const result = await response.json();
+    expect(result.failCount).toBe(count);
+    expect(result.items.map(item => item.property_id)).toEqual(Array(count).fill(id));
+  }
+  await propertySelect.click();
+  await menu.getByRole('button', { name: 'ALL' }).click();
+  await expect(propertySelect).toContainText('ALL');
+  await propertySelect.click();
 
   await page.getByRole('button', { name: '다음달' }).click();
   await expect(calendar.locator('[data-testid="future-occupancy-count"]').first()).toBeVisible();
@@ -212,7 +230,7 @@ const REPORT_NOW = new Date('2026-11-04T10:00:00+09:00');
 const CLEANING_FAILURE = {
   property_id: 'P012',
   occurred_at: '2026-10-29T13:15:00+09:00',
-  detail: { duration_hours: 2.5 },
+  detail: { duration_hours: 3.75 },
 };
 const REPEATED_CLEANING_OVERRUN = {
   type: 'REPEAT', metricKey: 'cleaning_time', metricLabel: '청소시간 준수', propertyId: 'P012',
@@ -252,9 +270,21 @@ async function expectDetailForCleaningFailure(page, period) {
 
 test('E2E-005 [TC-UI-DASHBOARD-005] 지난달 지표의 상세 행에 리스트와 같은 숙소 이름이 보인다', async ({ page }) => {
   const report = await openPastReport(page);
+  const picker = page.getByTestId('property-multi-select-toggle');
+  await picker.click();
+  const menu = page.getByTestId('property-multi-select-menu');
+  await menu.getByText('ALL', { exact: true }).click();
+  await menu.getByText('서래마을 A호', { exact: true }).click();
+  await menu.getByText('개포 L호', { exact: true }).click();
+  await expect(picker).toContainText('2개 선택');
+  await picker.click();
   await report.getByText('자세히').click();
   await report.getByRole('button', { name: /지난달 레포트/ }).click();
+  const detailRequest = page.waitForRequest(request => new URL(request.url()).pathname === '/api/stats/drilldown');
   await report.getByRole('button', { name: /청소시간 준수.*실패 1건/ }).click();
+  expect(Object.fromEntries(new URL((await detailRequest).url()).searchParams)).toEqual({
+    period: 'last_month', metric: 'cleaning_time', property_ids: 'P001,P012',
+  });
 
   const row = page.getByRole('button', { name: /^개포 L호, / });
   await expect(row.getByText('개포 L호', { exact: true })).toBeVisible();
@@ -303,7 +333,11 @@ test('E2E-007 [TC-UI-DASHBOARD-007] 리스트의 발견된 패턴에서도 문�
   await page.getByTestId('dashboard-summary').getByRole('button', { name: /^전체 / }).click();
   await expect(page.getByRole('button', { name: '← 대시보드' })).toBeVisible();
   await page.getByText('발견된 패턴 1건').click();
+  const drilldownRequest = page.waitForRequest(request => new URL(request.url()).pathname === '/api/stats/drilldown');
   await page.getByRole('button', { name: /청소시간 초과가 반복됐어요/ }).click();
+  expect(Object.fromEntries(new URL((await drilldownRequest).url()).searchParams)).toEqual({
+    period: 'this_week', metric: 'cleaning_time', property_ids: 'P012',
+  });
   await expect(page.getByText('해야 할 일', { exact: true })).toBeVisible();
   await expectDetailForCleaningFailure(page, 'days_ago_2');
 });
@@ -441,8 +475,15 @@ test('E2E-010 [TC-UI-DASHBOARD-010] 다음 달 체류·공실을 누르면 그�
 test('E2E-011 [TC-UI-DASHBOARD-011] 달력에 이름 없는 배정은 담당자 미정으로 표시되고 숙소 상세를 연다', async ({ page }) => {
   await openNextMonth(page, ['개포 L호'], null);
   await page.getByTestId('future-cleaning-assigned').click();
+  await expect(page.getByText('12월 11일 배정완료 1건', { exact: true })).toBeVisible();
+  const detailRequest = page.waitForRequest(request => {
+    const url = new URL(request.url());
+    return url.pathname === '/api/stats' && url.searchParams.get('property_ids') === 'P012';
+  });
   await page.getByRole('button', { name: '개포 L호 담당자 미정' }).click();
   await expect(page.getByRole('button', { name: '← 목록' })).toBeVisible();
+  await expect(page.getByText('개포 L호', { exact: true })).toBeVisible();
+  expect(new URL((await detailRequest).url()).searchParams.get('period')).toBe('days_ahead_37');
 });
 
 // ────────────────────────────────────────────────────────────────────────────
