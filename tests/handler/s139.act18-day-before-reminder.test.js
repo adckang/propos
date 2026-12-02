@@ -86,7 +86,10 @@ describe('ACT-18 보내기', () => {
     assert.equal(await remindTomorrowCleanings(h.db, h.deps), 1);
     assert.deepEqual(h.sends, [{
       cleaner: { id: 'cleaner-j1', name: '담당자', phone: '010-0000-0000', fcm_token: 'token', fcm_status: 'active' },
-      message: dayBeforeMessage('파주 201호', '2026-11-24T02:00:00.000Z'),
+      message: {
+        title: '[PROPOS] 내일 청소 안내', body: '파주 201호 내일 11:00 청소가 있습니다', data: {},
+        smsText: '[PROPOS] 내일(2026-11-24) 11:00 파주 201호 청소가 있습니다.',
+      },
     }]);
     assert.deepEqual(h.slack, []);
   });
@@ -94,13 +97,22 @@ describe('ACT-18 보내기', () => {
   test('한 번만 — 같은 청소·같은 담당자는 다시 보내지 않고, 담당자가 바뀌면 새 담당자에게 보낸다', async () => {
     const claimed = new Set();
     const first = harness({ rows: [job('j1', '2026-11-24T02:00:00.000Z')], claimed });
+    const sendCountsAtMark = [];
+    const set = first.deps.kv.set;
+    first.deps.kv.set = (...args) => {
+      sendCountsAtMark.push(first.sends.length);
+      return set(...args);
+    };
     await remindTomorrowCleanings(first.db, first.deps);
+    assert.deepEqual(sendCountsAtMark, [1], '실제 발송 호출 뒤에만 보냄 표시');
     assert.deepEqual(first.keys, [['cleaning_day_before:j1:cleaner-j1', '1', { ex: 3 * 24 * 3600 }]], '보낸 뒤에 표시');
     const again = harness({ rows: [job('j1', '2026-11-24T02:00:00.000Z')], claimed });
     assert.equal(await remindTomorrowCleanings(again.db, again.deps), 0);
     assert.deepEqual(again.sends, []);
     const reassigned = harness({ rows: [job('j1', '2026-11-24T02:00:00.000Z', { cleaner_id: 'cleaner-new' })], claimed });
     assert.equal(await remindTomorrowCleanings(reassigned.db, reassigned.deps), 1);
+    assert.deepEqual(reassigned.sends.map(({ cleaner }) => cleaner.id), ['cleaner-new']);
+    assert.deepEqual(reassigned.keys.map(([key]) => key), ['cleaning_day_before:j1:cleaner-new']);
   });
 
   test('"한 번만" 표시를 읽거나 쓰지 못해도(KV 장애) 빠뜨리지 않고 보낸다', async () => {

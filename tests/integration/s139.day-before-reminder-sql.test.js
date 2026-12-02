@@ -22,23 +22,27 @@ test('SQL: only real cleanings assigned for tomorrow (Korean date) are reminded'
     ['day after 00:00 KST', '2026-11-24T15:00:00Z', 'ASSIGNED', 'REAL', false],
     ['tomorrow but not assigned', '2026-11-24T03:00:00Z', 'NOTIFYING_BULK', 'REAL', false],
     ['tomorrow but simulated', '2026-11-24T04:00:00Z', 'ASSIGNED', 'SIMULATED', false],
+    ['tomorrow but already completed with a cleaner', '2026-11-24T05:00:00Z', 'COMPLETED', 'REAL', false],
   ];
   const expected = [];
   for (const [label, at, status, origin, remind] of cases) {
+    const assignedCleaner = status === 'NOTIFYING_BULK' ? null : cleanerId;
     const { rows: [job] } = await pool.query(`INSERT INTO cleaning_jobs(property_id,checkout_at,cleaning_start_at,status,assigned_cleaner_id,source,data_origin)
-      VALUES('fixture-property',$1,$1,$2,$3,'MONTHLY_BATCH',$4) RETURNING id`, [at, status, status === 'ASSIGNED' ? cleanerId : null, origin]);
+      VALUES('fixture-property',$1,$1,$2,$3,'MONTHLY_BATCH',$4) RETURNING id`, [at, status, assignedCleaner, origin]);
     if (remind) expected.push([job.id, label]);
   }
-  const sent = [];
+  const sent = [], marked = [], operatorAlerts = [];
   const count = await remindTomorrowCleanings(pool, {
     now: EVENING,
-    kv: { get: async () => null, set: async () => 'OK' },
+    kv: { get: async () => null, set: async key => { marked.push(key); return 'OK'; } },
     notify: async (_db, cleaner, message) => { sent.push([cleaner.id, message.body]); return { ok: true, channel: 'FCM' }; },
-    postSlack: async () => { throw new Error('operator must not be alerted'); },
+    postSlack: async message => { operatorAlerts.push(message); return true; },
     isCheckoutCancelled: async () => false,
   });
   assert.equal(count, expected.length);
   assert.deepEqual(sent.map(([id]) => id), expected.map(() => cleanerId));
+  assert.deepEqual(marked, expected.map(([id]) => `cleaning_day_before:${id}:${cleanerId}`));
+  assert.deepEqual(operatorAlerts, []);
   assert.deepEqual(sent.map(([, body]) => body), [
     'Fixture Property 내일 00:00 청소가 있습니다',
     'Fixture Property 내일 11:00 청소가 있습니다',
