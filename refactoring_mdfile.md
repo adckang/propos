@@ -325,7 +325,7 @@
 | [MD-R21](#md-r21) | 잘못된 H1 | 제목·TOC 탐색 실패 | 종결 · `ef5d5bf` |
 | [MD-R22](#md-r22) | 대형 누적 문서 | 현재 규칙과 역사 혼재 | 종결 · DP-09 (나누지 않고 이력을 git으로) |
 | [MD-R23](#md-r23) | 시점 값 반복 | 최신값 판별 어려움 | 종결 · DP-09 |
-| [MD-R24](#md-r24) | 줄 링크와 의미 앵커 혼용 | 줄 이동 시 링크 손상 | 규칙 정함 · 추적 문서 줄 링크 74개 남음 |
+| [MD-R24](#md-r24) | 줄 링크와 의미 앵커 혼용 | 줄 이동 시 링크 손상 | 종결 · `f79db07` |
 | [MD-R25](#md-r25) | 아이콘 스타일 적용 범위 불명확 | 전역 규칙으로 오해 가능 | 종결 · `ef5d5bf` |
 
 <a id="md-r21"></a>
@@ -360,7 +360,8 @@
 - **확인:** 링크 대상 파일은 존재하지만 `#L숫자` 스타일과 의미 앵커가 혼용된다.
 - **정리 제안:** 중요한 계약은 명시적 `<a id>` 앵커를 사용하고 줄 링크는 감사 증거에만 둔다.
 - **2026-12-04 (DP-09):** 이번에 링크를 건 계약에는 의미 앵커를 붙였다 — `room-state-machine.md#state-list`, `cleaning-automation-design.md#cleaning-job-states`, `report-architecture.md`의 `navigation-drives-content`·`kpi-tiles-spec`·`data-source-map`·`summary-link`·`future-matrix-panel`·`room-state-tree`·`template-c-state-snapshot`, `reporting-feature-design.md`의 `kpi-tiles`·`summary-sentences`. 남은 줄 링크를 일괄로 바꾸지는 않았다.
-- **규칙 정함(2026-12-04, DP-09):** 문서→문서는 절 제목 앵커나 `<a id>`, 설계·계약 문서→코드는 파일 링크와 함수 이름, 줄 번호는 날짜가 붙은 감사 문서의 그 시점 근거에만([doc_plan 5절](doc_plan.md#maintenance-flow)). 적용: `report-architecture.md`의 코드 줄 링크 5개(그중 `operationalMetricsDomain.js#L27`은 이미 주석 줄을 가리키고 있었다)를 함수 이름으로, `event-ingestion-audit.md`가 Markdown 줄로 걸던 4개(그중 `pre-stay-optimization.md#L89`는 다른 문장으로 밀려 있었다)를 절 앵커로. 감사 문서 3개의 코드 줄 링크(118개)는 그 시점 근거라 둔다. **남은 것:** `documentation_traceability.md`의 코드 줄 링크 74개 — 대부분 링크 글자가 이미 함수 이름이라 줄 번호만 떼면 되지만, 그 파일을 시험 정리 작업이 지금 고치고 있어 그 커밋 뒤에 한다.
+- **규칙 정함(2026-12-04, DP-09):** 문서→문서는 절 제목 앵커나 `<a id>`, 설계·계약 문서→코드는 파일 링크와 함수 이름, 줄 번호는 날짜가 붙은 감사 문서의 그 시점 근거에만([doc_plan 5절](doc_plan.md#maintenance-flow)). 적용: `report-architecture.md`의 코드 줄 링크 5개(그중 `operationalMetricsDomain.js#L27`은 이미 주석 줄을 가리키고 있었다)를 함수 이름으로, `event-ingestion-audit.md`가 Markdown 줄로 걸던 4개(그중 `pre-stay-optimization.md#L89`는 다른 문장으로 밀려 있었다)를 절 앵커로. 감사 문서 3개의 코드 줄 링크(118개)는 그 시점 근거라 둔다.
+- **종결(2026-12-04, DP-09, `f79db07`):** `documentation_traceability.md`의 코드 줄 링크 74개를 파일 링크와 함수 이름으로 바꿨다. 줄 번호는 이미 밀려 있었다(cron `handler()`가 문서엔 478줄, 코드엔 513줄). 67개는 글자가 함수 이름이라 줄 번호만 뗐다. 나머지 7개(cron `morning`·`evening` 블록, `vercel.json` 2개, Pi “부르는 곳”, events `write` 블록, `api/config.js`)는 함수·블록 이름을 글자로 적었다. 링크 글자에 적힌 함수·상수 70개가 모두 그 파일에 정의돼 있다. 이제 줄 링크는 날짜가 붙은 감사 문서 3개에만 있다.
 
 <a id="md-r25"></a>
 
@@ -428,5 +429,5 @@
 - 2026-11-17 작성 시점에는 기존 분야별 Markdown을 수정하지 않았다. 그 뒤 ACT-08 QA-01 1~4차(2026-11-19, `5f132f3` `36a2153` `43497b7` `1390a3e`)가 `docs/refactoring.md` 작업으로 분야별 문서를 정정했다.
 - 2026-11-26 상태 동기화: MD-R05·12·14 종결, MD-R07·26 판정 갱신, 남은 항목의 문장이 분야별 문서에 그대로 있는지 다시 확인했다(`11-26 그대로`). 작업 목록은 `git show 09c582e:sync_md.md`, 단계별 커밋은 [doc_plan.md DP-08](doc_plan.md#phases).
 - 전체 안내는 `design_overview.md`, 사람·화면은 `actor_ui_scenarios.md`, 실행 협업은 `runtime_interfaces_and_collaboration.md`, 오류·관측은 `error_observability.md`, 문서 정합성 문제는 이 파일, 정책부터 테스트까지의 연결은 `documentation_traceability.md`로 분리했다.
-- 2026-12-04 분야별 문서 정리(DP-09): MD-R15·R17~20·R22·R23·R26~R28 종결(R15·R27은 사용자 위임으로 overview와 맞춰 정함), R24는 규칙을 정하고 추적 문서만 남김, MD-R07은 RF-56 결정으로 이미 정해져 닫음, MD-R19의 handoff·audit 재확인. 상태 정의·수락/배정·요약 문장·기간 경계·퇴실 지연 기준은 코드(`_dispatch.js`·`_calendarAssign.js`·청소 API·`operationalMetricsDomain.js`·`reportingService.js`·`periodDomain.js`·`monitoringThresholds.js`)를 직접 읽어 맞췄다. git에 있는 Markdown 전체의 로컬 링크·앵커를 다시 검사해 문제 0건. 단계별 커밋은 [doc_plan.md DP-09](doc_plan.md#phases).
+- 2026-12-04 분야별 문서 정리(DP-09): MD-R15·R17~20·R22·R23·R26~R28 종결(R15·R27은 사용자 위임으로 overview와 맞춰 정함), R24는 규칙을 정하고 계약·감사·추적 문서에 적용, MD-R07은 RF-56 결정으로 이미 정해져 닫음, MD-R19의 handoff·audit 재확인. 상태 정의·수락/배정·요약 문장·기간 경계·퇴실 지연 기준은 코드(`_dispatch.js`·`_calendarAssign.js`·청소 API·`operationalMetricsDomain.js`·`reportingService.js`·`periodDomain.js`·`monitoringThresholds.js`)를 직접 읽어 맞췄다. git에 있는 Markdown 전체의 로컬 링크·앵커를 다시 검사해 문제 0건. 단계별 커밋은 [doc_plan.md DP-09](doc_plan.md#phases).
 - 외부 서비스의 현재 가격·제한은 인터넷으로 재검증하지 않았다.
