@@ -46,39 +46,50 @@ async function viteDemo(url) {
 }
 
 describe('cleaning stats: DEMO checks the period exactly like production', () => {
-  for (const [label, url] of [['no period', '/api/cleaning/stats?items=true'], ['an unknown period', '/api/cleaning/stats?period=bogus']]) {
+  for (const [label, url, error] of [
+    ['no period', '/api/cleaning/stats?items=true', '지원하지 않는 period: undefined'],
+    ['an unknown period', '/api/cleaning/stats?period=bogus', '지원하지 않는 period: bogus'],
+  ]) {
     test(`${label}: production, the DEMO API and the local DEMO server all answer 400 with the same message, before any DB read`, async t => {
       const prod = await api(t, 'hybrid', url);
       const demo = await api(t, 'demo', url);
       const local = await viteDemo(url);
       assert.equal(prod.code, 400); assert.equal(prod.queries, 0);
+      assert.deepEqual(prod.body, { error });
       for (const other of [demo, local]) {
         assert.equal(other.code, 400);
-        assert.equal(other.body.error, prod.body.error);
-        assert.equal(other.body.dataProfile, 'demo');
+        assert.deepEqual(other.body, { error, dataProfile: 'demo' });
       }
     });
   }
 
   test('a valid period still answers 200 in all three', async t => {
-    const row = { total: '0', assigned: '0', requesting: '0', failed: '0', needs_request: '0' };
+    const row = { total: '6', assigned: '2', requesting: '3', failed: '1', needs_request: '1' };
     const prod = await api(t, 'hybrid', '/api/cleaning/stats?period=next_week', [[row]]);
     const demo = await api(t, 'demo', '/api/cleaning/stats?period=next_week');
     const local = await viteDemo('/api/cleaning/stats?period=next_week');
     assert.deepEqual([prod.code, demo.code, local.code], [200, 200, 200]);
+    assert.equal(prod.queries, 1);
+    assert.deepEqual(prod.body, {
+      total: 6, assigned: 2, requesting: 3, failed: 1, needsRequest: 1, unassigned: 4, dataProfile: 'hybrid',
+    });
     assert.deepEqual(local.body, demo.body, 'the local DEMO server gives the same answer as the DEMO API');
   });
 });
 
 describe('로컬 Vite 데모 중계는 청소·숙소 API의 데모 응답을 직접 만들지 않고 실제 핸들러를 부른다', () => {
   // 예전엔 Vite 설정이 같은 데모 응답을 따로 다시 만들어, 한쪽만 바뀌면 어긋났다(RF-37: 기간 없는 요청이 데모만 200).
-  for (const url of ['/api/cleaning/properties', '/api/cleaning/stats?period=this_month&items=true&property_ids=P001,P003',
-    '/api/cleaning/jobs', '/api/cleaning/cleaners']) {
+  for (const [url, status] of [
+    ['/api/cleaning/properties', 200],
+    ['/api/cleaning/stats?period=this_month&items=true&property_ids=P001,P003', 200],
+    ['/api/cleaning/jobs', 403],
+    ['/api/cleaning/cleaners', 403],
+  ]) {
     test(`${url}: 로컬 데모 서버와 데모 API 핸들러의 답이 같다`, async t => {
       t.mock.timers.enable({ apis: ['Date'], now: Date.now() }); // 데모 데이터는 "지금" 기준 시각을 쓴다 — 같은 순간에 비교
       const demo = await api(t, 'demo', url);
       const local = await viteDemo(url);
-      assert.equal(local.code, demo.code);
+      assert.deepEqual([demo.code, local.code], [status, status]);
       assert.deepEqual(local.body, demo.body);
     });
   }

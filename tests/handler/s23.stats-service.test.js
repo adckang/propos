@@ -57,14 +57,14 @@ describe("getStatsForPeriod — now (실시간)", () => {
 
   test("기록이 없는 숙소들 → 빈 집계 (에러 없음)", async () => {
     const result = await getStatsForPeriod("now", { db: makeStateDb({}), kv: forbiddenKv });
-    assert.equal(result.stats.total, 0);
-    assert.ok(result.summary.length > 0);
+    assert.deepEqual(result.stats, { occupied: 0, preStayReady: 0, vacant: 0, vacantEnergyWaste: 0, cleaning: 0, anomalyCount: 0, total: 0 });
+    assert.equal(result.summary, "현재 0개 숙소 정상 운영 중이에요.");
   });
 
   test("period 필드가 결과에 포함됨", async () => {
     const result = await getStatsForPeriod("now", { db: makeStateDb(HISTORIES), kv: forbiddenKv });
     assert.equal(result.period, "now");
-    assert.ok(!result.range, "now 는 range 없어야 함");
+    assert.deepEqual(Object.keys(result).sort(), ["period", "stats", "summary"]);
   });
 });
 
@@ -106,6 +106,7 @@ describe("getStatsForPeriod — 기간 이벤트", () => {
     });
     assert.equal(result.stats.occupied, 1);
     assert.equal(result.stats.total, 1);
+    assert.equal(result.summary, "현재 1개 숙소 정상 운영 중이에요.");
   });
 
   test("기록에 없는 숙소 → total 0 (에러 없음)", async () => {
@@ -129,10 +130,15 @@ describe("getStatsForPeriod — 기간 이벤트", () => {
       db: capturingDb,
       kv: mockKvMulti,
       propertyIds: ["paju201"],
+      now,
     });
     const eventsCall = calls.find(c => /FROM events/.test(c.sql));
     const jobsCall   = calls.find(c => /FROM cleaning_jobs/.test(c.sql));
-    assert.deepEqual(eventsCall.params[0], ["paju201"]);
-    assert.deepEqual(jobsCall.params[2], ["paju201"]);
+    const from = new Date("2026-08-30T15:00:00.000Z");
+    const to = new Date("2026-09-06T14:59:59.999Z");
+    assert.deepEqual(eventsCall.params, [["paju201"], from, to]);
+    assert.deepEqual(jobsCall.params, [from, to, ["paju201"]]);
+    assert.match(eventsCall.sql, /property_id\s*=\s*ANY\(\$1::text\[\]\)/);
+    assert.match(jobsCall.sql, /property_id\s*=\s*ANY\(\$3::text\[\]\)/);
   });
 });

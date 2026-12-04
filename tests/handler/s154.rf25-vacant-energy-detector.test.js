@@ -108,7 +108,8 @@ test('RF-25 빈방 에너지: 해결 안정화 중 장치가 다시 켜지면 �
   });
   const [recurred] = detector.evaluate(input(['조명'], 33 * MIN));
   assert.equal(recurred.type, 'vacant_energy_waste_recurred');
-  assert.equal(recurred.data.targetRef, TARGET);
+  assert.equal(recurred.timestamp, 33 * MIN);
+  assert.deepEqual(recurred.data, { targetRef: TARGET, detectionMinutes: 30, activeSources: ['조명'] });
   assert.deepEqual(detector.evaluate(input(['조명'], 34 * MIN)), []);
 });
 

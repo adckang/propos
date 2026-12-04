@@ -65,7 +65,7 @@ describe('RF-32 청소 시작 시 담당자 없음 기록', () => {
     await recordUnassignedAtStart(again, NOW);
     assert.equal(inserts(again)[0].params[4].getTime(), rows[0][4].getTime(), '같은 청소는 언제 다시 판정해도 같은 시각');
     assert.deepEqual(rows[0][5], { jobId: 'j1', status: 'NOTIFYING_BULK', checkoutAt: '2026-11-21T02:00:00.000Z' });
-    assert.equal(rows[1][5].status, 'CANCELLED', '청소 취소는 다시 배정해야 하는 상태라 담당자 없음으로 센다');
+    assert.deepEqual(rows[1][5], { jobId: 'j2', status: 'CANCELLED', checkoutAt: '2026-11-21T02:00:00.000Z' });
     assert.deepEqual(rows.map(r => [r[6], r[7]]), [
       ['PROPOS_CLEANING', 'cleaning_job:j1:unassigned_at_start'],
       ['PROPOS_CLEANING', 'cleaning_job:j2:unassigned_at_start'],
@@ -92,9 +92,10 @@ describe('RF-32 청소 시작 시 담당자 없음 기록', () => {
     try {
       const db = fakeDb({ candidates: [job('j1'), job('j2')], insertFails: true });
       assert.equal(await recordUnassignedAtStart(db, NOW), 0);
-      assert.equal(inserts(db).length, 2);
-      assert.equal(errors.length, 2);
-      assert.match(errors[0][0], /cleaning_unassigned_at_start 기록 실패/);
+      assert.deepEqual(inserts(db).map(call => call.params[5].jobId), ['j1', 'j2']);
+      assert.deepEqual(errors, Array.from({ length: 2 }, () => [
+        '[cleaning-problem] cleaning_unassigned_at_start 기록 실패 (파주201):', 'fixture events unavailable',
+      ]));
     } finally { console.error = previous; }
   });
 });
@@ -153,8 +154,10 @@ describe('RF-32 달력 문제 목록', () => {
 describe('RF-32 서버만 남기는 종류는 Pi 입구가 받지 않는다', () => {
   for (const type of Object.values(SERVER_PROBLEM_EVENT_TYPES)) test(type, () => {
     const base = { property_id: '파주201', type, device_time: '2026-11-21T02:00:00.000Z' };
-    assert.equal(validateWriteEvent(base).success, false);
-    assert.equal(validateEvent({ ...base, id: '123e4567-e89b-42d3-a456-426614174000' }).success, false);
+    for (const result of [validateWriteEvent(base), validateEvent({ ...base, id: '123e4567-e89b-42d3-a456-426614174000' })]) {
+      assert.equal(result.success, false);
+      assert.deepEqual(result.error.issues.map(issue => issue.path), [['type']]);
+    }
   });
 });
 
@@ -165,15 +168,17 @@ describe('RF-32 청소 후속 처리(크론)', () => {
     try {
       const res = cronResponse();
       await handler({ method: 'GET', url: '/api/cron/cleaning-followup', query: {}, headers: { authorization: 'Bearer fixture-cron-secret' } }, res);
-      return { res, names: io.names() };
+      return { res, names: io.names(), calls: io.calls };
     } finally { io.restore(); }
   }
 
   test('후속 처리는 시작 시 담당자 없음을 기록하고, 응답 모양은 그대로다', async () => {
-    const { res, names } = await followup({ recordUnassignedAtStart: async () => 1 });
+    const { res, calls } = await followup({ recordUnassignedAtStart: async () => 1 });
     assert.equal(res.code, 200);
     assert.deepEqual(res.body, { ok: true, advanced: 0, reminded: 0, escalated: 0 });
-    assert.ok(names.includes('recordUnassignedAtStart'));
+    const recordCalls = calls.filter(call => call.name === 'recordUnassignedAtStart');
+    assert.equal(recordCalls.length, 1);
+    assert.ok(recordCalls[0].args[0] && typeof recordCalls[0].args[0].query === 'function');
   });
 
   test('뒤 단계가 실패해도 기록은 먼저 시도된다', async () => {

@@ -60,7 +60,7 @@ describe('parsePropertyIds — 하위 호환 (property_id 단건)', () => {
 
   test('반환값이 배열임 (string 아님)', () => {
     const result = parsePropertyIds({ property_id: 'paju1' });
-    assert.ok(Array.isArray(result));
+    assert.deepEqual(result, ['paju1']);
   });
 });
 
@@ -126,16 +126,14 @@ describe('queryEvents — propertyIds=null (전체 조회)', () => {
     const db = makeMockDb([]);
     await queryEvents(db, RANGE, null);
     assert.equal(db._calls.length, 1);
-    assert.ok(!db._calls[0].sql.includes('ANY'), 'ANY 필터가 있으면 안 됨');
-    assert.ok(!db._calls[0].sql.includes('property_id ='), 'property_id = 필터가 있으면 안 됨');
+    assert.match(db._calls[0].sql,
+      /WHERE\s+device_time >= \$1\s+AND device_time <= \$2\s+ORDER BY device_time DESC\s*$/);
   });
 
   test('range.from, range.to가 파라미터에 포함됨', async () => {
     const db = makeMockDb([]);
     await queryEvents(db, RANGE, null);
-    const params = db._calls[0].params;
-    assert.ok(params.includes(RANGE.from), 'range.from 없음');
-    assert.ok(params.includes(RANGE.to),   'range.to 없음');
+    assert.deepEqual(db._calls[0].params, [RANGE.from, RANGE.to]);
   });
 });
 
@@ -144,7 +142,7 @@ describe('queryEvents — propertyIds 단건 배열 ["paju1"]', () => {
   test('SQL에 ANY 필터 포함', async () => {
     const db = makeMockDb([]);
     await queryEvents(db, RANGE, ['paju1']);
-    assert.ok(db._calls[0].sql.includes('ANY'), 'ANY 없음');
+    assert.match(db._calls[0].sql, /WHERE\s+property_id = ANY\(\$1::text\[\]\)/);
   });
 
   test('파라미터 첫 번째 인자 = ["paju1"]', async () => {
@@ -167,7 +165,7 @@ describe('queryEvents — propertyIds 복수 배열 ["paju1","paju2"]', () => {
   test('SQL에 ANY 필터 포함', async () => {
     const db = makeMockDb([]);
     await queryEvents(db, RANGE, ['paju1', 'paju2']);
-    assert.ok(db._calls[0].sql.includes('ANY'), 'ANY 없음');
+    assert.match(db._calls[0].sql, /WHERE\s+property_id = ANY\(\$1::text\[\]\)/);
   });
 
   test('파라미터 첫 번째 인자 = ["paju1","paju2"]', async () => {
@@ -216,10 +214,11 @@ const PAJU2_EVENTS = [
 ];
 const ALL_EVENTS = [...PAJU1_EVENTS, ...PAJU2_EVENTS];
 
-function makeEventDb(eventsByPropertyIds) {
+function makeEventDb() {
   return {
-    query: (_sql, params) => {
-      // params[0] = propertyIds array or undefined (all)
+    query: (sql, params) => {
+      if (sql.includes('FROM cleaning_jobs')) return Promise.resolve({ rows: [] });
+      assert.match(sql, /SELECT \* FROM events/);
       const ids = Array.isArray(params?.[0]) ? params[0] : null;
       const rows = ids
         ? ALL_EVENTS.filter(e => ids.includes(e.property_id))
@@ -229,39 +228,41 @@ function makeEventDb(eventsByPropertyIds) {
   };
 }
 
-// KV stub — last_week은 KV 불사용이므로 빈 stub
-const STUB_KV = { keys: async () => [], get: async () => null };
+const REPORT_NOW = new Date('2026-09-17T03:00:00.000Z');
 
 describe('getStatsForPeriod — propertyIds 집계 검증', () => {
 
   test('propertyIds=null → 전체 이벤트 집계 (checkOuts=3)', async () => {
-    const db = makeEventDb(null);
-    const { stats } = await getStatsForPeriod('last_week', { db, kv: STUB_KV, propertyIds: null });
+    const db = makeEventDb();
+    const { stats } = await getStatsForPeriod('last_week', { db, now: REPORT_NOW, propertyIds: null });
     assert.equal(stats.checkOuts, 3); // paju1(2) + paju2(1)
+    assert.equal(stats.checkIns, 2);
   });
 
   test('propertyIds=["paju1"] → paju1 이벤트만 집계 (checkOuts=2)', async () => {
-    const db = makeEventDb(['paju1']);
-    const { stats } = await getStatsForPeriod('last_week', { db, kv: STUB_KV, propertyIds: ['paju1'] });
+    const db = makeEventDb();
+    const { stats } = await getStatsForPeriod('last_week', { db, now: REPORT_NOW, propertyIds: ['paju1'] });
     assert.equal(stats.checkOuts, 2);
+    assert.equal(stats.checkIns, 1);
   });
 
   test('propertyIds=["paju2"] → paju2 이벤트만 집계 (checkOuts=1)', async () => {
-    const db = makeEventDb(['paju2']);
-    const { stats } = await getStatsForPeriod('last_week', { db, kv: STUB_KV, propertyIds: ['paju2'] });
+    const db = makeEventDb();
+    const { stats } = await getStatsForPeriod('last_week', { db, now: REPORT_NOW, propertyIds: ['paju2'] });
     assert.equal(stats.checkOuts, 1);
+    assert.equal(stats.checkIns, 1);
   });
 
   test('propertyIds=["paju1","paju2"] → 합산 (checkOuts=3, checkIns=2)', async () => {
-    const db = makeEventDb(['paju1', 'paju2']);
-    const { stats } = await getStatsForPeriod('last_week', { db, kv: STUB_KV, propertyIds: ['paju1', 'paju2'] });
+    const db = makeEventDb();
+    const { stats } = await getStatsForPeriod('last_week', { db, now: REPORT_NOW, propertyIds: ['paju1', 'paju2'] });
     assert.equal(stats.checkOuts, 3);
     assert.equal(stats.checkIns,  2);
   });
 
   test('propertyIds=[] → stats 전 항목 0 (빈 선택)', async () => {
-    const db = makeEventDb([]);
-    const { stats } = await getStatsForPeriod('last_week', { db, kv: STUB_KV, propertyIds: [] });
+    const db = { query() { assert.fail('선택된 숙소가 없으면 조회하지 않는다'); } };
+    const { stats } = await getStatsForPeriod('last_week', { db, now: REPORT_NOW, propertyIds: [] });
     assert.equal(stats.checkOuts, 0);
     assert.equal(stats.checkIns,  0);
   });

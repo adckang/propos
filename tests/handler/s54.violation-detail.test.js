@@ -97,7 +97,12 @@ describe('공실 에너지 낭비 — 켜진 뒤 꺼질 때까지', () => {
   test('이벤트가 최신순(DB 조회 순서)으로 들어와도 같은 결과', () => {
     const asc = [detected('A', '2026-09-08T10:00:00Z'), resolved('A', '2026-09-08T12:00:00Z')];
     const desc = [...asc].reverse();
-    assert.deepEqual(detectVacantEnergyFailures(desc), detectVacantEnergyFailures(asc));
+    const expected = [{
+      property_id: 'A', occurred_at: t('2026-09-08T10:00:00Z'),
+      detail: { resolved_at: '2026-09-08T12:00:00.000Z' },
+    }];
+    assert.deepEqual(detectVacantEnergyFailures(desc), expected);
+    assert.deepEqual(detectVacantEnergyFailures(asc), expected);
   });
 
   test('같은 숙소의 감지가 두 번이면 각각 자기 뒤의 꺼짐과 짝지어진다', () => {
@@ -106,8 +111,11 @@ describe('공실 에너지 낭비 — 켜진 뒤 꺼질 때까지', () => {
       detected('A', '2026-09-09T10:00:00Z'), resolved('A', '2026-09-09T13:00:00Z'),
     ]);
     const byDay = Object.fromEntries(items.map(i => [new Date(i.occurred_at).toISOString().slice(0, 10), i.detail.resolved_at]));
-    assert.equal(byDay['2026-09-08'], '2026-09-08T11:00:00.000Z');
-    assert.equal(byDay['2026-09-09'], '2026-09-09T13:00:00.000Z');
+    assert.equal(items.length, 2);
+    assert.deepEqual(byDay, {
+      '2026-09-08': '2026-09-08T11:00:00.000Z',
+      '2026-09-09': '2026-09-09T13:00:00.000Z',
+    });
   });
 });
 
@@ -168,17 +176,17 @@ describe('getDrilldownForMetric — 공실 에너지 낭비는 기간 뒤에 꺼
   test('기간 안에서 꺼진 건: 한 번 조회로 resolved_at 포함', async () => {
     const calls = [];
     const db = { query: async (sql, params) => {
+      assert.match(sql, /WHERE property_id = ANY\(\$1::text\[\]\)/);
       calls.push(params);
-      return { rows: calls.length === 1
-        ? [
-          { type: 'vacant_energy_waste_detected', property_id: 'A', device_time: t('2026-09-08T10:00:00Z'), data: null },
-          { type: 'vacant_energy_waste_resolved', property_id: 'A', device_time: t('2026-09-08T12:30:00Z'), data: null },
-        ]
-        : [] };
+      return { rows: [
+        { type: 'vacant_energy_waste_detected', property_id: 'A', device_time: t('2026-09-21T00:00:00Z'), data: null },
+        { type: 'vacant_energy_waste_resolved', property_id: 'A', device_time: t('2026-09-21T02:30:00Z'), data: null },
+      ] };
     } };
-    const r = await getDrilldownForMetric('vacant_energy', 'last_week', { db });
+    const r = await getDrilldownForMetric('vacant_energy', 'this_week', { db, propertyIds: ['A'] });
+    assert.deepEqual(calls, [[['A'], t('2026-09-20T15:00:00Z'), t('2026-09-27T14:59:59.999Z')]]);
     assert.equal(r.failCount, 1);
-    assert.equal(r.items[0].detail.resolved_at, '2026-09-08T12:30:00.000Z');
+    assert.equal(r.items[0].detail.resolved_at, '2026-09-21T02:30:00.000Z');
   });
 
   test('기간이 끝난 뒤에 꺼진 건: 기간 끝~지금의 꺼짐 기록을 추가로 조회해 짝지음 (감지 건은 늘지 않음)', async () => {
@@ -186,18 +194,21 @@ describe('getDrilldownForMetric — 공실 에너지 낭비는 기간 뒤에 꺼
     const db = { query: async (sql, params) => {
       calls.push(params);
       if (calls.length === 1) {
-        return { rows: [{ type: 'vacant_energy_waste_detected', property_id: 'A', device_time: t('2026-09-08T10:00:00Z'), data: null }] };
+        return { rows: [{ type: 'vacant_energy_waste_detected', property_id: 'A', device_time: t('2026-09-20T10:00:00Z'), data: null }] };
       }
       return { rows: [
-        { type: 'vacant_energy_waste_resolved', property_id: 'A', device_time: t('2026-09-30T01:00:00Z'), data: null },
+        { type: 'vacant_energy_waste_resolved', property_id: 'A', device_time: t('2026-09-21T01:00:00Z'), data: null },
         // 뒤 조회에서 온 "감지" 이벤트는 이 기간의 실패 건이 아니므로 무시되어야 한다
-        { type: 'vacant_energy_waste_detected', property_id: 'Z', device_time: t('2026-09-30T02:00:00Z'), data: null },
+        { type: 'vacant_energy_waste_detected', property_id: 'A', device_time: t('2026-09-21T02:00:00Z'), data: null },
       ] };
     } };
-    const r = await getDrilldownForMetric('vacant_energy', 'last_week', { db });
-    assert.equal(calls.length, 2);
+    const r = await getDrilldownForMetric('vacant_energy', 'last_week', { db, propertyIds: ['A'] });
+    assert.deepEqual(calls, [
+      [['A'], t('2026-09-13T15:00:00Z'), t('2026-09-20T14:59:59.999Z')],
+      [['A'], t('2026-09-20T14:59:59.999Z'), t('2026-09-21T03:00:00Z')],
+    ]);
     assert.equal(r.failCount, 1, '기간 밖의 감지 이벤트가 실패 건으로 섞임');
-    assert.equal(r.items[0].detail.resolved_at, '2026-09-30T01:00:00.000Z');
+    assert.equal(r.items[0].detail.resolved_at, '2026-09-21T01:00:00.000Z');
   });
 
   test('다른 지표는 추가 조회를 하지 않는다', async () => {
@@ -210,11 +221,13 @@ describe('getDrilldownForMetric — 공실 에너지 낭비는 기간 뒤에 꺼
 
   test('퇴실 후 위반은 같은 조회 결과 안의 퇴실 감지와 짝지어진다', async () => {
     const db = { query: async () => ({ rows: [
-      { type: 'post_checkout_energy_waste_detected', property_id: 'A', device_time: t('2026-09-08T11:12:00Z'), data: null },
-      { type: 'check_out_detected',                  property_id: 'A', device_time: t('2026-09-08T11:00:00Z'), data: null },
+      { type: 'post_checkout_energy_waste_detected', property_id: 'A', device_time: t('2026-09-15T11:12:00Z'), data: null },
+      { type: 'check_out_detected',                  property_id: 'A', device_time: t('2026-09-15T11:00:00Z'), data: null },
     ] }) };
     const r = await getDrilldownForMetric('post_checkout_energy', 'last_week', { db });
-    assert.equal(r.items[0].detail.anchor_at, '2026-09-08T11:00:00.000Z');
+    assert.equal(r.failCount, 1);
+    assert.equal(r.items[0].property_id, 'A');
+    assert.equal(r.items[0].detail.anchor_at, '2026-09-15T11:00:00.000Z');
   });
 });
 
@@ -265,7 +278,7 @@ describe('한 줄의 모양 — 화면에는 문장·색·정렬에 쓸 값만 �
     for (const metric of ['cleaning_time', 'vacant_energy', 'post_checkout_energy', 'post_checkout_security', 'post_cleaning_security', 'pre_stay_optimization']) {
       const v = describeViolation(metric, { occurred_at: '2026-09-08T14:30:00Z', detail: { duration_hours: 4 } }, NOW);
       assert.deepEqual(Object.keys(v).sort(), ['severity', 'sortKey', 'text'], metric);
-      assert.equal(typeof v.text, 'string');
+      assert.match(v.text, /\S/, metric);
     }
   });
   test('미래 청소 문제: { severity, text, when, sortKey } 뿐', () => {
@@ -320,7 +333,7 @@ describe('청소 시간 초과 — 문장과 색(심각도)', () => {
   test('소요 시간 값이 없으면 색 없이(중립) 안전하게 (NaN 표시 금지)', () => {
     const v = describeViolation('cleaning_time', { occurred_at: 'x', detail: {} }, NOW);
     assert.equal(v.severity, 'info');
-    assert.ok(!/NaN|undefined/.test(v.text));
+    assert.equal(v.text, '청소 시간이 기준을 넘었어요');
   });
 });
 
@@ -356,7 +369,9 @@ describe('공실 에너지 낭비 — 문장과 색(켜져 있던 시간)', () =
     const v = describeViolation('vacant_energy', {
       occurred_at: '2026-09-08T10:00:00Z', detail: { resolved_at: '2026-09-08T09:00:00Z' },
     }, NOW);
-    assert.match(v.text, /꺼진 기록이 없어요/);
+    assert.equal(v.severity, 'severe');
+    assert.equal(v.sortKey, 18_300);
+    assert.match(v.text, /12일 17시간째 꺼진 기록이 없어요/);
   });
 });
 
@@ -445,8 +460,8 @@ describe('buildViolationRows — 심한 건이 위로', () => {
       { property_id: 'OPEN',  occurred_at: '2026-09-15T10:00:00Z', detail: {} },
       { property_id: 'LONG',  occurred_at: '2026-09-08T10:00:00Z', detail: { resolved_at: '2026-09-08T14:00:00.000Z' } },
     ], NOW);
-    assert.equal(rows[0].item.property_id, 'OPEN'); // 6일째 → 5760분
-    assert.equal(rows[2].item.property_id, 'SHORT');
+    assert.deepEqual(rows.map(row => row.item.property_id), ['OPEN', 'LONG', 'SHORT']);
+    assert.deepEqual(rows.map(row => row.view.severity), ['severe', 'severe', 'minor']);
   });
 
   test('입력 배열은 바꾸지 않고, null/빈 입력도 안전', () => {
@@ -477,10 +492,10 @@ describe('청소 배정 문제 — 체크아웃 24시간 이내는 빨강, 그 �
     for (const kind of ['failed', 'needsRequest']) {
       for (const h of [-50, -1, 0, 5, 24, 25, 72, 73, 500, 5000]) {
         const sev = describeCleaningIssue(kind, { checkout_at: at(h) }, NOW).severity;
-        assert.ok(sev === 'severe' || sev === 'caution', `${kind} ${h}h → ${sev}`);
+        assert.equal(sev, h <= 24 ? 'severe' : 'caution', `${kind} ${h}h`);
       }
       const unknown = describeCleaningIssue(kind, {}, NOW).severity;
-      assert.ok(unknown === 'severe' || unknown === 'caution', `${kind} 일정 모름 → ${unknown}`);
+      assert.equal(unknown, 'caution', `${kind} 일정 모름`);
     }
   });
 
@@ -504,8 +519,10 @@ describe('청소 배정 문제 — 체크아웃 24시간 이내는 빨강, 그 �
   });
 
   test('인원을 모르면 있는 그대로 (숫자를 지어내지 않는다)', () => {
-    assert.ok(!/\(/.test(describeCleaningIssue('failed', { checkout_at: at(48) }, NOW).text));
-    assert.ok(!/\(/.test(describeCleaningIssue('failed', { checkout_at: at(48), notified_count: 0 }, NOW).text));
+    for (const notified_count of [undefined, 0]) {
+      const v = describeCleaningIssue('failed', { checkout_at: at(48), notified_count }, NOW);
+      assert.equal(v.text, '체크아웃이 2일 뒤인데 청소할 사람을 아직 못 구했어요');
+    }
   });
 
   test('이미 지난 체크아웃: 가장 급함(빨강) + "체크아웃 시간이 3시간 지났는데"', () => {
@@ -520,8 +537,10 @@ describe('청소 배정 문제 — 체크아웃 24시간 이내는 빨강, 그 �
   });
 
   test('취소 시각을 모르거나 미래(시계 오차)면 시간 없이', () => {
-    assert.ok(!/\(/.test(describeCleaningIssue('needsRequest', { checkout_at: at(48) }, NOW).text));
-    assert.ok(!/\(/.test(describeCleaningIssue('needsRequest', { checkout_at: at(48), updated_at: at(3) }, NOW).text));
+    for (const updated_at of [undefined, at(3)]) {
+      const v = describeCleaningIssue('needsRequest', { checkout_at: at(48), updated_at }, NOW);
+      assert.equal(v.text, '체크아웃이 2일 뒤인데 취소된 청소를 다시 요청해야 해요');
+    }
   });
 
   test('체크아웃 시각은 KST 요일 포함 ("9/23(수) 11:00")', () => {
@@ -568,6 +587,7 @@ describe('서버 배선', () => {
     const src = read('api/cleaning/[...slug].js');
     const fn = src.slice(src.indexOf('async function getCleaningStats'), src.indexOf('async function handleCalendarWebhook'));
     assert.match(fn, /LEFT JOIN \(\s*SELECT job_id,[\s\S]*?FROM cleaning_notifs[\s\S]*?GROUP BY job_id/);
+    assert.match(fn, /GROUP BY job_id\s*\) n ON n\.job_id = j\.id/);
     assert.match(fn, /notified_count/);
     assert.match(fn, /declined_count/);
     assert.match(fn, /response IN \('DECLINED','DECLINED_AFTER_ASSIGNED'\)/);
@@ -642,13 +662,13 @@ describe('화면 배선 — 숙소 이름 · 구어체 한 줄 · 시간, 심각
     const button = row.slice(row.indexOf('<button'), row.indexOf('</button>'));
     assert.match(button, /background: tone\.bg/);
     assert.match(button, /border: `1px solid \$\{tone\.border\}`/);
-    assert.match(button, /aria-label=/);
+    assert.match(button, /aria-label=\{`\$\{name\}, \$\{view\.text\}, \$\{dateLabel\}`\}/);
   });
 
   test('도메인은 화면 코드를 import 하지 않는 순수 함수 파일 (화면 ↔ 비즈니스 로직 분리)', () => {
     const domain = read('src/domain/violationDetailDomain.js');
     assert.ok(!/from ['"]react['"]/.test(domain));
-    assert.ok(!/^import /m.test(domain), '순수 함수 파일은 import 가 없어야 함');
+    assert.doesNotMatch(domain, /^\s*import\s+|\bimport\s*\(/m);
   });
 });
 
@@ -658,6 +678,10 @@ describe('demo 공통 서비스 — 실제 서버 응답과 같은 키로 화면
     const cleaning = getDemoDrilldown('cleaning_time', 'last_week', { now });
     const vacant = getDemoDrilldown('vacant_energy', 'last_week', { now });
     const checkout = getDemoDrilldown('post_checkout_energy', 'last_week', { now });
+    for (const result of [cleaning, vacant, checkout]) {
+      assert.ok(result.items.length > 0, result.metric);
+      assert.equal(result.failCount, result.items.length, result.metric);
+    }
     assert.ok(cleaning.items.every(item => item.detail.limit_hours === 3));
     assert.ok(vacant.items.some(item => item.detail.resolved_at));
     assert.ok(checkout.items.every(item => item.detail.anchor_at));
@@ -668,5 +692,8 @@ describe('demo 공통 서비스 — 실제 서버 응답과 같은 키로 화면
     const ratio = result.assigned / result.items.length;
     assert.ok(ratio > 0.70 && ratio < 0.90, `배정완료 비율: ${(ratio * 100).toFixed(1)}%`);
     assert.equal(result.dataProfile, 'demo');
+    assert.deepEqual(new Set(result.items.map(item => item.status)), new Set(['ASSIGNED', 'PENDING', 'ESCALATED', 'CANCELLED']));
+    assert.equal(result.failedItems.length, result.failed);
+    assert.equal(result.needsRequestItems.length, result.needsRequest);
   });
 });

@@ -110,7 +110,9 @@ test('청소가 있는데 칸이 막힌 앞으로의 날 — 매일 요청 작�
   } finally { await h.f.close(); }
 });
 
-test('15일 월간 작업 — 다음 달부터 1년 앞까지 청소 없는 날만 막는다(퇴실 날·이미 있는 일정의 날·이미 막힌 날은 건너뛴다, DEC-27)', { skip: !enabled }, async () => {
+test('15일 월간 작업 — 다음 달부터 1년 앞까지 청소 없는 날만 막는다(퇴실 날·이미 있는 일정의 날·이미 막힌 날은 건너뛴다, DEC-27)', { skip: !enabled }, async t => {
+  const now = new Date();
+  t.mock.timers.enable({ apis: ['Date'], now });
   const h = await fixture();
   try {
     const source = readFileSync(new URL('../../api/cron/[...slug].js', import.meta.url), 'utf8');
@@ -149,7 +151,12 @@ test('15일 월간 작업 — 다음 달부터 1년 앞까지 청소 없는 날�
 
     assert.equal(res.code, 200);
     assert.equal(res.body.jobsCreated, 1, '피드의 퇴실로 청소 일정을 만든다');
-    assert.equal(range.length >= 365 && range[0], days[0], '범위는 다음 달 1일부터 1년');
+    const kst = new Date(now.getTime() + 9 * 3_600_000);
+    const year = kst.getUTCFullYear(), month = kst.getUTCMonth();
+    const firstDay = new Date(Date.UTC(year, month + 1, 1)).toISOString().slice(0, 10);
+    const lastDay = new Date(Date.UTC(year, month + 13, 0)).toISOString().slice(0, 10);
+    assert.equal(range[0], firstDay);
+    assert.equal(range.at(-1), lastDay);
     assert.deepEqual(made, range.filter(day => ![feedOut, existing, farCleaning, farBlocked].includes(day)), '청소 없는 날만 가까운 날부터 막는다(취소된 일정의 날은 막는다)');
     assert.ok(made.includes(cancelled));
     assert.ok(made.includes(farGone), '퇴실이 없어진 요청 전 일정의 먼 날은 다음 15일 작업이 막는다');

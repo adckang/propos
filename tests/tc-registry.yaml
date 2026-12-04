@@ -84,26 +84,6 @@
   mode: [isolated]
   legacy_ids: [s05, S05]
 
-- id: TC-UNUSED-HAWEBSOCKET
-  file: tests/unit/s06.hawebsocket.test.js
-  title: "쓰이지 않는 HA WebSocket 클라이언트"
-  domain: UNUSED
-  levels: [T1]
-  runner: node-test
-  gate: pr
-  mode: [isolated]
-  legacy_ids: [s06]
-
-- id: TC-UNUSED-SENSOR
-  file: tests/unit/s07.sensor.test.js
-  title: "쓰이지 않는 HA 센서 클라이언트 (haClient.getSensorStates)"
-  domain: UNUSED
-  levels: [T1]
-  runner: node-test
-  gate: pr
-  mode: [isolated]
-  legacy_ids: [s07]
-
 - id: TC-DEMO-MONTHSTART
   file: tests/unit/s08.monthstart.test.js
   title: "S05 데모 — 월말 정산 자동 트리거"

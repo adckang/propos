@@ -93,6 +93,10 @@ test('SQL: choosing one property scopes both answers to that property', { skip: 
   const prod = await call(t, 'hybrid', '/api/cleaning/stats?period=next_week&items=true&property_ids=fixture-property', sql);
   const demo = await call(t, 'demo', '/api/cleaning/stats?period=next_week&items=true&property_ids=P001', sql);
   assert.ok(prod.body.items.length > 0 && prod.body.items.every(i => i.property_id === 'fixture-property'));
+  assert.deepEqual(
+    [prod.body.total, prod.body.assigned, prod.body.requesting, prod.body.failed, prod.body.needsRequest, prod.body.unassigned],
+    [3, 1, 1, 1, 1, 2],
+  );
   assert.ok(demo.body.items.length > 0 && demo.body.items.every(i => i.property_id === 'P001'));
   assert.equal(prod.body.unassigned, prod.body.total - prod.body.assigned);
   assert.equal(demo.body.unassigned, demo.body.total - demo.body.assigned, 'the same "unassigned = total - assigned" rule');

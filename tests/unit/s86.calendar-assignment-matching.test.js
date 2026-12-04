@@ -16,7 +16,10 @@ describe('Calendar 담당자 매칭 도메인', () => {
       { email: 'bnb.paju@gmail.com' },
       { email: ' CLEANER@example.com ' },
     ];
-    const cleaners = [{ id: 'c-1', email: 'cleaner@example.com', name: '김청소' }];
+    const cleaners = [
+      { id: 'organizer', email: 'bnb.paju@gmail.com' },
+      { id: 'c-1', email: 'cleaner@example.com', name: '김청소' },
+    ];
     const result = matchCleanerAttendee(attendees, cleaners, 'bnb.paju@gmail.com');
     assert.equal(result?.email, 'cleaner@example.com');
     assert.equal(result?.cleaner.id, 'c-1');
@@ -25,11 +28,11 @@ describe('Calendar 담당자 매칭 도메인', () => {
   test('주최자 이메일은 후보에서 제외하고 후보 순서를 보존한다', () => {
     const emails = attendeeEmailsForCleaner([
       { email: 'BNB.PAJU@GMAIL.COM' },
-      { email: 'one@example.com' },
-      { email: 'one@example.com' },
       { email: 'two@example.com' },
+      { email: 'TWO@example.com' },
+      { email: 'one@example.com' },
     ], 'bnb.paju@gmail.com');
-    assert.deepEqual(emails, ['one@example.com', 'two@example.com']);
+    assert.deepEqual(emails, ['two@example.com', 'one@example.com']);
   });
 
   test('등록된 담당자가 없으면 null을 반환한다', () => {

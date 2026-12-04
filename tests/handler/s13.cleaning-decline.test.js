@@ -18,6 +18,7 @@ async function actualDecline(t, { expectedErrors = 0, ...options } = {}) {
   t.after(() => {
     try {
       assert.equal(f.pendingResponses, 0, 'every planned DB result must be consumed');
+      assert.deepEqual(f.unexpectedQueries, [], 'no extra DB calls hidden by an error handler');
       assert.deepEqual(f.blocked, [], 'no external I/O attempts');
       assert.equal(f.errors.length, expectedErrors, 'no unexpected or swallowed handler errors');
       assert.deepEqual(globalThis.__productionFetchTrap?.calls ?? [], [], 'no production requests');
@@ -67,7 +68,8 @@ describe('actual decline handler — request and token', () => {
   test('repeated token on the HTML link gets the actual invalid-link page', async t => {
     const f = await actualDecline(t);
     const r = await f.invoke({ url: '/api/cleaning/d?token=ABC123&token=XYZ789' });
-    assert.equal(r.code, 404); assert.equal(r.kind, 'html'); assert.match(r.body, /유효하지 않은 링크/);
+    assert.equal(r.code, 404); assert.equal(r.kind, 'html');
+    assert.match(r.body, /<h2>링크 오류<\/h2>\s*<p>유효하지 않은 링크입니다\.<\/p>/);
     assert.deepEqual(f.queries, []);
   });
   for (const query of [{ slug: 'd' }, { slug: 'd', token: '', format: 'api' }]) test('missing/empty token is rejected by the actual router', async t => {
@@ -146,17 +148,19 @@ describe('actual decline handler — followup boundaries', () => {
     test(`${job_status}: all declined escalates once after checking the actual reservation guard`, async t => {
       const f = await actualDecline(t, { responses: [[{ ...DECLINE_NOTIF, job_status }], [], [{ total: '3', declined: '3' }], [{ gone: false }], []] });
       expectDeclineJson(await f.invoke(), 200, '거절 처리됐습니다. 감사합니다.');
+      assertDeclineWrite(f.queries[1], 'DECLINED');
       assert.match(f.queries[3].sql, /FROM property_reservations/);
       assert.deepEqual(f.queries[3].params, [DECLINE_NOTIF.property_id, DECLINE_NOTIF.checkout_at, DECLINE_NOTIF.reservation_uid]);
       assert.match(f.queries[4].sql, /UPDATE cleaning_jobs SET status='ESCALATED',\s*updated_at=NOW\(\) WHERE id=\$1/);
       assert.deepEqual(f.queries[4].params, [DECLINE_NOTIF.job_id]);
-      assert.deepEqual(f.advances, []); assert.equal(f.slackCalls.length, 1);
-      assert.ok(f.slackCalls[0][0].includes(DECLINE_NOTIF.property_id));
-      assert.ok(f.slackCalls[0][0].includes('2026-11-20')); assert.match(f.slackCalls[0][0], /전원 거절/);
+      assert.deepEqual(f.advances, []);
+      assert.deepEqual(f.slackCalls, [['[PROPOS] 🚨 fixture-decline-property 2026-11-20 청소 배정 실패 (전원 거절). 수동 처리 필요.']]);
     });
     test(`${job_status}: cancelled checkout blocks escalation and Slack`, async t => {
       const f = await actualDecline(t, { responses: [[{ ...DECLINE_NOTIF, job_status }], [], [{ total: '2', declined: '2' }], [{ gone: true }]] });
       expectDeclineJson(await f.invoke(), 200, '거절 처리됐습니다. 감사합니다.');
+      assertDeclineWrite(f.queries[1], 'DECLINED');
+      assert.deepEqual(f.queries[3].params, ['fixture-decline-property', '2026-11-20T02:00:00.000Z', 'fixture-reservation']);
       assert.equal(f.queries.length, 4); assert.deepEqual(f.advances, []); assert.deepEqual(f.slackCalls, []);
     });
   }
@@ -166,7 +170,7 @@ describe('actual decline handler — followup boundaries', () => {
     const f = await actualDecline(t, { responses: [[notif], [], [job], [{ ...notif, response: 'DECLINED' }]] });
     expectDeclineJson(await f.invoke(), 200, '거절 처리됐습니다. 감사합니다.');
     expectDeclineJson(await f.invoke(), 200, '이미 처리된 링크입니다.');
-    assert.equal(f.queries.length, 4); assert.equal(f.advances.length, 1);
+    assert.equal(f.queries.length, 4); assert.deepEqual(f.advances, [[f.db, job]]);
     assert.equal(f.queries.filter(q => /UPDATE cleaning_notifs/.test(q.sql)).length, 1);
   });
 });
@@ -176,8 +180,7 @@ describe('actual decline handler — Korean date (RF-49)', () => {
     const early = { ...DECLINE_NOTIF, job_status: 'NOTIFYING_BULK', cleaning_start_at: '2026-11-19T23:30:00.000Z' };
     const f = await actualDecline(t, { responses: [[early], [], [{ total: '2', declined: '2' }], [{ gone: false }], []] });
     expectDeclineJson(await f.invoke(), 200, '거절 처리됐습니다. 감사합니다.');
-    assert.equal(f.slackCalls.length, 1);
-    assert.ok(f.slackCalls[0][0].includes('2026-11-20') && !f.slackCalls[0][0].includes('2026-11-19'), f.slackCalls[0][0]);
+    assert.deepEqual(f.slackCalls, [['[PROPOS] 🚨 fixture-decline-property 2026-11-20 청소 배정 실패 (전원 거절). 수동 처리 필요.']]);
   });
 });
 
@@ -188,6 +191,7 @@ describe('actual decline handler — response formats and routing', () => {
     assert.equal(r.code, 200); assert.equal(r.kind, 'html'); assert.equal(r.headers['content-type'], 'text/html; charset=utf-8');
     assert.match(r.body, /<!doctype html>/); assert.match(r.body, /<h2>거절 처리 완료<\/h2>/);
     assert.ok(r.body.includes('거절 처리됐습니다. 감사합니다.'));
+    assertDeclineWrite(f.queries[1], 'DECLINED');
   });
   test('invalid HTML link gets the actual 404 page', async t => {
     const f = await actualDecline(t);

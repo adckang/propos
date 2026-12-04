@@ -75,6 +75,10 @@ for (const productionLike of [false, true]) {
     const { res } = await save(t, sql, { ...SCREEN, property_id: 'fixture-property', name: EXISTING, checkout_hour: 10 });
     assert.equal(res.code, 200);
     assert.equal(res.body.name, EXISTING); assert.equal(res.body.checkout_hour, 10);
+    const { rows } = await sql.pool.query(
+      'SELECT property_id, checkout_hour FROM property_cleaning_config WHERE name=$1', [EXISTING],
+    );
+    assert.deepEqual(rows, [{ property_id: 'fixture-property', checkout_hour: 10 }]);
   });
 
   test(`SQL (${install}): a concurrent save that slips past the first check gets 409 from the constraint, not 500`, { skip: !enabled }, async t => {

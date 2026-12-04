@@ -14,14 +14,14 @@ describe("validateEvent — 유효 케이스", () => {
   test("유효한 이벤트 → success: true, 파싱된 data 반환", () => {
     const result = validateEvent(validEvent);
     assert.equal(result.success, true);
-    assert.equal(result.data.type, "check_out_detected");
-    assert.equal(result.data.property_id, "paju201");
+    assert.deepEqual(result.data, validEvent);
   });
 
   test("data 없어도 유효 (optional)", () => {
     const { data, ...noData } = validEvent;
     const result = validateEvent(noData);
     assert.equal(result.success, true);
+    assert.deepEqual(result.data, noData);
   });
 
   test("soft 이벤트 타입도 유효", () => {
@@ -30,6 +30,7 @@ describe("validateEvent — 유효 케이스", () => {
       type: "checkout_confirmation_needed",
     });
     assert.equal(result.success, true);
+    assert.equal(result.data.type, "checkout_confirmation_needed");
   });
 
   test("미구현 이벤트 타입도 유효 (파이프라인 건너뜀 용)", () => {
@@ -38,6 +39,7 @@ describe("validateEvent — 유효 케이스", () => {
       type: "maintenance_required",
     });
     assert.equal(result.success, true);
+    assert.equal(result.data.type, "maintenance_required");
   });
 });
 

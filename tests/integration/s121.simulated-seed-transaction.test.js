@@ -84,7 +84,10 @@ test('SIMULATED seed — actual CLI and isolated SQL transaction', {skip:!enable
       assert.deepEqual(first.calls.slice(-3),['COMMIT','release','end']);
       const jobs = await db.query(`SELECT * FROM cleaning_jobs WHERE property_id='SIM_seed_fixture'`);
       assert.equal(jobs.rows.length,1);
-      assert.equal((await db.query(`SELECT count(*)::int AS n FROM property_reservations WHERE property_id='SIM_seed_fixture'`)).rows[0].n,1);
+      const {rows: reservations} = await db.query(`SELECT reservation_uid FROM property_reservations WHERE property_id='SIM_seed_fixture'`);
+      assert.equal(reservations.length,1);
+      assert.equal(jobs.rows[0].reservation_uid,reservations[0].reservation_uid);
+      assert.equal(jobs.rows[0].source_ref,reservations[0].reservation_uid);
       assert.ok((await db.query(`SELECT count(*)::int AS n FROM events WHERE property_id='SIM_seed_fixture'`)).rows[0].n>=2);
       // ACT-08 ⑦-3 (옛 s71 글자 검사): seed가 쓴 행은 모두 SIMULATED이고 담당자 알림 기록은 만들지 않는다
       for (const table of ['property_cleaning_config','property_reservations','cleaning_jobs','events']) {

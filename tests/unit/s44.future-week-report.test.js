@@ -276,8 +276,7 @@ describe('D: classifyCleaningAssignments', () => {
 
   it('D2 캘린더 청소 일정 있음 → assigned', () => {
     const r = classifyCleaningAssignments([co('P1', 2)], [cal(2)], []);
-    assert.equal(r.assigned, 1);
-    assert.equal(r.needsRequest, 0);
+    assert.deepEqual(r, { assigned: 1, needsRequest: 0, requesting: 0, failed: 0 });
   });
 
   it('D3 캘린더 없음, DB 없음 → needsRequest', () => {
@@ -294,12 +293,12 @@ describe('D: classifyCleaningAssignments', () => {
 
   it('D5 DB ASSIGNED → assigned (자동 배정 완료)', () => {
     const r = classifyCleaningAssignments([co('P1', 2)], [], [dbJob('P1', 2, 'ASSIGNED')]);
-    assert.equal(r.assigned, 1);
+    assert.deepEqual(r, { assigned: 1, needsRequest: 0, requesting: 0, failed: 0 });
   });
 
   it('D6 DB COMPLETED → assigned', () => {
     const r = classifyCleaningAssignments([co('P1', 2)], [], [dbJob('P1', 2, 'COMPLETED')]);
-    assert.equal(r.assigned, 1);
+    assert.deepEqual(r, { assigned: 1, needsRequest: 0, requesting: 0, failed: 0 });
   });
 
   // PENDING ~ BULK_REMINDED 전부 → requesting
@@ -319,27 +318,24 @@ describe('D: classifyCleaningAssignments', () => {
     const r = classifyCleaningAssignments(
       [co('P1', 2)], [cal(2)], [dbJob('P1', 2, 'ESCALATED')]
     );
-    assert.equal(r.assigned, 1);
-    assert.equal(r.failed, 0);
+    assert.deepEqual(r, { assigned: 1, needsRequest: 0, requesting: 0, failed: 0 });
   });
 
   it('D9 DB CANCELLED → needsRequest (청소 취소됨, 다시 배정 필요)', () => {
     const r = classifyCleaningAssignments([co('P1', 2)], [], [dbJob('P1', 2, 'CANCELLED')]);
-    assert.equal(r.needsRequest, 1);
+    assert.deepEqual(r, { assigned: 0, needsRequest: 1, requesting: 0, failed: 0 });
   });
 
   it('D10 캘린더 날짜 불일치 → 매칭 안됨 → needsRequest', () => {
     const r = classifyCleaningAssignments([co('P1', 2)], [cal(3)], []); // 3일, 체크아웃은 2일
-    assert.equal(r.needsRequest, 1);
-    assert.equal(r.assigned, 0);
+    assert.deepEqual(r, { assigned: 0, needsRequest: 1, requesting: 0, failed: 0 });
   });
 
   it('D11 DB propertyId 불일치 → 매칭 안됨 → needsRequest', () => {
     const r = classifyCleaningAssignments(
       [co('P1', 2)], [], [dbJob('P99', 2, 'ASSIGNED')] // 다른 숙소 ID
     );
-    assert.equal(r.needsRequest, 1);
-    assert.equal(r.assigned, 0);
+    assert.deepEqual(r, { assigned: 0, needsRequest: 1, requesting: 0, failed: 0 });
   });
 
   it('D12 같은 날 체크아웃 2개, 캘린더 1개 → 1 assigned, 1 needsRequest (1:1 소모)', () => {
@@ -348,8 +344,7 @@ describe('D: classifyCleaningAssignments', () => {
       [cal(2)], // 캘린더 이벤트 1개
       []
     );
-    assert.equal(r.assigned, 1);
-    assert.equal(r.needsRequest, 1);
+    assert.deepEqual(r, { assigned: 1, needsRequest: 1, requesting: 0, failed: 0 });
   });
 
   it('D13 같은 날 체크아웃 2개, 캘린더 2개 → 2 assigned', () => {
@@ -358,8 +353,7 @@ describe('D: classifyCleaningAssignments', () => {
       [cal(2), cal(2)],
       []
     );
-    assert.equal(r.assigned, 2);
-    assert.equal(r.needsRequest, 0);
+    assert.deepEqual(r, { assigned: 2, needsRequest: 0, requesting: 0, failed: 0 });
   });
 
   it('D14 4가지 상태 혼합 → 각각 분류, 합산 = 체크아웃 수', () => {
@@ -436,12 +430,19 @@ describe('F: 이번 주 [예정] — 지금 ~ 일요일', () => {
   });
 
   it('주 전체로 세면 [완료]와 겹치는 값이 나옴 — 남은 구간과 값이 달라야 한다 (이중 집계 방지 근거)', () => {
-    assert.ok(countWeekCheckIns(P, WS, WE) > countWeekCheckIns(P, range.from, range.to));
+    assert.equal(countWeekCheckIns(P, WS, WE), 3);
+    assert.equal(countWeekCheckIns(P, range.from, range.to), 1);
   });
 
   it('내일·다음 주 등 미래 기간은 기간 전체를 그대로 센다', () => {
-    const next = periodToRemainingRange('next_week', NOW);
-    assert.equal(next.from.getTime(), WE.getTime());
+    assert.deepEqual(periodToRemainingRange('next_week', NOW), {
+      from: new Date('2026-09-27T15:00:00.000Z'),
+      to: new Date('2026-10-04T15:00:00.000Z'),
+    });
+    assert.deepEqual(periodToRemainingRange('tomorrow', NOW), {
+      from: new Date('2026-09-23T15:00:00.000Z'),
+      to: new Date('2026-09-24T15:00:00.000Z'),
+    });
   });
 });
 
@@ -485,8 +486,9 @@ describe('G: futureSummaryFor', () => {
 
   it('content-guide: 한 문장에 숫자 최대 2개', () => {
     const P = [prop('P1', [nres(0, 2), nres(3, 5)])];
-    const digits = futureSummaryFor('next_week', P, NOW).match(/\d+/g) ?? [];
-    assert.ok(digits.length <= 2, digits.join(','));
+    const sentence = futureSummaryFor('next_week', P, NOW);
+    assert.match(sentence, /체크인 2건 · 체크아웃 2건/);
+    assert.deepEqual(sentence.match(/\d+/g), ['2', '2']);
   });
 });
 

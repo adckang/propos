@@ -36,8 +36,7 @@ describe('checkinDomain.getCheckinWindow', () => {
 
   test('HH:MM 형식 문자열을 반환한다', () => {
     const { from, until } = getCheckinWindow('2026-03-28T09:30:00');
-    assert.match(from,  /^\d{2}:\d{2}$/);
-    assert.match(until, /^\d{2}:\d{2}$/);
+    assert.deepEqual({ from, until }, { from: '08:30', until: '14:30' });
   });
 
   test('자정 경계: 01:00 체크인 → from = 00:00', () => {
@@ -46,11 +45,11 @@ describe('checkinDomain.getCheckinWindow', () => {
   });
 
   test('checkIn 없으면 에러', () => {
-    assert.throws(() => getCheckinWindow(''), /required/);
+    assert.throws(() => getCheckinWindow(''), { message: 'checkIn is required' });
   });
 
   test('잘못된 날짜 문자열이면 에러', () => {
-    assert.throws(() => getCheckinWindow('not-a-date'), /Invalid/);
+    assert.throws(() => getCheckinWindow('not-a-date'), { message: 'Invalid checkIn date' });
   });
 });
 
@@ -110,15 +109,15 @@ describe('checkinDomain.isCheckinEvent', () => {
   });
 
   test('haEvent 없으면 에러', () => {
-    assert.throws(() => isCheckinEvent(null, BOOKING_CONFIRMED, '15:12'), /required/);
+    assert.throws(() => isCheckinEvent(null, BOOKING_CONFIRMED, '15:12'), { message: 'haEvent is required' });
   });
 
   test('booking 없으면 에러', () => {
-    assert.throws(() => isCheckinEvent(EVENT_CHECKIN, null, '15:12'), /required/);
+    assert.throws(() => isCheckinEvent(EVENT_CHECKIN, null, '15:12'), { message: 'booking is required' });
   });
 
   test('now 없으면 에러', () => {
-    assert.throws(() => isCheckinEvent(EVENT_CHECKIN, BOOKING_CONFIRMED, ''), /required/);
+    assert.throws(() => isCheckinEvent(EVENT_CHECKIN, BOOKING_CONFIRMED, ''), { message: 'now is required' });
   });
 });
 
@@ -134,36 +133,40 @@ describe('messageDomain.buildCheckinConfirmMessage', () => {
 
   test('실제 입실 시각이 포함된다', () => {
     const msg = buildCheckinConfirmMessage(BOOKING_CONFIRMED, '15:12');
-    assert.ok(msg.includes('15:12'));
+    assert.match(msg, /^입실 시각: 15:12$/m);
   });
 
   test('체크아웃 날짜가 포함된다', () => {
     const msg = buildCheckinConfirmMessage(BOOKING_CONFIRMED, '15:12');
-    assert.ok(msg.includes('2026-03-30'));
+    // 시각은 단언하지 않는다 — 픽스처가 시간대 없는 시각이고 _formatDateTime 이 UTC 로 찍어서
+    // 실행 환경 시간대에 따라 값이 달라진다(한국 02:00 · UTC 11:00).
+    assert.match(msg, /^체크아웃: 2026-03-30 \d{2}:\d{2}$/m);
   });
 
   test('문자열을 반환한다', () => {
     const msg = buildCheckinConfirmMessage(BOOKING_CONFIRMED, '15:12');
     assert.equal(typeof msg, 'string');
-    assert.ok(msg.length > 0);
+    assert.match(msg, /^김민준님, 입실이 확인되었습니다\.$/m);
   });
 
   test('checkOut 없어도 에러 없이 동작한다', () => {
     const noCheckout = { ...BOOKING_CONFIRMED, checkOut: null };
-    assert.doesNotThrow(() => buildCheckinConfirmMessage(noCheckout, '15:12'));
+    const msg = buildCheckinConfirmMessage(noCheckout, '15:12');
+    assert.match(msg, /^입실 시각: 15:12$/m);
+    assert.doesNotMatch(msg, /^체크아웃:/m);
   });
 
   test('booking 없으면 에러', () => {
-    assert.throws(() => buildCheckinConfirmMessage(null, '15:12'), /required/);
+    assert.throws(() => buildCheckinConfirmMessage(null, '15:12'), { message: 'booking is required' });
   });
 
   test('actualCheckInTime 없으면 에러', () => {
-    assert.throws(() => buildCheckinConfirmMessage(BOOKING_CONFIRMED, ''), /required/);
+    assert.throws(() => buildCheckinConfirmMessage(BOOKING_CONFIRMED, ''), { message: 'actualCheckInTime is required' });
   });
 
   test('guestName 없으면 에러', () => {
     const noName = { ...BOOKING_CONFIRMED, guestName: '' };
-    assert.throws(() => buildCheckinConfirmMessage(noName, '15:12'), /required/);
+    assert.throws(() => buildCheckinConfirmMessage(noName, '15:12'), { message: 'booking.guestName is required' });
   });
 });
 
@@ -179,21 +182,21 @@ describe('messageDomain.buildPinLockoutAlert', () => {
 
   test('오류 횟수가 포함된다', () => {
     const msg = buildPinLockoutAlert('P-042', 3);
-    assert.ok(msg.includes('3'));
+    assert.match(msg, /^PIN 오류 3회 초과/);
   });
 
   test('문자열을 반환한다', () => {
     const msg = buildPinLockoutAlert('P-042', 3);
     assert.equal(typeof msg, 'string');
-    assert.ok(msg.length > 0);
+    assert.match(msg, /^PIN 오류 3회 초과 — 도어락 잠금/);
   });
 
   test('propId 없으면 에러', () => {
-    assert.throws(() => buildPinLockoutAlert('', 3), /required/);
+    assert.throws(() => buildPinLockoutAlert('', 3), { message: 'propId is required' });
   });
 
   test('failCount 없으면 에러', () => {
-    assert.throws(() => buildPinLockoutAlert('P-042', null), /required/);
+    assert.throws(() => buildPinLockoutAlert('P-042', null), { message: 'failCount is required' });
   });
 
   test('failCount가 음수이면 에러', () => {
@@ -205,6 +208,6 @@ describe('messageDomain.buildPinLockoutAlert', () => {
   });
 
   test('failCount가 0이어도 동작한다', () => {
-    assert.doesNotThrow(() => buildPinLockoutAlert('P-042', 0));
+    assert.match(buildPinLockoutAlert('P-042', 0), /^PIN 오류 0회 초과/);
   });
 });

@@ -43,18 +43,28 @@ describe('HA 규칙 — 자기 숙소 영역 안에서만', () => {
     const start = '2026-10-16T00:00:00.000Z';
     for (const action of ['state', 'history']) {
       assert.equal((await ask({ action, query: { entityId: 'light.a', start } })).ok, true, action);
-      for (const entityId of ['light.other', 'lock.front', undefined, ['light.a']]) assert.equal((await ask({ action, query: { entityId, start } })).ok, false, `${action} ${entityId}`);
+      for (const entityId of ['light.other', 'lock.front', undefined, ['light.a']]) {
+        assert.deepEqual(await ask({ action, query: { entityId, start } }), {
+          ok: false, status: 403, error: '이 숙소의 기기가 아니에요', code: 'FORBIDDEN',
+        }, `${action} ${entityId}`);
+      }
     }
   });
   test('상태 목록: 모두 자기 영역 기기여야 하고, 하나라도 섞이면 전체 거절 / 200개 초과 거절', async () => {
     assert.equal((await ask({ action: 'states', body: { entityIds: ['light.a', 'sensor.temp'] } })).ok, true);
     assert.equal((await ask({ action: 'states', body: { entityIds: ['light.a', 'light.other'] } })).ok, false);
     assert.equal((await ask({ action: 'states', body: { entityIds: 'light.a' } })).ok, false);
-    assert.equal((await ask({ action: 'states', body: { entityIds: Array(5001).fill('light.a') } })).ok, false); // 상식적 상한
+    // 200개는 제어 호출 한도이며 상태 조회는 5,000개까지 허용한다.
+    assert.deepEqual(await ask({ action: 'states', body: { entityIds: Array(5000).fill('light.a') } }), { ok: true });
+    assert.deepEqual(await ask({ action: 'states', body: { entityIds: Array(5001).fill('light.a') } }), {
+      ok: false, status: 403, error: '잘못된 요청이에요', code: 'FORBIDDEN',
+    });
     assert.equal((await ask({ action: 'states', body: {} })).ok, false);
   });
   test('모든 기기 목록(all-states)은 운영자에게 항상 거절', async () => {
-    assert.equal((await ask({ action: 'all-states' })).ok, false);
+    assert.deepEqual(await ask({ action: 'all-states' }), {
+      ok: false, status: 403, error: '관리자만 할 수 있어요', code: 'FORBIDDEN',
+    });
   });
   test('제어: 자기 기기, 기기 자신의 도메인(또는 homeassistant) 서비스만', async () => {
     const ok = (domain, service, data) => ask({ action: 'service', body: { domain, service, data } });
@@ -79,8 +89,11 @@ describe('HA 규칙 — 자기 숙소 영역 안에서만', () => {
   test('★ 영역 전체 켜기/끄기(area_id)는 운영자에게 거절 — 화면의 자동화(퇴실 감지 시 전체 끄기·입실 준비 시 전체 켜기)를 열려 있는 아무 운영자 탭이 실행하지 못하게', async () => {
     const call = (domain, service, data) => ask({ action: 'service', body: { domain, service, data } });
     for (const data of [{ area_id: '파주201' }, { area_id: ['파주201'] }, { area_id: 'B숙소' }, { area_id: '파주201', entity_id: 'light.a' }]) {
-      assert.equal((await call('homeassistant', 'turn_off', data)).ok, false, JSON.stringify(data));
-      assert.equal((await call('homeassistant', 'turn_on', data)).ok, false, JSON.stringify(data));
+      for (const service of ['turn_off', 'turn_on']) {
+        assert.deepEqual(await call('homeassistant', service, data), {
+          ok: false, status: 403, error: '기기를 하나씩 지정해야 해요', code: 'FORBIDDEN',
+        }, JSON.stringify(data));
+      }
     }
     assert.equal((await call('light', 'turn_off', { area_id: '파주201' })).ok, false);
   });
@@ -104,13 +117,19 @@ describe('HA 규칙 — 자기 숙소 영역 안에서만', () => {
   });
   test('배정이 없는 운영자·관리자 범위 입력·모르는 동작은 거절', async () => {
     const none = { all: false, propertyIds: [] };
-    for (const action of ['template', 'state', 'states', 'service', 'history']) assert.equal((await authorizeOperatorHa({ scope: none, action, getAreaEntityIds })).ok, false, action);
+    for (const action of ['template', 'state', 'states', 'service', 'history']) {
+      assert.deepEqual(await authorizeOperatorHa({ scope: none, action, getAreaEntityIds }), {
+        ok: false, status: 403, error: '배정된 숙소가 없어요', code: 'FORBIDDEN',
+      }, action);
+    }
     assert.equal((await authorizeOperatorHa({ scope: { all: true }, action: 'state', query: { entityId: 'light.a' }, getAreaEntityIds })).ok, false); // 관리자는 이 함수를 거치지 않는다
     assert.equal((await ask({ action: 'delete-everything' })).ok, false);
   });
   test('HA 가 영역 조회에 실패해 빈 목록을 돌려주면 아무것도 허용되지 않는다(안전한 쪽)', async () => {
     const down = async () => [];
-    assert.equal((await authorizeOperatorHa({ scope, action: 'state', query: { entityId: 'light.a' }, getAreaEntityIds: down })).ok, false);
+    assert.deepEqual(await authorizeOperatorHa({ scope, action: 'state', query: { entityId: 'light.a' }, getAreaEntityIds: down }), {
+      ok: false, status: 403, error: '이 숙소의 기기가 아니에요', code: 'FORBIDDEN',
+    });
   });
   test('차단 도메인: script·automation·scene 은 기본 차단(기기가 아니라 다른 숙소 기기까지 움직일 수 있는 묶음), 도어락 등 기기는 사용자 결정으로 열려 있다 — 바꾸는 자리가 한 곳', async () => {
     assert.deepEqual([...OPERATOR_BLOCKED_DOMAINS].sort(), ['automation', 'scene', 'script']);
@@ -156,6 +175,8 @@ describe('HA 규칙 — 자기 숙소 영역 안에서만', () => {
       for (const action of ['template', 'states', 'service', 'state', 'history']) {
         const r = await authorizeOperatorHa({ scope, action, body, query: null, getAreaEntityIds });
         assert.equal(r.ok, false, `${action} ${JSON.stringify(body)}`);
+        assert.equal(r.status, 403);
+        assert.equal(r.code, 'FORBIDDEN');
       }
     }
   });
@@ -165,14 +186,24 @@ describe('HA 규칙 — 자기 숙소 영역 안에서만', () => {
     // 영역 전체 지정은 어떤 경우에도 거절이라 HA 를 조회하지 않고 판단한다(HA 가 느려도 즉시 거절)
     let looked = 0;
     const r = await authorizeOperatorHa({ scope, action: 'service', body: { domain: 'homeassistant', service: 'turn_off', data: { area_id: '파주201' } }, getAreaEntityIds: async () => { looked += 1; return []; } });
-    assert.equal(r.ok, false);
+    assert.deepEqual(r, { ok: false, status: 403, error: '기기를 하나씩 지정해야 해요', code: 'FORBIDDEN' });
     assert.equal(looked, 0);
   });
   test('영역 조회는 숙소 수만큼 병렬로 (순차로 기다리지 않는다)', async () => {
+    const requested = [];
     let running = 0; let peak = 0;
-    const slow = async () => { running += 1; peak = Math.max(peak, running); await new Promise((r) => setTimeout(r, 10)); running -= 1; return ['light.a']; };
+    const slow = async (area) => {
+      requested.push(area);
+      running += 1;
+      peak = Math.max(peak, running);
+      await Promise.resolve();
+      running -= 1;
+      return area === 'd' ? ['light.a'] : [];
+    };
     const many = { all: false, propertyIds: ['a', 'b', 'c', 'd'] };
-    await authorizeOperatorHa({ scope: many, action: 'state', query: { entityId: 'light.a' }, getAreaEntityIds: slow });
+    const result = await authorizeOperatorHa({ scope: many, action: 'state', query: { entityId: 'light.a' }, getAreaEntityIds: slow });
+    assert.deepEqual(requested.sort(), ['a', 'b', 'c', 'd']);
+    assert.deepEqual(result, { ok: true });
     assert.equal(peak, 4);
   });
   test('화면·서버가 같은 템플릿 함수를 쓴다 (한쪽만 바뀌어 운영자 화면에서만 기기가 사라지는 일 방지)', () => {
@@ -249,8 +280,8 @@ describe('워처(모니터링·CCTV) 범위', () => {
     const lookup = createWatcherPropertyLookup({ getUrls: () => ['http://x'], fetchImpl, ttlMs: 1000, failBackoffMs: 100, staleMs: 10_000, now: () => t, log: () => {} });
     assert.deepEqual(await lookup(), []);
     throwSync = false; t = 5000;
-    assert.equal((await lookup()).length, 1, '회복된 워처는 다시 조회돼 목록에 나타나야 한다');
-    assert.ok(calls >= 2);
+    assert.deepEqual(await lookup(), [{ id: 'A', watcherId: 'w1', sourceUrl: 'http://x' }]);
+    assert.equal(calls, 2);
   });
   test('워처 주소 해석: 맵 → 없는 이름은 기본 워처로 폴백 → 아무것도 없으면 null (호출 시점의 환경을 읽는다)', () => {
     const env = { PROPOS_WATCHER_URLS: '{"w1":"http://a"}', PROPOS_WATCHER_URL: 'http://def' };
@@ -263,18 +294,29 @@ describe('워처(모니터링·CCTV) 범위', () => {
   });
   test('워처 주소 파싱: 맵+기본, 중복 제거, 잘못된 JSON 은 빈 값', () => {
     const r = parseWatcherUrls({ PROPOS_WATCHER_URLS: '{"a":"http://x","b":"http://x","c":"http://y"}', PROPOS_WATCHER_URL: 'http://z' });
-    assert.deepEqual(r.all.sort(), ['http://x', 'http://y', 'http://z']);
-    assert.deepEqual(parseWatcherUrls({ PROPOS_WATCHER_URLS: '{bad' }).all, []);
+    assert.deepEqual(r, {
+      byId: { a: 'http://x', b: 'http://x', c: 'http://y' },
+      defaultUrl: 'http://z', all: ['http://x', 'http://y', 'http://z'],
+    });
+    assert.deepEqual(parseWatcherUrls({ PROPOS_WATCHER_URLS: '{bad' }), { byId: {}, defaultUrl: null, all: [] });
   });
   test('조회기: 보고한 주소를 붙이고, 워처별로 캐시하며, 동시 요청은 하나로 합친다', async () => {
-    let calls = 0; let t = 0;
-    const fetchImpl = async () => { calls += 1; return { ok: true, json: async () => [{ id: 'A', watcherId: 'w1' }] }; };
+    const calls = []; let t = 0;
+    const fetchImpl = async (url) => {
+      calls.push(url);
+      const one = url.startsWith('http://one/');
+      return { ok: true, json: async () => [{ id: one ? 'A' : 'B', watcherId: one ? 'w1' : 'w2' }] };
+    };
     const lookup = createWatcherPropertyLookup({ getUrls: () => ['http://one', 'http://two/'], fetchImpl, ttlMs: 1000, now: () => t });
-    assert.deepEqual((await lookup()).map((p) => p.sourceUrl).sort(), ['http://one', 'http://two']);
-    const n = calls; await lookup();
-    assert.equal(calls, n, '캐시 안에서는 다시 묻지 않는다');
-    t = 2000; await lookup();
-    assert.ok(calls > n, '캐시가 지나면 다시 묻는다');
+    const expected = [{ id: 'A', watcherId: 'w1', sourceUrl: 'http://one' }, { id: 'B', watcherId: 'w2', sourceUrl: 'http://two' }];
+    const endpoints = ['http://one/api/properties', 'http://two/api/properties'];
+    assert.deepEqual(await lookup(), expected);
+    t = 999;
+    assert.deepEqual(await lookup(), expected);
+    assert.deepEqual(calls, endpoints, '캐시 안에서는 다시 묻지 않는다');
+    t = 1000;
+    assert.deepEqual(await lookup(), expected);
+    assert.deepEqual(calls, [...endpoints, ...endpoints], '만료 정각에 각 워처를 다시 조회한다');
     let slowCalls = 0;
     const slow = createWatcherPropertyLookup({ getUrls: () => ['http://one'], fetchImpl: async () => { slowCalls += 1; await new Promise((r) => setTimeout(r, 15)); return { ok: true, json: async () => [{ id: 'A', watcherId: 'w1' }] }; }, ttlMs: 60_000 });
     await Promise.all([slow(), slow(), slow(), slow()]);
@@ -291,7 +333,7 @@ describe('워처(모니터링·CCTV) 범위', () => {
     for (let i = 0; i < 5; i++) { t += 1000; await lookup(); }
     assert.equal(calls.ok, 1, '정상 워처는 캐시 — 다시 묻지 않는다');
     assert.equal(calls.down, 1, '실패한 워처도 backoff 동안은 다시 묻지 않는다');
-    assert.ok(logs.some((m) => m.includes('http://down')), '실패를 조용히 삼키지 않는다');
+    assert.deepEqual(logs, ['[watcherScope] 워처 숙소 목록 조회 실패 (http://down): offline']);
     t += 20_000; await lookup();
     assert.equal(calls.down, 2, 'backoff 가 지나면 다시 시도한다');
   });
@@ -301,9 +343,12 @@ describe('워처(모니터링·CCTV) 범위', () => {
     const lookup = createWatcherPropertyLookup({ getUrls: () => ['http://x'], fetchImpl, ttlMs: 1000, failBackoffMs: 100, staleMs: 10_000, now: () => t, log: () => {} });
     assert.equal((await lookup()).length, 1);
     fail = true; t = 2000;
-    assert.equal((await lookup()).length, 1, '최근 성공 목록을 임시로 사용');
-    t = 20_000;
-    assert.equal((await lookup()).length, 0, '너무 오래된 목록은 쓰지 않는다');
+    const lastSuccess = [{ id: 'A', watcherId: 'w1', sourceUrl: 'http://x' }];
+    assert.deepEqual(await lookup(), lastSuccess, '최근 성공 목록을 임시로 사용');
+    t = 9_999;
+    assert.deepEqual(await lookup(), lastSuccess);
+    t = 10_000;
+    assert.deepEqual(await lookup(), [], '임시 목록의 만료 정각부터는 사용하지 않는다');
   });
 });
 
@@ -317,12 +362,28 @@ beforeEach(() => { saved = Object.fromEntries(ENV_KEYS.map((k) => [k, process.en
 afterEach(() => { for (const k of ENV_KEYS) { if (saved[k] === undefined) delete process.env[k]; else process.env[k] = saved[k]; } _setAuthDbForTest(null); });
 const adminCookie = () => `${COOKIE_NAME}=${createSessionToken({ PROPOS_SESSION_SECRET: SECRET })}`;
 const opCookie = () => `${COOKIE_NAME}=${createSessionToken({ PROPOS_SESSION_SECRET: SECRET }, Date.now(), { role: 'operator', sub: 'op-1', ph: PH })}`;
-const fakeDb = (props = ['파주201']) => ({ async query(sql) { if (sql.includes('FROM operators o LEFT JOIN operator_properties')) return { rows: [{ active: true, password_hash: HASH, property_ids: props }] }; throw new Error(`예상 못 한 SQL ${sql}`); } });
+const fakeDb = (props = ['파주201']) => ({
+  async query(sql, params) {
+    assert.match(sql, /FROM operators o LEFT JOIN operator_properties/);
+    assert.deepEqual(params, ['op-1']);
+    return { rows: [{ active: true, password_hash: HASH, property_ids: props }] };
+  },
+});
 const mkRes = () => ({ statusCode: 200, body: null, headers: {}, setHeader(k, v) { this.headers[k] = v; }, end(b) { if (b) { try { this.body = JSON.parse(b); } catch { this.body = b; } } }, status(c) { this.statusCode = c; return this; }, json(o) { this.body = o; return this; } });
 const mkReq = ({ method = 'GET', url, query = {}, body, cookie }) => ({ method, url, query, headers: cookie ? { cookie } : {}, async *[Symbol.asyncIterator]() { if (body !== undefined) yield Buffer.from(JSON.stringify(body)); } });
 // 실제 서비스(HA·워처)로 나가는 요청은 전부 여기서 가로채 기록한다 — 테스트가 집의 Home Assistant 를 건드리지 않게
 let outbound; let realFetch;
-const stubFetch = (reply) => { outbound = []; realFetch = globalThis.fetch; globalThis.fetch = async (url, init) => { outbound.push({ url: String(url), method: init?.method ?? 'GET', headers: init?.headers ?? {} }); return reply(String(url), init); }; };
+const stubFetch = (reply) => {
+  outbound = [];
+  realFetch = globalThis.fetch;
+  globalThis.fetch = async (url, init) => {
+    outbound.push({
+      url: String(url), method: init?.method ?? 'GET', headers: init?.headers ?? {},
+      ...(init?.body === undefined ? {} : { body: init.body }),
+    });
+    return reply(String(url), init);
+  };
+};
 const restoreFetch = () => { globalThis.fetch = realFetch; };
 const jsonReply = (data) => ({ ok: true, status: 200, json: async () => data, text: async () => JSON.stringify(data), headers: { get: () => 'application/json' }, arrayBuffer: async () => new ArrayBuffer(0) });
 
@@ -346,8 +407,9 @@ describe('실제 핸들러: /api/ha', () => {
   const haCalls = () => outbound.filter((o) => /\/api\/(states|services|template|history)/.test(o.url));
 
   test('로그인 없으면 401, 서비스로 나가는 요청 없음', async () => {
-    assert.equal((await call({ slug: 'state', query: { entityId: 'light.a' } })).statusCode, 401);
-    assert.equal(haCalls().length, 0);
+    const r = await call({ slug: 'state', query: { entityId: 'light.a' } });
+    assert.deepEqual([r.statusCode, r.body], [401, { error: '로그인이 필요해요', code: 'AUTH_REQUIRED' }]);
+    assert.deepEqual(outbound, []);
   });
   test('운영자: 남의 기기·all-states·임의 템플릿·남의 기기 제어는 403 이고 HA 로 나가는 요청이 0건', async () => {
     const cookie = opCookie();
@@ -402,6 +464,8 @@ describe('실제 핸들러: /api/ha', () => {
   test('본문이 null 이어도 500 이 아니라 403 (예외 없이 처리)', async () => {
     const r = await call({ slug: 'template', method: 'POST', body: null, cookie: opCookie() });
     assert.equal(r.statusCode, 403);
+    assert.deepEqual(r.body, { error: '허용되지 않은 질의예요', code: 'FORBIDDEN' });
+    assert.deepEqual(outbound, []);
   });
   test('HA 영역 조회가 실패하면 403(권한 문제처럼 보임)이 아니라 503 이고, 실패는 캐시되지 않아 다음 요청은 정상', async () => {
     let fail = true;
@@ -433,7 +497,8 @@ describe('실제 핸들러: /api/ha', () => {
   });
   test('배정이 없는 운영자는 어떤 요청도 403', async () => {
     _setAuthDbForTest(fakeDb([]));
-    assert.equal((await call({ slug: 'state', query: { entityId: 'light.a' }, cookie: opCookie() })).statusCode, 403);
+    const r = await call({ slug: 'state', query: { entityId: 'light.a' }, cookie: opCookie() });
+    assert.deepEqual([r.statusCode, r.body], [403, { error: '배정된 숙소가 없어요', code: 'FORBIDDEN' }]);
     assert.equal(haCalls().length, 0);
   });
   test('관리자는 제한 없음(남의 기기도 통과)', async () => {
@@ -469,7 +534,7 @@ describe('실제 핸들러: /api/properties (워처 메타데이터)', () => {
   test('운영자: 자기 숙소 메타데이터만 (남의 숙소·워처는 목록에 없다)', async () => {
     const r = await call({ cookie: opCookie() });
     assert.equal(r.statusCode, 200);
-    assert.deepEqual(r.body.map((p) => p.id), ['파주201']);
+    assert.deepEqual(r.body, [{ id: '파주201', name: '파주201', watcherId: 'watcher1', devices: { light: 'light.a' } }]);
   });
   test('운영자: 워처가 오류를 돌려주거나 연결이 실패해도 상세를 내려주지 않는다', async () => {
     restoreFetch(); stubFetch(() => ({ ok: false, status: 500, json: async () => ({ error: 'internal secret detail http://192.168.1.5' }) }));
@@ -477,19 +542,23 @@ describe('실제 핸들러: /api/properties (워처 메타데이터)', () => {
     assert.deepEqual([r.statusCode, r.body], [200, []]);
     restoreFetch(); stubFetch(() => { throw new Error('connect ECONNREFUSED http://192.168.1.5:3001'); });
     const r2 = await call({ cookie: opCookie() });
-    assert.equal(r2.statusCode, 502);
-    assert.ok(!JSON.stringify(r2.body).includes('192.168'), JSON.stringify(r2.body));
+    assert.deepEqual([r2.statusCode, r2.body], [502, { error: '워처에 연결할 수 없어요' }]);
     const admin = await call({ cookie: adminCookie() });
     assert.ok(JSON.stringify(admin.body).includes('ECONNREFUSED'), '관리자에게는 원인을 보여 준다');
   });
   test('관리자: 전체, 로그인 없음: 401', async () => {
-    assert.equal((await call({ cookie: adminCookie() })).body.length, 2);
-    assert.equal((await call({})).statusCode, 401);
+    const admin = await call({ cookie: adminCookie() });
+    assert.deepEqual([admin.statusCode, admin.body], [200, PI]);
+    const anon = await call({});
+    assert.deepEqual([anon.statusCode, anon.body], [401, { error: '로그인이 필요해요', code: 'AUTH_REQUIRED' }]);
+    assert.deepEqual(outbound.map(({ method, url }) => [method, url]), [['GET', 'http://pi.test/api/properties']]);
   });
   test('RF-21: 워처 숙소 설정을 읽고 저장할 때 공유키를 붙인다', async () => {
     await call({ cookie: adminCookie() });
-    await call({ method: 'PUT', body: [], cookie: adminCookie() });
+    await call({ method: 'PUT', body: [PI[0]], cookie: adminCookie() });
     assert.deepEqual(outbound.map((o) => [o.method, o.headers['x-pi-secret']]), [['GET', PI_KEY], ['PUT', PI_KEY]]);
+    assert.deepEqual(outbound.map(({ url }) => url), ['http://pi.test/api/properties', 'http://pi.test/api/properties']);
+    assert.deepEqual(JSON.parse(outbound[1].body), [PI[0]]);
   });
   test('RF-21: 워처가 서버 요청을 거절하면 관리자에게 502, 운영자에게는 빈 목록(기존과 같음)', async () => {
     restoreFetch(); stubFetch(() => ({ ok: false, status: 401, json: async () => ({ error: 'Unauthorized' }) }));
@@ -499,19 +568,23 @@ describe('실제 핸들러: /api/properties (워처 메타데이터)', () => {
     assert.deepEqual(await call({ cookie: opCookie() }).then((r) => [r.statusCode, r.body]), [200, []]);
   });
   test('저장(PUT)은 관리자만 — 운영자 403, 익명 401', async () => {
-    assert.equal((await call({ method: 'PUT', body: [], cookie: opCookie() })).statusCode, 403);
-    assert.equal((await call({ method: 'PUT', body: [] })).statusCode, 401);
+    const op = await call({ method: 'PUT', body: [], cookie: opCookie() });
+    const anon = await call({ method: 'PUT', body: [] });
+    assert.deepEqual([op.statusCode, op.body], [403, { error: '관리자만 할 수 있어요', code: 'FORBIDDEN' }]);
+    assert.deepEqual([anon.statusCode, anon.body], [401, { error: '로그인이 필요해요', code: 'AUTH_REQUIRED' }]);
+    assert.deepEqual(outbound, []);
   });
 });
 
 describe('실제 핸들러: /api/monitoring 과 /api/camera/snapshot', () => {
   let mon; let cam;
   const PROPS = [{ id: '파주201', watcherId: 'watcher1', sourceUrl: 'http://pi.test' }, { id: 'B숙소', watcherId: 'watcher2', sourceUrl: 'http://pi-b.test' }];
+  const image = Uint8Array.of(255, 216, 255, 217);
   const lookup = async () => PROPS;
   beforeEach(async () => {
     mon = await import('../../api/monitoring/[...slug].js'); cam = await import('../../api/camera/snapshot.js');
     mon._setForTest({ db: fakeDb(), lookup });
-    stubFetch(() => ({ ...jsonReply({ ok: true }), headers: { get: () => 'image/jpeg' } }));
+    stubFetch(() => ({ ...jsonReply({ ok: true }), headers: { get: () => 'image/jpeg' }, arrayBuffer: async () => image.buffer }));
   });
   afterEach(() => { mon._setForTest(); cam._setForTest(); restoreFetch(); });
   const callMon = async ({ query, slug = 'state', ...opts }) => { const res = mkRes(); await mon.default(mkReq({ url: `/api/monitoring/${slug}`, ...opts, query: { slug: [slug], ...(query ?? {}) } }), res); return res; };
@@ -526,6 +599,7 @@ describe('실제 핸들러: /api/monitoring 과 /api/camera/snapshot', () => {
     assert.equal((await callMon({ method: 'POST', query: { watcherId: 'watcher1' }, body: {}, cookie })).statusCode, 403);
     assert.equal((await callMon({ slug: 'config', method: 'POST', query: { watcherId: 'watcher1' }, body: {}, cookie })).statusCode, 403); // 설정 전송은 관리자 전용
     assert.equal((await callMon({ slug: 'event', method: 'POST', query: { watcherId: 'watcher1' }, body: { type: 'cleaning_finished', propertyId: '파주201' }, cookie })).statusCode, 403);
+    assert.deepEqual(outbound.map(({ method, url }) => [method, url]), [['GET', 'http://pi.test/api/monitoring/state']]);
   });
   test('도어 관측 조회는 인증 전환 모드에서도 실제 관리자 세션에만 중계한다', async () => {
     const doorEntityId = 'binary_sensor.door_test';
@@ -563,6 +637,7 @@ describe('실제 핸들러: /api/monitoring 과 /api/camera/snapshot', () => {
     await callCam({ cookie });
     const paths = outbound.map((o) => new URL(o.url).pathname);
     assert.deepEqual(paths, ['/api/monitoring/state', '/api/monitoring/state', '/api/monitoring/config', '/api/monitoring/event', '/api/camera/snapshot']);
+    assert.deepEqual(outbound.map(({ method }) => method), ['GET', 'PUT', 'POST', 'POST', 'GET']);
     for (const o of outbound) assert.equal(o.headers['x-pi-secret'], PI_KEY, `${o.method} ${o.url}`);
   });
   test('RF-21: 워처가 서버 요청을 거절(401)하면 502 로 알린다 — 401 이면 화면이 로그인 만료로 알고 로그아웃시킨다', async () => {
@@ -587,6 +662,7 @@ describe('실제 핸들러: /api/monitoring 과 /api/camera/snapshot', () => {
     assert.deepEqual(JSON.parse(sent.at(-1).init.body), body);
     assert.equal((await callMon({ method: 'PUT', query: { watcherId: 'watcher1' }, body: { roomState: { mainStatus: 'VACANT' } }, cookie: adminCookie() })).statusCode, 200);
     assert.equal(sent.at(-1).url, 'http://pi.test/api/monitoring/state');
+    assert.deepEqual(JSON.parse(sent.at(-1).init.body), { roomState: { mainStatus: 'VACANT' } });
     assert.equal((await callMon({ slug: 'event', method: 'POST', body, query: { watcherId: 'watcher1' } })).statusCode, 401);
     assert.equal((await callMon({ slug: 'event', method: 'GET', query: { watcherId: 'watcher1' }, cookie: adminCookie() })).statusCode, 405);
   });
@@ -605,28 +681,35 @@ describe('실제 핸들러: /api/monitoring 과 /api/camera/snapshot', () => {
     _setAuthDbForTest(fakeDb(['B숙소']));
     const r = await callMon({ query: { watcherId: 'watcher2' }, cookie: opCookie() });
     assert.equal(r.statusCode, 403);
+    assert.deepEqual(r.body, { error: '이 숙소의 워처가 아니에요', code: 'FORBIDDEN' });
     assert.equal(outbound.filter((o) => o.url.includes('/api/monitoring')).length, 0, '워처로 나가는 요청이 없어야 한다');
   });
   test('모니터링: 워처가 오류를 돌려주거나 연결이 실패해도 운영자에게 상세를 주지 않는다 / 관리자에게는 그대로', async () => {
     restoreFetch(); stubFetch(() => ({ ok: false, status: 500, json: async () => ({ error: 'stack trace /srv/pi/app.js:12' }) }));
     const op = await callMon({ query: { watcherId: 'watcher1' }, cookie: opCookie() });
-    assert.equal(op.statusCode, 502);
-    assert.ok(!JSON.stringify(op.body).includes('/srv/pi'));
+    assert.deepEqual([op.statusCode, op.body], [502, { error: '워처에서 상태를 가져오지 못했어요' }]);
     const admin = await callMon({ query: { watcherId: 'watcher1' }, cookie: adminCookie() });
-    assert.equal(admin.statusCode, 500);
+    assert.deepEqual([admin.statusCode, admin.body], [500, { error: 'stack trace /srv/pi/app.js:12' }]);
     restoreFetch(); stubFetch(() => { throw new Error('connect ECONNREFUSED http://192.168.1.5:3001'); });
     const op2 = await callMon({ query: { watcherId: 'watcher1' }, cookie: opCookie() });
-    assert.ok(!JSON.stringify(op2.body).includes('192.168'));
+    assert.deepEqual([op2.statusCode, op2.body], [502, { error: '워처에 연결할 수 없어요' }]);
   });
   test('모니터링: 관리자는 전부, 익명은 401', async () => {
     assert.equal((await callMon({ query: { watcherId: 'watcher2' }, cookie: adminCookie() })).statusCode, 200);
-    assert.equal((await callMon({ query: { watcherId: 'watcher1' } })).statusCode, 401);
+    const anon = await callMon({ query: { watcherId: 'watcher1' } });
+    assert.deepEqual([anon.statusCode, anon.body], [401, { error: '로그인이 필요해요', code: 'AUTH_REQUIRED' }]);
+    assert.equal(outbound.length, 1);
   });
   test('CCTV: 운영자는 자기 워처의 스냅샷만, 워처 미지정·남의 워처는 403', async () => {
     const cookie = opCookie();
-    assert.equal((await callCam({ query: { watcherId: 'watcher1' }, cookie })).statusCode, 200);
+    const own = await callCam({ query: { watcherId: 'watcher1' }, cookie });
+    assert.equal(own.statusCode, 200);
+    assert.equal(own.headers['Content-Type'], 'image/jpeg');
+    assert.equal(own.headers['Content-Length'], 4);
+    assert.deepEqual(own.body, Buffer.from([255, 216, 255, 217]));
     assert.equal((await callCam({ query: { watcherId: 'watcher2' }, cookie })).statusCode, 403);
     assert.equal((await callCam({ cookie })).statusCode, 403);
+    assert.deepEqual(outbound.map(({ url }) => url), ['http://pi.test/api/camera/snapshot?path=%2Flocal%2Fsnapshots%2Fx.jpg']);
   });
   test('★ CCTV: 이름표는 맞지만 주소가 기본 Pi 로 폴백되면 거절(남의 CCTV 차단), 워처로 나가는 요청 없음', async () => {
     _setAuthDbForTest(fakeDb(['B숙소']));
@@ -647,10 +730,13 @@ describe('실제 핸들러: /api/monitoring 과 /api/camera/snapshot', () => {
     const cookie = opCookie();
     assert.equal((await callCam({ query: { watcherId: 'watcher1', path: '/etc/passwd' }, cookie })).statusCode, 400);
     assert.equal((await callCam({ query: { watcherId: 'watcher1', path: '/local/snapshots/../secret' }, cookie })).statusCode, 400);
+    assert.deepEqual(outbound, []);
   });
   test('CCTV: 관리자는 전부, 익명은 401', async () => {
     assert.equal((await callCam({ query: { watcherId: 'watcher2' }, cookie: adminCookie() })).statusCode, 200);
-    assert.equal((await callCam({ query: { watcherId: 'watcher1' } })).statusCode, 401);
+    const anon = await callCam({ query: { watcherId: 'watcher1' } });
+    assert.deepEqual([anon.statusCode, anon.body], [401, { error: '로그인이 필요해요', code: 'AUTH_REQUIRED' }]);
+    assert.equal(outbound.length, 1);
   });
 });
 
@@ -687,6 +773,7 @@ describe('실제 핸들러: 입력 방어', () => {
     const res = mkRes();
     await cam.default(mkReq({ url: '/api/camera/snapshot', query: { watcherId: 'watcher1', path: ['/local/snapshots/a.jpg', 'b'] }, cookie: opCookie() }), res);
     assert.equal(res.statusCode, 400);
+    assert.deepEqual(outbound, []);
   });
   test('CCTV·모니터링: 워처 id 가 없는 운영자 요청은 워처 목록 조회까지 가지 않고 거절', async () => {
     let lookups = 0;
@@ -702,8 +789,9 @@ describe('실제 핸들러: 입력 방어', () => {
     const res3 = mkRes(); // 워처 id 를 두 번 보내 배열이 된 경우도 글자가 아니므로 같은 자리에서 거절
     await mon.default(mkReq({ url: '/api/monitoring/state', query: { slug: ['state'], watcherId: ['watcher1', 'watcher2'] }, cookie: opCookie() }), res3);
     mon._setForTest();
-    assert.equal(res2.statusCode, 403);
-    assert.equal(res3.statusCode, 403);
+    for (const response of [res2, res3]) {
+      assert.deepEqual([response.statusCode, response.body], [403, { error: '이 숙소의 워처가 아니에요', code: 'FORBIDDEN' }]);
+    }
     assert.equal(lookups, 0);
   });
 });

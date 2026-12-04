@@ -7,6 +7,7 @@
 
 import { after, afterEach, before, describe, test } from 'node:test';
 import assert from 'node:assert/strict';
+import { PGlite } from '@electric-sql/pglite';
 import { actualCronModule, cronResponse, installCronIO } from '../helpers/cronHandlerFixture.js';
 
 let handler;
@@ -55,6 +56,21 @@ const slackMessages = fixture => fixture.calls
   .filter(call => call.name === 'postSlack')
   .map(call => call.args[0]);
 
+async function healthDatabase(t) {
+  const db = await PGlite.create();
+  t.after(() => db.close());
+  await db.exec(`
+    CREATE TABLE cleaners (name TEXT, phone TEXT, last_seen_at TIMESTAMPTZ, fcm_status TEXT);
+    BEGIN;
+  `);
+  return db;
+}
+
+async function queryHealthDatabase(db, sql, params) {
+  const result = await db.query(sql, params);
+  return { rows: result.rows, rowCount: result.affectedRows };
+}
+
 describe('actual worker-health cron — database contract', () => {
   test('30일 초과 active를 먼저 inactive로 바꾸고, 남은 active 중 7일 초과를 조회한다', async t => {
     const { fixture, res } = await runHealth(t);
@@ -76,23 +92,44 @@ describe('actual worker-health cron — database contract', () => {
   });
 
   test('30일 전환 뒤 7일 목록을 조회하므로 같은 실행에서 전환된 직원은 경고 목록에서 빠진다', async t => {
-    const { fixture } = await runHealth(t, { deactivated: 1, stale: [
-      { name: '열흘미접속', phone: '010-0000-0001', last_seen_at: '2026-11-08T00:00:00.000Z' },
-    ] });
-    const queries = fixture.calls.filter(call => call.name === 'db.query');
-    assert.ok(queries[0].args[0].includes('UPDATE cleaners'));
-    assert.ok(queries[1].args[0].includes('SELECT name'));
-    assert.equal(slackMessages(fixture).filter(message => message.includes('장기 미접속')).length, 1);
-    assert.equal(slackMessages(fixture).filter(message => message.includes('비활성 전환')).length, 1);
+    const db = await healthDatabase(t);
+    await db.exec(`
+      INSERT INTO cleaners VALUES
+        ('InactiveNow', NULL, NOW() - INTERVAL '30 days 1 millisecond', 'active'),
+        ('Just30Days', NULL, NOW() - INTERVAL '30 days', 'active'),
+        ('JustOver7Days', NULL, NOW() - INTERVAL '7 days 1 millisecond', 'active'),
+        ('Just7Days', NULL, NOW() - INTERVAL '7 days', 'active'),
+        ('PreviouslyInactive', NULL, NOW() - INTERVAL '30 days', 'inactive');
+    `);
+    const { rows: [{ now }] } = await db.query('SELECT NOW() AS now');
+    t.mock.timers.enable({ apis: ['Date'], now });
+    const { fixture, res } = await runHealth(t, {
+      behavior: { 'db.query': (sql, params) => queryHealthDatabase(db, sql, params) },
+    });
+    assert.equal(res.code, 200);
+    assert.deepEqual(res.body, { ok: true, deactivated: 1, stale: 2 });
+    assert.deepEqual(slackMessages(fixture), [
+      '[PROPOS] 🟡 Worker 앱 장기 미접속 (2명)\n  • Just30Days — 30일 미접속\n  • JustOver7Days — 7일 미접속',
+      '[PROPOS] 🟠 Worker 앱 비활성 전환 — 1명 (30일 미접속)',
+    ]);
+    const { rows } = await db.query('SELECT name, fcm_status FROM cleaners ORDER BY name');
+    assert.deepEqual(rows.map(row => [row.name, row.fcm_status]), [
+      ['InactiveNow', 'inactive'], ['Just30Days', 'active'], ['Just7Days', 'active'],
+      ['JustOver7Days', 'active'], ['PreviouslyInactive', 'inactive'],
+    ]);
   });
 
   test('null last_seen_at은 두 SQL의 엄격한 비교에서 제외하고 별도 미기록 문구를 만들지 않는다', async t => {
-    const { fixture, res } = await runHealth(t);
-    const queries = sqlCalls(fixture);
-    assert.equal(queries.length, 2);
-    assert.ok(queries.every(sql => sql.includes('last_seen_at < NOW()')));
-    assert.equal(fixture.names().includes('postSlack'), false);
+    const db = await healthDatabase(t);
+    await db.exec("INSERT INTO cleaners VALUES ('FirstLogin', NULL, NULL, 'active')");
+    const { fixture, res } = await runHealth(t, {
+      behavior: { 'db.query': (sql, params) => queryHealthDatabase(db, sql, params) },
+    });
+    assert.deepEqual(slackMessages(fixture), []);
     assert.deepEqual(res.body, { ok: true, deactivated: 0, stale: 0 });
+    assert.deepEqual((await db.query('SELECT fcm_status, last_seen_at FROM cleaners')).rows, [
+      { fcm_status: 'active', last_seen_at: null },
+    ]);
   });
 });
 
@@ -150,8 +187,10 @@ describe('actual worker-health cron — response and Slack messages', () => {
       { name: '이청소', phone: '010-2222-2222', last_seen_at: '2026-11-10T00:00:00.000Z' },
     ] });
     assert.deepEqual(res.body, { ok: true, deactivated: 2, stale: 1 });
-    assert.match(slackMessages(fixture)[0], /장기 미접속/);
-    assert.match(slackMessages(fixture)[1], /비활성 전환/);
+    assert.deepEqual(slackMessages(fixture), [
+      '[PROPOS] 🟡 Worker 앱 장기 미접속 (1명)\n  • 이청소 — 8일 미접속',
+      '[PROPOS] 🟠 Worker 앱 비활성 전환 — 2명 (30일 미접속)',
+    ]);
   });
 });
 
@@ -175,6 +214,7 @@ describe('actual worker-health cron — failure boundary', () => {
   });
 
   test('장기 미접속 Slack 실패는 전환 알림 전 500으로 끝난다', async t => {
+    t.mock.timers.enable({ apis: ['Date'], now: new Date('2026-11-18T00:00:00.000Z') });
     const { fixture, res } = await runHealth(t, {
       deactivated: 1,
       stale: [{ name: '김청소', phone: '010-1111-1111', last_seen_at: '2026-11-01T00:00:00.000Z' }],
@@ -182,7 +222,7 @@ describe('actual worker-health cron — failure boundary', () => {
     });
     assert.equal(res.code, 500);
     assert.deepEqual(res.body, { error: 'slack failed' });
-    assert.equal(fixture.names().filter(name => name === 'postSlack').length, 1);
-    assert.equal(fixture.names().at(-1), 'db.end');
+    assert.deepEqual(slackMessages(fixture), ['[PROPOS] 🟡 Worker 앱 장기 미접속 (1명)\n  • 김청소 — 17일 미접속']);
+    assert.deepEqual(fixture.names(), ['db.pool', 'db.query', 'db.query', 'postSlack', 'db.end']);
   });
 });

@@ -107,12 +107,12 @@ describe("detectCleaningTimeFailures — 청소 3시간 초과 건 감지", () =
       event("cleaning_finished", "room-101", t("2026-09-08T14:30:00Z")),
     ];
     const [item] = detectCleaningTimeFailures(events);
-    assert.ok("property_id"  in item, "property_id 없음");
-    assert.ok("occurred_at"  in item, "occurred_at 없음");
-    assert.ok("detail"       in item, "detail 없음");
-    assert.ok("duration_hours" in item.detail, "detail.duration_hours 없음");
-    assert.ok("started_at"    in item.detail, "detail.started_at 없음");
-    assert.ok("finished_at"   in item.detail, "detail.finished_at 없음");
+    assert.deepEqual(item, {
+      property_id: "room-101",
+      occurred_at: t("2026-09-08T14:30:00Z"),
+      detail: { duration_hours: 4.5, limit_hours: 3,
+        started_at: t("2026-09-08T10:00:00Z"), finished_at: t("2026-09-08T14:30:00Z") },
+    });
   });
 });
 
@@ -146,7 +146,9 @@ describe("detectEventTypeFailures — 이벤트 존재 자체가 실패인 지�
       event("vacant_energy_waste_detected", "room-101", t("2026-09-09T15:00:00Z")),
     ];
     const failures = detectEventTypeFailures(events, "vacant_energy_waste_detected");
-    assert.equal(failures.length, 2);
+    assert.deepEqual(failures.map(({ occurred_at }) => occurred_at), [
+      t("2026-09-08T10:00:00Z"), t("2026-09-09T15:00:00Z"),
+    ]);
   });
 
   test("반환 객체 형태 — property_id, occurred_at, detail 필드 존재", () => {
@@ -154,9 +156,7 @@ describe("detectEventTypeFailures — 이벤트 존재 자체가 실패인 지�
       event("post_cleaning_security_breach_detected", "room-101", t("2026-09-08T10:00:00Z")),
     ];
     const [item] = detectEventTypeFailures(events, "post_cleaning_security_breach_detected");
-    assert.ok("property_id" in item);
-    assert.ok("occurred_at" in item);
-    assert.ok("detail"      in item);
+    assert.deepEqual(item, { property_id: "room-101", occurred_at: t("2026-09-08T10:00:00Z"), detail: {} });
   });
 
   test("occurred_at이 이벤트 device_time과 일치", () => {
@@ -212,9 +212,7 @@ describe("detectPreStayOptimizationFailures — 입실전 최적화 실패 건",
       event("checkin_prep_time_reached", "room-101", t("2026-09-08T10:00:00Z")),
     ];
     const [item] = detectPreStayOptimizationFailures(events);
-    assert.ok("property_id" in item);
-    assert.ok("occurred_at" in item);
-    assert.ok("detail"      in item);
+    assert.deepEqual(item, { property_id: "room-101", occurred_at: t("2026-09-08T10:00:00Z"), detail: {} });
   });
 });
 
@@ -256,6 +254,10 @@ describe("getDrilldownForMetric — 지표별 실패 건 조회 서비스", () =
     const result = await getDrilldownForMetric("post_checkout_energy", "last_week", { db: mockDbEnergy });
     assert.equal(result.metric, "post_checkout_energy");
     assert.equal(result.failCount, 2);
+    assert.deepEqual(result.items, [
+      { property_id: "room-101", occurred_at: t("2026-09-08T10:00:00Z"), detail: {} },
+      { property_id: "room-303", occurred_at: t("2026-09-08T12:00:00Z"), detail: {} },
+    ]);
   });
 
   test("metric=post_checkout_security → post_checkout_security_breach_detected 조회", async () => {
@@ -276,8 +278,8 @@ describe("getDrilldownForMetric — 지표별 실패 건 조회 서비스", () =
       }),
     };
     const result = await getDrilldownForMetric("vacant_energy", "last_week", { db: mockDb });
-    assert.equal(result.metric, "vacant_energy");
-    assert.equal(result.failCount, 1);
+    assert.deepEqual(result, { metric: "vacant_energy", period: "last_week", failCount: 1,
+      items: [{ property_id: "room-202", occurred_at: t("2026-09-08T10:00:00Z"), detail: {} }] });
   });
 
   test("metric=post_cleaning_security → post_cleaning_security_breach_detected 조회", async () => {
@@ -309,7 +311,7 @@ describe("getDrilldownForMetric — 지표별 실패 건 조회 서비스", () =
     };
     const result = await getDrilldownForMetric("pre_stay_optimization", "last_week", { db: mockDb });
     assert.equal(result.failCount, 1);
-    assert.equal(result.items[0].property_id, "room-202");
+    assert.deepEqual(result.items, [{ property_id: "room-202", occurred_at: t("2026-09-08T11:00:00Z"), detail: {} }]);
   });
 
   test("알 수 없는 metric → 에러 throw", async () => {
@@ -329,10 +331,6 @@ describe("getDrilldownForMetric — 지표별 실패 건 조회 서비스", () =
   test("반환 객체 형태 — metric, period, failCount, items 필드 존재", async () => {
     const emptyDb = { query: async () => ({ rows: [] }) };
     const result = await getDrilldownForMetric("vacant_energy", "last_week", { db: emptyDb });
-    assert.ok("metric"    in result);
-    assert.ok("period"    in result);
-    assert.ok("failCount" in result);
-    assert.ok("items"     in result);
-    assert.equal(result.period, "last_week");
+    assert.deepEqual(result, { metric: "vacant_energy", period: "last_week", failCount: 0, items: [] });
   });
 });

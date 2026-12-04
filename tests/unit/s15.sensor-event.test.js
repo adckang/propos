@@ -2,7 +2,7 @@
  * S15 SensorEventGenerator 단위 테스트
  * node --test tests/unit/s15.sensor-event.test.js
  */
-import { describe, test, beforeEach } from 'node:test';
+import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { SensorEventGenerator } from '../../src/application/sensorEventGenerator.js';
 
@@ -15,6 +15,7 @@ const CFG = {
 };
 
 function gen() { return new SensorEventGenerator(); }
+const NO_EVENT = { exit: false, exitAt: null, entry: false, entryAt: null };
 
 function snap(doorOpen, motionDetected, presenceEvidence = null) {
   return { doorOpen: !!doorOpen, motionDetected: !!motionDetected, presenceEvidence };
@@ -35,9 +36,9 @@ describe('EXIT 감지', () => {
     // t=4min: 모션 없음 지속
     g.update(snap(false, false), 4 * MIN, CFG);
     // t=7min: 문닫힘(2min)+5min = 7min → exit 확정
-    const result = g.update(snap(false, false), 7 * MIN + 1, CFG);
-    assert.equal(result.exit, true, 'exit=true 이어야 함');
-    assert.ok(result.exitAt !== null, 'exitAt이 있어야 함');
+    const result = g.update(snap(false, false), 7 * MIN, CFG);
+    assert.deepEqual(result, { ...NO_EVENT, exit: true, exitAt: 2 * MIN });
+    assert.deepEqual(g.update(snap(false, false), 8 * MIN, CFG), NO_EVENT);
   });
 
   test('EXIT 조건①: 모션 없이 문열림닫힘 → exit 없음 (아무도 없었음)', () => {
@@ -56,8 +57,8 @@ describe('EXIT 감지', () => {
     g.update(snap(true,  false), 1 * MIN, CFG);   // 문 열림
     g.update(snap(false, false), 2 * MIN, CFG);   // 문 닫힘 → exitPending
     g.update(snap(false, true),  3 * MIN, CFG);   // 모션 재감지 → EXIT 취소!
-    const result = g.update(snap(false, false), 8 * MIN, CFG);
-    assert.equal(result.exit, false, 'exit=false 이어야 함 (복귀로 취소됨)');
+    assert.deepEqual(g.update(snap(false, false), 8 * MIN, CFG), NO_EVENT);
+    assert.deepEqual(g.update(snap(false, false), 13 * MIN, CFG), NO_EVENT);
   });
 
   test('EXIT_LOOKBACK 초과: 모션이 10분 전 → motionBeforeDoor=false → exit 없음', () => {
@@ -76,8 +77,8 @@ describe('EXIT 감지', () => {
     g.update(snap(false, true),  0, CFG);
     g.update(snap(true,  false), 1 * MIN, CFG);
     g.update(snap(false, false), 2 * MIN, CFG);
-    const result = g.update(snap(false, false), 6 * MIN - 1, CFG);  // 4min < 5min
-    assert.equal(result.exit, false);
+    const result = g.update(snap(false, false), 7 * MIN - 1, CFG);
+    assert.deepEqual(result, NO_EVENT);
   });
 });
 
@@ -93,10 +94,10 @@ describe('ENTRY 감지', () => {
     g.update(snap(false, false), 1 * MIN, CFG);
     // t=1min+1: 모션 감지 → firstMotionAfterClose=1min+1
     g.update(snap(false, true),  1 * MIN + 1, CFG);
-    // t=4min+2: 모션 3분 지속 → entry 확정
-    const result = g.update(snap(false, true), 4 * MIN + 2, CFG);
-    assert.equal(result.entry, true, 'entry=true 이어야 함');
-    assert.ok(result.entryAt !== null, 'entryAt이 있어야 함');
+    // t=4min+1: 모션 3분 지속 → entry 확정
+    const result = g.update(snap(false, true), 4 * MIN + 1, CFG);
+    assert.deepEqual(result, { ...NO_EVENT, entry: true, entryAt: MIN });
+    assert.deepEqual(g.update(snap(false, true), 5 * MIN, CFG), NO_EVENT);
   });
 
   test('ENTRY 취소: 모션이 3분 전에 끊기면 entry 없음', () => {
@@ -107,22 +108,23 @@ describe('ENTRY 감지', () => {
     g.update(snap(false, false), 2 * MIN, CFG);    // 모션 끊김
     // 5분 지나면 ENTRY 취소
     const result = g.update(snap(false, false), 7 * MIN, CFG);
-    assert.equal(result.entry, false, 'entry=false 이어야 함 (모션 끊겨서 취소)');
+    assert.deepEqual(result, NO_EVENT);
+    g.update(snap(false, true), 8 * MIN, CFG);
+    assert.deepEqual(g.update(snap(false, true), 11 * MIN, CFG), NO_EVENT);
   });
 
   test('문 열림만, 닫힘 없음 → entry 없음', () => {
     const g = gen();
     g.update(snap(true, false), 0, CFG);   // 문 열림 (문이 계속 열려있음)
-    const result = g.update(snap(true, true), 5 * MIN, CFG);
-    assert.equal(result.entry, false, 'entry=false 이어야 함 (문닫힘 없음)');
+    assert.deepEqual(g.update(snap(true, true), 5 * MIN, CFG), NO_EVENT);
+    assert.deepEqual(g.update(snap(true, true), 9 * MIN, CFG), NO_EVENT);
   });
 
   test('문닫힘 후 모션 없음 → entry 없음 (아무도 안 들어옴)', () => {
     const g = gen();
     g.update(snap(true,  false), 0, CFG);
-    g.update(snap(false, false), 1 * MIN, CFG);
-    const result = g.update(snap(false, false), 10 * MIN, CFG);
-    assert.equal(result.entry, false, 'entry=false 이어야 함');
+    assert.deepEqual(g.update(snap(false, false), MIN, CFG), NO_EVENT);
+    assert.deepEqual(g.update(snap(false, false), 10 * MIN, CFG), NO_EVENT);
   });
 
   test('ENTRY 3분 미만 → 아직 entry 없음', () => {
@@ -130,8 +132,8 @@ describe('ENTRY 감지', () => {
     g.update(snap(true,  false), 0, CFG);
     g.update(snap(false, false), 1 * MIN, CFG);
     g.update(snap(false, true),  1 * MIN + 1, CFG);
-    const result = g.update(snap(false, true), 3 * MIN, CFG);  // 2min < 3min
-    assert.equal(result.entry, false);
+    const result = g.update(snap(false, true), 4 * MIN, CFG);
+    assert.deepEqual(result, NO_EVENT);
   });
 
   test('문이 닫힌 뒤 벽 스위치를 누르면 모션 없이도 즉시 entry', () => {
@@ -147,7 +149,7 @@ describe('ENTRY 감지', () => {
     g.update(snap(true, false), 0, CFG);
     g.update(snap(true, false, { at: 30_000, name: '거실 조명' }), 30_000, CFG);
     const result = g.update(snap(false, false, { at: 30_000, name: '거실 조명' }), MIN, CFG);
-    assert.equal(result.entry, true);
+    assert.deepEqual(result, { ...NO_EVENT, entry: true, entryAt: MIN });
   });
 
   test('문 동작 없는 스위치 조작과 문보다 오래된 조작은 entry가 아니다', () => {
@@ -168,17 +170,17 @@ describe('EXIT 후 재입실', () => {
     // EXIT 시퀀스
     g.update(snap(false, true),  0, CFG);
     g.update(snap(true,  false), 1 * MIN, CFG);
-    const r1 = g.update(snap(false, false), 2 * MIN, CFG);
+    g.update(snap(false, false), 2 * MIN, CFG);
     // ...5분 기다림...
     const exitResult = g.update(snap(false, false), 7 * MIN + 1, CFG);
-    assert.equal(exitResult.exit, true, '첫 번째 EXIT');
+    assert.deepEqual(exitResult, { ...NO_EVENT, exit: true, exitAt: 2 * MIN });
 
     // 새 ENTRY 시퀀스 시작
     g.update(snap(true,  false), 10 * MIN, CFG);
     g.update(snap(false, false), 11 * MIN, CFG);
     g.update(snap(false, true),  11 * MIN + 1, CFG);
     const entryResult = g.update(snap(false, true), 14 * MIN + 2, CFG);
-    assert.equal(entryResult.entry, true, '재입실 ENTRY');
+    assert.deepEqual(entryResult, { ...NO_EVENT, entry: true, entryAt: 11 * MIN });
   });
 
   test('퇴실 후보 뒤 사람 조작이 보이면 퇴실을 취소하고 재입실로 본다', () => {
@@ -199,8 +201,7 @@ describe('에지 케이스', () => {
   test('초기 상태 — 아무 이벤트 없음', () => {
     const g = gen();
     const result = g.update(snap(false, false), 0, CFG);
-    assert.equal(result.exit, false);
-    assert.equal(result.entry, false);
+    assert.deepEqual(result, NO_EVENT);
   });
 
   test('doorOpen=true 여러 폴링 후 닫힘 → 한 번만 falling edge', () => {
@@ -209,9 +210,9 @@ describe('에지 케이스', () => {
     g.update(snap(true, true),  30_000, CFG);    // 문 아직 열림
     g.update(snap(true, false), 60_000, CFG);    // 모션 없어짐
     // 문 닫힘
-    const result = g.update(snap(false, false), 2 * MIN, CFG);
-    // exitPendingAt=2min, 아직 5분 안지남
-    assert.equal(result.exit, false, '5분 지나지 않아 exit 없음');
-    assert.equal(result.entry, false);
+    assert.deepEqual(g.update(snap(false, false), 2 * MIN, CFG), NO_EVENT);
+    assert.deepEqual(g.update(snap(false, false), 7 * MIN, CFG), NO_EVENT);
+    g.update(snap(false, true), 8 * MIN, CFG);
+    assert.deepEqual(g.update(snap(false, true), 11 * MIN, CFG), { ...NO_EVENT, entry: true, entryAt: 2 * MIN });
   });
 });

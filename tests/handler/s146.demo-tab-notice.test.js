@@ -41,14 +41,16 @@ const render = (props) => renderToStaticMarkup(React.createElement(CleaningManag
 describe('RF-54 데모 청소 관리 탭 안내', () => {
   test('데모에서 처음 열리는 탭(청소자)은 목록 대신 안내 줄을 그린다', () => {
     const html = render({ demo: true });
-    assert.ok(html.includes(NOTICE), '안내 줄이 없음');
+    assert.equal(html.split(NOTICE).length - 1, 1);
     assert.ok(!html.includes('청소자 목록'), '데모인데 청소자 목록 화면을 그림(불러오기 실패 토스트가 뜬다)');
+    assert.doesNotMatch(html, /\+ 청소자 추가/);
   });
 
   test('데모가 아니면 안내 줄 없이 원래 청소자 목록을 그린다', () => {
     const html = render({ demo: false });
     assert.ok(!html.includes(NOTICE));
     assert.ok(html.includes('청소자 목록'));
+    assert.match(html, />\+ 청소자 추가<\/button>/);
   });
 
   test('막는 탭은 직원 승인·청소자·청소 일정 셋 — 숙소 설정·절차 점검은 포함하지 않는다', () => {

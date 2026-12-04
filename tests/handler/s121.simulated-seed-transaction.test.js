@@ -8,17 +8,17 @@ import { fileURLToPath } from 'node:url';
 // input, so no configured database, secret file or external service is touched.
 const stubs = {
   pg: `const s=globalThis.__seedTest;
-    const query=async(scope,sql)=>{
+    const query=async(scope,sql,params)=>{
       const op=sql.trim().split(/\\s+/).slice(0,3).join(' ');
       s.calls.push({scope,op});
-      if(/^\s*SELECT/i.test(sql)) s.selects.push({scope,sql});
+      if(/^\\s*SELECT/i.test(sql)) s.selects.push({scope,sql,params});
       if(s.mode==='write-failure' && /INSERT INTO cleaning_jobs/.test(sql)) throw new Error('fixture write failure');
       if(s.mode==='rollback-failure' && (/INSERT INTO cleaning_jobs/.test(sql)||sql==='ROLLBACK')) throw new Error('fixture DB failure');
       if(s.mode==='commit-failure' && sql==='COMMIT') throw new Error('fixture commit failure');
       if(/SELECT property_id/.test(sql) && s.mode==='real-conflict') return {rows:[{property_id:'SIM_001',name:'Fixture',data_origin:'REAL'}]};
       return {rows:[]};
     };
-    const client={query:(sql)=>query('client',sql),release(error){s.releases.push(Boolean(error));s.order.push('release');}};
+    const client={query:(sql,params)=>query('client',sql,params),release(error){s.releases.push(Boolean(error));s.order.push('release');}};
     export default {Pool:class {
       constructor(config){s.pools++;s.poolConfigs.push(config);}
       async query(sql){return query('pool',sql);}
@@ -61,6 +61,10 @@ describe('SIMULATED seed actual CLI transaction',()=>{
   test('all writes and COMMIT stay on the acquired connection',()=>{
     const s=run(); assert.equal(s.exit,0);pinned(s);
     assert.equal(s.calls[0].op,'BEGIN');assert.equal(s.calls.at(-1).op,'COMMIT');
+    const writes = s.calls.map(call => call.op).filter(op => op.startsWith('INSERT'));
+    assert.deepEqual([...new Set(writes)], [
+      'INSERT INTO property_cleaning_config','INSERT INTO property_reservations','INSERT INTO cleaning_jobs','INSERT INTO events',
+    ]);
     assert.equal(s.calls.some(c=>c.op==='ROLLBACK'),false);
     assert.deepEqual(s.releases,[false]);
   });
@@ -98,6 +102,7 @@ describe('SIMULATED seed actual CLI transaction',()=>{
     const check=s.selects.find(q=>/FROM property_cleaning_config/.test(q.sql));
     assert.ok(check,'conflict check query');
     assert.equal(check.scope,'client');assert.match(check.sql,/FOR UPDATE/);
+    assert.deepEqual(check.params,[['SIM_001'],['Fixture']]);
     assert.equal(s.calls[0].op,'BEGIN');
   });
   test('dry-run never opens a database connection',()=>{

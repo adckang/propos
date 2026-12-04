@@ -13,6 +13,8 @@
 import '../helpers/isolateDataDir.js'; // 감시 프로그램이 실제 data/ 를 덮어쓰지 않도록 (반드시 첫 import)
 import { describe, test, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { OccupancyMonitor } from '../../src/application/occupancyMonitor.js';
 
 // ── MockWebSocket — addEventListener 방식 ─────────────────────────────────────
@@ -54,12 +56,16 @@ MockWebSocket.instances = [];
 // ── 모듈 로드 전 글로벌 설정 ─────────────────────────────────────────────────
 global.WebSocket           = MockWebSocket;
 process.env.PROPOS_HA_BASE_URL = 'http://ha.test';
+process.env.PROPOS_HA_WS_URL   = 'ws://ha.test/api/websocket';
 process.env.PROPOS_HA_TOKEN    = 'test-token';
 
+const localConfig = fileURLToPath(new URL('../../src/config/propos.config.json', import.meta.url));
+const existsSync = fs.existsSync;
+fs.existsSync = path => path === localConfig ? false : existsSync(path);
 const {
   startWatcher, stopWatcher,
   getMonitoringState, setMonitoringConfig, setRoomState,
-} = await import('../../server/occupancyWatcher.js');
+} = await import('../../server/occupancyWatcher.js').finally(() => { fs.existsSync = existsSync; });
 
 // ── fetch 모크 헬퍼 ───────────────────────────────────────────────────────────
 function mockFetch({ template = '[]', states = {}, history = {}, services = [] } = {}) {
@@ -249,9 +255,7 @@ describe('TC-OW-001: WebSocket 정상 연결 + 이벤트 수신', () => {
 // ── TC-OW-002: 끊김 + 재연결 + 히스토리 재처리 ───────────────────────────────
 describe('TC-OW-002: 끊김 + 재연결 + 히스토리 재처리', () => {
 
-  test('WebSocket 끊김 → 새 WebSocket 인스턴스 생성 (재연결)', async (ctx) => {
-    ctx.timeout = 4000;
-
+  test('WebSocket 끊김 → 새 WebSocket 인스턴스 생성 (재연결)', async () => {
     const callLog = mockFetch({
       template: '["binary_sensor.door_test"]',
       states: {
@@ -284,23 +288,21 @@ describe('TC-OW-002: 끊김 + 재연결 + 히스토리 재처리', () => {
 
     // 연결 끊김 시뮬레이션 (비정상 종료)
     firstWs.triggerClose(1006);
+    assert.equal(getMonitoringState().wsConnected, false);
 
     // 재연결 기본 딜레이 1초 + async 완료 여유
     await wait(1500);
 
-    assert.ok(
-      MockWebSocket.instances.length > instancesBefore,
-      '끊김 후 새 WebSocket 인스턴스가 생성되어야 한다',
-    );
+    assert.equal(MockWebSocket.instances.length, instancesBefore + 1);
+    assert.equal(MockWebSocket.instances.at(-1).url, firstWs.url);
 
     // 히스토리 API 호출 확인
-    const historyCalls = callLog.filter(u => u.includes('/api/history/'));
-    assert.ok(historyCalls.length > 0, '재연결 후 히스토리 API가 호출되어야 한다');
+    const historyCalls = callLog.filter(u => u.includes('/api/history/')).map(url => new URL(url));
+    assert.deepEqual(historyCalls.map(url => url.searchParams.get('filter_entity_id')), ['binary_sensor.door_test']);
+    assert.ok(historyCalls[0].pathname.startsWith('/api/history/period/'));
   });
 
-  test('재연결 성공 후 auth_ok → wsConnected = true', async (ctx) => {
-    ctx.timeout = 4000;
-
+  test('재연결 성공 후 auth_ok → wsConnected = true', async () => {
     mockFetch({ template: '[]' });
     setMonitoringConfig({ areaName: '테스트룸', reservation: null });
     startWatcher();
@@ -317,6 +319,10 @@ describe('TC-OW-002: 끊김 + 재연결 + 히스토리 재처리', () => {
     secondWs.triggerAuthOk();
 
     assert.ok(getMonitoringState().wsConnected, '재연결 후 wsConnected = true');
+    assert.deepEqual(secondWs.sent.map(({ id, ...message }) => message), [
+      { type: 'auth', access_token: 'test-token' },
+      { type: 'subscribe_events', event_type: 'state_changed' },
+    ]);
   });
 });
 
@@ -391,7 +397,7 @@ describe('TC-OW-003: debounce — 마지막 이벤트 500ms 후 정확히 1회�
 // 내부 상태 누적 없이 반복 호출이 안전함을 검증한다.
 describe('TC-OW-004: OccupancyMonitor 직렬 처리 사이클 안정성', () => {
 
-  test('독립 이벤트 사이클 2회 — 각 사이클 오류 없이 완료', async () => {
+  test('독립 이벤트 사이클 2회 — 각 사이클 오류 없이 완료', async t => {
     mockFetch({
       template: '["binary_sensor.motion_test"]',
       states: {
@@ -407,6 +413,7 @@ describe('TC-OW-004: OccupancyMonitor 직렬 처리 사이클 안정성', () => 
 
     const ws = MockWebSocket.instances.at(-1);
     ws.triggerAuthOk();
+    const processed = t.mock.method(OccupancyMonitor.prototype, 'process');
 
     const stateChange = (s) => ws.triggerMessage({
       type: 'event',
@@ -424,22 +431,16 @@ describe('TC-OW-004: OccupancyMonitor 직렬 처리 사이클 안정성', () => 
     stateChange('on');
     await wait(700); // debounce 500ms + 처리 여유
     assert.equal(getMonitoringState().lastError, null, '1사이클 오류 없음');
-    assert.ok(
-      ['VACANT', 'OCCUPIED', 'CLEANING', 'PRE_STAY_READY']
-        .includes(getMonitoringState().roomState.mainStatus),
-      '1사이클 후 유효한 상태',
-    );
+    const firstAt = getMonitoringState().lastEventAt;
+    assert.deepEqual(processed.mock.calls.map(call => call.arguments[0].snap.motionDetected), [true]);
 
     // ── 두 번째 처리 사이클 ──
     // OccupancyMonitor가 내부 상태를 누적하지 않고 안전하게 재실행되는지 확인
     stateChange('off');
     await wait(700);
     assert.equal(getMonitoringState().lastError, null, '2사이클 오류 없음');
-    assert.ok(
-      ['VACANT', 'OCCUPIED', 'CLEANING', 'PRE_STAY_READY']
-        .includes(getMonitoringState().roomState.mainStatus),
-      '2사이클 후 유효한 상태',
-    );
+    assert.ok(getMonitoringState().lastEventAt > firstAt);
+    assert.deepEqual(processed.mock.calls.map(call => call.arguments[0].snap.motionDetected), [true, false]);
   });
 });
 
@@ -524,16 +525,16 @@ describe('TC-OW-007: reservation 취소 감지 — 상태 복귀', () => {
     setRoomState({ mainStatus: 'VACANT', subStatus: 'CLEANING_FINISHED' });
     setMonitoringConfig({ areaName: 'test', reservation: { checkIn: new Date(Date.now() + 5 * 3600 * 1000).toISOString(), checkOut: new Date(Date.now() + 29 * 3600 * 1000).toISOString() } });
     await wait(50);
+    const before = getMonitoringState().eventLog.filter(event => event.type === 'reservation_cancelled').length;
 
     setMonitoringConfig({ areaName: 'test', reservation: null });
     await wait(100); // applyTransition async 완료 대기
 
     const { roomState, eventLog } = getMonitoringState();
     assert.equal(roomState.mainStatus, 'VACANT', '상태 유지 (자기전환)');
-    assert.ok(
-      eventLog.some(e => e.type === 'reservation_cancelled'),
-      'eventLog에 reservation_cancelled 기록',
-    );
+    const cancellations = eventLog.filter(event => event.type === 'reservation_cancelled');
+    assert.equal(cancellations.length, before + 1);
+    assert.deepEqual(cancellations.at(-1).newState, { mainStatus: 'VACANT', subStatus: 'CLEANING_FINISHED' });
   });
 });
 
@@ -558,11 +559,13 @@ describe('TC-OW-006: 과거 checkIn → 캘린더 이벤트 무시', () => {
     mockFetch({ template: '[]' });
 
     setRoomState({ mainStatus: 'VACANT', subStatus: 'CLEANING_FINISHED' });
+    const initialLog = getMonitoringState().eventLog;
     setMonitoringConfig({ areaName: 'test', reservation: null });
 
     await wait(200);
 
-    const { roomState } = getMonitoringState();
-    assert.equal(roomState.mainStatus, 'VACANT');
+    const { roomState, eventLog } = getMonitoringState();
+    assert.deepEqual(roomState, { mainStatus: 'VACANT', subStatus: 'CLEANING_FINISHED' });
+    assert.deepEqual(eventLog, initialLog);
   });
 });

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { buildLiveProperty, deriveCurrentState, deriveTimeline, lastPastReservation } from '../../src/application/calendarSyncService.js';
 import { getWindowSegments, getGanttSegments } from '../../src/data/roomStateMockData.js';
 import { ASSIGNED_STATUSES } from '../../src/domain/cleaningStatsDomain.js';
+import { mergeOverlappingStays } from '../../src/domain/reservationHistoryDomain.js';
 import { kst, withFrozenNow } from '../helpers/testTime.js';
 import { evaluateMemo, extractFunction } from '../helpers/sourceCode.js';
 
@@ -28,7 +29,7 @@ describe('Booked cleaning timeline — 11 checkout / 12–15 cleaning', () => {
     assert.deepEqual(deriveCurrentState(reservations(), at('30T11:30'), 3), { mainStatus: 'CLEANING', subStatus: 'CLEANING_PENDING' });
     assert.deepEqual(deriveCurrentState(reservations(), at('30T12:00'), 3), { mainStatus: 'CLEANING', subStatus: 'CLEANING_IN_PROGRESS' });
     assert.deepEqual(deriveCurrentState(reservations(), at('30T14:30'), 3), { mainStatus: 'CLEANING', subStatus: 'CLEANING_IN_PROGRESS' });
-    assert.equal(deriveCurrentState(reservations(), at('30T15:00'), 3).mainStatus, 'OCCUPIED');
+    assert.deepEqual(deriveCurrentState(reservations(), at('30T15:00'), 3), { mainStatus: 'OCCUPIED', subStatus: 'GOOD_CONDITION' });
   });
 
   test('historical waiting and progress retain their checkout identity', () => withNow('30T16:00', () => {
@@ -49,7 +50,9 @@ describe('Booked cleaning timeline — 11 checkout / 12–15 cleaning', () => {
       assert.ok(first.every(s => s.cleaningCheckoutAt?.getTime() === at('30T11:00').getTime()));
       if (at(now) < at('30T12:00')) {
         const wait = first.find(s => s.subStatus === 'CLEANING_PENDING');
-        assert.ok(wait); assert.equal(wait.end.getTime(), at('30T12:00').getTime());
+        assert.ok(wait);
+        assert.equal(wait.start.getTime(), Math.max(at(now).getTime(), at('30T11:00').getTime()));
+        assert.equal(wait.end.getTime(), at('30T12:00').getTime());
       }
       const progress = first.find(s => s.subStatus === 'CLEANING_IN_PROGRESS');
       assert.ok(progress); assert.equal(progress.start.getTime(), Math.max(at(now).getTime(), at('30T12:00').getTime()));
@@ -81,7 +84,9 @@ describe('Booked cleaning timeline — 11 checkout / 12–15 cleaning', () => {
     const timeline = deriveTimeline(rows, 3);
     // 지난 예약의 입실준비도 타임라인 앞에 남으므로(s91) 다음 예약의 입실준비 = 마지막 것
     const preparation = timeline.findLast(s => s.mainStatus === 'PRE_STAY_READY');
-    assert.ok(preparation); assert.equal(preparation.start.getTime(), at('30T15:00').getTime());
+    assert.ok(preparation);
+    assert.equal(preparation.start.getTime(), at('30T15:00').getTime());
+    assert.equal(preparation.end, null);
   }));
 
   test('missing or invalid booked times keep the default checkout-based window', () => withNow('30T11:30', () => {
@@ -89,7 +94,10 @@ describe('Booked cleaning timeline — 11 checkout / 12–15 cleaning', () => {
       const rows = reservations(); Object.assign(rows[0], values);
       assert.equal(deriveCurrentState(rows, at('30T11:30'), 3).subStatus, 'CLEANING_IN_PROGRESS');
       const segs = getWindowSegments(buildLiveProperty(template, rows), 24, 48);
-      assert.equal(segs.find(s => s.mainStatus === 'CLEANING' && s.isFuture).end.getTime(), at('30T14:00').getTime());
+      const progress = segs.find(s => s.mainStatus === 'CLEANING' && s.isFuture);
+      assert.equal(progress.start.getTime(), at('30T11:30').getTime());
+      assert.equal(progress.end.getTime(), at('30T14:00').getTime());
+      assert.equal(progress.cleaningCheckoutAt.getTime(), at('30T11:00').getTime());
     }
   }));
 });
@@ -98,16 +106,25 @@ describe('Actual detail indicator mapping after splitting waiting and progress',
   test('each future booking has one indicator with its own cleaner', () => withNow('30T10:00', () => {
     const property = buildLiveProperty(template, reservations());
     const segments = getWindowSegments(property, 24, 48), map = indicatorMap(property, segments);
-    assert.deepEqual([...map.values()].map(r => r.cleanerName), ['첫담당자', '다음담당자']);
+    assert.deepEqual([...map].map(([seg, row]) => [
+      seg.start.getTime(), seg.cleaningCheckoutAt.getTime(), row.cleanerName, row.cleaningStatus,
+    ]), [
+      [at('30T12:00').getTime(), at('30T11:00').getTime(), '첫담당자', 'ASSIGNED'],
+      [at('31T12:00').getTime(), at('31T11:00').getTime(), '다음담당자', 'ASSIGNED'],
+    ]);
     assert.ok([...map.keys()].every(s => s.subStatus === 'CLEANING_IN_PROGRESS'));
   }));
   test('a segment clipped to now still matches its booking', () => withNow('30T14:30', () => {
     const property = buildLiveProperty(template, reservations());
     const segments = getWindowSegments(property, 24, 48), map = indicatorMap(property, segments);
     assert.deepEqual([...map.values()].map(r => r.cleanerName), ['첫담당자', '다음담당자']);
+    const [segment] = map.keys();
+    assert.equal(segment.start.getTime(), at('30T14:30').getTime());
+    assert.equal(segment.cleaningCheckoutAt.getTime(), at('30T11:00').getTime());
   }));
   test('duplicate reservation UIDs do not extend cleaning or duplicate its indicator', () => withNow('30T10:00', () => {
     const rows = reservations(); rows.push({ ...rows[1], uid: 'next-alias' });
+    assert.deepEqual(mergeOverlappingStays(rows).map(stay => stay.uid), ['first', 'next']);
     const property = buildLiveProperty(template, rows);
     const segments = getWindowSegments(property, 24, 48);
     assert.equal(segments.filter(s => s.mainStatus === 'CLEANING' && s.cleaningCheckoutAt?.getTime() === at('31T11:00').getTime()).length, 2);
@@ -117,7 +134,7 @@ describe('Actual detail indicator mapping after splitting waiting and progress',
     const property = buildLiveProperty(template, reservations());
     const segment = { mainStatus: 'CLEANING', subStatus: 'CLEANING_IN_PROGRESS', isFuture: true,
       start: at('31T12:00'), end: at('31T15:00'), cleaningCheckoutAt: at('31T10:00') };
-    assert.equal(indicatorMap(property, [segment]).get(segment)?.cleaningStatus, 'UNASSIGNED');
+    assert.deepEqual(indicatorMap(property, [segment]).get(segment), { cleaningStatus: 'UNASSIGNED' });
   }));
 });
 

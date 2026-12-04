@@ -39,6 +39,7 @@ describe('computeMetricRowDisplay — ratio 모드', () => {
     const r = computeMetricRowDisplay({ numerator: 9, denominator: 10 });
     assert.equal(r.ratioText,  '90%');
     assert.equal(r.ratioColor, '#059669');
+    assert.equal(r.ratioBg, '#dcfce7');
   });
 
   test('threshold 경계: 89% — amber', () => {
@@ -52,6 +53,7 @@ describe('computeMetricRowDisplay — ratio 모드', () => {
     const r = computeMetricRowDisplay({ numerator: 7, denominator: 10 });
     assert.equal(r.ratioText,  '70%');
     assert.equal(r.ratioColor, '#d97706');
+    assert.equal(r.ratioBg, '#fef9c3');
   });
 
   test('threshold 경계: 69% — red', () => {
@@ -90,9 +92,10 @@ describe('computeMetricRowDisplay — ratio 모드', () => {
   });
 
   test('pct는 Math.round 적용: 10/3 → 333%가 아니라 100% cap 없음 (소수 반올림)', () => {
-    // 4/7 = 57.14... → 57%
-    const r = computeMetricRowDisplay({ numerator: 4, denominator: 7 });
-    assert.equal(r.ratioText, '57%');
+    const r = computeMetricRowDisplay({ numerator: 10, denominator: 3 });
+    assert.equal(r.countText, '10/3건');
+    assert.equal(r.pct, 333);
+    assert.equal(r.ratioText, '333%');
   });
 
   test('numerator > denominator → failCount=0 (초과 달성, 드릴다운 불필요)', () => {
@@ -126,6 +129,7 @@ describe('computeMetricRowDisplay — noData 모드', () => {
   test('noData=true — denominator가 있어도 무시', () => {
     const r = computeMetricRowDisplay({ numerator: 5, denominator: 10, noData: true });
     assert.equal(r.ratioText, '준비 중');
+    assert.equal(r.countText, '—');
     assert.equal(r.failCount, 0);
   });
 });
@@ -156,6 +160,7 @@ describe('computeMetricRowDisplay — isCount 모드', () => {
     const r = computeMetricRowDisplay({ numerator: 3, denominator: 10, isCount: true });
     assert.equal(r.countText,  '3건');
     assert.equal(r.ratioText,  '—');
+    assert.equal(r.failCount, 3);
   });
 });
 
@@ -166,6 +171,9 @@ describe('computeMetricRowDisplay — 모드 우선순위', () => {
     const r = computeMetricRowDisplay({ numerator: null, isCount: true, noData: true });
     assert.equal(r.countText, '—');
     assert.equal(r.ratioText, '—');
+    const counted = computeMetricRowDisplay({ numerator: 3, denominator: 10, isCount: true, noData: true });
+    assert.equal(counted.countText, '3건');
+    assert.equal(counted.failCount, 3);
   });
 });
 
@@ -248,54 +256,45 @@ describe('computeCleaningStats — 미배정 상태 분류', () => {
 
   test('NOTIFYING_VIP_1 → 미배정', () => {
     const r = computeCleaningStats([{ status: 'NOTIFYING_VIP_1' }]);
-    assert.equal(r.assigned,   0);
-    assert.equal(r.unassigned, 1);
+    assert.deepEqual(r, { total: 1, assigned: 0, unassigned: 1 });
   });
 
   test('NOTIFYING_VIP_2 → 미배정', () => {
     const r = computeCleaningStats([{ status: 'NOTIFYING_VIP_2' }]);
-    assert.equal(r.assigned,   0);
-    assert.equal(r.unassigned, 1);
+    assert.deepEqual(r, { total: 1, assigned: 0, unassigned: 1 });
   });
 
   test('NOTIFYING_VIP_3 → 미배정', () => {
     const r = computeCleaningStats([{ status: 'NOTIFYING_VIP_3' }]);
-    assert.equal(r.assigned,   0);
-    assert.equal(r.unassigned, 1);
+    assert.deepEqual(r, { total: 1, assigned: 0, unassigned: 1 });
   });
 
   test('NOTIFYING_BULK → 미배정', () => {
     const r = computeCleaningStats([{ status: 'NOTIFYING_BULK' }]);
-    assert.equal(r.assigned,   0);
-    assert.equal(r.unassigned, 1);
+    assert.deepEqual(r, { total: 1, assigned: 0, unassigned: 1 });
   });
 
   test('BULK_REMINDED → 미배정', () => {
     const r = computeCleaningStats([{ status: 'BULK_REMINDED' }]);
-    assert.equal(r.assigned,   0);
-    assert.equal(r.unassigned, 1);
+    assert.deepEqual(r, { total: 1, assigned: 0, unassigned: 1 });
   });
 
   test('ESCALATED → 미배정 (배정 시도 실패 상태)', () => {
     const r = computeCleaningStats([{ status: 'ESCALATED' }]);
-    assert.equal(r.assigned,   0);
-    assert.equal(r.unassigned, 1);
+    assert.deepEqual(r, { total: 1, assigned: 0, unassigned: 1 });
   });
 
   test('COMPLETED → 배정 완료 (청소 완료 = 배정됨)', () => {
     const r = computeCleaningStats([{ status: 'COMPLETED' }]);
-    assert.equal(r.assigned,   1);
-    assert.equal(r.unassigned, 0);
+    assert.deepEqual(r, { total: 1, assigned: 1, unassigned: 0 });
   });
 });
 
 describe('computeCleaningStats — 불변성', () => {
 
   test('원본 배열 변경 없음', () => {
-    const jobs = [{ status: 'ASSIGNED' }, { status: 'PENDING' }];
-    const before = JSON.stringify(jobs);
-    computeCleaningStats(jobs);
-    assert.equal(JSON.stringify(jobs), before);
+    const jobs = Object.freeze([Object.freeze({ status: 'ASSIGNED' }), Object.freeze({ status: 'PENDING' })]);
+    assert.deepEqual(computeCleaningStats(jobs), { total: 2, assigned: 1, unassigned: 1 });
   });
 
   test('total === assigned + unassigned 항등식', () => {
@@ -306,5 +305,6 @@ describe('computeCleaningStats — 불변성', () => {
     ];
     const r = computeCleaningStats(jobs);
     assert.equal(r.total, r.assigned + r.unassigned);
+    assert.deepEqual(r, { total: 4, assigned: 2, unassigned: 2 });
   });
 });

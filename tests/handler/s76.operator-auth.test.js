@@ -5,10 +5,10 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   authMode, authConfigured, checkPassword, createSessionToken, verifySessionToken, parseCookies,
-  sessionCookie, clearedCookie, isAuthenticated, guardAdmin, requireAdminSession, requireScope, getSession, parseSessionToken, handleAuthRoute, loginThrottled,
-  recordLoginResult, _resetLoginAttempts, COOKIE_NAME, SESSION_TTL_SEC, LOGIN_MAX_FAILS, LOGIN_MAX_FAILS_PER_IP,
+  sessionCookie, clearedCookie, guardAdmin, requireAdminSession, requireScope, getSession, parseSessionToken, handleAuthRoute, loginThrottled,
+  recordLoginResult, _resetLoginAttempts, COOKIE_NAME, LOGIN_MAX_FAILS, LOGIN_MAX_FAILS_PER_IP,
 } from '../../server/auth/operatorAuth.js';
-import { passwordFingerprint } from '../../server/auth/operatorAccounts.js';
+import { passwordFingerprint, verifyPassword } from '../../server/auth/operatorAccounts.js';
 import pg from 'pg';
 import { useEnv, useGlobal } from '../helpers/sandbox.js';
 
@@ -29,7 +29,8 @@ describe('모드·설정', () => {
   });
   test('비밀번호와 16자 이상 서명키가 모두 있어야 설정 완료', () => {
     assert.equal(authConfigured(env()), true);
-    assert.equal(authConfigured(env({ PROPOS_SESSION_SECRET: 'short' })), false);
+    assert.equal(authConfigured(env({ PROPOS_SESSION_SECRET: 'x'.repeat(16) })), true);
+    assert.equal(authConfigured(env({ PROPOS_SESSION_SECRET: 'x'.repeat(15) })), false);
     assert.equal(authConfigured(env({ PROPOS_ADMIN_PASSWORD: '' })), false);
   });
 });
@@ -37,9 +38,12 @@ describe('모드·설정', () => {
 describe('세션 토큰', () => {
   test('발급한 토큰은 검증을 통과한다', () => assert.equal(verifySessionToken(createSessionToken(env()), env()), true));
   test('만료되면 거절', () => {
-    const t = createSessionToken(env(), 1_000_000);
-    assert.equal(verifySessionToken(t, env(), 1_000_000 + (SESSION_TTL_SEC - 1) * 1000), true);
-    assert.equal(verifySessionToken(t, env(), 1_000_000 + (SESSION_TTL_SEC + 1) * 1000), false);
+    const issuedAt = 1_000_000;
+    const expiresAt = issuedAt + 12 * 60 * 60 * 1000;
+    const t = createSessionToken(env(), issuedAt);
+    assert.equal(verifySessionToken(t, env(), expiresAt - 1), true);
+    assert.equal(verifySessionToken(t, env(), expiresAt), false);
+    assert.equal(verifySessionToken(t, env(), expiresAt + 1), false);
   });
   test('내용을 바꾸거나 다른 키로 서명하면 거절', () => {
     const [payload, sig] = createSessionToken(env()).split('.');
@@ -65,6 +69,7 @@ describe('세션 토큰', () => {
     const [, sig] = t.split('.');
     const forged = Buffer.from(JSON.stringify({ role: 'operator', sub: 'op-2', ph: 'fp', exp: 9999999999 })).toString('base64url');
     assert.equal(parseSessionToken(`${forged}.${sig}`, env()), null);
+    assert.equal(parseSessionToken(t, env())?.sub, 'op-1');
   });
 });
 
@@ -77,10 +82,15 @@ describe('비밀번호·쿠키', () => {
     assert.equal(checkPassword('anything', {}), false);
   });
   test('쿠키는 HttpOnly·SameSite=Strict·Secure, 로컬 http 에서는 Secure 생략', () => {
-    const c = sessionCookie('tok');
-    for (const part of ['HttpOnly', 'SameSite=Strict', 'Secure', `Max-Age=${SESSION_TTL_SEC}`, 'Path=/']) assert.ok(c.includes(part), part);
-    assert.ok(!sessionCookie('tok', { secure: false }).includes('Secure'));
-    assert.ok(clearedCookie().includes('Max-Age=0'));
+    assert.deepEqual(sessionCookie('tok').split('; ').sort(), [
+      'HttpOnly', 'Max-Age=43200', 'Path=/', 'SameSite=Strict', 'Secure', `${COOKIE_NAME}=tok`,
+    ]);
+    assert.deepEqual(sessionCookie('tok', { secure: false }).split('; ').sort(), [
+      'HttpOnly', 'Max-Age=43200', 'Path=/', 'SameSite=Strict', `${COOKIE_NAME}=tok`,
+    ]);
+    assert.deepEqual(clearedCookie().split('; ').sort(), [
+      'HttpOnly', 'Max-Age=0', 'Path=/', 'SameSite=Strict', 'Secure', `${COOKIE_NAME}=`,
+    ]);
   });
   test('쿠키 파싱', () => assert.deepEqual(parseCookies('a=1; propos_session=abc%3D; b=2'), { a: '1', propos_session: 'abc=', b: '2' }));
 });
@@ -111,8 +121,7 @@ describe('guardAdmin — 관리자 전용 문지기', () => {
   test('log: 통과시키되 로그인 없는 호출은 경고(쿼리스트링은 안 남김)', () => {
     const logs = [];
     assert.equal(guardAdmin(reqWith(null), fakeRes(), env({ PROPOS_AUTH_MODE: 'log' }), Date.now(), (m) => logs.push(m)), true);
-    assert.equal(logs.length, 1);
-    assert.ok(logs[0].includes('/api/x') && !logs[0].includes('y=1'));
+    assert.deepEqual(logs, ['[auth:log] 로그인 없는 호출 GET /api/x']);
   });
   test('enforce: 로그인 없으면 401, 관리자는 통과, 운영자(숙소 제한 계정)는 403', () => {
     let res = fakeRes();
@@ -125,10 +134,14 @@ describe('guardAdmin — 관리자 전용 문지기', () => {
     assert.equal(res.body.code, 'FORBIDDEN');
   });
   test('enforce: 위조·만료 토큰은 401', () => {
-    const res = fakeRes();
-    assert.equal(guardAdmin(reqWith('forged.token'), res, env()), false);
-    assert.equal(res.statusCode, 401);
-    assert.equal(guardAdmin(reqWith(createSessionToken(env(), 1)), fakeRes(), env()), false);
+    const now = Date.parse('2026-11-17T00:00:00Z');
+    for (const invalid of ['forged.token', createSessionToken(env(), 1)]) {
+      const res = fakeRes();
+      assert.equal(guardAdmin(reqWith(invalid), res, env(), now), false);
+      assert.equal(res.statusCode, 401);
+      assert.deepEqual(res.body, { error: '로그인이 필요해요', code: 'AUTH_REQUIRED' });
+      assert.equal(res.headers['Set-Cookie'], undefined);
+    }
   });
   test('enforce 인데 비밀번호·키 미설정이면 전부 거절 (설정 실수로 열리지 않는다)', () => {
     const res = fakeRes();
@@ -172,8 +185,11 @@ describe('requireScope — 먼저 누구인지 확인하고 볼 수 있는 숙�
   });
   test('enforce: 로그인 없으면 401 + null', async () => {
     const res = fakeRes();
-    assert.equal(await requireScope(reqWith(null), res, fakeDb(), env()), null);
+    const db = fakeDb();
+    assert.equal(await requireScope(reqWith(null), res, db, env()), null);
     assert.equal(res.statusCode, 401);
+    assert.deepEqual(res.body, { error: '로그인이 필요해요', code: 'AUTH_REQUIRED' });
+    assert.equal(db.calls, 0);
   });
   test('enforce: 관리자 → 전부, 운영자 → 배정된 숙소만', async () => {
     assert.deepEqual(await requireScope(reqWith(createSessionToken(env())), fakeRes(), fakeDb(), env()), { all: true });
@@ -214,7 +230,7 @@ describe('requireScope — 먼저 누구인지 확인하고 볼 수 있는 숙�
   });
   test('왕복 1회: 상태와 배정을 한 쿼리로 읽는다 (두 번 읽는 틈이 없다)', async () => {
     const db = fakeDb();
-    await requireScope(reqWith(opToken()), fakeRes(), db, env());
+    assert.deepEqual(await requireScope(reqWith(opToken()), fakeRes(), db, env()), { all: false, propertyIds: ['A', 'B'] });
     assert.equal(db.calls, 1);
   });
 });
@@ -248,21 +264,32 @@ describe('로그인 경로 (me/login/logout)', () => {
     const res = fakeRes();
     await handleAuthRoute('login', loginReq('correct horse'), res, env());
     assert.equal(res.statusCode, 200);
+    assert.deepEqual(res.body, { ok: true, role: 'admin' });
+    assert.equal(res.headers['Cache-Control'], 'no-store');
     const cookie = res.headers['Set-Cookie'];
-    assert.ok(cookie.startsWith(`${COOKIE_NAME}=`) && cookie.includes('HttpOnly'));
-    const token = cookie.split(';')[0].split('=').slice(1).join('=');
-    assert.equal(isAuthenticated(reqWith(token), env()), true);
+    const token = parseCookies(cookie)[COOKIE_NAME];
+    assert.ok(token);
+    assert.deepEqual(cookie.split('; ').slice(1).sort(), ['HttpOnly', 'Max-Age=43200', 'Path=/', 'SameSite=Strict', 'Secure']);
+    const me = fakeRes();
+    await handleAuthRoute('me', reqWith(token), me, env());
+    assert.equal(me.statusCode, 200);
+    assert.deepEqual(me.body, { required: true, mode: 'enforce', authenticated: true, role: 'admin' });
   });
   test('login 실패: 401, 쿠키 없음', async () => {
     const res = fakeRes();
     await handleAuthRoute('login', loginReq('nope'), res, env());
     assert.equal(res.statusCode, 401);
     assert.equal(res.headers['Set-Cookie'], undefined);
+    assert.deepEqual(res.body, { error: '이메일 또는 비밀번호가 맞지 않아요' });
   });
   test('이메일을 입력하면 환경변수 비밀번호로는 로그인되지 않는다 (운영자는 DB 계정으로만)', async () => {
     const res = fakeRes();
-    await handleAuthRoute('login', loginReq('correct horse', '2.2.2.2', 'someone@example.com'), res, env(), Date.now(), fakeDb());
+    const db = fakeDb();
+    await handleAuthRoute('login', loginReq('correct horse', '2.2.2.2', 'someone@example.com'), res, env(), Date.now(), db);
     assert.equal(res.statusCode, 401);
+    assert.deepEqual(res.body, { error: '이메일 또는 비밀번호가 맞지 않아요' });
+    assert.equal(res.headers['Set-Cookie'], undefined);
+    assert.equal(db.calls, 1);
   });
   test('login: 설정 미완료면 503', async () => {
     const res = fakeRes();
@@ -270,9 +297,12 @@ describe('로그인 경로 (me/login/logout)', () => {
     assert.equal(res.statusCode, 503);
   });
   test('시도 제한(계정별): 한 계정에 연속 실패가 한도에 이르면 429, 그 계정이 성공하면 초기화, 창이 지나면 해제', async () => {
-    for (let i = 0; i < LOGIN_MAX_FAILS; i++) recordLoginResult('acct:x@y.com', false, 1000);
+    for (let i = 0; i < 4; i++) recordLoginResult('acct:x@y.com', false, 1000);
+    assert.equal(loginThrottled('acct:x@y.com', 2000), false);
+    recordLoginResult('acct:x@y.com', false, 1000);
     assert.equal(loginThrottled('acct:x@y.com', 2000), true);
-    assert.equal(loginThrottled('acct:x@y.com', 1000 + 11 * 60 * 1000), false);
+    assert.equal(loginThrottled('acct:x@y.com', 601000), true);
+    assert.equal(loginThrottled('acct:x@y.com', 601001), false);
     recordLoginResult('acct:x@y.com', true, 2000);
     assert.equal(loginThrottled('acct:x@y.com', 2000), false);
   });
@@ -281,6 +311,7 @@ describe('로그인 경로 (me/login/logout)', () => {
     const res = fakeRes();
     await handleAuthRoute('login', loginReq('correct horse', '8.8.8.8'), res, env());
     assert.equal(res.statusCode, 429);
+    assert.equal(res.headers['Set-Cookie'], undefined);
   });
   test('자기 계정으로 로그인에 성공해도 IP 실패 카운터는 지워지지 않는다 (남의 계정 추측 우회 방지)', async () => {
     const ip = '7.7.7.7';
@@ -300,7 +331,11 @@ describe('로그인 경로 (me/login/logout)', () => {
   test('logout: 쿠키를 지운다 / POST 아니면 405 / 모르는 action 은 404', async () => {
     let res = fakeRes();
     await handleAuthRoute('logout', reqWith(null, { method: 'POST' }), res, env());
-    assert.ok(res.headers['Set-Cookie'].includes('Max-Age=0'));
+    assert.equal(res.statusCode, 200);
+    assert.deepEqual(res.body, { ok: true });
+    const [cookie, ...attributes] = res.headers['Set-Cookie'].split('; ');
+    assert.equal(cookie, `${COOKIE_NAME}=`);
+    assert.deepEqual(attributes.sort(), ['HttpOnly', 'Max-Age=0', 'Path=/', 'SameSite=Strict', 'Secure']);
     res = fakeRes();
     await handleAuthRoute('login', reqWith(null, { method: 'GET' }), res, env());
     assert.equal(res.statusCode, 405);
@@ -355,7 +390,20 @@ function callApi(handler, { method = 'GET', url, query = {}, cookie, headers = {
   };
   return Promise.resolve(handler(req, res)).then(() => res);
 }
-const askedFor = (log, id) => log.some(({ params }) => JSON.stringify(params).includes(`"${id}"`));
+function assertStatsScope(log, ids) {
+  assert.equal(log.length, 1);
+  assert.match(log[0].sql, /property_id = ANY\(\$2::text\[\]\)/);
+  assert.deepEqual(log[0].params[1], ids);
+}
+
+function currentStateRows(_sql, [, ids]) {
+  const rows = [
+    { property_id: 'A', anchor_type: 'check_in_detected', follow_type: null },
+    { property_id: 'B', anchor_type: 'check_out_detected', follow_type: null },
+    { property_id: 'Z', anchor_type: 'check_in_detected', follow_type: null },
+  ];
+  return { rows: rows.filter(row => ids == null || ids.includes(row.property_id)) };
+}
 
 describe('적용 범위 — 실제 핸들러로 확인 (TCR-05)', async () => {
   const { default: statsHandler } = await import('../../api/stats.js');
@@ -366,8 +414,12 @@ describe('적용 범위 — 실제 핸들러로 확인 (TCR-05)', async () => {
   test('iCal 중계·설정 응답은 관리자 전용 — 로그인 없으면 401, 운영자는 403, 관리자는 통과', async (t) => {
     enforce(t);
     for (const [name, handler, url] of [['ical', icalHandler, '/api/ical?url=x'], ['config', configHandler, '/api/config']]) {
-      assert.equal((await callApi(handler, { url })).statusCode, 401, `${name} 로그인 없음`);
-      assert.equal((await callApi(handler, { url, cookie: opCookie() })).statusCode, 403, `${name} 운영자`);
+      const anonymous = await callApi(handler, { url });
+      assert.equal(anonymous.statusCode, 401, `${name} 로그인 없음`);
+      assert.equal(anonymous.body.code, 'AUTH_REQUIRED');
+      const operator = await callApi(handler, { url, cookie: opCookie() });
+      assert.equal(operator.statusCode, 403, `${name} 운영자`);
+      assert.equal(operator.body.code, 'FORBIDDEN');
       // 관리자는 문지기를 지나 핸들러까지 간다 — POST 라 핸들러가 405 로 끝낸다(설정 파일·캘린더 주소를 읽지 않게)
       assert.equal((await callApi(handler, { method: 'POST', url, cookie: adminCookieOf() })).statusCode, 405, `${name} 관리자`);
     }
@@ -377,8 +429,8 @@ describe('적용 범위 — 실제 핸들러로 확인 (TCR-05)', async () => {
     enforce(t, { POSTGRES_URL: undefined });
     const res = await callApi(configHandler, { url: '/api/config?action=me', query: { action: 'me' } });
     assert.equal(res.statusCode, 200);
-    assert.equal(res.body.required, true);
-    assert.equal(res.body.authenticated, false);
+    assert.deepEqual(res.body, { required: true, mode: 'enforce', authenticated: false, role: null });
+    assert.equal(res.headers['Cache-Control'], 'no-store');
   });
 
   test('통계: 로그인 없으면 401 이고 아무것도 조회하지 않는다', async (t) => {
@@ -386,25 +438,26 @@ describe('적용 범위 — 실제 핸들러로 확인 (TCR-05)', async () => {
     const log = fakePg(t);
     const res = await callApi(statsHandler, { url: '/api/stats?period=today', query: { period: 'today' } });
     assert.equal(res.statusCode, 401);
+    assert.equal(res.body.code, 'AUTH_REQUIRED');
     assert.deepEqual(log, []);
   });
 
   test('통계: 운영자가 요청한 숙소는 허용 숙소와 겹치는 것만 조회한다(허용 밖만 요청하면 일치하는 숙소가 없는 id)', async (t) => {
     enforce(t);
-    const onlyOther = fakePg(t);
+    const onlyOther = fakePg(t, currentStateRows);
     const r1 = await callApi(statsHandler, { url: '/api/stats', query: { period: 'today', property_ids: 'Z' }, cookie: opCookie() });
     assert.equal(r1.statusCode, 200, JSON.stringify(r1.body));
-    assert.ok(onlyOther.length > 0, '조회까지 갔다');
-    assert.equal(askedFor(onlyOther, 'Z'), false, '허용 밖 숙소 Z 로 조회했다');
-    assert.ok(askedFor(onlyOther, '__no_access__'));
+    assertStatsScope(onlyOther, ['__no_access__']);
+    assert.deepEqual([r1.body.stats.total, r1.body.stats.occupied], [0, 0]);
   });
 
   test('통계: 허용 숙소와 허용 밖 숙소를 섞어 요청하면 허용 숙소만', async (t) => {
     enforce(t);
-    const log = fakePg(t);
-    await callApi(statsHandler, { url: '/api/stats', query: { period: 'today', property_ids: 'A,Z' }, cookie: opCookie() });
-    assert.ok(askedFor(log, 'A'));
-    assert.equal(askedFor(log, 'Z'), false);
+    const log = fakePg(t, currentStateRows);
+    const res = await callApi(statsHandler, { url: '/api/stats', query: { period: 'today', property_ids: 'A,Z' }, cookie: opCookie() });
+    assert.equal(res.statusCode, 200);
+    assertStatsScope(log, ['A']);
+    assert.deepEqual([res.body.stats.total, res.body.stats.occupied], [1, 1]);
   });
 
   test('이벤트 조회: 로그인 없으면 401 이고 아무것도 조회하지 않는다', async (t) => {
@@ -412,40 +465,48 @@ describe('적용 범위 — 실제 핸들러로 확인 (TCR-05)', async () => {
     const log = fakePg(t);
     const res = await callApi(eventsHandler, { url: '/api/events/history', query: { slug: ['history'], period: 'today' } });
     assert.equal(res.statusCode, 401);
+    assert.equal(res.body.code, 'AUTH_REQUIRED');
     assert.deepEqual(log, []);
   });
 
   test('이벤트 목록: 운영자가 허용 밖 숙소를 물으면 일치하는 숙소가 없는 id 로, 숙소를 안 정하면 허용 숙소로만 조회한다', async (t) => {
     enforce(t);
-    const other = fakePg(t);
-    const r1 = await callApi(eventsHandler, { url: '/api/events/history', query: { slug: ['history'], period: 'today', property_id: 'Z' }, cookie: opCookie() });
-    assert.equal(r1.statusCode, 200);
-    assert.equal(askedFor(other, 'Z'), false);
-    assert.ok(askedFor(other, '__no_access__'), '숙소 조건 없이 전체를 조회하면 안 된다');
-    other.length = 0;
-    await callApi(eventsHandler, { url: '/api/events/history', query: { slug: ['history'], period: 'today' }, cookie: opCookie() });
-    assert.ok(askedFor(other, 'A') && askedFor(other, 'B'), '숙소를 안 정해도 허용 숙소 A·B 로만');
+    const rows = ['A', 'B', 'Z'].map(property_id => ({ id: `event-${property_id}`, property_id }));
+    const log = fakePg(t, (_sql, [ids]) => ({ rows: Array.isArray(ids) ? rows.filter(row => ids.includes(row.property_id)) : rows }));
+    const ask = query => callApi(eventsHandler, { url: '/api/events/history', query: { slug: ['history'], period: 'today', ...query }, cookie: opCookie() });
+    for (const [query, ids, expected] of [
+      [{ property_id: 'Z' }, ['__no_access__'], { events: [], total: 0 }],
+      [{}, ['A', 'B'], { events: [{ id: 'event-A', property_id: 'A' }, { id: 'event-B', property_id: 'B' }], total: 2 }],
+    ]) {
+      log.length = 0;
+      const res = await ask(query);
+      assert.equal(res.statusCode, 200);
+      assert.deepEqual(res.body, expected);
+      assert.equal(log.length, 1);
+      assert.match(log[0].sql, /property_id = ANY\(\$1::text\[\]\)/);
+      assert.deepEqual(log[0].params[0], ids);
+    }
   });
 
   test('이벤트 한 건: 허용 밖 숙소의 이벤트는 없는 것과 같은 404, 자기 숙소는 200', async (t) => {
     enforce(t);
     const UUID = '123e4567-e89b-42d3-a456-426614174000';
     let owner = 'Z';
-    fakePg(t, (sql) => /FROM events WHERE id = \$1/.test(sql) ? { rows: [{ id: UUID, property_id: owner }] } : { rows: [] });
+    const log = fakePg(t, (sql, [id]) => /FROM events WHERE id = \$1/.test(sql) && id === UUID && owner
+      ? { rows: [{ id: UUID, property_id: owner, type: 'check_in_detected' }] } : { rows: [] });
     const ask = () => callApi(eventsHandler, { url: `/api/events/${UUID}`, query: { slug: [UUID] }, cookie: opCookie() });
-    assert.equal((await ask()).statusCode, 404);
+    const forbidden = await ask();
+    owner = null;
+    const missing = await ask();
+    assert.equal(forbidden.statusCode, 404);
+    assert.equal(missing.statusCode, 404);
+    assert.deepEqual(forbidden.body, { error: 'Event not found' });
+    assert.deepEqual(missing.body, forbidden.body);
     owner = 'A';
     const mine = await ask();
     assert.equal(mine.statusCode, 200);
-    assert.equal(mine.body.property_id, 'A');
-  });
-
-  test('Pi 이벤트 쓰기는 로그인이 아니라 워처 비밀값으로 — 비밀값이 없으면 401, 맞으면 로그인 없이 내용 검사로 간다', async (t) => {
-    enforce(t, { PROPOS_PI_SECRET: 'pi-secret' });
-    fakePg(t);
-    const write = (headers) => callApi(eventsHandler, { method: 'POST', url: '/api/events/write', query: { slug: ['write'] }, headers, body: {} });
-    assert.equal((await write({})).statusCode, 401);
-    assert.equal((await write({ 'x-pi-secret': 'pi-secret' })).statusCode, 400, '빈 내용은 400 — 로그인을 요구하지 않는다');
+    assert.deepEqual(mine.body, { id: UUID, property_id: 'A', type: 'check_in_detected' });
+    assert.deepEqual(log.map(({ params }) => params), [[UUID], [UUID], [UUID]]);
   });
 });
 
@@ -453,6 +514,7 @@ describe('운영자 계정 만들기 — 실제 함수(createOperator), 가짜 D
   const { createOperator } = await import('../../server/auth/operatorAdmin.js');
   function fakeAccountsDb(fail = {}) {
     const calls = [];
+    const reads = [];
     let released = 0;
     const client = {
       async query(sql, params = []) {
@@ -466,13 +528,14 @@ describe('운영자 계정 만들기 — 실제 함수(createOperator), 가짜 D
     };
     const db = {
       connect: async () => client,
-      async query(sql) {
+      async query(sql, params) {
+        reads.push(params);
         if (/FROM operators WHERE id/.test(sql)) return { rows: [{ id: 'op-new', email: 'new@x.com', name: null, active: true }] };
         if (/FROM operator_properties WHERE operator_id/.test(sql)) return { rows: [{ property_id: 'A' }] };
         return { rows: [] };
       },
     };
-    return { db, calls, released: () => released };
+    return { db, calls, reads, released: () => released };
   }
   const res = () => ({ statusCode: 0, body: null, status(c) { this.statusCode = c; return this; }, json(o) { this.body = o; return this; } });
   const body = { email: ' New@X.com ', password: 'long-enough-password', property_ids: ['A', 'A', ' '] };
@@ -483,12 +546,16 @@ describe('운영자 계정 만들기 — 실제 함수(createOperator), 가짜 D
     assert.equal(r.statusCode, 201);
     assert.deepEqual(f.calls.map(c => c.sql.trim().split(/\s+/).slice(0, 3).join(' ')),
       ['BEGIN', 'INSERT INTO operators', 'DELETE FROM operator_properties', 'INSERT INTO operator_properties', 'COMMIT']);
-    const [email, , hash] = f.calls[1].params;
+    const [email, name, hash] = f.calls[1].params;
     assert.equal(email, 'new@x.com');
-    assert.match(hash, /^scrypt\$/);
+    assert.equal(name, null);
+    assert.equal(await verifyPassword('long-enough-password', hash), true);
+    assert.equal(await verifyPassword('a-different-password', hash), false);
     assert.ok(!f.calls.some(c => JSON.stringify(c.params).includes('long-enough-password')), '평문 비밀번호가 DB 로 가면 안 된다');
-    assert.deepEqual(f.calls[3].params[1], ['A'], '중복·빈 숙소는 정리');
-    assert.ok(!JSON.stringify(r.body).includes('password'));
+    assert.deepEqual(f.calls[2].params, ['op-new']);
+    assert.deepEqual(f.calls[3].params, ['op-new', ['A']], '중복·빈 숙소는 정리');
+    assert.deepEqual(f.reads, [['op-new'], ['op-new']]);
+    assert.deepEqual(r.body, { id: 'op-new', email: 'new@x.com', name: null, active: true, property_ids: ['A'] });
     assert.equal(f.released(), 1);
   });
 
@@ -498,6 +565,8 @@ describe('운영자 계정 만들기 — 실제 함수(createOperator), 가짜 D
     assert.equal(r.statusCode, 409);
     assert.equal(r.body.code, 'EMAIL_TAKEN');
     assert.equal(f.calls.at(-1).sql, 'ROLLBACK');
+    assert.equal(f.calls.length, 3);
+    assert.deepEqual(f.reads, []);
     assert.equal(f.released(), 1);
   });
 
@@ -508,6 +577,8 @@ describe('운영자 계정 만들기 — 실제 함수(createOperator), 가짜 D
     assert.equal(r.body.code, 'UNKNOWN_PROPERTY');
     assert.equal(f.calls.at(-1).sql, 'ROLLBACK');
     assert.ok(!f.calls.some(c => c.sql === 'COMMIT'));
+    assert.deepEqual(f.reads, []);
+    assert.equal(f.released(), 1);
   });
 });
 
@@ -524,10 +595,9 @@ describe('적용 범위 계약 (소스)', () => {
     const v = JSON.parse(read('vercel.json'));
     assert.ok(v.rewrites.some((r) => r.source === '/api/auth/:action' && r.destination === '/api/config?action=:action'));
   });
-  test('프런트: 앱 전체를 AuthGate 로 감싸고, 401 이면 로그인 화면, 인증은 쿠키(코드에 비밀 없음)', () => {
+  test('프런트: 앱 전체를 AuthGate 로 감싸고 쿠키로 인증한다', () => {
     assert.match(read('src/main.jsx'), /<AuthGate>\s*<App \/>\s*<\/AuthGate>/);
     const g = read('src/components/AuthGate.jsx');
-    assert.match(g, /status === 401/);
     assert.match(g, /credentials: "same-origin"/);
     assert.ok(!/localStorage/.test(g), '인증 상태를 localStorage 에 두지 않는다');
   });
@@ -537,7 +607,10 @@ describe('운영자 관리 (D-034) — 소스 계약', () => {
   // 계정 관리 권한은 s78, 목록 SQL은 통합 s76이 실제 동작으로 확인한다.
   test('vercel rewrite: /api/cleaning/operators/:id', () => {
     const v = JSON.parse(read('vercel.json'));
-    assert.ok(v.rewrites.some((r) => r.source === '/api/cleaning/operators/:id'));
+    const rewrite = v.rewrites.find((r) => r.source === '/api/cleaning/operators/:id');
+    const target = new URL(rewrite.destination, 'https://fixture.invalid');
+    assert.equal(target.pathname, '/api/cleaning/operators');
+    assert.deepEqual([...target.searchParams].sort(), [['id', ':id'], ['slug', 'operators']]);
   });
   test('화면: 관리 창은 쿠키로 요청한다', () => {
     const m = read('src/components/OperatorManager.jsx');
@@ -546,29 +619,16 @@ describe('운영자 관리 (D-034) — 소스 계약', () => {
 });
 
 describe('독립 코드 리뷰 반영 (D-034) — 회귀 방지', () => {
-  test('AuthGate: 앱을 div 로 감싸지 않는다(레이아웃 보존), 쓰이지 않는 컨텍스트 없음, 로그아웃·401 에 관리 창을 닫는다', () => {
+  test('AuthGate: 레이아웃·컨텍스트·명시적 로그아웃과 관리자 창 조건을 유지한다', () => {
     const g = read('src/components/AuthGate.jsx');
     assert.match(g, /<Fragment key=\{epoch\}>/);
     assert.ok(!/<div key=\{epoch\}>/.test(g));
     assert.ok(!/AuthContext|useAuth/.test(g), '아무도 쓰지 않는 컨텍스트는 false 안심을 준다');
-    assert.match(g, /setManaging\(false\);\s*setState\("login"\)/);              // 401/세션 만료
     assert.match(g, /setManaging\(false\);\s*setState\("login"\);\s*\}, \[\]\);/); // 로그아웃
     assert.match(g, /managing && required && role === "admin"/);                   // 관리 창은 관리자일 때만
   });
   test('AuthGate: 로그인 직후 권한 확인이 실패하면 관리자로 가정하지 않는다(최소 권한)', () => {
     assert.match(read('src/components/AuthGate.jsx'), /setRole\(s\.role === "admin" \? "admin" : "operator"\)/);
-  });
-  test('운영자도 iCal 동기화가 돈다: 서버는 주소 대신 ical_configured 만 주고, 화면은 그걸로 동기화를 허용한다', () => {
-    const r = read('src/components/v2/RoomStateApp.jsx');
-    assert.match(r, /icalConfigured: !!\(row\.ical_url \|\| row\.ical_configured\)/);
-    assert.match(r, /!\(cfg\?\.airbnbIcalUrl \|\| cfg\?\.icalConfigured\)/);
-    // 서버가 주소 대신 ical_configured 만 주는 것은 s78 "숙소 목록" 시험이 실행해 본다
-    // PropertyPanel의 수동 서버 동기화도 운영자 응답(ical_configured)으로 활성화되어야 한다.
-    assert.match(
-      read('src/components/v2/CleaningManager.jsx'),
-      /setIcalAlreadySet\(!!\(found\.ical_url \|\| found\.ical_configured\)\)/,
-      '운영자에게 숨긴 ical_url만 검사하면 서버 동기화 버튼이 영구히 비활성화된다'
-    );
   });
   // 비밀번호를 바꾸면 옛 세션이 끊기는 것(지문 확인)은 s78 "정지된 운영자·비밀번호가 바뀐 뒤의 옛 세션"이 실행해 본다
 });

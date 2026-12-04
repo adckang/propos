@@ -85,8 +85,9 @@ describe('actual worker handler — register', () => {
     ['010 1234 5678', '010-1234-5678'],
   ]) test(`phone ${phone} and email are normalized before matching the pre-registered worker`, async t => {
     const f = await actualWorker(t, { query: registerDb() });
-    const res = await f.send('register', 'POST', { ...REGISTER_BODY, phone });
-    assert.equal(res.code, 200);
+    assertWorkerReply(await f.send('register', 'POST', { ...REGISTER_BODY, phone }), 200, {
+      ok: true, worker: PUBLIC_ROW(WORKER_ROW), message: '등록 완료. 호스트 승인 대기 중',
+    });
     assert.deepEqual(f.queries[0].params, [expected, 'worker@example.invalid']);
     assert.deepEqual(attachOf(f).map(q => q.params), [[expected, 'worker@example.invalid', FIXTURE_TOKEN]]);
   });
@@ -103,6 +104,8 @@ describe('actual worker handler — register', () => {
     assertWorkerReply(await f.send('register', 'POST', body), 404, {
       error: '등록된 담당자 정보와 전화번호 또는 이메일이 일치하지 않습니다. 호스트에게 확인해 주세요',
     });
+    assert.equal(f.queries.length, 1);
+    assert.deepEqual(f.queries[0].params, ['010-1234-5678', body.email.trim().toLowerCase()]);
     assert.equal(attachOf(f).length, 0);
     assert.deepEqual(f.slackCalls, []);
   });
@@ -133,16 +136,26 @@ describe('actual worker handler — register', () => {
   });
   test('when the probe cannot tell (no reply, no setting) the number stays blocked', async t => {
     const f = await actualWorker(t, { query: registerDb({ attaches: [[]], current: [{ id: WORKER_ID, fcm_token: 'old-live' }] }), probe: async () => 'unknown' });
-    assert.equal((await f.send('register', 'POST', REGISTER_BODY)).code, 409);
+    assertWorkerReply(await f.send('register', 'POST', REGISTER_BODY), 409, {
+      error: '이미 다른 기기에 등록된 번호입니다. 호스트에게 문의해 주세요',
+    });
+    assert.deepEqual(f.probeCalls.map(([token]) => token), ['old-live']);
+    assert.equal(attachOf(f).length, 1);
     assert.equal(f.queries.filter(q => /UPDATE cleaners SET fcm_status = 'unregistered'/.test(q.sql)).length, 0);
+    assert.deepEqual(f.slackCalls, []);
   });
   test('reinstall: the old token is gone at the push server → marked unregistered and the same rule takes the new token (DEC-09)', async t => {
     const f = await actualWorker(t, { query: registerDb({ attaches: [[], [WORKER_ROW]], current: [{ id: WORKER_ID, fcm_token: 'old-gone' }] }), probe: async () => 'dead' });
-    const res = await f.send('register', 'POST', REGISTER_BODY);
-    assert.equal(res.code, 200);
+    assertWorkerReply(await f.send('register', 'POST', REGISTER_BODY), 200, {
+      ok: true, worker: PUBLIC_ROW(WORKER_ROW), message: '등록 완료. 호스트 승인 대기 중',
+    });
     const mark = f.queries.find(q => /UPDATE cleaners SET fcm_status = 'unregistered'/.test(q.sql));
     assert.deepEqual(mark.params, [WORKER_ID, 'old-gone'], '그 토큰일 때만 표시 — 그사이 바뀌었으면 건드리지 않는다');
-    assert.equal(attachOf(f).length, 2);
+    const attaches = attachOf(f);
+    const binding = ['010-1234-5678', 'worker@example.invalid', FIXTURE_TOKEN];
+    assert.deepEqual(attaches.map(q => q.params), [binding, binding]);
+    assert.ok(f.queries.indexOf(attaches[0]) < f.queries.indexOf(mark));
+    assert.ok(f.queries.indexOf(mark) < f.queries.indexOf(attaches[1]));
   });
   test('this device token already sits on another number → 409 before any write', async t => {
     const f = await actualWorker(t, { query: registerDb({ holders: [{ id: 'another-worker' }] }) });
@@ -151,8 +164,12 @@ describe('actual worker handler — register', () => {
   });
   test('an old token marked "invalid" (may be a payload error) is re-checked with the push server, not trusted', async t => {
     const f = await actualWorker(t, { query: registerDb({ attaches: [[]], current: [{ id: WORKER_ID, fcm_token: 'old-invalid' }] }), probe: async () => 'alive' });
-    assert.equal((await f.send('register', 'POST', REGISTER_BODY)).code, 409);
+    assertWorkerReply(await f.send('register', 'POST', REGISTER_BODY), 409, {
+      error: '이미 다른 기기에 등록된 번호입니다. 호스트에게 문의해 주세요',
+    });
     assert.deepEqual(f.probeCalls.map(([token]) => token), ['old-invalid']);
+    assert.equal(attachOf(f).length, 1);
+    assert.equal(f.queries.some(q => /UPDATE cleaners SET fcm_status = 'unregistered'/.test(q.sql)), false);
   });
   for (const active of [false, true]) test(`active=${active} returns the DB worker (without email) and correct approval message`, async t => {
     const worker = { ...WORKER_ROW, active, tier: active ? 'VIP_2' : 'BULK' };
@@ -188,8 +205,10 @@ describe('actual worker handler — register', () => {
     t.mock.method(Date, 'now', () => now);
     const f = await actualWorker(t, { query: registerDb({ attaches: [[{ ...WORKER_ROW, app_installed_at: new Date(now).toISOString() }]] }),
       slack: async () => { throw new Error('fixture Slack unavailable'); } });
-    const res = await f.send('register', 'POST', REGISTER_BODY);
-    assert.equal(res.code, 200); assert.equal(res.body.ok, true); assert.equal(f.slackCalls.length, 1);
+    assertWorkerReply(await f.send('register', 'POST', REGISTER_BODY), 200, {
+      ok: true, worker: PUBLIC_ROW(WORKER_ROW), message: '등록 완료. 호스트 승인 대기 중',
+    });
+    assert.deepEqual(f.slackCalls, [['[PROPOS] 📱 Fixture Worker 담당자 앱 연결됨']]);
   });
 });
 
@@ -247,13 +266,22 @@ describe('actual worker handler — profile', () => {
   // ACT-11 ②(사용자 결정, 2026-11-26): 번호·이메일은 관리자만 바꾼다 — 이메일은 캘린더 배정의 열쇠이고, 앱 연결도
   // 관리자가 저장한 번호·이메일로 확인한다(4ea6801). 앱에서는 이름만 바꿀 수 있다.
   const nameUpdates = f => f.queries.filter(q => /UPDATE cleaners/i.test(q.sql));
+  const existingProfile = { id: WORKER_ID, phone: WORKER_ROW.phone, email: WORKER_ROW.email };
+  const editableWorker = { ...existingProfile, name: WORKER_ROW.name, tier: 'BULK', active: false };
+  function profileRows(name) {
+    return sql => ({ rows: /^UPDATE cleaners/.test(sql.trim()) ? [{ ...editableWorker, name }] : [existingProfile] });
+  }
   test('PATCH changes only the name', async t => {
-    const f = await actualWorker(t);
+    const updated = { ...editableWorker, name: '  Fixture Worker  ' };
+    const f = await actualWorker(t, { query: profileRows(updated.name) });
     assertWorkerReply(await f.send('profile', 'PATCH', { fcm_token: FIXTURE_TOKEN, name: '  Fixture Worker  ' }), 200,
-      { ok: true, worker: WORKER_ROW });
+      { ok: true, worker: updated });
+    assert.equal(f.queries.length, 2);
+    assert.deepEqual(f.queries[0].params, [FIXTURE_TOKEN]);
     const [update] = nameUpdates(f);
     assert.match(update.sql, /SET name = COALESCE\(\$2, name\)\s+WHERE id = \$1 AND fcm_token = \$3/);
     assert.doesNotMatch(update.sql, /\bemail\s*=|\bphone\s*=/);
+    assert.match(update.sql, /RETURNING id, name, phone, email, tier, active\s*$/);
     // Name whitespace is currently preserved by the API; do not silently add trimming.
     assert.deepEqual(update.params, [WORKER_ROW.id, '  Fixture Worker  ', FIXTURE_TOKEN]);
   });
@@ -273,13 +301,17 @@ describe('actual worker handler — profile', () => {
     ['empty phone and email', { phone: '', email: '' }],
     ['null phone and email', { phone: null, email: null }],
   ]) test(`PATCH with ${label} is not a change and is allowed`, async t => {
-    const f = await actualWorker(t);
-    assert.equal((await f.send('profile', 'PATCH', { fcm_token: FIXTURE_TOKEN, name: 'Fixture', ...fields })).code, 200);
+    const f = await actualWorker(t, { query: profileRows('Fixture') });
+    assertWorkerReply(await f.send('profile', 'PATCH', { fcm_token: FIXTURE_TOKEN, name: 'Fixture', ...fields }), 200, {
+      ok: true, worker: { ...editableWorker, name: 'Fixture' },
+    });
     assert.deepEqual(nameUpdates(f)[0].params, [WORKER_ROW.id, 'Fixture', FIXTURE_TOKEN]);
   });
   test('PATCH without a name keeps the name', async t => {
-    const f = await actualWorker(t);
-    assert.equal((await f.send('profile', 'PATCH', { fcm_token: FIXTURE_TOKEN })).code, 200);
+    const f = await actualWorker(t, { query: profileRows('Fixture Worker') });
+    assertWorkerReply(await f.send('profile', 'PATCH', { fcm_token: FIXTURE_TOKEN }), 200, {
+      ok: true, worker: editableWorker,
+    });
     assert.deepEqual(nameUpdates(f)[0].params, [WORKER_ROW.id, null, FIXTURE_TOKEN]);
   });
   test('PATCH returns 404 for an unregistered token', async t => {

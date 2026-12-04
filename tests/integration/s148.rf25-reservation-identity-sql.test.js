@@ -77,6 +77,9 @@ test('RF-25 신원: 같은 신규 예약이 동시에 들어와도 숙박·현�
   assert.equal(a.cleaningObligationId, b.cleaningObligationId);
   assert.equal((await f.pool.query(`SELECT COUNT(*)::int AS n FROM property_reservations
     WHERE property_id=$1 AND reservation_uid='race-uid'`, [PROPERTY])).rows[0].n, 1);
-  assert.equal((await f.pool.query(`SELECT COUNT(*)::int AS n FROM cleaning_obligations
-    WHERE stay_id=$1 AND status='ACTIVE'`, [a.stayId])).rows[0].n, 1);
+  const { rows: active } = await f.pool.query(`SELECT id, checkout_at FROM cleaning_obligations
+    WHERE stay_id=$1 AND status='ACTIVE'`, [a.stayId]);
+  assert.equal(active.length, 1);
+  assert.equal(active[0].id, a.cleaningObligationId);
+  assert.equal(new Date(active[0].checkout_at).toISOString(), '2027-02-03T02:00:00.000Z');
 });

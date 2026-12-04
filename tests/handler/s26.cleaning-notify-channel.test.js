@@ -86,6 +86,8 @@ describe('actual notify — delivery and channel recording', () => {
     assert.deepEqual(await notify(store.db, ACTIVE, { ...PAYLOAD, notifId: 'notif-fcm' }), { ok: true, channel: 'FCM' });
     assert.equal(io.calls.push.length, 1);
     assert.equal(io.calls.push[0].token, ACTIVE.fcm_token);
+    assert.deepEqual(io.calls.push[0].notification, { title: 'Fixture title', body: 'Fixture body' });
+    assert.deepEqual(io.calls.push[0].data, { jobId: 'fixture-job' });
     assert.deepEqual(io.calls.sms, []);
     assert.deepEqual(io.calls.slack, []);
     assertQueries(store.queries, [[CHANNEL_SQL, ['FCM', 'notif-fcm']]]);
@@ -99,7 +101,8 @@ describe('actual notify — delivery and channel recording', () => {
 
     assert.deepEqual(await notify(store.db, cleaner, { ...PAYLOAD, notifId: 'notif-sms' }), { ok: true, channel: 'SMS' });
     assert.deepEqual(io.calls.push, []);
-    assert.deepEqual(io.calls.sms[0].body, { phoneNumbers: ['+821012345678'], message: PAYLOAD.smsText });
+    assert.deepEqual(io.calls.sms.map(call => call.body), [{ phoneNumbers: ['+821012345678'], message: 'Fixture SMS' }]);
+    assert.deepEqual(io.calls.slack, []);
     assertQueries(store.queries, [[CHANNEL_SQL, ['SMS', 'notif-sms']]]);
   });
 
@@ -115,7 +118,7 @@ describe('actual notify — delivery and channel recording', () => {
     assert.deepEqual(await notify(store.db, ACTIVE, { ...PAYLOAD, notifId: `notif-${status}` }),
       { ok: true, channel: 'SMS_FALLBACK' });
     assert.equal(io.calls.push.length, 1);
-    assert.deepEqual(io.calls.sms.map(c => c.body.message), [PAYLOAD.smsText]);
+    assert.deepEqual(io.calls.sms.map(c => c.body), [{ phoneNumbers: ['+821012345678'], message: 'Fixture SMS' }]);
     assert.deepEqual(io.calls.slack, [[warning]]);
     assertQueries(store.queries, [[stateSql(status), [ACTIVE.id, ACTIVE.fcm_token]], [CHANNEL_SQL, ['SMS_FALLBACK', `notif-${status}`]]]);
   });
@@ -261,6 +264,7 @@ describe('actual sendCompletionSmsToRest — remaining recipients', () => {
 
     await sendCompletionSmsToRest(store.db, job.id, 'assigned-cleaner');
     assert.equal(io.calls.push.length, 1);
+    assert.equal(io.calls.push[0].token, 'fixture-token');
     assert.deepEqual(io.calls.push[0].notification, {
       title: '[PROPOS] 청소 배정 완료',
       body: 'Fixture Stay 2026-12-01 건이 배정됐습니다. 감사합니다.',
@@ -283,8 +287,10 @@ describe('actual sendCompletionSmsToRest — remaining recipients', () => {
 
     await sendCompletionSmsToRest(store.db, job.id, 'assigned-cleaner');
     assert.equal(io.calls.push.length, 1);
-    assert.deepEqual(io.calls.sms.map(c => c.body.message),
-      ['[PROPOS] Fixture Stay 2026-12-01 청소가 배정 완료됐습니다. 감사합니다.']);
+    assert.deepEqual(io.calls.sms.map(c => c.body), [{
+      phoneNumbers: ['+821012345678'],
+      message: '[PROPOS] Fixture Stay 2026-12-01 청소가 배정 완료됐습니다. 감사합니다.',
+    }]);
     // 남은 담당자의 이름도 읽어 와서 Slack이 전화번호가 아니라 이름으로 알린다(RF-60)
     assert.match(store.queries[1].sql, /c\.name AS cleaner_name/);
     assert.deepEqual(io.calls.slack, [['[PROPOS] ⚠️ Active Worker 앱 삭제 감지 — 푸시 전달 실패']]);

@@ -38,14 +38,16 @@ function findMemoCallback(source, name) {
  * @param {string} rel   컴포넌트 파일
  * @param {string} name  useMemo 결과를 받는 변수 이름
  * @param {Record<string, unknown>} scope  콜백이 참조하는 바깥 변수들
+ * @param {unknown[]} [args]  콜백에 전달할 인자
  */
-export function evaluateMemo(rel, name, scope) {
+export function evaluateMemo(rel, name, scope, args = []) {
   const source = readSource(rel);
   const callback = findMemoCallback(source, name);
   if (!callback) throw new Error(`${rel} 에서 ${name} = useMemo(...) 를 찾지 못함`);
   const names = Object.keys(scope);
   // eslint-disable-next-line no-new-func
-  return new Function(...names, `return (${source.slice(callback.start, callback.end)})();`)(...names.map(key => scope[key]));
+  const evaluate = new Function(...names, `return (${source.slice(callback.start, callback.end)});`);
+  return evaluate(...Object.values(scope))(...args);
 }
 
 /**

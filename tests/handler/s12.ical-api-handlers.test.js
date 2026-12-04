@@ -66,14 +66,15 @@ describe("icalApiHandlers", () => {
     await handleNodeIcalRequest(req, res);
 
     assert.equal(res.statusCode, 200);
-    assert.match(res.body, /BEGIN:VCALENDAR/);
+    assert.equal(res.body, "BEGIN:VCALENDAR\nEND:VCALENDAR");
     assert.equal(res.headers["Content-Type"], "text/calendar; charset=utf-8");
     assert.equal(res.headers["Cache-Control"], "no-store");
+    assert.equal(calls.length, 1);
     assert.equal(calls[0].url, "https://example.com/calendar.ics");
     assert.equal(calls[0].options.redirect, "follow");
   });
 
-  test("handleNodeIcalRequest: 허용되지 않은 프로토콜은 500 에러를 반환한다", async () => {
+  test("handleNodeIcalRequest: 허용되지 않은 프로토콜은 400 에러를 반환한다", async () => {
     global.fetch = async () => {
       throw new Error("should not be called");
     };

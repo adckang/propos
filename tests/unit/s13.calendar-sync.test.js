@@ -30,8 +30,7 @@ describe("calendarSyncService current state", () => {
     const reservations = [
       makeReservation("2026-07-12T15:00:00+09:00", "2026-07-13T11:00:00+09:00"),
     ];
-    // 13:30은 체크인(15:00) 1.5시간 전 → 아직 공실
-    const now = new Date("2026-07-12T13:30:00+09:00");
+    const now = new Date("2026-07-12T13:59:59.999+09:00");
 
     assert.deepEqual(
       deriveCurrentState(reservations, now, 2.5),
@@ -43,8 +42,7 @@ describe("calendarSyncService current state", () => {
     const reservations = [
       makeReservation("2026-07-12T15:00:00+09:00", "2026-07-13T11:00:00+09:00"),
     ];
-    // 14:15 = 체크인 45분 전, 준비 윈도우(14:00~) 내 + OPTIMIZED 전환(14:30) 전
-    const now = new Date("2026-07-12T14:15:00+09:00");
+    const now = new Date("2026-07-12T14:00:00+09:00");
 
     assert.deepEqual(
       deriveCurrentState(reservations, now, 2.5),
@@ -56,7 +54,7 @@ describe("calendarSyncService current state", () => {
     const reservations = [
       makeReservation("2026-07-12T15:00:00+09:00", "2026-07-13T11:00:00+09:00"),
     ];
-    const now = new Date("2026-07-12T14:40:00+09:00");
+    const now = new Date("2026-07-12T14:30:00+09:00");
 
     assert.deepEqual(
       deriveCurrentState(reservations, now, 2.5),
@@ -85,32 +83,14 @@ describe("calendarSyncService timeline", () => {
       makeReservation("2026-07-12T15:00:00+09:00", "2026-07-13T11:00:00+09:00"),
     ];
 
-    const RealDate = Date;
     // 스펙: 체크인(15:00) 1시간 전(14:00)부터 PRE_STAY_READY. 14:15는 윈도우 안
     const now = new Date("2026-07-12T14:15:00+09:00");
-    global.Date = class extends RealDate {
-      constructor(...args) {
-        return args.length ? new RealDate(...args) : new RealDate(now);
-      }
-      static now() {
-        return now.getTime();
-      }
-      static parse(value) {
-        return RealDate.parse(value);
-      }
-      static UTC(...args) {
-        return RealDate.UTC(...args);
-      }
-    };
-
-    try {
-      const timeline = deriveTimeline(reservations, 2.5);
-      const current = timeline[timeline.length - 1];
-      assert.equal(current.mainStatus, "PRE_STAY_READY");
-      assert.equal(current.subStatus, "OPTIMIZING");
-      assert.equal(current.end, null);
-    } finally {
-      global.Date = RealDate;
-    }
+    const [prior, current] = deriveTimeline(reservations, 2.5, now).slice(-2);
+    assert.equal(prior.mainStatus, "VACANT");
+    assert.deepEqual(prior.end, new Date("2026-07-12T05:00:00Z"));
+    assert.deepEqual(current, {
+      mainStatus: "PRE_STAY_READY", subStatus: "OPTIMIZING",
+      start: new Date("2026-07-12T05:00:00Z"), end: null, isFuture: false,
+    });
   });
 });

@@ -88,10 +88,13 @@ describe('칸 열기 — 구글에서 지워졌을 때만 기록을 지운다(�
   });
 
   test('구글에서 지워지면(또는 이미 없으면) 그때 기록도 지운다', async () => {
-    for (const status of [204, 404]) {
+    for (const status of [204, 404, 410]) {
       const db = fakeDb();
-      await withGoogle({ tokenOk: true, eventStatus: status }, async () => {
+      await withGoogle({ tokenOk: true, eventStatus: status }, async calls => {
         assert.equal(await calendar.openCleaningSlot(db, { propertyId: '파주201', date: '2026-11-29', kv }), true);
+        assert.deepEqual(calls.filter(call => call.method === 'DELETE'), [
+          { target: 'https://www.googleapis.com/calendar/v3/calendars/calendar-1/events/evt-1', method: 'DELETE' },
+        ]);
       });
       assert.deepEqual(db.deleted, [['파주201', '2026-11-29', 'evt-1']], `구글 응답 ${status}`);
     }
@@ -99,10 +102,13 @@ describe('칸 열기 — 구글에서 지워졌을 때만 기록을 지운다(�
 
   test('구글 캘린더가 없는 숙소는 열 칸이 없으므로 기록만 지우고, 막힌 기록이 없으면 아무것도 안 한다', async () => {
     const noCalendar = fakeDb({ calendarId: null });
-    assert.equal(await calendar.openCleaningSlot(noCalendar, { propertyId: 'p', date: '2026-11-29', kv }), true);
-    assert.deepEqual(noCalendar.deleted, [['p', '2026-11-29', 'evt-1']]);
     const nothing = fakeDb({ blocker: null });
-    assert.equal(await calendar.openCleaningSlot(nothing, { propertyId: 'p', date: '2026-11-29', kv }), false);
+    await withGoogle({ tokenOk: false }, async calls => {
+      assert.equal(await calendar.openCleaningSlot(noCalendar, { propertyId: 'p', date: '2026-11-29', kv }), true);
+      assert.equal(await calendar.openCleaningSlot(nothing, { propertyId: 'p', date: '2026-11-29', kv }), false);
+      assert.deepEqual(calls, []);
+    });
+    assert.deepEqual(noCalendar.deleted, [['p', '2026-11-29', 'evt-1']]);
     assert.deepEqual(nothing.deleted, []);
   });
 });
@@ -138,8 +144,12 @@ describe('수동 발송·수동 예약 가져오기 (실제 함수)', async () =
       repairCalendarAssignments: async () => ({ scanned: 0, repaired: 0 }), kv: {}, console,
       sendJson: (_res, code, body) => ({ code, body }),
     });
-    assert.equal((await handleIcalSync({ method: 'POST', body: { property_id: '파주201' } }, {}, { all: true })).code, 200);
-    assert.equal((await handleIcalSync({ method: 'POST', body: {} }, {}, { all: true })).code, 200);
+    assert.deepEqual(await handleIcalSync({ method: 'POST', body: { property_id: '파주201' } }, {}, { all: true }), {
+      code: 200, body: { ok: true, property_id: '파주201', created: 0, assignmentRepair: { scanned: 0, repaired: 0 } },
+    });
+    assert.deepEqual(await handleIcalSync({ method: 'POST', body: {} }, {}, { all: true }), {
+      code: 200, body: { ok: true, property_id: 'all', created: 0, assignmentRepair: { scanned: 0, repaired: 0 } },
+    });
     assert.deepEqual(filters, ['파주201', null]);
   });
 });

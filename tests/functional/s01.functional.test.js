@@ -69,10 +69,12 @@ describe('TC-F-001  정상 흐름 — 단일 숙소 전체 성공', () => {
 describe('TC-F-002  정상 흐름 — 복수 숙소 전체 성공', () => {
   test('익일 체크인 confirmed 숙소만 처리, 전체 success', async () => {
     const deps    = makeDeps();
-    const results = await runD1Automation(BOOKINGS, TODAY, deps);
+    const cancelled = { ...BOOKINGS[0], propId: 'P-088', status: 'cancelled' };
+    const results = await runD1Automation([...BOOKINGS, cancelled], TODAY, deps);
 
     // P-099는 오늘 체크인이므로 제외 → 2개만 처리
     assert.equal(results.length, 2);
+    assert.deepEqual(results.map(r => r.propId).sort(), ['P-007', 'P-042']);
     assert.ok(results.every(r => r.status === 'success'));
     assert.ok(results.every(r => r.steps.pin && r.steps.message && r.steps.smartHome));
   });
@@ -82,9 +84,7 @@ describe('TC-F-002  정상 흐름 — 복수 숙소 전체 성공', () => {
     const results = await runD1Automation(BOOKINGS, TODAY, deps);
     const ids     = results.map(r => r.propId);
 
-    assert.ok(ids.includes('P-042'));
-    assert.ok(ids.includes('P-007'));
-    assert.ok(!ids.includes('P-099'));
+    assert.deepEqual(ids.sort(), ['P-007', 'P-042']);
   });
 });
 
@@ -102,17 +102,19 @@ describe('TC-F-003  실행 순서 검증', () => {
 
     await runD1Automation([BOOKINGS[0]], TODAY, deps);
 
-    assert.equal(order[0], 'setLockCode');
-    assert.equal(order[1], 'sendMessage');
-    assert.equal(order[2], 'activateScene');
+    assert.deepEqual(order, ['setLockCode', 'sendMessage', 'activateScene']);
   });
 
   test('setLockCode에 6자리 PIN이 전달된다', async () => {
     const deps = makeDeps();
-    await runD1Automation([BOOKINGS[0]], TODAY, deps);
+    const [result] = await runD1Automation([BOOKINGS[0]], TODAY, deps);
 
+    assert.equal(deps._calls.setLockCode.length, 1);
     const { code } = deps._calls.setLockCode[0];
     assert.match(code, /^\d{6}$/);
+    assert.deepEqual(deps._calls.setLockCode[0], {
+      id: 'lock.front_door_p_042', code: result.pin, name: 'guest_김민준',
+    });
   });
 
   test('sendMessage에 게스트 이름과 PIN이 포함된 텍스트가 전달된다', async () => {
@@ -122,15 +124,15 @@ describe('TC-F-003  실행 순서 검증', () => {
     const { guestId, text } = deps._calls.sendMessage[0];
     assert.equal(guestId, 'guest_001');
     assert.ok(text.includes('김민준'));
-    assert.match(text, /\d{6}/);  // PIN 포함
+    const [{ code }] = deps._calls.setLockCode;
+    assert.ok(text.split('\n').includes(`도어락 PIN: ${code}`));
   });
 
   test('activateScene에 올바른 씬 ID가 전달된다', async () => {
     const deps = makeDeps();
     await runD1Automation([BOOKINGS[0]], TODAY, deps);
 
-    const { id } = deps._calls.activateScene[0];
-    assert.ok(id.startsWith('scene.checkin_ready_'));
+    assert.deepEqual(deps._calls.activateScene, [{ id: 'scene.checkin_ready_p_042' }]);
   });
 });
 
@@ -146,6 +148,7 @@ describe('TC-F-004  대상 없음 — 익일 체크인 예약 없음', () => {
     assert.equal(deps._calls.setLockCode.length,   0);
     assert.equal(deps._calls.sendMessage.length,   0);
     assert.equal(deps._calls.activateScene.length, 0);
+    assert.deepEqual(deps._calls.addAlert, []);
   });
 
   test('전체 예약 빈 배열이어도 에러 없이 빈 배열 반환', async () => {
@@ -153,6 +156,7 @@ describe('TC-F-004  대상 없음 — 익일 체크인 예약 없음', () => {
     const results = await runD1Automation([], TODAY, deps);
 
     assert.deepEqual(results, []);
+    assert.deepEqual(deps._calls, { setLockCode: [], sendMessage: [], activateScene: [], addAlert: [] });
   });
 });
 
@@ -171,7 +175,7 @@ describe('TC-F-005  예외 — 도어락 등록 실패', () => {
     assert.equal(results[0].steps.pin,        false);
     assert.equal(results[0].steps.message,    false);
     assert.equal(results[0].steps.smartHome,  false);
-    assert.ok(results[0].error.includes('PIN 등록 실패'));
+    assert.equal(results[0].error, 'PIN 등록 실패: HA 503 Service Unavailable');
     assert.equal(deps._calls.sendMessage.length,   0);
     assert.equal(deps._calls.activateScene.length, 0);
   });
@@ -187,9 +191,9 @@ describe('TC-F-005  예외 — 도어락 등록 실패', () => {
 
     const results = await runD1Automation(BOOKINGS.slice(0, 2), TODAY, deps);
 
-    assert.equal(results.length,   2);
-    assert.equal(results[0].status, 'failed');
-    assert.equal(results[1].status, 'success');
+    assert.deepEqual(results.map(r => [r.propId, r.status]), [['P-042', 'failed'], ['P-007', 'success']]);
+    assert.deepEqual(deps._calls.sendMessage.map(call => call.guestId), ['guest_002']);
+    assert.deepEqual(deps._calls.activateScene, [{ id: 'scene.checkin_ready_p_007' }]);
   });
 });
 
@@ -217,7 +221,7 @@ describe('TC-F-006  예외 — 메시지 발송 실패', () => {
 
     await runD1Automation([BOOKINGS[0]], TODAY, deps);
 
-    assert.equal(deps._calls.activateScene.length, 1);
+    assert.deepEqual(deps._calls.activateScene, [{ id: 'scene.checkin_ready_p_042' }]);
   });
 });
 
@@ -236,7 +240,7 @@ describe('TC-F-007  예외 — 스마트홈 초기화 실패', () => {
     assert.equal(results[0].steps.pin,        true);
     assert.equal(results[0].steps.message,    true);
     assert.equal(results[0].steps.smartHome,  false);
-    assert.ok(results[0].error.includes('스마트홈 초기화 실패'));
+    assert.equal(results[0].error, '스마트홈 초기화 실패: HA 씬 없음');
   });
 });
 
@@ -258,7 +262,7 @@ describe('TC-F-008  알림 — 성공 시 info 알림 생성', () => {
     await runD1Automation([BOOKINGS[0]], TODAY, deps);
 
     const alert = deps._calls.addAlert.find(a => a.type === 'info');
-    assert.ok(alert.msg.includes('D-1 자동화 완료'));
+    assert.equal(alert.msg, 'D-1 자동화 완료 (PIN 발급·메시지·스마트홈)');
   });
 });
 
@@ -276,6 +280,7 @@ describe('TC-F-009  알림 — 도어락 실패 시 error 알림', () => {
     const errAlerts = deps._calls.addAlert.filter(a => a.type === 'error');
     assert.equal(errAlerts.length, 1);
     assert.equal(errAlerts[0].prop, 'P-042');
+    assert.equal(errAlerts[0].msg, 'PIN 등록 실패: timeout');
   });
 
   test('info 알림은 생성되지 않는다', async () => {
@@ -299,7 +304,7 @@ describe('TC-F-010  알림 — 복수 숙소 독립 알림', () => {
     await runD1Automation(BOOKINGS.slice(0, 2), TODAY, deps);
 
     const infoAlerts = deps._calls.addAlert.filter(a => a.type === 'info');
-    assert.equal(infoAlerts.length, 2);
+    assert.deepEqual(infoAlerts.map(a => a.prop).sort(), ['P-007', 'P-042']);
   });
 
   test('1성공 1실패 시 info 1개 + error 1개', async () => {
@@ -315,7 +320,7 @@ describe('TC-F-010  알림 — 복수 숙소 독립 알림', () => {
 
     const infoAlerts  = deps._calls.addAlert.filter(a => a.type === 'info');
     const errorAlerts = deps._calls.addAlert.filter(a => a.type === 'error');
-    assert.equal(infoAlerts.length,  1);
-    assert.equal(errorAlerts.length, 1);
+    assert.deepEqual(infoAlerts.map(a => a.prop), ['P-042']);
+    assert.deepEqual(errorAlerts.map(a => a.prop), ['P-007']);
   });
 });

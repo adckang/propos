@@ -10,13 +10,12 @@
 import { describe, test, mock } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { HA_BASE_URL, wait } from './helpers/setup.js';
+import { HA_BASE_URL } from './helpers/setup.js';
 import {
   stopWatcher,
   getMonitoringState,
   setMonitoringConfig,
   resetWatcher,
-  waitForWatcherState,
 } from './helpers/watcherHelper.js';
 
 import { THRESHOLDS } from '../../src/config/monitoringThresholds.js';
@@ -59,12 +58,12 @@ function preparationFixture(t, { temperatureAvailable = true, detectionSensors =
         if (state) return response({ ...state, last_reported: new Date().toISOString() });
       }
       if (['/api/services/climate/set_temperature', '/api/services/climate/turn_off'].includes(path) && data?.entity_id === climateEntity) {
-        calls.push({ path, data });
+        calls.push({ path, method: options.method, data });
         states[climateEntity].state = path.endsWith('/turn_off') ? 'off' : data.hvac_mode;
         return response({});
       }
       if (['/api/services/persistent_notification/create', '/api/services/notify/mobile_app_fixture'].includes(path)) {
-        calls.push({ path, data });
+        calls.push({ path, method: options.method, data });
         return response({});
       }
     }
@@ -77,11 +76,42 @@ function preparationFixture(t, { temperatureAvailable = true, detectionSensors =
   });
   return {
     calls,
+    climateEntity,
     config: { areaName: 'fixture-property', dataOrigin: 'REAL', optimization: {
       operatorNotifyService: 'notify.mobile_app_fixture',
       rooms: [{ id: 'living', temperatureEntity, humidityEntity, climateEntity }],
     } },
   };
+}
+
+function observeReservationTick(t, uid) {
+  const { promise, resolve } = Promise.withResolvers();
+  const tick = PreStayOptimizationController.prototype.tick;
+  t.mock.method(PreStayOptimizationController.prototype, 'tick', async function (input) {
+    await tick.call(this, input);
+    if (input.config?.reservation?.uid === uid) resolve(getMonitoringState());
+  });
+  return promise;
+}
+
+function climateCalls(fixture) {
+  return fixture.calls.filter(call => call.path.startsWith('/api/services/climate/'));
+}
+
+function assertCoolingStarted(fixture, state, reservation) {
+  const { run } = state.preparation;
+  assert.equal(run.reservationKey, JSON.stringify(['fixture-property', reservation.uid, Date.parse(reservation.checkIn)]));
+  assert.equal(run.status, 'PREPARING');
+  assert.equal(run.preflightPassed, true);
+  assert.deepEqual(climateCalls(fixture), [{
+    path: '/api/services/climate/set_temperature',
+    method: 'POST',
+    data: { entity_id: fixture.climateEntity, temperature: 23, hvac_mode: 'cool' },
+  }]);
+  assert.deepEqual(
+    state.eventLog.filter(event => event.data?.optimizationRunId === run.id).map(event => event.type),
+    ['checkin_prep_time_reached'],
+  );
 }
 
 // ────────────────────────────────────────────────────────────────────────────
@@ -91,12 +121,7 @@ describe('IT-003 캘린더 이벤트 — 예약 유효기간', () => {
   test('퇴실까지 지난 예약은 준비를 시작하지 않는다', { timeout: 6000 }, async t => {
     const fixture = preparationFixture(t);
     await resetWatcher();
-    const { promise: processed, resolve } = Promise.withResolvers();
-    const tick = PreStayOptimizationController.prototype.tick;
-    t.mock.method(PreStayOptimizationController.prototype, 'tick', async function (input) {
-      await tick.call(this, input);
-      if (input.config?.reservation?.uid === 'expired-reservation') resolve(getMonitoringState());
-    });
+    const processed = observeReservationTick(t, 'expired-reservation');
     setMonitoringConfig({ ...fixture.config, reservation: {
       uid: 'expired-reservation',
       checkIn: new Date(Date.now() - 2 * 60 * 60_000).toISOString(),
@@ -105,34 +130,37 @@ describe('IT-003 캘린더 이벤트 — 예약 유효기간', () => {
     const state = await processed;
     assert.deepEqual(state.roomState, { mainStatus: 'VACANT', subStatus: 'CLEANING_FINISHED' });
     assert.equal(state.preparation.run, null);
-    assert.equal(fixture.calls.filter(call => call.path.endsWith('/set_temperature')).length, 0);
+    assert.deepEqual(climateCalls(fixture), []);
   });
 
-  test('입실 시각이 지나도 퇴실 전·도착 미확인인 예약은 센서 준비를 시작한다 (손님을 기다리는 중일 때)', async t => {
+  test('입실 시각이 지나도 퇴실 전·도착 미확인인 예약은 센서 준비를 시작한다 (손님을 기다리는 중일 때)', { timeout: 6000 }, async t => {
     const fixture = preparationFixture(t, { detectionSensors: true });
     await resetWatcher();
-    setMonitoringConfig({ ...fixture.config, reservation: {
+    const reservation = {
       uid: 'late-arrival', checkIn: new Date(Date.now() - WAITING_CHECKIN_AGO_MS).toISOString(),
       checkOut: new Date(Date.now() + 24 * 60 * 60_000).toISOString(),
-    } });
-    const state = await waitForWatcherState(s => s.preparation.run?.status === 'PREPARING' && s.preparation.run.preflightPassed);
+    };
+    const processed = observeReservationTick(t, reservation.uid);
+    setMonitoringConfig({ ...fixture.config, reservation });
+    const state = await processed;
     // DEC-10: 입실 시각이 지났으니 상태는 체류(스케줄). 손님이 아직 안 왔으므로 입실 준비(냉방)는 한다
     assert.deepEqual(state.roomState, { mainStatus: 'OCCUPIED', subStatus: 'GOOD_CONDITION' });
-    assert.equal(state.preparation.run.status, 'PREPARING');
+    assertCoolingStarted(fixture, state, reservation);
   });
 
-  test('입실 시각이 지났는데 입실을 확인할 수 없는 숙소(감지 센서 없음)는 준비 제어를 하지 않는다 — 안에 사람이 있을 수 있다', async t => {
+  test('입실 시각이 지났는데 입실을 확인할 수 없는 숙소(감지 센서 없음)는 준비 제어를 하지 않는다 — 안에 사람이 있을 수 있다', { timeout: 6000 }, async t => {
     const fixture = preparationFixture(t);
     await resetWatcher();
+    const previousRun = getMonitoringState().preparation.run;
+    const processed = observeReservationTick(t, 'late-arrival-unconfirmable');
     setMonitoringConfig({ ...fixture.config, reservation: {
       uid: 'late-arrival-unconfirmable', checkIn: new Date(Date.now() - 2 * 60 * 60_000).toISOString(),
       checkOut: new Date(Date.now() + 24 * 60 * 60_000).toISOString(),
     } });
-    await waitForWatcherState(s => s.roomState.mainStatus === 'OCCUPIED');
-    await new Promise(resolve => setTimeout(resolve, 200));
-    const state = getMonitoringState();
-    assert.equal(state.preparation.run?.reservationKey?.includes('late-arrival-unconfirmable') ?? false, false);
-    assert.equal(fixture.calls.filter(call => call.path.endsWith('/set_temperature')).length, 0);
+    const state = await processed;
+    assert.deepEqual(state.roomState, { mainStatus: 'OCCUPIED', subStatus: 'GOOD_CONDITION' });
+    assert.deepEqual(state.preparation.run, previousRun);
+    assert.deepEqual(climateCalls(fixture), []);
   });
 });
 
@@ -140,35 +168,54 @@ describe('IT-003 캘린더 이벤트 — 예약 유효기간', () => {
 // IT-004  캘린더·센서·장치·알림 사전 검사 → 준비 시작 또는 안전 실패
 // ────────────────────────────────────────────────────────────────────────────
 describe('IT-004 캘린더 이벤트 — 센서 기반 준비', () => {
-  test('입실 45분 전 정상 사전 검사 후 제어하며 실제 목표 미달이면 준비 중이다', async t => {
+  test('입실 45분 전 정상 사전 검사 후 제어하며 실제 목표 미달이면 준비 중이다', { timeout: 6000 }, async t => {
     const fixture = preparationFixture(t);
     await resetWatcher();
-    setMonitoringConfig({ ...fixture.config, reservation: {
+    const reservation = {
       uid: 'future-arrival', checkIn: new Date(Date.now() + 45 * 60_000).toISOString(),
       checkOut: new Date(Date.now() + 2 * 24 * 60 * 60_000).toISOString(),
-    } });
-    const state = await waitForWatcherState(s => s.preparation.run?.status === 'PREPARING' && s.preparation.run.preflightPassed);
+    };
+    const processed = observeReservationTick(t, reservation.uid);
+    setMonitoringConfig({ ...fixture.config, reservation });
+    const state = await processed;
     assert.deepEqual(state.roomState, { mainStatus: 'PRE_STAY_READY', subStatus: 'OPTIMIZING' });
-    assert.equal(state.preparation.run.status, 'PREPARING');
-    assert.equal(fixture.calls.filter(call => call.path.endsWith('/set_temperature')).length, 1);
-    assert.equal(state.eventLog.filter(event => event.data?.optimizationRunId === state.preparation.run.id && event.type === 'optimization_finished').length, 0);
+    assertCoolingStarted(fixture, state, reservation);
   });
 
-  test('중요 센서 확인 불가 시 냉방 시작을 차단하고 안전 실패·알림을 기록한다', async t => {
+  test('중요 센서 확인 불가 시 냉방 시작을 차단하고 안전 실패·알림을 기록한다', { timeout: 6000 }, async t => {
     const fixture = preparationFixture(t, { temperatureAvailable: false });
     await resetWatcher();
+    const processed = observeReservationTick(t, 'sensor-failure');
     setMonitoringConfig({ ...fixture.config, reservation: {
       uid: 'sensor-failure', checkIn: new Date(Date.now() + 45 * 60_000).toISOString(),
       checkOut: new Date(Date.now() + 2 * 24 * 60 * 60_000).toISOString(),
     } });
-    const state = await waitForWatcherState(s => s.preparation.run?.status === 'FAILED' && s.preparation.run.alerted);
+    const state = await processed;
     assert.deepEqual(state.roomState, { mainStatus: 'PRE_STAY_READY', subStatus: 'OPTIMIZATION_FAILED' });
-    assert.equal(state.preparation.run.reason, 'living:temperature_unavailable_or_stale');
-    assert.equal(fixture.calls.filter(call => call.path.endsWith('/set_temperature')).length, 0);
+    const { run } = state.preparation;
+    assert.equal(run.status, 'FAILED');
+    assert.equal(run.alerted, true);
+    assert.equal(run.reason, 'living:temperature_unavailable_or_stale');
+    assert.deepEqual(run.pendingOff, []);
+    assert.deepEqual(climateCalls(fixture), [{
+      path: '/api/services/climate/turn_off',
+      method: 'POST',
+      data: { entity_id: fixture.climateEntity },
+    }]);
     // 이 숙소 구역엔 문·움직임 센서가 없어 입실을 확인할 수 없다 — 입실 2시간 전 점검이 운영자에게 따로 알린다(DEC-12)
     const notices = fixture.calls.filter(call => call.path.endsWith('/notify/mobile_app_fixture'));
     const precheck = notices.filter(call => /감지 센서 점검/.test(call.data?.title ?? ''));
     assert.equal(precheck.length, 1);
-    assert.equal(notices.length - precheck.length, 1, '입실 준비 안전 실패 알림은 한 번');
+    const safety = notices.filter(call => call.data.title === 'PROPOS fixture-property 입실 준비 안전 중단');
+    assert.equal(notices.length, 2);
+    assert.equal(safety.length, 1);
+    assert.equal(safety[0].method, 'POST');
+    assert.match(safety[0].data.message, /원인: living:temperature_unavailable_or_stale$/);
+    const history = fixture.calls.filter(call => call.data?.notification_id === `propos_preparation_${run.id}`);
+    assert.deepEqual(history, [{
+      ...safety[0],
+      path: '/api/services/persistent_notification/create',
+      data: { ...safety[0].data, notification_id: `propos_preparation_${run.id}` },
+    }]);
   });
 });

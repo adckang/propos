@@ -14,11 +14,12 @@
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { readFileSync, readdirSync, existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { readFileSync, readdirSync, existsSync, mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
+import { parse } from '@babel/parser';
 
 import { TEST_DATA_DIR } from '../helpers/isolateDataDir.js';
 
@@ -32,7 +33,8 @@ const REAL_FILES = ['monitoring-state.json', 'monitoring-config.json', 'snapshot
 
 describe('격리 헬퍼', () => {
   test('테스트 저장 폴더는 시스템 임시 폴더 아래이고 실제 data/ 가 아니다', () => {
-    assert.ok(TEST_DATA_DIR.startsWith(tmpdir()), TEST_DATA_DIR);
+    const relative = path.relative(realpathSync(tmpdir()), realpathSync(TEST_DATA_DIR));
+    assert.ok(relative && relative !== '..' && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative), TEST_DATA_DIR);
     assert.notEqual(path.resolve(TEST_DATA_DIR), path.resolve(REAL_DATA));
     assert.equal(process.env.PROPOS_DATA_DIR, TEST_DATA_DIR);
   });
@@ -57,8 +59,10 @@ describe('폴더를 바꾸면 실제 data/ 는 변하지 않는다 (L1 — 별�
         const s = await import(${JSON.stringify(path.join(ROOT, 'server/propertiesStore.js'))});
         s.saveProperties([{ id: 'isolation-check' }]);
       `;
-      execFileSync(process.execPath, ['--input-type=module', '-e', script], {
-        env: { ...process.env, PROPOS_DATA_DIR: tmp },
+      execFileSync(process.execPath, [
+        '--import', path.join(ROOT, 'tests/helpers/productionFetchTrap.js'), '--input-type=module', '-e', script,
+      ], {
+        env: { PROPOS_DATA_DIR: tmp },
         stdio: 'pipe',
         timeout: 20000,
       });
@@ -66,6 +70,11 @@ describe('폴더를 바꾸면 실제 data/ 는 변하지 않는다 (L1 — 별�
       // 임시 폴더에는 기록됨
       assert.ok(readdirSync(tmp).includes('monitoring-state.json'), '감시 상태가 임시 폴더에 없음');
       assert.ok(readdirSync(tmp).includes('properties-config.json'), '숙소 설정이 임시 폴더에 없음');
+      const { roomState } = JSON.parse(readFileSync(path.join(tmp, 'monitoring-state.json'), 'utf8'));
+      assert.deepEqual(roomState, { mainStatus: 'VACANT', subStatus: 'CLEANING_FINISHED' });
+      assert.deepEqual(JSON.parse(readFileSync(path.join(tmp, 'properties-config.json'), 'utf8')), [
+        { id: 'isolation-check', name: 'isolation-check', district: '', watcherId: null, devices: {} },
+      ]);
       // 실제 폴더는 그대로
       assert.deepEqual(REAL_FILES.map(hashOf), before, '실제 data/ 파일이 바뀌었음');
     } finally {
@@ -84,7 +93,7 @@ describe('격리 헬퍼 사용 강제 (L2 — 모든 테스트 파일)', () => {
 
   test('감시 프로그램/숙소 저장소를 가져오는 테스트를 하나 이상 찾는다 (가드 자체 검증)', () => {
     const users = files.filter(f => f !== 'tests/handler/s50.test-data-isolation.test.js' && TOUCHES_DATA.test(read(f)));
-    assert.ok(users.length >= 1);
+    assert.ok(users.includes('tests/handler/s20.occupancy-watcher.test.js'));
   });
 
   for (const f of files) {
@@ -92,10 +101,11 @@ describe('격리 헬퍼 사용 강제 (L2 — 모든 테스트 파일)', () => {
     const src = read(f);
     if (!TOUCHES_DATA.test(src)) continue;
     test(`${f}: 저장 폴더 격리 헬퍼를 먼저 가져온다`, () => {
-      const helperAt = src.indexOf('isolateDataDir');
+      const { program } = parse(src, { sourceType: 'module' });
+      const helper = program.body.find(node => node.type === 'ImportDeclaration' && node.source.value.endsWith('/helpers/isolateDataDir.js'));
       const moduleAt = src.search(TOUCHES_DATA);
-      assert.ok(helperAt >= 0, '격리 헬퍼(../helpers/isolateDataDir.js)를 가져오지 않음');
-      assert.ok(helperAt < moduleAt, '격리 헬퍼가 감시 프로그램/저장소보다 먼저 가져와져야 함');
+      assert.ok(helper, '격리 헬퍼(../helpers/isolateDataDir.js)를 가져오지 않음');
+      assert.ok(helper.start < moduleAt, '격리 헬퍼가 감시 프로그램/저장소보다 먼저 가져와져야 함');
     });
   }
 });

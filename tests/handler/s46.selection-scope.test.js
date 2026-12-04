@@ -35,7 +35,10 @@ describe('deriveSelectionScope — 전체 선택', () => {
   });
 
   test('배열 입력도 Set과 동일하게 처리', () => {
-    assert.equal(deriveSelectionScope(ALL, ALL).mode, 'all');
+    assert.deepEqual(deriveSelectionScope(ALL, ALL), {
+      mode: 'all', propertyIds: null, selectedIds: ['P1', 'P2', 'P3', 'P4'],
+      selectedCount: 4, totalCount: 4,
+    });
   });
 });
 
@@ -50,15 +53,18 @@ describe('deriveSelectionScope — 1개 선택', () => {
 
 describe('deriveSelectionScope — 복수 선택', () => {
   test('2개/3개 → partial, 선택한 숙소만 포함', () => {
-    assert.deepEqual(deriveSelectionScope(new Set(['P1', 'P3']), ALL).propertyIds, ['P1', 'P3']);
-    assert.deepEqual(deriveSelectionScope(new Set(['P1', 'P2', 'P4']), ALL).propertyIds, ['P1', 'P2', 'P4']);
+    for (const ids of [['P1', 'P3'], ['P1', 'P2', 'P4']]) {
+      assert.deepEqual(deriveSelectionScope(new Set(ids), ALL), {
+        mode: 'partial', propertyIds: ids, selectedIds: ids, selectedCount: ids.length, totalCount: 4,
+      });
+    }
   });
 
   test('선택 순서와 무관하게 propertyIds는 목록(allIds) 순서 — 같은 선택은 같은 키', () => {
     const a = deriveSelectionScope(new Set(['P3', 'P1']), ALL).propertyIds;
     const b = deriveSelectionScope(new Set(['P1', 'P3']), ALL).propertyIds;
-    assert.deepEqual(a, b);
-    assert.equal(a.join(','), b.join(','));
+    assert.deepEqual(a, ['P1', 'P3']);
+    assert.deepEqual(b, ['P1', 'P3']);
   });
 
   test('전체보다 1개 적으면 partial (all 아님)', () => {
@@ -75,7 +81,9 @@ describe('deriveSelectionScope — 선택 해제(없음)', () => {
   });
 
   test('숙소 목록이 비어 있어도 none', () => {
-    assert.equal(deriveSelectionScope(new Set(), []).mode, 'none');
+    assert.deepEqual(deriveSelectionScope(new Set(['P1']), []), {
+      mode: 'none', propertyIds: [], selectedIds: [], selectedCount: 0, totalCount: 0,
+    });
   });
 });
 
@@ -100,7 +108,7 @@ describe('deriveSelectionScope — 사라진 숙소(stale ID) 방어', () => {
 // ══════════════════════════════════════════════════════════════════════════
 describe('toggleAllSelection — ALL 체크박스', () => {
   test('all → 전체 해제', () => {
-    assert.equal(toggleAllSelection('all', ALL).size, 0);
+    assert.deepEqual(toggleAllSelection('all', ALL), new Set());
   });
 
   test('none → 전체 선택', () => {
@@ -114,8 +122,10 @@ describe('toggleAllSelection — ALL 체크박스', () => {
   test('all → none → all 왕복', () => {
     let sel = new Set(ALL);
     sel = toggleAllSelection(deriveSelectionScope(sel, ALL).mode, ALL);
+    assert.deepEqual(sel, new Set());
     assert.equal(deriveSelectionScope(sel, ALL).mode, 'none');
     sel = toggleAllSelection(deriveSelectionScope(sel, ALL).mode, ALL);
+    assert.deepEqual(sel, new Set(['P1', 'P2', 'P3', 'P4']));
     assert.equal(deriveSelectionScope(sel, ALL).mode, 'all');
   });
 });
@@ -150,8 +160,7 @@ describe('syncSelectionWithProperties — 신규/삭제 숙소', () => {
     const known = new Set(ALL);
     const selected = new Set(ALL);
     const next = syncSelectionWithProperties(selected, known, ['LIVE_001', ...ALL]);
-    assert.ok(next.has('LIVE_001'));
-    assert.equal(next.size, 5);
+    assert.deepEqual(next, new Set(['P1', 'P2', 'P3', 'P4', 'LIVE_001']));
   });
 
   test('전체 해제 상태에서 신규 숙소가 오면 신규만 선택 (기존 숙소는 해제 유지)', () => {
@@ -213,12 +222,21 @@ describe('usePropertySelection — 리스트뷰·대시보드 공용 선택 훅 
     assert.deepEqual(selection.statsPropertyIds, ['A', 'B', 'C']);
     assert.deepEqual(selection.scopedProperties.map(p => p.id), ['A', 'B', 'C']);
     assert.deepEqual(selection.scopeBadge, { allSelected: true, selectedCount: 3, totalCount: 3 });
+    assert.deepEqual(selection.reportScope, {
+      scopedProperties: [{ id: 'A' }, { id: 'B' }, { id: 'C' }],
+      propertyIds: ['A', 'B', 'C'], noSelection: false,
+      scopeBadge: { allSelected: true, selectedCount: 3, totalCount: 3 },
+    });
   });
 
   test('숙소가 없으면 선택 없음 — 통계 범위 [] (전체로 되돌아가지 않음)', async () => {
     const selection = await renderHook('src/hooks/usePropertySelection.js', 'usePropertySelection', [[]]);
     assert.equal(selection.noSelection, true);
     assert.deepEqual(selection.statsPropertyIds, []);
+    assert.deepEqual(selection.reportScope, {
+      scopedProperties: [], propertyIds: [], noSelection: true,
+      scopeBadge: { allSelected: false, selectedCount: 0, totalCount: 0 },
+    });
   });
 
   test('리스트뷰·대시보드 둘 다 이 훅을 쓴다 (선택 규칙이 한 곳에만 있다)', () => {

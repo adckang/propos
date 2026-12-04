@@ -37,12 +37,14 @@ describe('resolvePropertyName', () => {
   test('이름이 비어 있는 숙소는 서버 이름/ID 로 대체 (빈 글자를 보여주지 않는다)', () => {
     assert.equal(resolvePropertyName([{ id: 'P1', name: '' }], 'P1', '서버'), '서버');
     assert.equal(resolvePropertyName([{ id: 'P1' }], 'P1'), 'P1');
+    assert.equal(resolvePropertyName([null, { id: 'P1', name: '목록 이름' }], 'P1'), '목록 이름');
   });
 
   test('목록이 없거나 비어 있어도 안전 (ID 그대로)', () => {
     assert.equal(resolvePropertyName(undefined, 'P012'), 'P012');
     assert.equal(resolvePropertyName(null, 'P012'), 'P012');
     assert.equal(resolvePropertyName([], 'P012'), 'P012');
+    assert.equal(resolvePropertyName([], 'P012', '서버 이름'), '서버 이름');
   });
 
   test('실제 목업 숙소 전부: ID → 리스트에 표시되는 이름', () => {

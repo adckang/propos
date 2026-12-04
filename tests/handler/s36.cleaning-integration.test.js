@@ -92,13 +92,16 @@ describe('actual gmail-webhook — Pub/Sub new-mail notice', () => {
     const f = await gmailWebhook(t);
     const res = await f.send({ url: '/api/cleaning/gmail-webhook?secret=wrong', data: b64({ historyId: '1' }) });
     assert.equal(res.code, 200);
+    assert.equal(res.kind, 'empty');
     assertNothingHappened(f);
+    assert.deepEqual(f.kv.writes, []);
   });
 
   test('a non-JSON body is 400', async t => {
     const f = await gmailWebhook(t);
     const res = await f.send({ rawBody: 'not json' });
     assert.equal(res.code, 400);
+    assert.equal(res.kind, 'empty');
     assertNothingHappened(f);
   });
 
@@ -195,7 +198,9 @@ describe('actual gmail-webhook — Pub/Sub new-mail notice', () => {
       occurredAt: '2026-11-25T10:00:00.000Z', topics: ['temperature', 'humidity'],
     });
     assert.deepEqual(f.slackCalls, [[`[PROPOS] ⚠️ fixture-property ${label}`]]);
-    assert.ok(f.calendarRequests.some(request => request.url.endsWith('/messages/m1?format=full')));
+    assert.deepEqual(f.calendarRequests.filter(request => request.url.includes('format=full')).map(request => request.url), [
+      'https://gmail.googleapis.com/gmail/v1/users/me/messages/m1?format=full',
+    ]);
   });
 
   for (const [label, subjects] of [
@@ -223,6 +228,7 @@ describe('actual gmail-webhook — Pub/Sub new-mail notice', () => {
     await f.send({ data: b64({ historyId: '131' }) });
     assert.equal(f.icalSyncCalls.length, 1, 'the next real notice is still processed');
     assert.equal(kv.store.get(LAST), '131');
+    assert.deepEqual(historyUrls(f).map(url => new URL(url).searchParams.get('startHistoryId')), ['100', '130']);
   });
 
   for (const [subject, triggers] of [
@@ -263,7 +269,10 @@ describe('actual gmail-webhook — Pub/Sub new-mail notice', () => {
     const f = await gmailWebhook(t, { kv });
     const res = await f.send({ data: b64({ historyId: notice }) });
     assert.equal(res.code, 200);
-    assert.deepEqual(historyUrls(f), []); assert.deepEqual(f.icalSyncCalls, []);
+    assert.deepEqual(f.calendarRequests, []);
+    assert.deepEqual(f.icalSyncCalls, []);
+    assert.deepEqual(f.slackCalls, []);
+    assert.deepEqual(kv.writes.filter(([key]) => key === LAST), []);
     assert.equal(kv.store.get(LAST), '200');
   });
 
@@ -272,7 +281,10 @@ describe('actual gmail-webhook — Pub/Sub new-mail notice', () => {
     const f = await gmailWebhook(t, { kv, api: gmailApi({ status: 404, current: '880' }) });
     const res = await f.send({ data: b64({ historyId: '900' }) });
     assert.equal(res.code, 200);
-    assert.equal(historyUrls(f).length, 1);
+    assert.deepEqual(f.calendarRequests.map(({ url }) => url), [
+      'https://gmail.googleapis.com/gmail/v1/users/me/history?startHistoryId=100&historyTypes=messageAdded',
+      'https://gmail.googleapis.com/gmail/v1/users/me/profile',
+    ]);
     assert.equal(f.icalSyncCalls.length, 1); assert.deepEqual(f.slackCalls, []);
     assert.equal(kv.store.get(LAST), '880', 'restarts from Gmail\'s current number');
   });
@@ -294,7 +306,10 @@ describe('actual gmail-webhook — Pub/Sub new-mail notice', () => {
     const f = await gmailWebhook(t, { kv });
     const res = await f.send({ data: b64({ historyId: '120' }) });
     assert.equal(res.code, 503);
-    assert.deepEqual(historyUrls(f), []);
+    assert.deepEqual(f.calendarRequests, []);
+    assert.deepEqual(f.icalSyncCalls, []);
+    assert.deepEqual(f.slackCalls, []);
+    assert.deepEqual(kv.writes, [[LOCK, '1', { nx: true, ex: 60 }]]);
     assert.equal(kv.store.get(LAST), '100');
     kv.store.delete(LOCK); // 다른 요청이 잡고 있던 잠금 — 이 시험이 푼 게 아님을 분명히
   });
@@ -317,11 +332,14 @@ describe('actual gmail-webhook — Pub/Sub new-mail notice', () => {
 });
 
 describe('actual gmail-watch registration — remembers where to start reading', () => {
+  const now = Date.parse('2026-11-17T00:00:00Z');
+  const expiration = String(Date.parse('2026-11-24T00:00:00Z'));
   async function register(t, kv) {
+    t.mock.method(Date, 'now', () => now);
     const before = process.env.GOOGLE_PUBSUB_TOPIC;
     process.env.GOOGLE_PUBSUB_TOPIC = 'projects/fixture/topics/gmail';
     t.after(() => { if (before === undefined) delete process.env.GOOGLE_PUBSUB_TOPIC; else process.env.GOOGLE_PUBSUB_TOPIC = before; });
-    const f = await gmailWebhook(t, { kv, methods: ['GET', 'POST'], api: gmailApi({ watch: { historyId: '777', expiration: String(Date.now() + 7 * 86_400_000) } }) });
+    const f = await gmailWebhook(t, { kv, methods: ['GET', 'POST'], api: gmailApi({ watch: { historyId: '777', expiration } }) });
     const { createSessionToken } = await import('../../server/auth/operatorAuth.js');
     const cookie = 'propos_session=' + createSessionToken(process.env, Date.now(), { role: 'admin' });
     return f.invoke({ method: 'POST', url: '/api/cleaning/gmail-watch', headers: { cookie } });
@@ -330,13 +348,17 @@ describe('actual gmail-watch registration — remembers where to start reading',
     const kv = memoryKv();
     const res = await register(t, kv);
     assert.equal(res.code, 200);
+    assert.deepEqual(res.body, { ok: true, historyId: '777', expiration });
     assert.equal(kv.store.get(LAST), '777');
+    assert.deepEqual(kv.writes.find(([key]) => key === 'gmail_watch_expiration'),
+      ['gmail_watch_expiration', expiration, { ex: 7 * 86_400 + 3600 }]);
   });
   test('an already remembered number is kept, so mail between the two is not skipped', async t => {
     const kv = memoryKv({ [LAST]: '500' });
     const res = await register(t, kv);
     assert.equal(res.code, 200);
     assert.equal(kv.store.get(LAST), '500');
+    assert.deepEqual(kv.writes.filter(([key]) => key === LAST), [[LAST, '777', { nx: true }]]);
   });
 });
 

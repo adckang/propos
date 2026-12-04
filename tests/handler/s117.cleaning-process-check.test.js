@@ -25,6 +25,7 @@ describe('① 연결 확인', () => {
     const now = Date.parse('2026-11-13T00:00:00Z');
     const all = connectionChecks({ ical_configured: true, google_calendar_id: 'cal', google_calendar_booking_url: 'https://x' },
       { status: 'active', expiration: String(now + 3 * DAY) }, now);
+    assert.deepEqual(all.map(c => [c.key, c.ok]), [['feed', true], ['calendar', true], ['booking', true], ['watch', true]]);
     assert.deepEqual(all.map(c => c.level), ['ok', 'ok', 'ok', 'ok']);
     assert.match(all[3].detail, /3일 남음/);
     const none = connectionChecks({}, { status: 'expired' }, now);
@@ -56,8 +57,7 @@ describe('② 날짜별 칸 상태 — 절차(DEC-26): 청소가 있는 날은 �
     const notYet = slotDayRows({ today: '2026-11-13', start: '2027-11-02', days: 1, blockedDays: [], jobs: [] });
     assert.equal(notYet.rows[0].level, 'info', '12개월 뒤 달은 이번 달 15일 전엔 아직 막기 전(안내)');
     assert.match(notYet.rows[0].note, /매월 15일에 1년 앞까지 막아요/);
-    assert.equal(result.summary.checkoutDays, 2);
-    assert.equal(result.summary.problems, 0);
+    assert.deepEqual(result.summary, { checkoutDays: 2, problems: 0, notYetBlockedDays: 0, unblockedMonths: [] });
   });
 
   test('요청이 나갔는데 칸이 막혀 있으면 빨강(담당자가 예약할 수 없음)', () => {
@@ -144,8 +144,11 @@ describe('② 날짜별 칸 상태 — 절차(DEC-26): 청소가 있는 날은 �
     assert.equal(rowOf(stuck, '2026-11-29').level, 'bad');
     assert.match(rowOf(stuck, '2026-11-29').note, /요청 예정일\(11\/15\(일\)\)이 지났는데 아직 요청 전이에요/);
     const justDue = slotDayRows({ today, now, days: 2, blockedDays: ['2026-11-28'],
-      jobs: [job('2026-11-29', 'PENDING', { dispatch_after: new Date(now - 10 * 3_600_000).toISOString() })] });
-    assert.equal(rowOf(justDue, '2026-11-29').level, 'ok', '10시간 전 예정은 다음 요청 작업이 보낸다');
+      jobs: [job('2026-11-29', 'PENDING', { dispatch_after: new Date(now - 14 * 3_600_000).toISOString() })] });
+    assert.equal(rowOf(justDue, '2026-11-29').level, 'ok', '14시간 경계에서는 다음 요청 작업을 기다린다');
+    const overdue = slotDayRows({ today, now, days: 2, blockedDays: ['2026-11-28'],
+      jobs: [job('2026-11-29', 'PENDING', { dispatch_after: new Date(now - 14 * 3_600_000 - 1).toISOString() })] });
+    assert.equal(rowOf(overdue, '2026-11-29').level, 'bad');
     const check = requestScheduleCheck({ status: 'PENDING', cleaning_start_at: at('2026-11-29'), dispatch_after: at('2026-11-15') }, now);
     assert.equal(check.ok, false);
     assert.match(check.note, /요청 작업이 멈췄을 수 있어요/);
@@ -163,7 +166,10 @@ describe('② 날짜별 칸 상태 — 절차(DEC-26): 청소가 있는 날은 �
   test('날짜는 한국 날짜 — 퇴실 11시(한국)가 그날로 잡힌다, 기본 6주', () => {
     assert.equal(kstDay('2026-11-29T02:00:00Z'), '2026-11-29');
     assert.equal(kstDay('2026-11-28T15:30:00Z'), '2026-11-29', '한국 자정 넘으면 다음 날');
-    assert.equal(slotDayRows({ today, jobs: [], blockedDays: [] }).rows.length, 42);
+    const { rows } = slotDayRows({ today, jobs: [], blockedDays: [] });
+    assert.equal(rows.length, 42);
+    assert.equal(rows[0].day, '2026-11-28');
+    assert.equal(rows.at(-1).day, '2027-01-08');
     assert.equal(dayLabel('2026-11-29'), '11/29(일)');
   });
 });
@@ -197,9 +203,10 @@ describe('③ 청소 일정과 요청 예정일', () => {
       { tier: 'VIP_2', cleaner_name: '이담당', sent_at: '2026-11-15T13:43:00Z', response: null, phone: '010-0000-0000' },
       { tier: 'VIP_1', cleaner_name: '김담당', sent_at: '2026-11-15T12:43:00Z', response: 'DECLINED' },
     ]);
-    assert.deepEqual(rows.map(r => r.who), ['1순위 김담당', '2순위 이담당']);
-    assert.equal(rows[0].answer, '거절');
-    assert.ok(!JSON.stringify(rows).includes('010'), '연락처를 싣지 않는다');
+    assert.deepEqual(rows, [
+      { who: '1순위 김담당', sentAt: '2026-11-15T12:43:00Z', answer: '거절' },
+      { who: '2순위 이담당', sentAt: '2026-11-15T13:43:00Z', answer: '응답 없음(예약하면 배정돼요)' },
+    ]);
   });
 });
 
@@ -238,7 +245,7 @@ describe('④ 화면 — 원래 절차만 쓰고, 실제 요청은 확인 체크
       return found;
     })();
     assert.match(body, /if \(!selectedJob \|\| selectedJob\.status !== 'PENDING' \|\| !confirmed\) return;/);
-    assert.ok(body.indexOf("'/api/cleaning/dispatch'") > body.indexOf('!confirmed'));
+    assert.match(body, /!confirmed\) return;[\s\S]*apiFetch\('\/api\/cleaning\/dispatch', \{ method: 'POST', body: JSON\.stringify\(\{ job_id: selectedJob\.id \}\) \}\)/);
   });
 
   test('판단 규칙은 도메인에 — 화면은 표시만(4단계 그날 칸도 같은 규칙)', () => {
@@ -328,14 +335,15 @@ describe('서버 — 새 조회는 읽기 전용·관리자 전용', () => {
     assert.equal(assigned[0].input.actorType, 'ADMIN');
   });
 
-  test('캘린더 알림 구독 만료 시각 — 수동 등록·자동 갱신이 같은 함수로 남기고, 만료 뒤 2주 보관', async () => {
+  test('캘린더 알림 구독 만료 시각 — 수동 등록·자동 갱신이 같은 함수로 남기고, 만료 뒤 2주 보관', async t => {
     // 수동 등록(관리자 재등록)·아침 자동 갱신이 이 함수로 남기고 화면이 같은 자리를 읽는 것은 s80 이 실제로 실행해 본다(TCR-05)
     const { saveCalendarWatchExpiration } = await import('../../server/cleaning/_calendar.js');
     const writes = [];
-    const expiration = String(Date.now() + 6 * DAY);
+    const now = Date.parse('2026-12-04T00:00:00Z');
+    t.mock.timers.enable({ apis: ['Date'], now });
+    const expiration = String(now + 6 * DAY);
     await saveCalendarWatchExpiration({ set: async (key, value, options) => { writes.push({ key, value, options }); } }, 'cal-1', expiration);
-    assert.equal(writes[0].key, 'calendar_watch_expiration:cal-1');
-    assert.ok(writes[0].options.ex >= 19 * 86_400, '만료(6일) + 2주 동안 남는다');
+    assert.deepEqual(writes, [{ key: 'calendar_watch_expiration:cal-1', value: expiration, options: { ex: 20 * 86_400 } }]);
     const attempts = [];
     const recorder = { set: async (...args) => { attempts.push(args); } };
     await saveCalendarWatchExpiration(recorder, 'cal-1', undefined);

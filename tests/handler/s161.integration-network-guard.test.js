@@ -52,6 +52,7 @@ test('차단 장치는 운영 사이트·집 HA·구글로 가는 요청을 막�
     const r = request(url, {}, method);
     assert.equal(r.reached, false, `${url} 이(가) 네트워크로 나갔다:\n${r.output}`);
     assert.ok(r.blocked && r.exit === 1, r.output);
+    assert.match(r.output, /^STATUS 599$/m);
   }
   const local = request('http://127.0.0.1:9/fixture');
   assert.ok(local.reached && local.exit === 0, local.output);
@@ -62,5 +63,6 @@ test('실연동 허락 값(RUN_LIVE_HA·RUN_LIVE_DB·RUN_LIVE_GOOGLE)이 있어�
   for (const [url, method] of [[HA, 'POST'], [GOOGLE, 'POST'], [CALENDAR_EVENTS, 'GET'], [SITE, 'GET']]) {
     const r = request(url, env, method);
     assert.ok(!r.reached && r.blocked && r.exit === 1, `${method} ${url}\n${r.output}`);
+    assert.match(r.output, /^STATUS 599$/m);
   }
 });

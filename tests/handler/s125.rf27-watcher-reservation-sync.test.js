@@ -7,14 +7,11 @@
  * 맡으면 서로 덮어쓰므로 보내지 않는다. 보내는 것은 예약뿐(이름·기기 설정은 그대로). 실패해도 정기 작업의 다른 단계를 막지 않는다.
  *
  * 레이어: L1 = 예약 고르기 도메인 함수 실제 실행 / L2 = 전달 함수를 가짜 DB·가짜 워처 목록·가로챈 fetch 로 실행
- * (실제 네트워크 없음) + 정기 작업·대시보드·동기화 서비스 소스 계약.
+ * (실제 네트워크 없음) + 실제 정기 작업 핸들러·대시보드 동기화 콜백.
  */
 
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
-import path from 'node:path';
 
 import {
   splitReservationsAt,
@@ -24,9 +21,8 @@ import {
 } from '../../src/domain/monitoringReservationDomain.js';
 import { pushCurrentReservationsToWatchers } from '../../server/watcherReservationSync.js';
 import { buildLiveProperty } from '../../src/application/calendarSyncService.js';
-
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
-const read = rel => readFileSync(path.join(ROOT, rel), 'utf8');
+import { canonicalPropertyId } from '../../src/domain/propertyIdentityDomain.js';
+import { evaluateMemo, extractFunction } from '../helpers/sourceCode.js';
 
 const NOW = new Date('2026-11-17T06:00:00.000Z'); // 11-17 15:00 KST
 const iso = s => new Date(s).toISOString();
@@ -113,11 +109,14 @@ describe('L1 monitoringReservationDomain — 대시보드와 서버가 같은 "�
       { ...LATER, status: 'CANCELLED' },
       { ...LATER, uid: 'blocked', status: 'BLOCKED' },
       { uid: 'bad', checkIn: 'not-a-date', checkOut: NEXT.checkOut },
+      { uid: 'bad-checkout', checkIn: NEXT.checkIn, checkOut: 'not-a-date' },
       null,
     ]);
     assert.deepEqual(rows.map(r => r.uid), ['next@airbnb']);
     assert.ok(rows[0].checkIn instanceof Date);
     assert.equal(rows[0].checkIn.toISOString(), NEXT.checkIn);
+    assert.ok(rows[0].checkOut instanceof Date);
+    assert.equal(rows[0].checkOut.toISOString(), NEXT.checkOut);
     assert.deepEqual(usableReservations(null), []);
   });
 
@@ -130,18 +129,17 @@ describe('L1 monitoringReservationDomain — 대시보드와 서버가 같은 "�
     assert.equal(toMonitoringReservation(null), null);
   });
 
-  test('대시보드(buildLiveProperty)가 고르는 예약과 서버가 고르는 예약이 같다', () => {
-    const reservations = [PAST, NEXT, LATER].map(toDates);
-    const RealDate = Date;
-    // buildLiveProperty 는 현재 시각을 Date.now() 로 읽는다 — 이 테스트 동안만 NOW 로 고정
-    const fixedNow = NOW.getTime();
-    globalThis.Date = class extends RealDate { constructor(...a) { super(...(a.length ? a : [fixedNow])); } static now() { return fixedNow; } };
-    try {
+  test('대시보드(buildLiveProperty)가 고르는 예약과 서버가 고르는 예약이 같다', t => {
+    t.mock.timers.enable({ apis: ['Date'], now: NOW });
+    for (const [rows, expected] of [
+      [[PAST, NEXT, LATER], 'next@airbnb'],
+      [[NEXT, ACTIVE, PAST], 'active@airbnb'],
+      [[PAST], null],
+    ]) {
+      const reservations = rows.map(toDates);
       const live = buildLiveProperty({ id: '파주201', name: '파주201' }, reservations, []);
-      assert.deepEqual(toMonitoringReservation(live.reservation), toMonitoringReservation(pickCurrentReservation(reservations, NOW)));
-      assert.equal(live.reservation.uid, 'next@airbnb');
-    } finally {
-      globalThis.Date = RealDate;
+      assert.equal(live.reservation?.uid ?? null, expected);
+      assert.equal(pickCurrentReservation(reservations, NOW)?.uid ?? null, expected);
     }
   });
 });
@@ -181,24 +179,32 @@ describe('L2 pushCurrentReservationsToWatchers — DB 최신 예약을 워처 �
   test('청소 일정(DEC-17): 끝나지 않은 청소 중 가장 이른 것 — 퇴실·시작·끝 시각과 배정 여부', async () => {
     const jobs = [
       { id: 'job-done', checkout_at: '2026-11-17T02:00:00.000Z', cleaning_start_at: '2026-11-17T02:00:00.000Z', cleaning_end_at: '2026-11-17T05:00:00.000Z', status: 'ASSIGNED' },
+      { id: 'job-other-checkout', checkout_at: '2026-11-20T02:00:00.000Z', cleaning_start_at: '2026-11-20T02:00:00.000Z', cleaning_end_at: '2026-11-20T05:00:00.000Z', status: 'ASSIGNED' },
       { id: 'job-later', checkout_at: '2026-11-25T02:00:00.000Z', cleaning_start_at: '2026-11-25T02:00:00.000Z', cleaning_end_at: '2026-11-25T05:00:00.000Z', status: 'PENDING' },
       { id: 'job-next', checkout_at: '2026-11-23T02:00:00.000Z', cleaning_start_at: '2026-11-23T02:00:00.000Z', cleaning_end_at: null, status: 'ASSIGNED' },
     ];
     const db = fakeDb({ configs: { 파주201: { ...REAL_CONFIG, cleaning_duration_hours: 2.5 } }, reservations: { 파주201: [NEXT] }, jobs: { 파주201: jobs } });
     const f = fakeFetch();
     await pushCurrentReservationsToWatchers(db, { lookup: oneWatcher(), fetchImpl: f.impl, now: NOW, env: {}, log: quiet });
+    assert.equal(f.calls.length, 1);
     assert.deepEqual(f.calls[0].body.cleaning, {
       jobId: 'job-next', checkoutAt: '2026-11-23T02:00:00.000Z', startAt: '2026-11-23T02:00:00.000Z',
       endAt: '2026-11-23T04:30:00.000Z', assigned: true,
     }, '끝 시각이 비면 숙소의 청소 소요 시간으로');
-    assert.equal(f.calls[0].body.cleaning.jobId, 'job-next', '보내는 예약(11-23 퇴실)의 청소 — 다른 퇴실의 청소는 보내지 않는다');
   });
 
   test('진행 중 예약이 있으면 다음 예약이 아니라 진행 중 예약', async () => {
-    const db = fakeDb({ configs: { 파주201: REAL_CONFIG }, reservations: { 파주201: [NEXT, ACTIVE] } });
+    const db = fakeDb({
+      configs: { 파주201: REAL_CONFIG },
+      reservations: { 파주201: [NEXT, { ...ACTIVE, stayId: 'current-stay' }] },
+    });
     const f = fakeFetch();
     await pushCurrentReservationsToWatchers(db, { lookup: oneWatcher(), fetchImpl: f.impl, now: NOW, env: {}, log: quiet });
-    assert.equal(f.calls[0].body.reservation.uid, 'active@airbnb');
+    assert.equal(f.calls.length, 1);
+    assert.deepEqual(f.calls[0].body.reservation, {
+      uid: 'active@airbnb', stayId: 'current-stay',
+      checkIn: '2026-11-16T06:00:00.000Z', checkOut: '2026-11-18T02:00:00.000Z',
+    });
   });
 
   test('지난 예약·취소 예약뿐이면 보내지 않는다 — 빈 예약은 워처 상태를 바꾸므로', async () => {
@@ -232,12 +238,18 @@ describe('L2 pushCurrentReservationsToWatchers — DB 최신 예약을 워처 �
       { id: 'A', watcherId: 'w1', sourceUrl: 'https://a.test' },
       { id: 'B', watcherId: 'w2', sourceUrl: 'https://b.test' },
     ];
-    await pushCurrentReservationsToWatchers(db, { lookup, fetchImpl: f.impl, now: NOW, env: {}, log: quiet });
-    const byUrl = Object.fromEntries(f.calls.map(c => [c.url, c.body.reservation.uid]));
+    const results = await pushCurrentReservationsToWatchers(db, { lookup, fetchImpl: f.impl, now: NOW, env: {}, log: quiet });
+    assert.equal(f.calls.length, 2);
+    const byUrl = Object.fromEntries(f.calls.map(c => [c.url, c.body.reservation]));
     assert.deepEqual(byUrl, {
-      'https://a.test/api/monitoring/config': 'next@airbnb',
-      'https://b.test/api/monitoring/config': 'later@airbnb',
+      'https://a.test/api/monitoring/config': {
+        uid: 'next@airbnb', checkIn: '2026-11-20T06:00:00.000Z', checkOut: '2026-11-23T02:00:00.000Z',
+      },
+      'https://b.test/api/monitoring/config': {
+        uid: 'later@airbnb', checkIn: '2026-11-25T06:00:00.000Z', checkOut: '2026-11-26T02:00:00.000Z',
+      },
     });
+    assert.deepEqual(results.map(r => [r.propertyId, r.sent]), [['A', true], ['B', true]]);
   });
 
   test('운영 DB의 실제 숙소가 아니면(설정 행 없음) 예약도 안 읽고 보내지 않는다', async () => {
@@ -266,6 +278,7 @@ describe('L2 pushCurrentReservationsToWatchers — DB 최신 예약을 워처 �
     const lookup = async () => [null, { id: '파주201' }, { sourceUrl: 'https://x.test' }, { id: '', sourceUrl: 'https://y.test' }];
     const results = await pushCurrentReservationsToWatchers(db, { lookup, fetchImpl: f.impl, now: NOW, env: {}, log: quiet });
     assert.equal(f.calls.length, 0);
+    assert.deepEqual(db.calls, []);
     assert.deepEqual(results.map(r => [r.sent, r.result]), [[false, '워처 숙소 목록 없음 — 보내지 않음']]);
   });
 
@@ -287,9 +300,12 @@ describe('L2 pushCurrentReservationsToWatchers — DB 최신 예약을 워처 �
     };
     const lookup = async () => [{ id: 'A', sourceUrl: 'https://a.test' }, { id: 'B', sourceUrl: 'https://b.test' }];
     const done = pushCurrentReservationsToWatchers(db, { lookup, fetchImpl, now: NOW, env: {}, log: quiet });
-    for (let i = 0; i < 20 && started.length < 2; i++) await new Promise(r => setImmediate(r));
-    assert.equal(started.length, 2, 'A 가 끝나기 전에 B 도 시작해야 한다');
-    releaseA();
+    try {
+      for (let i = 0; i < 20 && started.length < 2; i++) await new Promise(r => setImmediate(r));
+      assert.deepEqual([...started].sort(), [
+        'https://a.test/api/monitoring/config', 'https://b.test/api/monitoring/config',
+      ], 'A 가 끝나기 전에 B 도 시작해야 한다');
+    } finally { releaseA?.(); }
     assert.deepEqual((await done).map(r => [r.propertyId, r.sent]), [['A', true], ['B', true]]);
   });
 
@@ -318,20 +334,30 @@ describe('L2 pushCurrentReservationsToWatchers — DB 최신 예약을 워처 �
   });
 
   test('DB 조회 실패도 그 숙소만 실패로 남긴다', async () => {
-    const db = { async query() { throw new Error('db down'); } };
-    const results = await pushCurrentReservationsToWatchers(db, { lookup: oneWatcher(), fetchImpl: fakeFetch().impl, now: NOW, env: {}, log: quiet });
-    assert.equal(results[0].result, '전달 실패');
+    const healthyDb = fakeDb({ configs: { B: { property_id: 'B' } }, reservations: { B: [NEXT] } });
+    const db = { async query(sql, params) {
+      if (params[0] === 'A') throw new Error('db down for A');
+      return healthyDb.query(sql, params);
+    } };
+    const lookup = async () => [{ id: 'A', sourceUrl: 'https://a.test' }, { id: 'B', sourceUrl: 'https://b.test' }];
+    const f = fakeFetch();
+    const results = await pushCurrentReservationsToWatchers(db, { lookup, fetchImpl: f.impl, now: NOW, env: {}, log: quiet });
+    assert.deepEqual(results.map(r => [r.propertyId, r.sent, r.result]), [
+      ['A', false, '전달 실패'], ['B', true, '보냄'],
+    ]);
+    assert.deepEqual(f.calls.map(call => [call.url, call.body.reservation.uid]), [
+      ['https://b.test/api/monitoring/config', 'next@airbnb'],
+    ]);
   });
 });
 
-// ═══ L2: 소스 계약 ═══
+// ═══ L2: 정기 작업과 대시보드 실행 ═══
 // TCR-05: 예전엔 정기 작업 파일에서 순서·try/catch 를 글자로 봤다. 이제 실제 크론 핸들러를 기록용 가짜 의존으로 돌린다.
 // 아침 작업의 순서·실패 격리·"보낸 워처가 있을 때만 했음"은 s34 가, 워처 설정 경로·POST 만 부르는 것은 위 L2 실행 시험이 본다.
 describe('정기 작업 배선 — 실제 크론 핸들러', async () => {
   const { actualCronModule, cronResponse, installCronIO } = await import('../helpers/cronHandlerFixture.js');
-  const { extractFunction } = await import('../helpers/sourceCode.js');
-
-  test('밤 작업: 예약 가져오기 뒤, 청소 후속 처리 앞에서 워처에 예약을 보낸다 — 보내기가 실패해도 후속 처리·결산은 돈다', async (t) => {
+  test('밤 작업: 예약 가져오기 뒤, 청소 후속 처리 앞에서 워처에 예약을 보낸다 — 보내기가 실패해도 후속 처리·결산은 돈다', async t => {
+    t.mock.timers.enable({ apis: ['Date'], now: NOW });
     const { default: handler } = await actualCronModule();
     for (const failing of [false, true]) {
       const fixture = installCronIO({ behavior: failing ? { pushCurrentReservationsToWatchers: new Error('pi down') } : {} });
@@ -339,10 +365,12 @@ describe('정기 작업 배선 — 실제 크론 핸들러', async () => {
         const res = cronResponse();
         await handler({ method: 'GET', url: '/api/cron/evening', query: {}, headers: { authorization: 'Bearer fixture-cron-secret' } }, res);
         const order = fixture.names();
-        const at = name => order.indexOf(name);
-        assert.ok(at('syncAllPropertiesIcal') >= 0 && at('syncAllPropertiesIcal') < at('pushCurrentReservationsToWatchers'), order.join(' → '));
-        assert.ok(at('pushCurrentReservationsToWatchers') < at('getVipFollowupJobs'), `후속 처리보다 먼저: ${order.join(' → ')}`);
-        assert.equal(res.code, 200, failing ? '보내기 실패에도 결산까지' : '');
+        const operations = ['syncAllPropertiesIcal', 'pushCurrentReservationsToWatchers', 'getVipFollowupJobs', 'remindTomorrowCleanings', 'queryEvents'];
+        assert.deepEqual(order.filter(name => operations.includes(name)), operations, order.join(' → '));
+        assert.equal(res.code, 200);
+        assert.deepEqual(res.body, {
+          ok: true, date: '2026-11-17', stats: { checkIns: 0, checkOuts: 0, anomalies: 0, energyWaste: 0 },
+        });
       } finally { fixture.restore(); }
     }
   });
@@ -358,12 +386,33 @@ describe('정기 작업 배선 — 실제 크론 핸들러', async () => {
   });
 });
 
-// 대시보드(화면)가 같은 도메인 함수를 쓰는지는 화면 단계에서 바꾼다. 서버·대시보드가 같은 예약을 고르는 것은 L1 "대시보드(buildLiveProperty)가 고르는
-// 예약과 서버가 고르는 예약이 같다"가 실행해 본다
-describe('L2 소스 계약 — 대시보드가 워처에 보내는 예약 모양', () => {
-  test('대시보드가 같은 도메인 함수로 워처 예약을 만든다', () => {
-    const app = read('src/components/v2/RoomStateApp.jsx');
-    assert.match(app, /reservation: toMonitoringReservation\(currentRes\)/);
-    assert.match(app, /usableReservations\(Array\.isArray\(row\?\.reservations\)/);
+describe('L2 대시보드 동기화 — 워처에 보내는 예약', () => {
+  test('대시보드가 같은 도메인 함수로 워처 예약을 만든다', async t => {
+    t.mock.timers.enable({ apis: ['Date'], now: NOW });
+    const app = 'src/components/v2/RoomStateApp.jsx';
+    const cloudRowToLiveProperty = extractFunction(app, 'cloudRowToLiveProperty', { usableReservations, buildLiveProperty });
+    const configs = [], statuses = [], errors = [];
+    const reservations = [NEXT, { ...ACTIVE, uid: 'cancelled-earlier', checkIn: PAST.checkIn, status: 'CANCELLED' }, ACTIVE];
+    await evaluateMemo(app, 'runSync', {
+      USE_DEMO_DATA: false,
+      setSyncStatus: status => statuses.push(status),
+      fetch: async () => ({ ok: true, json: async () => ({ ok: true }) }),
+      canonicalPropertyId,
+      refreshDbProperties: async () => [{ property_id: '파주201', name: '파주201', data_origin: 'REAL', reservations }],
+      cloudRowToLiveProperty,
+      setLiveProperty: quiet,
+      postMonitoringConfig: (...args) => configs.push(args),
+      toMonitoringReservation,
+      setLastSynced: quiet,
+      Toast: { show: (...args) => errors.push(args) },
+    }, [{ id: '파주201', name: '파주201', district: '파주', icalConfigured: true, watcherId: 'watcher1' }]);
+    assert.deepEqual(errors, []);
+    assert.deepEqual(statuses, ['syncing', 'ok']);
+    assert.deepEqual(configs, [[{
+      areaName: '파주201', district: '파주',
+      reservation: {
+        uid: 'active@airbnb', checkIn: '2026-11-16T06:00:00.000Z', checkOut: '2026-11-18T02:00:00.000Z',
+      },
+    }, 'watcher1']]);
   });
 });

@@ -2,6 +2,8 @@ import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { event, request } from '../helpers/eventApiFixture.js';
 
+const receiptIdPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+
 describe('RF-06: write validates invalid input before any SQL', () => {
   const invalid = [
     ['unknown event type', { ...event, type: 'fixture_unknown_event' }],
@@ -20,8 +22,16 @@ describe('RF-06: write validates invalid input before any SQL', () => {
     test(label, async () => {
       const result = await request('write', payload);
       assert.equal(result.res.code, 400);
+      if (payload === null) {
+        assert.deepEqual(result.res.body, { error: 'Missing required fields: type, property_id, device_time' });
+      } else {
+        assert.equal(result.res.body.error, 'Invalid event');
+        assert.equal(result.res.body.issues.length, 1);
+        assert.match(result.res.body.issues[0], /\S/);
+      }
       assert.deepEqual(result.calls, []);
       assert.deepEqual(result.notices, []);
+      assert.deepEqual(result.cache, []);
     });
   }
 });
@@ -32,9 +42,15 @@ describe('RF-06: existing Pi contracts and per-path effects stay distinct', () =
       const { id, ...legacy } = event;
       const result = await request('write', { ...legacy, device_time: deviceTime, data: null, is_soft: false });
       assert.equal(result.res.code, 200);
-      const insert = result.calls.find(call => call.sql.includes('INSERT INTO events'));
-      assert.match(insert.params[0], /^[0-9a-f-]{36}$/);
-      assert.equal(insert.params[4].toISOString(), event.device_time);
+      const inserts = result.calls.filter(call => call.sql.includes('INSERT INTO events'));
+      assert.equal(inserts.length, 1);
+      const [receipt, ...fields] = inserts[0].params;
+      assert.match(receipt, receiptIdPattern);
+      assert.deepEqual(fields, [
+        'fixture-ingestion-property', 'check_in_detected', false, new Date('2026-11-09T03:00:00.000Z'),
+        null, 'HA_WATCHER', `ingest:event:${receipt}`,
+      ]);
+      assert.deepEqual(result.res.body, { inserted: true, id: receipt });
       assert.deepEqual(result.notices, []);
       assert.deepEqual(result.cache, []);
       assert.ok(!result.calls.some(call => call.sql.includes('UPDATE events')));
@@ -47,14 +63,20 @@ describe('RF-06: existing Pi contracts and per-path effects stay distinct', () =
       assert.equal(result.calls.find(call => call.sql.includes('INSERT INTO events')).params[3], flag ?? false);
     }
   });
-  test('ordinary root event still runs its cache, notification and completion exactly once', async () => {
+  test('ordinary root event still runs its cache, notification and completion exactly once', async t => {
+    const notifiedAt = '2026-12-03T04:31:00.000Z';
+    t.mock.timers.enable({ apis: ['Date'], now: new Date(notifiedAt) });
     const result = await request('', event);
     assert.equal(result.res.code, 201);
-    assert.equal(result.notices.length, 1);
+    assert.deepEqual(result.res.body, { status: 'inserted', id: event.id });
+    assert.deepEqual(result.notices, [[event.id, 'fixture-ingestion-property', 'check_in_detected']]);
     assert.equal(result.cache.length, 1);
+    const [[key, state, ttl]] = result.cache;
+    assert.equal(key, 'state:fixture-ingestion-property');
+    assert.deepEqual(JSON.parse(state), { mainStatus: 'OCCUPIED', subStatus: 'GOOD_CONDITION' });
+    assert.deepEqual(ttl, { ex: 300 });
     const updates = result.calls.filter(call => call.sql.includes('UPDATE events'));
-    assert.equal(updates.length, 1);
-    assert.equal(updates[0].params[0], 'complete');
+    assert.deepEqual(updates.map(call => call.params), [['complete', notifiedAt, event.id]]);
   });
   for (const action of ['', 'write']) {
     test(`${action || 'root'} retains its duplicate acknowledgement and suppresses downstream effects`, async () => {
@@ -68,15 +90,25 @@ describe('RF-06: existing Pi contracts and per-path effects stay distinct', () =
     test(`${action || 'root'} rejects malformed JSON without SQL and blocks DEMO before Pool creation`, async () => {
       const malformed = await request(action, {}, { raw: '{' });
       assert.equal(malformed.res.code, 400);
+      if (action) {
+        assert.deepEqual(malformed.res.body, { error: 'Missing required fields: type, property_id, device_time' });
+      } else {
+        assert.equal(malformed.res.body.error, 'Invalid event');
+        assert.ok(malformed.res.body.issues.length > 0);
+      }
       assert.deepEqual(malformed.calls, []);
       const demo = await request(action, event, { demo: true });
       assert.equal(demo.res.code, 403);
+      assert.deepEqual(demo.res.body, { error: 'demo profile is read-only', dataProfile: 'demo' });
       assert.equal(demo.allocations, 0);
     });
   }
   test('write secret is checked before input validation and SQL', async () => {
     const result = await request('write', null, { secret: 'wrong-fixture-key' });
     assert.equal(result.res.code, 401);
+    assert.deepEqual(result.res.body, { error: 'Unauthorized' });
     assert.deepEqual(result.calls, []);
+    assert.deepEqual(result.notices, []);
+    assert.deepEqual(result.cache, []);
   });
 });

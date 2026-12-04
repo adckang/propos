@@ -16,7 +16,7 @@ import { detectionSensors, duePrechecks, handoffAlertMessage, latestPresenceEvid
 import { request, event as apiEvent } from '../helpers/eventApiFixture.js';
 import { countPeriodEvents } from '../../src/domain/reportingDomain.js';
 import { buildIssueItems } from '../../src/domain/monthlyCalendarDomain.js';
-import { OPERATOR_ALERT_EVENT_TYPES, OPERATOR_ALERT_LABELS } from '../../src/config/eventTypes.js';
+import { OPERATOR_ALERT_EVENT_TYPES } from '../../src/config/eventTypes.js';
 
 const MIN = 60_000, HOUR = 60 * MIN;
 const sensor = (state, { dc = 'motion', name = '현관 움직임' } = {}) => ({ state, attributes: { device_class: dc, friendly_name: name } });
@@ -32,7 +32,9 @@ describe('꺼진 감지 센서', () => {
   });
   test('구역 상태를 아직 못 읽었으면 판단하지 않고, 읽었는데 문·움직임 센서가 없으면 확인할 수 없다', () => {
     assert.deepEqual(offDetectionSensors({}), []);
-    assert.deepEqual(offDetectionSensors({ 'light.x': { state: 'on', attributes: {} } }).map(s => s.name), ['문·움직임 센서 없음']);
+    assert.deepEqual(offDetectionSensors({ 'light.x': { state: 'on', attributes: {} } }), [
+      { entityId: null, role: null, roleLabel: '감지 센서', name: '문·움직임 센서 없음' },
+    ]);
   });
 
   test('입실은 정상 문 센서와 스위치·조명·플러그·물리 버튼 중 하나가 있으면 움직임 센서를 대신할 수 있다', () => {
@@ -48,6 +50,12 @@ describe('꺼진 감지 센서', () => {
     ]) {
       assert.deepEqual(offEntryDetectionSensors({ ...base, [entityId]: state }), [], entityId);
     }
+    assert.deepEqual(offEntryDetectionSensors({
+      ...base, 'switch.plug': { state: 'unavailable' },
+    }), [{ entityId: 'binary_sensor.motion', role: 'motion', roleLabel: '움직임 센서', name: '현관 움직임' }]);
+    assert.deepEqual(offEntryDetectionSensors({
+      ...base, 'binary_sensor.door': sensor('unavailable', { dc: 'door', name: '현관문' }), 'switch.plug': { state: 'off' },
+    }), [{ entityId: 'binary_sensor.door', role: 'door', roleLabel: '문 센서', name: '현관문' }]);
   });
 
   test('사람 흔적은 사람 조작으로 생긴 가장 최근 스위치·조명·버튼 변경만 고른다', () => {
@@ -56,9 +64,10 @@ describe('꺼진 감지 센서', () => {
       'switch.wall': { state: 'off', last_changed: '2026-11-23T05:58:00.000Z', attributes: { friendly_name: '욕실 스위치' }, context: { user_id: null, parent_id: null } },
       'light.living': { state: 'on', last_changed: '2026-11-23T05:59:00.000Z', attributes: { friendly_name: '거실 조명' }, context: { user_id: 'operator', parent_id: null } },
       'event.remote': { state: 'press', last_changed: '2026-11-23T05:57:00.000Z', attributes: { device_class: 'button', friendly_name: '무선 버튼' }, context: { user_id: null, parent_id: null } },
+      'switch.automation': { state: 'on', last_changed: '2026-11-23T05:59:45.000Z', context: { user_id: null, parent_id: 'automation' } },
       'sensor.energy': { state: '3.2', last_changed: '2026-11-23T05:59:30.000Z', attributes: { friendly_name: '전력량' } },
     };
-    assert.deepEqual(presenceActivitySources(map).map(s => s.entityId), ['event.remote', 'light.living', 'switch.wall']);
+    assert.deepEqual(presenceActivitySources(map).map(s => s.entityId), ['event.remote', 'light.living', 'switch.automation', 'switch.wall']);
     assert.deepEqual(latestPresenceEvidence(map, now), { at: Date.parse('2026-11-23T05:58:00.000Z'), name: '욕실 스위치', entityId: 'switch.wall' });
   });
 });
@@ -71,6 +80,13 @@ describe('사전 점검 시각 — 하루 전·2시간 전, 시작 시각과 무
   test('지금 예약과 미뤄 둔 다음 예약의 앞으로의 퇴실·입실', () => {
     assert.deepEqual(times.map(t => [t.phase, t.at]), [['checkin', checkin], ['checkout', checkout]]);
     assert.deepEqual(upcomingTimes([{ checkIn: new Date(checkin), checkOut: new Date(checkout) }], checkin + 1).map(t => t.phase), ['checkout'], '지난 시각은 없다');
+    const current = { checkIn: new Date(checkin), checkOut: new Date(checkout) };
+    const next = { checkIn: '2026-11-24T06:00:00.000Z', checkOut: '2026-11-25T02:00:00.000Z' };
+    assert.deepEqual(upcomingTimes([current, next, next], checkin), [
+      { phase: 'checkout', at: checkout },
+      { phase: 'checkin', at: Date.parse('2026-11-24T06:00:00.000Z') },
+      { phase: 'checkout', at: Date.parse('2026-11-25T02:00:00.000Z') },
+    ]);
   });
 
   test('하루 전 한 번, 2시간 전 한 번 — 그 사이·같은 단계엔 다시 하지 않는다', () => {
@@ -82,7 +98,8 @@ describe('사전 점검 시각 — 하루 전·2시간 전, 시작 시각과 무
     assert.deepEqual(at(checkout - 24 * HOUR), ['checkout:하루 전']);
     assert.deepEqual(at(checkin - 2 * HOUR), ['checkin:2시간 전']);
     assert.deepEqual(at(checkin - HOUR), []);
-    assert.deepEqual(at(checkout - 2 * HOUR + 1), ['checkout:2시간 전']);
+    assert.deepEqual(at(checkout - 2 * HOUR - 1), []);
+    assert.deepEqual(at(checkout - 2 * HOUR), ['checkout:2시간 전']);
     assert.deepEqual(at(checkout - MIN), []);
   });
 
@@ -108,8 +125,9 @@ describe('사전 점검 시각 — 하루 전·2시간 전, 시작 시각과 무
   });
 
   test('한 점검 기록은 3일 뒤 버린다 — 저장 파일이 끝없이 커지지 않게', () => {
-    const r = duePrechecks({ times: [], done: { old: checkin - 4 * 24 * HOUR, keep: checkin, broken: 'x' }, now: checkin });
-    assert.deepEqual(Object.keys(r.done), ['keep']);
+    const boundary = checkin - 72 * HOUR;
+    const r = duePrechecks({ times: [], done: { old: boundary - 1, expired: boundary, keep: boundary + 1, broken: 'x' }, now: checkin });
+    assert.deepEqual(r.done, { keep: boundary + 1 });
   });
 
   test('알림 문구는 한국 시각·단계·꺼진 센서·해 달라는 일을 담는다', () => {
@@ -123,7 +141,10 @@ describe('사전 점검 시각 — 하루 전·2시간 전, 시작 시각과 무
 describe('운영자에게 넘기는 문구 (DEC-11)', () => {
   const checkOut = '2026-11-24T02:00:00.000Z', checkIn = '2026-11-24T06:00:00.000Z';
   test('퇴실 지연 — 청소 모드를 켜지 않았다는 것과 직접 켜 달라는 것', () => {
-    assert.match(handoffAlertMessage('파주201', { type: 'late_checkout_detected', data: { checkOut } }).message, /^11\/24 11:00 퇴실이 확인되지 않아 청소 모드.*켜지 않았어요\. 확인 후 직접 켜 주세요\.$/);
+    assert.deepEqual(handoffAlertMessage('파주201', { type: 'late_checkout_detected', data: { checkOut } }), {
+      title: '[PROPOS] 파주201 퇴실 지연',
+      message: '11/24 11:00 퇴실이 확인되지 않아 청소 모드(에어컨 끄기·조명·환기)를 켜지 않았어요. 확인 후 직접 켜 주세요.',
+    });
   });
   test('입실 미감지 — 실제 기다린 시각까지와 기기 상태를 직접 확인해 달라는 것', () => {
     assert.equal(handoffAlertMessage('파주201', { type: 'checkin_not_detected', data: { checkIn, deadline: '2026-11-24T15:00:00.000Z' } }).message,
@@ -161,34 +182,70 @@ describe('Pi 입구 — 넘기는 것만 처음 저장될 때 Slack (DEC-16)', (
   });
   for (const type of ['late_checkout_detected', 'checkin_not_detected', 'detection_unconfirmable', 'sensor_precheck_failed']) {
     test(`${type}: 처음 저장될 때 한 번, 재전송(DB 중복)에는 다시 보내지 않는다`, async () => {
-      const sent = await request('write', { ...apiEvent, type, is_soft: type === 'sensor_precheck_failed' });
+      const payload = { ...apiEvent, type, is_soft: type === 'sensor_precheck_failed' };
+      const sent = await request('write', payload);
       assert.equal(sent.res.code, 200);
-      assert.deepEqual(sent.notices.map(n => [n[1], n[2]]), [[apiEvent.property_id, type]]);
-      assert.deepEqual((await request('write', { ...apiEvent, type }, { duplicate: true })).notices, []);
+      const inserts = sent.calls.filter(call => call.sql.includes('INSERT INTO events'));
+      assert.equal(inserts.length, 1);
+      const [id, propertyId, storedType, soft] = inserts[0].params;
+      assert.deepEqual([propertyId, storedType, soft], ['fixture-ingestion-property', type, type === 'sensor_precheck_failed']);
+      assert.deepEqual(sent.res.body, { inserted: true, id });
+      assert.deepEqual(sent.notices.map(n => n.slice(0, 3)), [[id, 'fixture-ingestion-property', type]]);
+      const duplicate = await request('write', payload, { duplicate: true });
+      assert.equal(duplicate.res.code, 200);
+      assert.deepEqual(duplicate.res.body, { inserted: false, id: null });
+      assert.deepEqual(duplicate.notices, []);
     });
   }
   test('다른 종류(전환·옛 센서 끊김)는 보내지 않는다', async () => {
     for (const type of ['scheduled_checkout_reached', 'scheduled_checkin_reached', 'sensor_offline_detected']) {
-      assert.deepEqual((await request('write', { ...apiEvent, type })).notices, [], type);
+      const result = await request('write', { ...apiEvent, type });
+      const inserts = result.calls.filter(call => call.sql.includes('INSERT INTO events'));
+      assert.equal(inserts.length, 1, type);
+      assert.equal(result.res.code, 200, type);
+      assert.deepEqual(result.res.body, { inserted: true, id: inserts[0].params[0] }, type);
+      assert.deepEqual(result.notices, [], type);
     }
   });
   test('Slack이 실패해도 저장 응답은 성공 — Pi가 같은 기록을 다시 보내지 않게', async () => {
     const result = await request('write', { ...apiEvent, type: 'checkin_not_detected' }, { notifyFails: true });
     assert.equal(result.res.code, 200);
-    assert.equal(result.res.body.inserted, true);
+    const inserts = result.calls.filter(call => call.sql.includes('INSERT INTO events'));
+    assert.equal(inserts.length, 1);
+    const [id] = inserts[0].params;
+    assert.deepEqual(result.res.body, { inserted: true, id });
+    assert.deepEqual(result.notices.map(n => n.slice(0, 3)), [[id, 'fixture-ingestion-property', 'checkin_not_detected']]);
   });
   test('Slack 한 줄은 숙소 · 무엇이 안 됐고 무엇을 해 달라는지 · 링크 (기록 내용은 넣지 않는다)', async () => {
-    const previousFetch = global.fetch, previousHook = process.env.PROPOS_SLACK_WEBHOOK;
-    const bodies = [];
+    const previousFetch = global.fetch;
+    const envKeys = ['PROPOS_SLACK_WEBHOOK', 'PROPOS_BASE_URL'];
+    const previousEnv = Object.fromEntries(envKeys.map(key => [key, process.env[key]]));
+    const calls = [];
     process.env.PROPOS_SLACK_WEBHOOK = 'https://hooks.slack.test/x';
-    global.fetch = async (url, options) => { bodies.push(JSON.parse(options.body)); return { ok: true }; };
+    process.env.PROPOS_BASE_URL = 'https://propos.fixture.test';
+    global.fetch = async (url, options) => {
+      calls.push({ url, method: options.method, body: JSON.parse(options.body) });
+      return { ok: true };
+    };
     try {
       const { notifyEvent } = await import(`../../server/slackNotifier.js?label=${Date.now()}`);
       await notifyEvent('11111111-1111-4111-8111-111111111111', '파주201', 'late_checkout_detected');
       await notifyEvent('11111111-1111-4111-8111-111111111112', '파주201', 'complaint_detected');
-      assert.match(bodies[0].text, new RegExp(`^\\[파주201\\] ${OPERATOR_ALERT_LABELS.late_checkout_detected} → .*/events/11111111-1111-4111-8111-111111111111$`));
-      assert.match(bodies[1].text, /^\[파주201\] complaint_detected → /);
-    } finally { global.fetch = previousFetch; if (previousHook === undefined) delete process.env.PROPOS_SLACK_WEBHOOK; else process.env.PROPOS_SLACK_WEBHOOK = previousHook; }
+      assert.deepEqual(calls, [
+        { url: 'https://hooks.slack.test/x', method: 'POST', body: {
+          text: '[파주201] 퇴실 지연 — 퇴실이 확인되지 않아 청소 모드를 켜지 않았어요. 확인 후 직접 켜 주세요 → https://propos.fixture.test/events/11111111-1111-4111-8111-111111111111',
+        } },
+        { url: 'https://hooks.slack.test/x', method: 'POST', body: {
+          text: '[파주201] complaint_detected → https://propos.fixture.test/events/11111111-1111-4111-8111-111111111112',
+        } },
+      ]);
+    } finally {
+      global.fetch = previousFetch;
+      for (const key of envKeys) {
+        if (previousEnv[key] === undefined) delete process.env[key];
+        else process.env[key] = previousEnv[key];
+      }
+    }
   });
 });
 
@@ -206,13 +263,17 @@ describe('레포트·달력', () => {
       { property_id: 'P', type: 'detection_unconfirmable', device_time: '2026-11-24T06:00:00.001Z', data: { phase: 'checkin' } },
       { property_id: 'P', type: 'sensor_precheck_failed', device_time: '2026-11-24T01:00:00.000Z', data: {} },
     ]);
-    assert.deepEqual(items.map(item => [item.label, item.category]).sort(), [
-      ['입실 미감지', 'OCCUPIED'], ['입실 확인 불가', 'OCCUPIED'], ['퇴실 확인 불가', 'CLEANING'],
+    assert.deepEqual(items.map(item => [item.property_id, item.occurred_at, item.label, item.category]), [
+      ['P', '2026-11-24T02:00:00.000Z', '퇴실 확인 불가', 'CLEANING'],
+      ['P', '2026-11-24T06:00:00.000Z', '입실 미감지', 'OCCUPIED'],
+      ['P', '2026-11-24T06:00:00.001Z', '입실 확인 불가', 'OCCUPIED'],
     ]);
   });
   test('옛 기록(감지 센서 30분 끊김)은 그대로 보이고 센다', () => {
-    assert.equal(countPeriodEvents([{ type: 'sensor_offline_detected' }]).anomalies, 1);
-    assert.equal(buildIssueItems([{ property_id: 'P', type: 'sensor_offline_detected', device_time: '2026-11-21T01:30:00.000Z', data: { mainStatus: 'OCCUPIED' } }])[0].label, '감지 센서 연결 끊김');
+    const stats = countPeriodEvents([{ type: 'sensor_offline_detected' }]);
+    assert.deepEqual([stats.anomalies, stats.sensorOffline], [1, 1]);
+    const items = buildIssueItems([{ property_id: 'P', type: 'sensor_offline_detected', device_time: '2026-11-21T01:30:00.000Z', data: { mainStatus: 'OCCUPIED' } }]);
+    assert.deepEqual(items.map(item => [item.label, item.category]), [['감지 센서 연결 끊김', 'OCCUPIED']]);
   });
 });
 
@@ -262,7 +323,8 @@ const DEVICES = { LIGHT_LIVING: 'light.fixture_living', LIGHT_ENTRANCE: 'light.f
 const deviceCalls = services => services.filter(call => /^(light|fan|switch|climate)\//.test(call.service));
 
 describe('워처 — 사전 점검', () => {
-  test('퇴실 2시간 안에 움직임 센서가 꺼져 있으면 미리 알림 1건(Slack용 기록 + HA 앱) — 상태는 그대로, 반복·재시작해도 다시 하지 않는다', async () => {
+  test('퇴실 2시간 안에 움직임 센서가 꺼져 있으면 미리 알림 1건(Slack용 기록 + HA 앱) — 상태는 그대로, 반복·재시작해도 다시 하지 않는다', async t => {
+    t.mock.method(Date, 'now', () => Date.parse('2026-12-03T01:00:00.000Z'));
     const states = { 'binary_sensor.entrance_motion': sensor('unavailable'), 'binary_sensor.entrance_door': sensor('off', { dc: 'door', name: '현관문' }) };
     const f = await watcherFixture(states);
     try {
@@ -275,10 +337,18 @@ describe('워처 — 사전 점검', () => {
       assert.equal(event.is_soft, true, '문제가 아니라 미리 알림');
       assert.deepEqual([event.property_id, event.data.phase, event.data.offset, event.data.at], ['fixture-precheck', 'checkout', 'h2', new Date(checkOut).toISOString()]);
       assert.ok(event.device_time >= checkOut - 2 * HOUR && event.device_time < checkOut - 2 * HOUR + 1000, '발생 시각 = 2시간 전 점검 시각');
-      assert.deepEqual(event.data.sensors.map(s => s.entityId), ['binary_sensor.entrance_motion']);
+      assert.deepEqual(event.data.sensors, [
+        { entityId: 'binary_sensor.entrance_motion', roleLabel: '움직임 센서', name: '현관 움직임' },
+      ]);
       await until(() => f.services.length === 2);
-      assert.deepEqual(f.services.map(call => call.service).sort(), ['notify/mobile_app_operator', 'persistent_notification/create']);
-      assert.match(f.services[0].body.message, /퇴실 2시간 전 점검 — 꺼져 있는 센서: 움직임 센서\(현관 움직임\)/);
+      const title = '[PROPOS] fixture-precheck 감지 센서 점검';
+      const message = '12/03 11:00 퇴실 2시간 전 점검 — 꺼져 있는 센서: 움직임 센서(현관 움직임). 그대로면 퇴실을 확인할 수 없어요. 그 전에 확인해 주세요.';
+      assert.deepEqual(f.services, [
+        { service: 'persistent_notification/create', body: {
+          title, message, notification_id: 'propos_sensor_precheck_checkout|2026-12-03T02:00:00.000Z|h2',
+        } },
+        { service: 'notify/mobile_app_operator', body: { title, message } },
+      ]);
       assert.deepEqual(f.watcher.getMonitoringState().roomState, OCCUPIED);
       f.watcher.setMonitoringConfig({});
       f.watcher.setMonitoringConfig({});
@@ -289,21 +359,27 @@ describe('워처 — 사전 점검', () => {
     const again = await watcherFixture(states, f.folder);
     try {
       again.watcher.startWatcher();
-      await new Promise(resolve => setTimeout(resolve, 80));
+      await until(() => again.watcher.getMonitoringState().wsConnected);
       assert.equal(ofType(again.outbox(), 'sensor_precheck_failed').length, 1, '재시작해도 같은 점검을 다시 하지 않는다');
-      assert.equal(again.services.filter(call => call.service === 'notify/mobile_app_operator').length, 0);
+      assert.deepEqual(again.services, []);
     } finally { again.cleanup(); }
   });
 
-  test('센서가 모두 켜져 있으면 아무것도 보내지 않는다', async () => {
-    const f = await watcherFixture({ 'binary_sensor.entrance_motion': sensor('off') });
+  test('센서가 모두 켜져 있으면 아무것도 보내지 않는다', async t => {
+    let now = Date.parse('2026-12-03T01:00:00.000Z');
+    t.mock.method(Date, 'now', () => now);
+    const f = await watcherFixture({
+      'binary_sensor.entrance_motion': sensor('off'),
+      'binary_sensor.entrance_door': sensor('off', { dc: 'door', name: '현관문' }),
+    });
     try {
+      const polledAt = ++now;
       f.watcher.setRoomState(OCCUPIED);
       f.watcher.setMonitoringConfig({ areaName: 'fixture-precheck', reservation: stay('stay-1', Date.now() - 20 * HOUR, Date.now() + HOUR),
         optimization: { operatorNotifyService: 'notify.mobile_app_operator' } });
-      await new Promise(resolve => setTimeout(resolve, 80));
+      await until(() => f.watcher.getMonitoringState().lastEventAt === polledAt);
       assert.equal(ofType(f.outbox(), 'sensor_precheck_failed').length, 0);
-      assert.deepEqual(f.services.filter(call => call.service.startsWith('notify/')), []);
+      assert.deepEqual(f.services, []);
     } finally { f.cleanup(); }
   });
 });
@@ -317,7 +393,7 @@ describe('워처 — 확인되지 않으면 기기 제어를 하지 않고 넘�
       f.watcher.setMonitoringConfig({ areaName: 'fixture-handoff', devices: DEVICES, reservation: stay('stay-1', checkOut - 20 * HOUR, checkOut),
         optimization: { operatorNotifyService: 'notify.mobile_app_operator' } });
       await until(() => ofType(f.outbox(), 'detection_unconfirmable').length === 1);
-      assert.equal(f.watcher.getMonitoringState().roomState.mainStatus, 'CLEANING', '상태는 스케줄대로');
+      assert.deepEqual(f.watcher.getMonitoringState().roomState, { mainStatus: 'CLEANING', subStatus: 'CLEANING_PENDING' });
       const [problem] = ofType(f.outbox(), 'detection_unconfirmable');
       assert.deepEqual([problem.device_time, problem.is_soft, problem.data.phase, problem.data.cause], [checkOut, false, 'checkout', 'sensor_off']);
       await until(() => f.services.some(call => call.service === 'notify/mobile_app_operator' && /퇴실 확인 불가/.test(call.body.title)));
@@ -344,8 +420,10 @@ describe('워처 — 확인되지 않으면 기기 제어를 하지 않고 넘�
     } finally { f.cleanup(); }
   });
 
-  test('손님을 기다리는 동안엔 일이 없어도 2분마다 "마지막으로 본 시각"을 저장한다 — 재시작 뒤 끊긴 시간을 바로 알게', async () => {
-    const realNow = Date.now;
+  test('손님을 기다리는 동안엔 일이 없어도 2분마다 "마지막으로 본 시각"을 저장한다 — 재시작 뒤 끊긴 시간을 바로 알게', async t => {
+    const base = Date.parse('2026-12-03T05:00:00.000Z');
+    let now = base;
+    t.mock.method(Date, 'now', () => now);
     const f = await watcherFixture({ 'binary_sensor.entrance_motion': sensor('off'), 'binary_sensor.entrance_door': sensor('off', { dc: 'door', name: '현관문' }) },
       undefined, { writesOk: true });
     const saved = () => JSON.parse(readFileSync(join(f.folder, 'monitoring-state.json'), 'utf8'));
@@ -355,13 +433,17 @@ describe('워처 — 확인되지 않으면 기기 제어를 하지 않고 넘�
       f.watcher.setMonitoringConfig({ areaName: 'fixture-wait', dataOrigin: 'SIMULATED', reservation: stay('stay-1', checkIn, checkIn + 4 * HOUR) });
       await until(() => f.watcher.getMonitoringState().roomState.mainStatus === 'OCCUPIED' && saved().preparationOutbox.length === 0);
       const first = saved().monitor.observedAt;
-      for (const minutes of [1, 3]) {
-        Date.now = () => realNow() + minutes * MIN;
-        f.watcher.setMonitoringConfig({});
-        await new Promise(resolve => setTimeout(resolve, 60));
-      }
-      assert.ok(saved().monitor.observedAt >= first + 3 * MIN - 1000, '3분 뒤의 판정 시각이 저장됐다');
-    } finally { Date.now = realNow; f.cleanup(); }
+      assert.equal(first, base);
+      now = base + 2 * MIN - 1;
+      f.watcher.setMonitoringConfig({});
+      await until(() => f.watcher.getMonitoringState().lastEventAt === now);
+      assert.equal(saved().monitor.observedAt, first);
+
+      now = base + 2 * MIN;
+      f.watcher.setMonitoringConfig({});
+      await until(() => f.watcher.getMonitoringState().lastEventAt === now);
+      assert.equal(saved().monitor.observedAt, now);
+    } finally { f.cleanup(); }
   });
 
   test('체류로 바뀐 뒤 손님이 들어온 것이 확인되면 그때 체류 기기 제어를 한다 (감지되면 자동)', async () => {
@@ -387,8 +469,10 @@ describe('워처 — 확인되지 않으면 기기 제어를 하지 않고 넘�
         await new Promise(resolve => setTimeout(resolve, 20));
       }
       await until(() => f.watcher.getMonitoringState().eventLog.some(e => e.type === 'checkin_confirmed'));
-      assert.deepEqual(deviceCalls(f.services).map(call => call.service).sort(), ['light/turn_on', 'light/turn_on']);
-      assert.deepEqual(deviceCalls(f.services).map(call => call.body.entity_id).sort(), ['light.fixture_entrance', 'light.fixture_living']);
+      assert.deepEqual(deviceCalls(f.services), [
+        { service: 'light/turn_on', body: { entity_id: 'light.fixture_entrance', brightness_pct: 100 } },
+        { service: 'light/turn_on', body: { entity_id: 'light.fixture_living', brightness_pct: 80 } },
+      ]);
     } finally { Date.now = previousNow; f.cleanup(); }
   });
 
@@ -422,6 +506,10 @@ describe('워처 — 확인되지 않으면 기기 제어를 하지 않고 넘�
 
       await until(() => f.watcher.getMonitoringState().eventLog.some(e => e.type === 'checkin_confirmed'));
       assert.deepEqual(deviceCalls(f.services).map(call => call.body.entity_id).sort(), ['light.fixture_entrance', 'light.fixture_living']);
+      const saved = JSON.parse(readFileSync(join(f.folder, 'monitoring-state.json'), 'utf8'));
+      assert.equal(saved.monitor.stayEntryConfirmed, true);
+      const confirmations = saved.eventLog.filter(event => event.type === 'checkin_confirmed');
+      assert.deepEqual(confirmations.map(event => [event.timestamp, event.data.reservationUid]), [[base + 3 * MIN, 'stay-1']]);
     } finally { Date.now = previousNow; f.cleanup(); }
   });
 });

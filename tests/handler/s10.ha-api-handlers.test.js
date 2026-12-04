@@ -1,13 +1,29 @@
 import { afterEach, beforeEach, describe, test } from "node:test";
 import assert from "node:assert/strict";
 import { Readable } from "node:stream";
+import fs from "node:fs";
+import { fileURLToPath } from "node:url";
 
-import {
+const HA_FIXTURE = "http://ha.fixture.invalid";
+const HA_TOKEN_FIXTURE = "token-from-handler-fixture";
+const fixtureEnv = { PROPOS_HA_BASE_URL: HA_FIXTURE, PROPOS_HA_TOKEN: HA_TOKEN_FIXTURE };
+const priorEnv = Object.fromEntries(Object.keys(fixtureEnv).map(key => [key, process.env[key]]));
+const localConfig = fileURLToPath(new URL("../../src/config/propos.config.json", import.meta.url));
+const existsSync = fs.existsSync;
+Object.assign(process.env, fixtureEnv);
+fs.existsSync = path => path === localConfig ? false : existsSync(path);
+const {
   handleNodeHaRequest,
   handleVercelService,
   handleVercelState,
   handleVercelStates,
-} from "../../server/haApiHandlers.js";
+} = await import("../../server/haApiHandlers.js").finally(() => {
+  fs.existsSync = existsSync;
+  for (const [key, value] of Object.entries(priorEnv)) {
+    if (value === undefined) delete process.env[key];
+    else process.env[key] = value;
+  }
+});
 
 function createJsonResponse(status, payload) {
   return {
@@ -86,8 +102,10 @@ describe("haApiHandlers", () => {
     assert.equal(res.statusCode, 200);
     assert.deepEqual(parseBody(res), { ok: true });
     assert.equal(calls.length, 1);
-    assert.equal(calls[0].url, "http://192.168.45.76:8123/api/services/light/turn_on");
-    assert.match(calls[0].options.headers.Authorization, /^Bearer /);
+    assert.equal(calls[0].url, `${HA_FIXTURE}/api/services/light/turn_on`);
+    assert.equal(calls[0].options.headers.Authorization, `Bearer ${HA_TOKEN_FIXTURE}`);
+    assert.equal(calls[0].options.method, "POST");
+    assert.deepEqual(JSON.parse(calls[0].options.body), { entity_id: "light.room_main" });
   });
 
   test("handleNodeHaRequest: GET /api/ha/state 가 단일 엔티티 상태를 반환한다", async () => {
@@ -134,7 +152,9 @@ describe("haApiHandlers", () => {
   });
 
   test("handleNodeHaRequest: 알 수 없는 경로는 404를 반환한다", async () => {
+    let calls = 0;
     global.fetch = async () => {
+      calls++;
       throw new Error("should not be called");
     };
 
@@ -145,6 +165,7 @@ describe("haApiHandlers", () => {
 
     assert.equal(res.statusCode, 404);
     assert.deepEqual(parseBody(res), { error: "Not found" });
+    assert.equal(calls, 0);
   });
 
   test("handleVercelService: 예외가 발생하면 500을 반환한다", async () => {

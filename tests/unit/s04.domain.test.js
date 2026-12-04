@@ -41,18 +41,16 @@ describe('checkoutDomain.getCheckoutWindow', () => {
   });
 
   test('checkOut 없으면 에러', () => {
-    assert.throws(() => getCheckoutWindow(''), /required/);
+    assert.throws(() => getCheckoutWindow(''), { message: 'checkOut is required' });
   });
 
   test('잘못된 날짜 형식이면 에러', () => {
-    assert.throws(() => getCheckoutWindow('not-a-date'), /invalid date/i);
+    assert.throws(() => getCheckoutWindow('not-a-date'), { message: 'checkOut is invalid date' });
   });
 
   test('from < until 이다', () => {
     const w = getCheckoutWindow('2026-04-07T14:00:00');
-    const [fh, fm] = w.from.split(':').map(Number);
-    const [uh, um] = w.until.split(':').map(Number);
-    assert.ok(fh * 60 + fm < uh * 60 + um, 'from은 until보다 앞이어야 함');
+    assert.deepEqual(w, { from: '12:00', until: '17:00' });
   });
 });
 
@@ -120,15 +118,15 @@ describe('checkoutDomain.isCheckoutEvent — false 케이스', () => {
 
 describe('checkoutDomain.isCheckoutEvent — 에러 케이스', () => {
   test('event 없으면 에러', () => {
-    assert.throws(() => isCheckoutEvent(null, makeBooking(), '11:05'), /required/);
+    assert.throws(() => isCheckoutEvent(null, makeBooking(), '11:05'), { message: 'event is required' });
   });
 
   test('booking 없으면 에러', () => {
-    assert.throws(() => isCheckoutEvent(makeEvent(), null, '11:05'), /required/);
+    assert.throws(() => isCheckoutEvent(makeEvent(), null, '11:05'), { message: 'booking is required' });
   });
 
   test('now 없으면 에러', () => {
-    assert.throws(() => isCheckoutEvent(makeEvent(), makeBooking(), ''), /required/);
+    assert.throws(() => isCheckoutEvent(makeEvent(), makeBooking(), ''), { message: 'now is required' });
   });
 });
 
@@ -144,8 +142,9 @@ describe('checkoutDomain.assignCleaner — 정상 배정', () => {
   });
 
   test('unavailable 청소팀은 제외됨 (C-03: available=false)', () => {
-    const assignment = assignCleaner(makeCleaners(), 'P-042', '11:05');
-    assert.notEqual(assignment.cleanerId, 'C-03');
+    const cleaners = makeCleaners().reverse();
+    const assignment = assignCleaner(cleaners, 'P-042', '11:05');
+    assert.equal(assignment.cleanerId, 'C-02');
   });
 
   test('estimatedArrival = checkoutTime + 30분', () => {
@@ -172,19 +171,19 @@ describe('checkoutDomain.assignCleaner — 정상 배정', () => {
 describe('checkoutDomain.assignCleaner — 에러 케이스', () => {
   test('가용 청소팀 없으면 에러', () => {
     const noAvail = [{ id: 'C-99', name: '없음', available: false, activeJobs: 0 }];
-    assert.throws(() => assignCleaner(noAvail, 'P-042', '11:05'), /가용 청소팀 없음/);
+    assert.throws(() => assignCleaner(noAvail, 'P-042', '11:05'), { message: '가용 청소팀 없음' });
   });
 
   test('cleaners 빈 배열이면 에러', () => {
-    assert.throws(() => assignCleaner([], 'P-042', '11:05'), /required/);
+    assert.throws(() => assignCleaner([], 'P-042', '11:05'), { message: 'cleaners is required' });
   });
 
   test('propId 없으면 에러', () => {
-    assert.throws(() => assignCleaner(makeCleaners(), '', '11:05'), /required/);
+    assert.throws(() => assignCleaner(makeCleaners(), '', '11:05'), { message: 'propId is required' });
   });
 
   test('checkoutTime 없으면 에러', () => {
-    assert.throws(() => assignCleaner(makeCleaners(), 'P-042', ''), /required/);
+    assert.throws(() => assignCleaner(makeCleaners(), 'P-042', ''), { message: 'checkoutTime is required' });
   });
 });
 
@@ -211,33 +210,38 @@ describe('checkoutDomain.buildChecklist', () => {
 
   test('모든 항목 done=false로 초기화', () => {
     const items = buildChecklist('P-042');
-    assert.ok(items.every(i => i.done === false), '초기값은 모두 false');
+    assert.deepEqual(items.map(item => item.done), Array(8).fill(false));
   });
 
   test('각 항목에 id, label, done, priority 포함', () => {
     const items = buildChecklist('P-042');
     for (const item of items) {
-      assert.ok('id'       in item, 'id 없음');
-      assert.ok('label'    in item, 'label 없음');
-      assert.ok('done'     in item, 'done 없음');
-      assert.ok('priority' in item, 'priority 없음');
+      assert.deepEqual(Object.keys(item).sort(), ['done', 'id', 'label', 'priority']);
+      assert.match(item.id, /^P-042-cl-0[1-8]$/);
+      assert.match(item.label, /\S/);
+      assert.equal(item.done, false);
+      assert.match(item.priority, /^(required|optional)$/);
     }
   });
 
   test('id에 propId 포함', () => {
     const items = buildChecklist('P-042');
-    assert.ok(items.every(i => i.id.includes('P-042')));
+    assert.deepEqual(items.map(item => item.id), [
+      'P-042-cl-01', 'P-042-cl-02', 'P-042-cl-03', 'P-042-cl-04',
+      'P-042-cl-05', 'P-042-cl-06', 'P-042-cl-07', 'P-042-cl-08',
+    ]);
   });
 
   test('propId 없으면 에러', () => {
-    assert.throws(() => buildChecklist(''), /required/);
+    assert.throws(() => buildChecklist(''), { message: 'propId is required' });
   });
 
   test('필수 항목: 도어락 PIN 초기화 확인 포함', () => {
     const items = buildChecklist('P-042');
-    const pinItem = items.find(i => i.label.includes('PIN'));
-    assert.ok(pinItem, 'PIN 초기화 항목 없음');
-    assert.equal(pinItem.priority, 'required');
+    const pinItem = items.find(item => item.id === 'P-042-cl-06');
+    assert.deepEqual(pinItem, {
+      id: 'P-042-cl-06', label: '도어락 PIN 초기화 확인', done: false, priority: 'required',
+    });
   });
 });
 
@@ -247,27 +251,25 @@ describe('checkoutDomain.buildChecklist', () => {
 describe('checkoutDomain.buildCheckoutAlert', () => {
   test('propId, guestName, checkoutTime 모두 포함', () => {
     const msg = buildCheckoutAlert('P-042', '김민준', '11:05');
-    assert.ok(msg.includes('P-042'));
-    assert.ok(msg.includes('김민준'));
-    assert.ok(msg.includes('11:05'));
+    assert.equal(msg, 'P-042 체크아웃 완료 — 김민준님 퇴실 (11:05)');
   });
 
   test('문자열 반환', () => {
     const msg = buildCheckoutAlert('P-042', '김민준', '11:05');
     assert.equal(typeof msg, 'string');
-    assert.ok(msg.length > 0);
+    assert.match(msg, /^P-042 체크아웃 완료 —/);
   });
 
   test('propId 없으면 에러', () => {
-    assert.throws(() => buildCheckoutAlert('', '김민준', '11:05'), /required/);
+    assert.throws(() => buildCheckoutAlert('', '김민준', '11:05'), { message: 'propId is required' });
   });
 
   test('guestName 없으면 에러', () => {
-    assert.throws(() => buildCheckoutAlert('P-042', '', '11:05'), /required/);
+    assert.throws(() => buildCheckoutAlert('P-042', '', '11:05'), { message: 'guestName is required' });
   });
 
   test('checkoutTime 없으면 에러', () => {
-    assert.throws(() => buildCheckoutAlert('P-042', '김민준', ''), /required/);
+    assert.throws(() => buildCheckoutAlert('P-042', '김민준', ''), { message: 'checkoutTime is required' });
   });
 });
 
@@ -286,31 +288,29 @@ describe('checkoutDomain.buildCleanerAssignAlert', () => {
 
   test('propId, cleanerName, estimatedArrival 모두 포함', () => {
     const msg = buildCleanerAssignAlert('P-042', ASSIGNMENT);
-    assert.ok(msg.includes('P-042'));
-    assert.ok(msg.includes('이청소'));
-    assert.ok(msg.includes('11:35'));
+    assert.equal(msg, 'P-042 청소팀 배정 완료 — 이청소 도착예정 11:35');
   });
 
   test('문자열 반환', () => {
     const msg = buildCleanerAssignAlert('P-042', ASSIGNMENT);
     assert.equal(typeof msg, 'string');
-    assert.ok(msg.length > 0);
+    assert.match(msg, /^P-042 청소팀 배정 완료 — 이청소 도착예정/);
   });
 
   test('propId 없으면 에러', () => {
-    assert.throws(() => buildCleanerAssignAlert('', ASSIGNMENT), /required/);
+    assert.throws(() => buildCleanerAssignAlert('', ASSIGNMENT), { message: 'propId is required' });
   });
 
   test('assignment 없으면 에러', () => {
-    assert.throws(() => buildCleanerAssignAlert('P-042', null), /required/);
+    assert.throws(() => buildCleanerAssignAlert('P-042', null), { message: 'assignment is required' });
   });
 
   test('assignment.cleanerName 없으면 에러', () => {
-    assert.throws(() => buildCleanerAssignAlert('P-042', { ...ASSIGNMENT, cleanerName: '' }), /required/);
+    assert.throws(() => buildCleanerAssignAlert('P-042', { ...ASSIGNMENT, cleanerName: '' }), { message: 'assignment.cleanerName is required' });
   });
 
   test('assignment.estimatedArrival 없으면 에러', () => {
-    assert.throws(() => buildCleanerAssignAlert('P-042', { ...ASSIGNMENT, estimatedArrival: '' }), /required/);
+    assert.throws(() => buildCleanerAssignAlert('P-042', { ...ASSIGNMENT, estimatedArrival: '' }), { message: 'assignment.estimatedArrival is required' });
   });
 });
 
@@ -330,26 +330,26 @@ describe('messageDomain.buildCheckoutThankYouMessage', () => {
 
   test('퇴실 관련 문구 포함', () => {
     const msg = buildCheckoutThankYouMessage(makeBooking());
-    assert.ok(msg.includes('퇴실') || msg.includes('감사'));
+    assert.match(msg, /^김민준님, 퇴실이 확인되었습니다\.$/m);
   });
 
   test('문자열 반환', () => {
     const msg = buildCheckoutThankYouMessage(makeBooking());
     assert.equal(typeof msg, 'string');
-    assert.ok(msg.length > 0);
+    assert.match(msg, /^김민준님, 퇴실이 확인되었습니다/);
   });
 
   test('booking 없으면 에러', () => {
-    assert.throws(() => buildCheckoutThankYouMessage(null), /required/);
+    assert.throws(() => buildCheckoutThankYouMessage(null), { message: 'booking is required' });
   });
 
   test('guestName 없으면 에러', () => {
-    assert.throws(() => buildCheckoutThankYouMessage({ guestName: '' }), /required/);
+    assert.throws(() => buildCheckoutThankYouMessage({ guestName: '' }), { message: 'booking.guestName is required' });
   });
 
   test('propName 없어도 에러 안남', () => {
-    assert.doesNotThrow(() =>
-      buildCheckoutThankYouMessage({ guestName: '김민준' })
-    );
+    const msg = buildCheckoutThankYouMessage({ guestName: '김민준' });
+    assert.match(msg, /^이용해 주셔서 감사합니다\.$/m);
+    assert.doesNotMatch(msg, /undefined/);
   });
 });

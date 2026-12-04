@@ -43,23 +43,26 @@ describe('bookingDomain.filterTomorrowCheckIns', () => {
 
   test('내일 체크인 + confirmed 만 반환한다', () => {
     const result = filterTomorrowCheckIns(BOOKINGS, '2026-03-27');
-    assert.equal(result.length, 2);
+    assert.deepEqual(result.map(b => b.propId), ['P-001', 'P-002']);
     assert.ok(result.every(b => b.checkIn.startsWith('2026-03-28')));
     assert.ok(result.every(b => b.status === 'confirmed'));
   });
 
   test('pending 상태는 제외한다', () => {
     const result = filterTomorrowCheckIns(BOOKINGS, '2026-03-27');
+    assert.deepEqual(result.map(b => b.propId), ['P-001', 'P-002']);
     assert.ok(result.every(b => b.status !== 'pending'));
   });
 
   test('모레 이후 체크인은 제외한다', () => {
     const result = filterTomorrowCheckIns(BOOKINGS, '2026-03-27');
+    assert.deepEqual(result.map(b => b.propId), ['P-001', 'P-002']);
     assert.ok(result.every(b => !b.checkIn.startsWith('2026-03-29')));
   });
 
   test('오늘 이전 체크인은 제외한다', () => {
     const result = filterTomorrowCheckIns(BOOKINGS, '2026-03-27');
+    assert.deepEqual(result.map(b => b.propId), ['P-001', 'P-002']);
     assert.ok(result.every(b => !b.checkIn.startsWith('2026-03-27')));
   });
 
@@ -76,7 +79,7 @@ describe('bookingDomain.filterTomorrowCheckIns', () => {
   test('월말 경계: 3월 31일 → 4월 1일 체크인 반환', () => {
     const booking = { propId: 'P-099', guestName: '테스트', checkIn: '2026-04-01T15:00:00', checkOut: '2026-04-03T11:00:00', status: 'confirmed' };
     const result = filterTomorrowCheckIns([booking], '2026-03-31');
-    assert.equal(result.length, 1);
+    assert.deepEqual(result, [booking]);
   });
 });
 
@@ -96,16 +99,20 @@ describe('pinDomain.generatePIN', () => {
     assert.match(pin, /^\d{6}$/);
   });
 
-  test('000000 ~ 999999 범위 내에 있다', () => {
-    const n = parseInt(generatePIN(), 10);
-    assert.ok(n >= 0 && n <= 999999);
+  test('000000 ~ 999999 범위 내에 있다', (t) => {
+    const draws = [0, 0.9999999];
+    const random = t.mock.method(Math, 'random', () => draws.shift());
+    assert.equal(generatePIN(), '000000');
+    assert.equal(generatePIN(), '999999');
+    assert.equal(random.mock.callCount(), 2);
   });
 
-  test('선행 0 패딩 정상 동작 (랜덤 100회 중 6자리 유지)', () => {
+  test('선행 0 패딩 정상 동작 (랜덤 100회 중 6자리 유지)', (t) => {
+    const random = t.mock.method(Math, 'random', () => 0.0000425);
     for (let i = 0; i < 100; i++) {
-      const pin = generatePIN();
-      assert.equal(pin.length, 6, `PIN "${pin}" is not 6 digits`);
+      assert.equal(generatePIN(), '000042');
     }
+    assert.equal(random.mock.callCount(), 100);
   });
 });
 
@@ -116,34 +123,25 @@ describe('pinDomain.calcExpiry', () => {
 
   test('validFrom = checkIn - 1시간', () => {
     const { validFrom } = calcExpiry('2026-03-28T15:00:00', '2026-03-30T11:00:00');
-    const from = new Date(validFrom);
-    assert.equal(from.getUTCHours(), 14);
-    assert.equal(from.getUTCMinutes(), 0);
+    assert.equal(validFrom, '2026-03-28T14:00:00.000Z');
   });
 
   test('validUntil = checkOut 그대로', () => {
     const { validUntil } = calcExpiry('2026-03-28T15:00:00', '2026-03-30T11:00:00');
-    const until = new Date(validUntil);
-    assert.equal(until.getUTCFullYear(), 2026);
-    assert.equal(until.getUTCMonth(),    2);   // 0-based → 3월
-    assert.equal(until.getUTCDate(),     30);
-    assert.equal(until.getUTCHours(),    11);
-    assert.equal(until.getUTCMinutes(),  0);
+    assert.equal(validUntil, '2026-03-30T11:00:00.000Z');
   });
 
   test('자정 경계: 00:00 체크인 → validFrom = 전날 23:00', () => {
     const { validFrom } = calcExpiry('2026-03-28T00:00:00', '2026-03-30T11:00:00');
-    const from = new Date(validFrom);
-    assert.equal(from.getUTCDate(), 27);
-    assert.equal(from.getUTCHours(), 23);
+    assert.equal(validFrom, '2026-03-27T23:00:00.000Z');
   });
 
   test('checkIn 없으면 에러', () => {
-    assert.throws(() => calcExpiry('', '2026-03-30T11:00:00'), /required/);
+    assert.throws(() => calcExpiry('', '2026-03-30T11:00:00'), { message: 'checkIn and checkOut are required' });
   });
 
   test('checkOut 없으면 에러', () => {
-    assert.throws(() => calcExpiry('2026-03-28T15:00:00', ''), /required/);
+    assert.throws(() => calcExpiry('2026-03-28T15:00:00', ''), { message: 'checkIn and checkOut are required' });
   });
 
   test('checkOut이 checkIn보다 앞이면 에러', () => {
@@ -154,7 +152,7 @@ describe('pinDomain.calcExpiry', () => {
   });
 
   test('잘못된 날짜 문자열이면 에러', () => {
-    assert.throws(() => calcExpiry('not-a-date', '2026-03-30T11:00:00'), /Invalid/);
+    assert.throws(() => calcExpiry('not-a-date', '2026-03-30T11:00:00'), { message: 'Invalid checkIn date: not-a-date' });
   });
 });
 
@@ -177,44 +175,47 @@ describe('messageDomain.buildWelcomeMessage', () => {
 
   test('PIN이 포함된다', () => {
     const msg = buildWelcomeMessage(BOOKING, PIN_RECORD);
-    assert.ok(msg.includes('492817'));
+    assert.match(msg, /^도어락 PIN: 492817$/m);
   });
 
   test('WiFi SSID가 포함된다', () => {
     const msg = buildWelcomeMessage(BOOKING, PIN_RECORD);
-    assert.ok(msg.includes('ProposGuest_5G'));
+    assert.match(msg, /^WiFi: ProposGuest_5G \//m);
   });
 
   test('WiFi 비밀번호가 포함된다', () => {
     const msg = buildWelcomeMessage(BOOKING, PIN_RECORD);
-    assert.ok(msg.includes('1234567890'));
+    assert.match(msg, /^WiFi: .+ \/ 1234567890$/m);
   });
 
   test('문자열을 반환한다', () => {
     const msg = buildWelcomeMessage(BOOKING, PIN_RECORD);
     assert.equal(typeof msg, 'string');
-    assert.ok(msg.length > 0);
+    assert.match(msg, /내일 체크인 안내드립니다\./);
+    assert.match(msg, /^체크인: 2026-03-28 15:00 이후 입실 가능합니다\.$/m);
   });
 
   test('wifi 없어도 에러 없이 동작한다', () => {
     const noWifi = { ...BOOKING, wifi: null };
-    assert.doesNotThrow(() => buildWelcomeMessage(noWifi, PIN_RECORD));
+    const msg = buildWelcomeMessage(noWifi, PIN_RECORD);
+    assert.match(msg, /^도어락 PIN: 492817$/m);
+    assert.doesNotMatch(msg, /WiFi/);
   });
 
   test('booking 없으면 에러', () => {
-    assert.throws(() => buildWelcomeMessage(null, PIN_RECORD), /required/);
+    assert.throws(() => buildWelcomeMessage(null, PIN_RECORD), { message: 'booking is required' });
   });
 
   test('pinRecord 없으면 에러', () => {
-    assert.throws(() => buildWelcomeMessage(BOOKING, null), /required/);
+    assert.throws(() => buildWelcomeMessage(BOOKING, null), { message: 'pinRecord is required' });
   });
 
   test('guestName 없으면 에러', () => {
     const noName = { ...BOOKING, guestName: '' };
-    assert.throws(() => buildWelcomeMessage(noName, PIN_RECORD), /required/);
+    assert.throws(() => buildWelcomeMessage(noName, PIN_RECORD), { message: 'booking.guestName is required' });
   });
 
   test('pin 없으면 에러', () => {
-    assert.throws(() => buildWelcomeMessage(BOOKING, { pin: '' }), /required/);
+    assert.throws(() => buildWelcomeMessage(BOOKING, { pin: '' }), { message: 'pinRecord.pin is required' });
   });
 });

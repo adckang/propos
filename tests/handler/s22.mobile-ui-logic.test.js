@@ -79,6 +79,9 @@ describe('PropertyDetailView — 실제 센서 경고 판정', () => {
     const text = visibleText(html);
     assert.match(text, /실시간 센서 ⚠ 5건/);
     assert.match(text, /온도가 27\.0°C로 높아요/);
+    assert.match(text, /습도가 70%로 높아요/);
+    assert.match(text, /소음이 75dB로 높아요/);
+    assert.match(text, /전력 사용량이 2000W로 높아요/);
     assert.match(text, /CO₂ 농도가 1000ppm으로 높아요/);
   });
 
@@ -161,12 +164,23 @@ describe('PropertyListView — 실제 체류 이슈 우선순위', () => {
     const { html } = await renderComponent('src/components/v2/PropertyListView.jsx', {
       properties,
       onSelectProperty() {},
-    }, { replace: listReplace, viewportWidth: 375 });
+    }, {
+      replace: {
+        ...listReplace,
+        'src/hooks/usePropertySelection.js': {
+          usePropertySelection: () => ({ selectedRooms: new Set(), scope: { mode: 'none' }, noSelection: true }),
+        },
+      },
+      viewportWidth: 375,
+    });
     const text = visibleText(html);
     const names = ['숙소-3', '숙소-2', '숙소-1', '숙소-0'];
     const positions = names.map(name => text.indexOf(name));
     assert.ok(positions.every(position => position >= 0), `숙소명이 모두 보여야 함: ${text}`);
     assert.deepEqual(positions, [...positions].sort((a, b) => a - b));
+    const borders = [...html.matchAll(/style="[^"]*border:1\.5px solid (#[\da-f]+);[^"]*transition:background 0\.1s, border-color 0\.1s"/g)]
+      .map(([, color]) => color);
+    assert.deepEqual(borders, ['#5580c0', '#5580c0', '#5580c0', '#e2e8f0']);
   });
 
   test('알 수 없는 체류 서브상태는 정의된 네 상태 뒤에 둔다', async () => {
@@ -179,6 +193,8 @@ describe('PropertyListView — 실제 체류 이슈 우선순위', () => {
       onSelectProperty() {},
     }, { replace: listReplace });
     const text = visibleText(html);
+    assert.match(text, /숙소-1/);
+    assert.match(text, /숙소-0/);
     assert.ok(text.indexOf('숙소-1') < text.indexOf('숙소-0'));
   });
 });

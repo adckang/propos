@@ -1,22 +1,47 @@
 import '../helpers/isolateDataDir.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { setImmediate } from 'node:timers/promises';
+import { PreStayOptimizationController } from '../../src/application/preStayOptimizationController.js';
+import { useGlobal } from '../helpers/sandbox.js';
 process.env.PROPOS_HA_BASE_URL = 'http://ha.test';
 process.env.PROPOS_HA_TOKEN = 'test-token';
 process.env.PROPOS_PI_SECRET = 'fixture-pi-secret';
 process.env.PROPOS_EVENT_API_URL = 'https://events.fixture.invalid/api/events/write';
 const { setRoomState, setMonitoringConfig, getMonitoringState, stopWatcher } = await import('../../server/occupancyWatcher.js');
 
-test('DEC-01 regression: reaching T−20 minutes with no sensor/configuration cannot emit completion', async () => {
+function completedTick(t, uid) {
+  const { promise, resolve } = Promise.withResolvers();
+  const tick = PreStayOptimizationController.prototype.tick;
+  t.mock.method(PreStayOptimizationController.prototype, 'tick', async function (input) {
+    await tick.call(this, input);
+    if (input.config?.reservation?.uid === uid) resolve();
+  });
+  return promise;
+}
+
+test('DEC-01 regression: reaching T−20 minutes with no sensor/configuration cannot emit completion', { timeout: 6000 }, async t => {
   const previous = global.fetch;
-  global.fetch = async () => ({ ok: true, text: async () => '[]', json: async () => ({}) });
+  const control = [];
+  global.fetch = async (url, options) => {
+    if (/\/api\/services\/(?:climate|scene|homeassistant)\//.test(url)) control.push({ url, method: options.method });
+    return { ok: true, text: async () => '[]', json: async () => ({ inserted: true }) };
+  };
   try {
     setRoomState({ mainStatus: 'VACANT', subStatus: 'CLEANING_FINISHED' });
-    setMonitoringConfig({ areaName: 'test-property', reservation: { checkIn: new Date(Date.now() + 20 * 60_000).toISOString() } });
-    await new Promise(resolve => setTimeout(resolve, 100));
+    const reservation = { uid: 'unconfigured-preparation', checkIn: new Date(Date.now() + 20 * 60_000).toISOString() };
+    const completed = completedTick(t, reservation.uid);
+    setMonitoringConfig({ areaName: 'test-property', reservation });
+    await completed;
     const state = getMonitoringState();
-    assert.notEqual(state.roomState.subStatus, 'OPTIMIZED');
-    assert.ok(!state.eventLog.some(e => e.type === 'optimization_finished'));
+    const { run } = state.preparation;
+    assert.equal(run.reservationKey, JSON.stringify(['test-property', reservation.uid, Date.parse(reservation.checkIn)]));
+    assert.equal(run.status, 'FAILED');
+    assert.equal(run.reason, 'property_area_cannot_be_verified');
+    assert.deepEqual(state.roomState, { mainStatus: 'PRE_STAY_READY', subStatus: 'OPTIMIZATION_FAILED' });
+    assert.deepEqual(state.eventLog.filter(event => event.data?.optimizationRunId === run.id).map(event => event.type),
+      ['checkin_prep_time_reached', 'optimization_failed']);
+    assert.deepEqual(control, []);
   } finally { stopWatcher(); global.fetch = previous; }
 });
 
@@ -56,7 +81,10 @@ test('actual watcher wiring: fresh sensor samples finish preparation after arriv
     await new Promise(resolve => setTimeout(resolve, 30));
     assert.equal(getMonitoringState().preparation.run.status, 'PREPARING');
     const starts = calls.filter(c => c.url.endsWith('/climate/set_temperature'));
-    assert.equal(starts.length, 1); assert.equal(starts[0].data.temperature, 23);
+    assert.deepEqual(starts, [{
+      url: 'http://ha.test/api/services/climate/set_temperature',
+      data: { entity_id: 'climate.fixture', temperature: 23, hvac_mode: 'cool' },
+    }]);
     // Arrival changes occupancy; it must not send the old fixed 24°C command.
     temperature = 23;
     for (let minute = 1; minute <= 6; minute++) {
@@ -73,35 +101,65 @@ test('actual watcher wiring: fresh sensor samples finish preparation after arriv
     assert.ok(checkin);
     assert.ok(checkin.data.entryConfirmed || state.eventLog.some(e => e.type === 'checkin_confirmed'), '입실 확인');
     assert.equal(state.eventLog.filter(e => e.type === 'optimization_finished' && e.data.optimizationRunId === state.preparation.run.id).length, 1);
-    assert.equal(calls.filter(c => c.url.endsWith('/climate/set_temperature')).length, 1);
+    assert.deepEqual(calls.filter(c => c.url.includes('/api/services/climate/')), [
+      ...starts, { url: 'http://ha.test/api/services/climate/turn_off', data: { entity_id: 'climate.fixture' } },
+    ]);
     assert.ok(!calls.some(c => c.url.endsWith('/homeassistant/turn_on')));
     assert.equal(climateState, 'off');
   } finally { stopWatcher(); Date.now = previousNow; global.fetch = previous; }
 });
 
-test('sensor preparation delivery retries preserve occurrence timestamps and provenance', async () => {
+test('sensor preparation delivery retries preserve occurrence timestamps and provenance', { timeout: 6000 }, async t => {
   const previous = global.fetch;
-  const bodies = []; let acceptsWrites = false;
+  const firstAt = Date.parse('2026-11-05T04:00:00.000Z');
+  let now = firstAt;
+  useGlobal(t, Date, 'now', () => now);
+  const requests = [];
+  let acceptsWrites = false;
+  const retrySeen = Promise.withResolvers();
+  const lastAcknowledged = Promise.withResolvers();
   const deliveryWatcher = await import('../../server/occupancyWatcher.js?preparation-delivery');
   global.fetch = async (url, options = {}) => {
-    if (url.includes('/api/events/write')) {
-      bodies.push(JSON.parse(options.body));
-      return { ok: acceptsWrites, json: async () => ({ inserted: acceptsWrites }) };
+    if (url === 'https://events.fixture.invalid/api/events/write') {
+      const data = JSON.parse(options.body);
+      requests.push({ url, method: options.method, secret: options.headers['x-pi-secret'], data });
+      if (!acceptsWrites) return { ok: false, status: 503 };
+      if (data.type === 'checkin_prep_time_reached') retrySeen.resolve();
+      return { ok: true, json: async () => {
+        if (data.type === 'optimization_failed') lastAcknowledged.resolve();
+        return { inserted: true };
+      } };
     }
     return { ok: true, text: async () => '[]', json: async () => ({}) };
   };
   try {
-    const cfg = { areaName: 'fixture-delivery-property', optimization: {}, reservation: { uid: 'delivery-reservation', checkIn: new Date(Date.now() + 20 * 60_000).toISOString() } };
+    const cfg = { areaName: 'fixture-delivery-property', optimization: {}, reservation: {
+      uid: 'delivery-reservation', checkIn: new Date(firstAt + 20 * 60_000).toISOString(),
+    } };
     deliveryWatcher.setRoomState({ mainStatus: 'VACANT', subStatus: 'CLEANING_FINISHED' });
-    deliveryWatcher.setMonitoringConfig(cfg); await new Promise(resolve => setTimeout(resolve, 50));
-    assert.ok(deliveryWatcher.getMonitoringState().preparationDeliveryPending > 0);
-    const first = bodies[0];
+    const completed = completedTick(t, cfg.reservation.uid);
+    deliveryWatcher.setMonitoringConfig(cfg);
+    await completed;
+    await setImmediate();
+    const state = deliveryWatcher.getMonitoringState();
+    assert.equal(state.preparationDeliveryPending, 2);
+    const first = requests.find(call => call.data.type === 'checkin_prep_time_reached');
+    assert.ok(first);
+    assert.equal(first.method, 'POST');
+    assert.equal(first.secret, 'fixture-pi-secret');
+    assert.equal(first.data.device_time, firstAt);
+    assert.equal(first.data.property_id, 'fixture-delivery-property');
+    assert.equal(first.data.source_system, 'HA_WATCHER');
+    assert.equal(first.data.data.preparationPolicy, 'sensor-v1');
+    assert.equal(first.data.data.optimizationRunId, state.preparation.run.id);
+    assert.equal(first.data.source_ref, `optimization:${state.preparation.run.id}:checkin_prep_time_reached`);
+    const beforeRetry = requests.length;
+    now = firstAt + 60_000;
     acceptsWrites = true;
-    deliveryWatcher.setMonitoringConfig(cfg); await new Promise(resolve => setTimeout(resolve, 50));
+    deliveryWatcher.setMonitoringConfig(cfg);
+    await Promise.all([retrySeen.promise, lastAcknowledged.promise]);
+    await setImmediate();
     assert.equal(deliveryWatcher.getMonitoringState().preparationDeliveryPending, 0);
-    const retries = bodies.filter(body => body.source_ref === first.source_ref);
-    assert.ok(retries.length >= 2);
-    assert.ok(retries.every(body => body.device_time === first.device_time));
-    assert.ok(retries.every(body => body.property_id === first.property_id));
+    assert.deepEqual(requests.slice(beforeRetry).filter(call => call.data.type === 'checkin_prep_time_reached'), [first]);
   } finally { deliveryWatcher.stopWatcher(); global.fetch = previous; }
 });

@@ -54,7 +54,7 @@ describe('kstNowMarker — 오늘 날짜와 시각 라벨', () => {
   test('23:59:59.999 → 아직 같은 날, 위치는 1 미만', () => {
     const m = kstNowMarker(new Date('2026-09-21T14:59:59.999Z'));
     assert.equal(m.dateKey, '2026-09-21');
-    assert.ok(m.dayFraction < 1 && m.dayFraction > 0.999);
+    assert.equal(m.dayFraction, 86_399_999 / 86_400_000);
     assert.equal(m.label, 'PM 11:59');
   });
 
@@ -62,10 +62,13 @@ describe('kstNowMarker — 오늘 날짜와 시각 라벨', () => {
     const m = kstNowMarker(new Date('2026-09-20T20:00:00Z'));
     assert.equal(m.dateKey, '2026-09-21');
     assert.equal(m.label, 'AM 5:00');
+    assert.equal(m.dayFraction, 5 / 24);
   });
 
   test('연말 경계: UTC 12/31 15:00 = KST 다음 해 1/1 00:00', () => {
-    assert.equal(kstNowMarker(new Date('2026-12-31T15:00:00Z')).dateKey, '2027-01-01');
+    assert.deepEqual(kstNowMarker(new Date('2026-12-31T15:00:00Z')), {
+      dateKey: '2027-01-01', label: 'AM 12:00', dayFraction: 0,
+    });
   });
 
   test('날짜 키는 월간 캘린더 칸의 key 형식(YYYY-MM-DD, 0 채움)', () => {
@@ -79,12 +82,14 @@ describe('kstNowMarker — 오늘 날짜와 시각 라벨', () => {
       const f = kstNowMarker(new Date(Date.UTC(2026, 8, 20, 15 + h, 30))).dayFraction; // KST h:30 (다음날 새벽 포함)
       assert.ok(f >= 0 && f < 1, `h=${h} f=${f}`);
       assert.ok(f > prev, `h=${h} 증가해야 함`);
+      assert.equal(f, (h + 0.5) / 24);
       prev = f;
     }
   });
 
-  test('인자를 생략하면 현재 시각으로 계산한다', () => {
-    assert.match(kstNowMarker().dateKey, /^\d{4}-\d{2}-\d{2}$/);
+  test('인자를 생략하면 현재 시각으로 계산한다', t => {
+    t.mock.timers.enable({ apis: ['Date'], now: new Date('2026-09-21T03:30:00Z') });
+    assert.deepEqual(kstNowMarker(), { dateKey: '2026-09-21', dayFraction: 12.5 / 24, label: 'PM 12:30' });
   });
 });
 
@@ -99,8 +104,10 @@ test('훅은 "숙소를 선택해주세요" 조기 return 보다 앞에 있다 (
   const src = readSource(calendarPath);
   const early = src.indexOf('if (noSelection)');
   assert.ok(early > 0);
-  assert.ok(src.indexOf('useNow()') < early, 'useNow 가 조기 return 뒤에 있음');
-  assert.ok(src.indexOf('kstNowMarker(now)') < early, 'useMemo(kstNowMarker) 가 조기 return 뒤에 있음');
+  const nowHook = src.indexOf('useNow()');
+  const markerHook = src.indexOf('kstNowMarker(now)');
+  assert.ok(nowHook >= 0 && nowHook < early, 'useNow 를 조기 return 앞에서 호출해야 함');
+  assert.ok(markerHook >= 0 && markerHook < early, 'useMemo(kstNowMarker) 를 조기 return 앞에서 호출해야 함');
 });
 
 async function renderCalendar(t, statsPeriod, isMobile = false) {
@@ -131,6 +138,8 @@ for (const [label, isMobile, padding, badgeTop] of [
     assert.ok(today[1].split(';').includes(`padding:${padding}`));
     assert.ok(today[2].split(';').includes('color:#1a202c'));
     assert.ok(today[2].split(';').includes('font-weight:700'));
+    const line = html.match(/<div data-testid="now-marker-line"[^>]+>/)?.[0] ?? '';
+    assert.match(line, /left:4\.51%;/);
     const badge = html.match(/<button aria-label="2026-11-14 문제 1건"[^>]+>/)?.[0] ?? '';
     assert.match(badge, new RegExp(`top:${badgeTop}px;`));
     assert.match(visibleText(html), /AM 1:05/);

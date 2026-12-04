@@ -43,15 +43,17 @@ const STORED = [{ id: '파주201', name: '파주201', district: '파주', watche
 describe('actual Pi watcher server keeps watcher metadata only', () => {
   const key = '__piWatcherFixture_' + randomUUID().replaceAll('-', '');
   const io = { handler: null, started: 0, fetches: [] };
-  let savedFetch, savedKey, savedConsole;
+  let savedFetch, savedEnv, savedConsole;
 
   before(async () => {
     globalThis[key] = io;
-    savedFetch = globalThis.fetch; savedKey = process.env.PROPOS_PI_SECRET;
+    savedFetch = globalThis.fetch;
+    const env = { PROPOS_PI_SECRET: PI_KEY, PROPOS_WATCHER_AUTH_MODE: 'enforce' };
+    savedEnv = Object.fromEntries(Object.keys(env).map(key => [key, process.env[key]]));
     // 워처가 console 메서드를 시각 붙이는 함수로 감싸므로(RF-30) 다섯 개 모두 돌려놓는다
     savedConsole = Object.fromEntries(LOG_METHODS.map(m => [m, console[m]]));
     globalThis.fetch = async (url) => { io.fetches.push(String(url)); throw new Error('Pi watcher fixture: network blocked'); };
-    process.env.PROPOS_PI_SECRET = PI_KEY;
+    Object.assign(process.env, env);
     console.log = () => {};
     const g = `globalThis[${JSON.stringify(key)}]`;
     const stubs = {
@@ -77,7 +79,9 @@ describe('actual Pi watcher server keeps watcher metadata only', () => {
   });
   after(() => {
     globalThis.fetch = savedFetch; Object.assign(console, savedConsole);
-    if (savedKey === undefined) delete process.env.PROPOS_PI_SECRET; else process.env.PROPOS_PI_SECRET = savedKey;
+    for (const [name, value] of Object.entries(savedEnv)) {
+      if (value === undefined) delete process.env[name]; else process.env[name] = value;
+    }
     delete globalThis[key];
   });
 
@@ -105,8 +109,9 @@ describe('actual Pi watcher server keeps watcher metadata only', () => {
 
   test('without the shared key the properties endpoint is refused and nothing is saved (RF-21)', async () => {
     writeFileSync(PROPERTIES_FILE, JSON.stringify(STORED));
-    assert.equal((await request('PUT', '/api/properties', [{ id: 'X', name: 'X' }], { withKey: false })).status, 401);
-    assert.equal((await request('GET', '/api/properties', undefined, { withKey: false })).status, 401);
+    const refusal = { status: 401, body: { error: 'Unauthorized' } };
+    assert.deepEqual(await request('PUT', '/api/properties', [{ id: 'X', name: 'X' }], { withKey: false }), refusal);
+    assert.deepEqual(await request('GET', '/api/properties', undefined, { withKey: false }), refusal);
     assert.deepEqual(JSON.parse(readFileSync(PROPERTIES_FILE, 'utf8')), STORED);
   });
 

@@ -64,9 +64,13 @@ test('RF-25 Gmail: 단독 문의는 제외하고 온도·습도 표현만 분류
 test('RF-25 온습도 센서: 3분 지속 발생과 정상 재확인 시각을 재시작 상태에 보존한다', () => {
   const detector = new EnvironmentSensorAnomalyDetector();
   const input = (now, issueTopics) => detector.evaluate({ issueTopics, stayId: 'stay-1', eligible: true, observed: true, now });
+  assert.equal(ENVIRONMENT_SENSOR_DETECTION_MINUTES, 3);
   assert.deepEqual(input(0, ['temperature']), []);
-  const active = input(ENVIRONMENT_SENSOR_DETECTION_MINUTES * MIN, ['temperature']);
+  assert.deepEqual(input(3 * MIN - 1, ['temperature']), []);
+  const active = input(3 * MIN, ['temperature']);
+  assert.equal(active.length, 1);
   assert.equal(active[0].type, 'environment_sensor_anomaly');
+  assert.equal(active[0].timestamp, 3 * MIN);
   assert.deepEqual(active[0].data.topics, ['temperature']);
   const normalAt = 4 * MIN;
   const normal = input(normalAt, []);
@@ -77,10 +81,11 @@ test('RF-25 온습도 센서: 3분 지속 발생과 정상 재확인 시각을 �
     results: { temperature: { complete: false, eligibleAt: new Date(14 * MIN).toISOString() } },
   }), true);
   const restored = new EnvironmentSensorAnomalyDetector();
-  restored.restore(detector.snapshot());
-  assert.deepEqual(restored.evaluate({ issueTopics: [], stayId: 'stay-1', eligible: true, observed: true, now: 13 * MIN }), []);
-  assert.equal(restored.evaluate({ issueTopics: [], stayId: 'stay-1', eligible: true, observed: true, now: 14 * MIN })[0].type,
-    'environment_sensor_normal');
+  restored.restore(JSON.parse(JSON.stringify(detector.snapshot())));
+  assert.deepEqual(restored.evaluate({ issueTopics: [], stayId: 'stay-1', eligible: true, observed: true, now: 14 * MIN - 1 }), []);
+  const confirmed = restored.evaluate({ issueTopics: [], stayId: 'stay-1', eligible: true, observed: true, now: 14 * MIN });
+  assert.equal(confirmed[0].type, 'environment_sensor_normal');
+  assert.deepEqual(confirmed[0].data.normalStartedAtByTopic, { temperature: new Date(normalAt).toISOString() });
 });
 
 test('RF-25 온습도 센서: 정상 대기 중 재발과 관측 공백은 안정화 구간을 다시 시작한다', () => {
@@ -91,6 +96,7 @@ test('RF-25 온습도 센서: 정상 대기 중 재발과 관측 공백은 안�
   detector.evaluate({ issueTopics: [], stayId: 'stay-1', eligible: true, observed: false, now: 5 * MIN });
   const restarted = detector.evaluate({ issueTopics: [], stayId: 'stay-1', eligible: true, observed: true, now: 6 * MIN });
   assert.deepEqual(restarted[0].data.restartTopics, ['humidity']);
+  assert.deepEqual(restarted[0].data.normalStartedAtByTopic, { humidity: new Date(6 * MIN).toISOString() });
   const recurred = detector.evaluate({ issueTopics: ['humidity'], stayId: 'stay-1', eligible: true, observed: true, now: 7 * MIN });
   assert.deepEqual(recurred[0].data.recurredTopics, ['humidity']);
 });
@@ -103,6 +109,12 @@ test('RF-25 게스트 불만 센서 이벤트 API는 정본 조정 결과와 실
   };
   const call = await request('write', body, { guestComplaintResult: result });
   assert.equal(call.res.code, 200);
+  assert.deepEqual(call.res.body.anomaly, result);
   assert.equal(call.guestComplaintSignals.length, 1);
+  assert.deepEqual(call.guestComplaintSignals[0][1], {
+    eventId: call.res.body.id, propertyId: 'fixture-property', type: body.type,
+    occurredAt: new Date(body.device_time), data: body.data,
+  });
+  assert.equal(call.notices.length, 1);
   assert.equal(call.notices[0][3].label, result.alertLabel);
 });

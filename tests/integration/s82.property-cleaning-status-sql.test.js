@@ -47,6 +47,8 @@ test('SQL: same KST day, different UTC day (checkout hour changed 11:00 → 08:0
   assert.equal(rows.length, 1);
   assert.equal(rows[0].cleaningStatus, 'ASSIGNED');
   assert.equal(rows[0].cleanerName, 'Fixture Cleaner');
+  assert.equal(new Date(rows[0].checkOut).toISOString(), '2026-12-05T23:00:00.000Z');
+  assert.equal(new Date(rows[0].cleaningAt).toISOString(), '2026-12-06T02:00:00.000Z');
 });
 
 test('SQL: duplicate reservation rows with different uids both show the one job (original s82 incident)', { skip: !enabled }, async t => {
@@ -68,6 +70,8 @@ test('SQL: a job on another KST day or another property is not attached', { skip
   });
   assert.equal(rows.length, 1);
   assert.equal(rows[0].cleaningStatus, null);
+  assert.equal(rows[0].cleaningAt, null);
+  assert.equal(rows[0].cleaningEnd, null);
 });
 
 test('SQL: when two jobs share the KST day, the most recently updated one is shown', { skip: !enabled }, async t => {
@@ -77,4 +81,5 @@ test('SQL: when two jobs share the KST day, the most recently updated one is sho
     await job(pool, { checkoutAt: '2026-12-20T05:00:00Z', status: 'PENDING', updatedAt: '2026-11-17T00:00:00Z' });
   });
   assert.equal(rows[0].cleaningStatus, 'PENDING');
+  assert.equal(new Date(rows[0].cleaningAt).toISOString(), '2026-12-20T05:00:00.000Z');
 });

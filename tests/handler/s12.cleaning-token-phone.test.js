@@ -4,53 +4,49 @@
 
 import { describe, test } from "node:test";
 import assert from "node:assert/strict";
+import { createNotif } from "../../server/cleaning/_initialDelivery.js";
+import { toE164 } from "../../server/cleaning/_sms.js";
+import { calcCleaningTimes, toKstDateKey } from "../../server/cleaning/_dispatch.js";
+import { airbnbEventsToReservations, parseVEvents } from "../../src/domain/room-state/icalParser.js";
+import { extractFunction } from "../helpers/sourceCode.js";
 
-// ── 테스트 헬퍼: 소스 파일에서 순수 함수 추출 ──────────────
-// _dispatch.js의 randomToken은 내보내지 않으므로 동일 로직을 재현
+const normalizePhone = extractFunction("api/cleaning/[...slug].js", "normalizePhone");
 
-const TOKEN_CHARS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
-function randomToken() {
-  let t = "";
-  for (let i = 0; i < 6; i++) t += TOKEN_CHARS[Math.floor(Math.random() * 36)];
-  return t;
-}
-
-// cleaning/[...slug].js의 normalizePhone
-function normalizePhone(raw) {
-  const digits = raw.replace(/\D/g, "").replace(/^82/, "0");
-  const m = digits.match(/^(\d{3})(\d{4})(\d{4})$/);
-  return m ? `${m[1]}-${m[2]}-${m[3]}` : raw;
-}
-
-// sms/send.js의 toE164
-function toE164(phone) {
-  const digits = phone.replace(/\D/g, "");
-  if (digits.startsWith("82")) return `+${digits}`;
-  if (digits.startsWith("0")) return `+82${digits.slice(1)}`;
-  return `+${digits}`;
+async function notificationTokens(count) {
+  const tokens = [];
+  const stored = new Set();
+  const db = { async query(sql, params) {
+    if (sql.startsWith("SELECT id, token FROM cleaning_notifs")) return { rows: [] };
+    assert.match(sql, /^INSERT INTO cleaning_notifs/);
+    const [jobId, cleanerId, tier, token] = params;
+    assert.deepEqual([jobId, cleanerId, tier], [`fixture-job-${tokens.length}`, "fixture-cleaner", "VIP_1"]);
+    if (stored.has(token)) {
+      throw Object.assign(new Error("Fixture token collision"), { code: "23505", constraint: "cleaning_notifs_token_key" });
+    }
+    stored.add(token);
+    return { rows: [{ id: jobId, token }] };
+  } };
+  for (let index = 0; index < count; index++) {
+    const notification = await createNotif(db, { jobId: `fixture-job-${index}`, cleanerId: "fixture-cleaner", tier: "VIP_1" });
+    tokens.push(notification.token);
+  }
+  return tokens;
 }
 
 // ============================================================
 // 토큰 형식
 // ============================================================
 describe("randomToken — 형식 검증", () => {
-  test("길이가 항상 6자", () => {
-    for (let i = 0; i < 100; i++) {
-      assert.equal(randomToken().length, 6);
-    }
+  test("길이가 항상 6자", async () => {
+    for (const token of await notificationTokens(100)) assert.equal(token?.length, 6);
   });
 
-  test("대문자 + 숫자만 포함 [A-Z0-9]", () => {
-    const regex = /^[A-Z0-9]{6}$/;
-    for (let i = 0; i < 200; i++) {
-      assert.ok(regex.test(randomToken()), `유효하지 않은 토큰: ${randomToken()}`);
-    }
+  test("대문자 + 숫자만 포함 [A-Z0-9]", async () => {
+    for (const token of await notificationTokens(200)) assert.match(token, /^[A-Z0-9]{6}$/);
   });
 
-  test("토큰 36^6 공간 내 충분한 다양성 (1000개 중 중복 없음)", () => {
-    const seen = new Set();
-    for (let i = 0; i < 1000; i++) seen.add(randomToken());
-    assert.ok(seen.size >= 990, `토큰 다양성 부족: ${seen.size}/1000`);
+  test("토큰 36^6 공간 내 충분한 다양성 (1000개 중 중복 없음)", async () => {
+    assert.equal(new Set(await notificationTokens(1000)).size, 1000);
   });
 });
 
@@ -81,6 +77,7 @@ describe("normalizePhone — 전화번호 정규화", () => {
   test("11자리 아닌 경우 → 원본 반환 (유효성 검사 실패)", () => {
     // 10자리 숫자는 패턴 불일치 → 원본 반환
     assert.equal(normalizePhone("0101234567"), "0101234567");
+    assert.equal(normalizePhone("010-123-4567"), "010-123-4567");
   });
 });
 
@@ -109,19 +106,16 @@ describe("toE164 — E.164 변환", () => {
 // ============================================================
 // calcCleaningTimes 경계값
 // ============================================================
-import { calcCleaningTimes, toKstDateKey } from "../../server/cleaning/_dispatch.js";
-import { airbnbEventsToReservations, parseVEvents } from "../../src/domain/room-state/icalParser.js";
-
 describe("calcCleaningTimes — 경계값", () => {
   test("반환값이 Date 객체", () => {
     const { cleaning_start_at, cleaning_end_at } = calcCleaningTimes("2026-09-10", 11, 2.5);
-    assert.ok(cleaning_start_at instanceof Date);
-    assert.ok(cleaning_end_at instanceof Date);
+    assert.deepEqual([cleaning_start_at, cleaning_end_at],
+      [new Date("2026-09-10T02:00:00.000Z"), new Date("2026-09-10T04:30:00.000Z")]);
   });
 
   test("cleaning_end_at > cleaning_start_at", () => {
     const { cleaning_start_at, cleaning_end_at } = calcCleaningTimes("2026-09-10", 11, 2.5);
-    assert.ok(cleaning_end_at > cleaning_start_at);
+    assert.equal(cleaning_end_at.getTime() - cleaning_start_at.getTime(), 150 * 60_000);
   });
 
   test("duration 0 → start == end", () => {
@@ -152,15 +146,16 @@ describe("iCal 체크아웃 → 청소 일정 날짜", () => {
       "END:VEVENT",
       "END:VCALENDAR",
     ].join("\r\n"));
-    const [reservation] = airbnbEventsToReservations(events, 15, 11);
+    const [reservation] = airbnbEventsToReservations(events, 15, 0);
 
     assert.equal(Object.hasOwn(reservation, "date"), false);
+    assert.equal(new Date(reservation.checkOut).toISOString(), "2026-10-11T15:00:00.000Z");
     const date = toKstDateKey(reservation.checkOut);
     assert.equal(date, "2026-10-12");
 
-    const times = calcCleaningTimes(date, 11, 2.5);
-    assert.equal(times.cleaning_start_at.toISOString(), "2026-10-12T02:00:00.000Z");
-    assert.equal(times.cleaning_end_at.toISOString(), "2026-10-12T04:30:00.000Z");
+    const times = calcCleaningTimes(date, 0, 2.5);
+    assert.equal(times.cleaning_start_at.toISOString(), "2026-10-11T15:00:00.000Z");
+    assert.equal(times.cleaning_end_at.toISOString(), "2026-10-11T17:30:00.000Z");
   });
 
   test("잘못된 체크아웃 값은 빈 날짜로 차단된다", () => {

@@ -51,6 +51,7 @@ describe('actual RoomStateApp — the detail view re-reads cleaning assignments 
     monthly.props.onSelectProperty({ id: '파주201' });
     const detail = findElement(await f.settle(), 'PropertyDetailView');
     assert.equal(dbReads(f), 3, 'opening the detail view reads the DB once');
+    assert.equal(f.calls.filter(c => c.url === '/api/cleaning/properties').at(-1).cache, 'no-store');
     assert.deepEqual(detail.props.property.cleaningSlots.map(s => [s.cleaningStatus, s.cleanerName]), [['ASSIGNED', 'Fixture Cleaner']]);
   });
 
@@ -75,6 +76,7 @@ describe('actual RoomStateApp — the detail view re-reads cleaning assignments 
     timer.fn(); await f.settle();
     const after = f.calls.slice(before).map(c => `${c.method} ${c.url}`);
     assert.deepEqual(after.filter(c => !c.includes('/api/monitoring/')), ['POST /api/cleaning/ical-sync', 'GET /api/cleaning/properties']);
+    assert.deepEqual(f.calls.slice(before).find(c => c.url === '/api/cleaning/ical-sync').body, { property_id: '파주201' });
   });
 
   test('the explicit demo profile never reads the DB, not even when a detail view opens', async t => {
@@ -84,7 +86,9 @@ describe('actual RoomStateApp — the detail view re-reads cleaning assignments 
     assert.equal(demo.dataOrigin, 'SIMULATED');
     monthly.props.onSelectProperty({ id: demo.id });
     const detail = findElement(await f.settle(), 'PropertyDetailView');
+    assert.ok(detail, 'selecting a demo property opens its detail view');
     assert.equal(detail.props.property.id, demo.id);
     assert.equal(dbReads(f), 0);
+    assert.ok(f.calls.every(c => c.url !== '/api/cleaning/ical-sync'));
   });
 });

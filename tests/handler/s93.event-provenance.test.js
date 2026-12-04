@@ -130,10 +130,14 @@ describe('Event provenance — validation and actual INSERT', () => {
 describe('Event provenance — both actual Pi API paths', () => {
   for (const action of ['', 'write']) {
     test(`${action || 'root'} preserves explicit trace fields`, async () => {
-      const { db, res, notices } = await request(action, { ...event, source_system: 'HA_WATCHER', source_ref: 'ha:context:source-1' });
+      const { db, res, notices } = await request(action, {
+        ...event,
+        source_system: 'SENSOR_GATEWAY',
+        source_ref: 'sensor:context:source-1',
+      });
       assert.equal(res.code, action ? 200 : 201);
-      assert.equal(storedColumn(db, 'source_ref'), 'ha:context:source-1');
-      assert.equal(storedColumn(db, 'source_system'), 'HA_WATCHER');
+      assert.equal(storedColumn(db, 'source_ref'), 'sensor:context:source-1');
+      assert.equal(storedColumn(db, 'source_system'), 'SENSOR_GATEWAY');
       assert.deepEqual(notices, []);
     });
 
@@ -171,6 +175,7 @@ describe('Event provenance — both actual Pi API paths', () => {
   test('write continues to reject an incorrect Pi secret before any DB query', async () => {
     const { db, res } = await request('write', event, { authorized: false });
     assert.equal(res.code, 401);
+    assert.deepEqual(res.body, { error: 'Unauthorized' });
     assert.deepEqual(db.calls, []);
   });
 });

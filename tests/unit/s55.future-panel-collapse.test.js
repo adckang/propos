@@ -25,13 +25,15 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
+import { createElement } from 'react';
+import { renderComponent, visibleText } from '../helpers/renderComponent.js';
 
 import {
   buildMixedCleaningIssueRows,
   buildCleaningIssueRows,
   describeCleaningIssue,
 } from '../../src/domain/violationDetailDomain.js';
-import { getPropertyVacancyRates } from '../../src/domain/futureWeekDomain.js';
+import { getOccupancyForecast, getPropertyVacancyRates } from '../../src/domain/futureWeekDomain.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const read = (rel) => readFileSync(path.join(ROOT, rel), 'utf8');
@@ -51,10 +53,14 @@ describe('describeCleaningIssue — kind="requesting" (배정 요청중, 아직 
 
   test('내부 상태 코드를 그대로 보여주지 않고 문장으로 옮긴다', () => {
     const textFor = (status) => describeCleaningIssue('requesting', { checkout_at: at(5), status }, NOW).text;
-    assert.match(textFor('PENDING'), /담당자를 찾고 있어요/);
-    assert.match(textFor('NOTIFYING_VIP_1'), /우선순위 청소자에게 요청했어요/);
-    assert.match(textFor('NOTIFYING_BULK'), /전체 청소자에게 요청을 넓혔어요/);
-    assert.ok(!/PENDING|NOTIFYING/.test(textFor('PENDING')), '내부 상태 코드가 그대로 노출됨');
+    for (const [status, message] of [
+      ['PENDING', '담당자를 찾고 있어요'],
+      ['NOTIFYING_VIP_1', '우선순위 청소자에게 요청했어요'],
+      ['NOTIFYING_VIP_2', '우선순위 청소자에게 다시 요청했어요'],
+      ['NOTIFYING_VIP_3', '우선순위 청소자에게 재차 요청했어요'],
+      ['NOTIFYING_BULK', '전체 청소자에게 요청을 넓혔어요'],
+      ['BULK_REMINDED', '전체 청소자에게 다시 알렸어요'],
+    ]) assert.equal(textFor(status), '체크아웃이 5시간 뒤인데 ' + message);
   });
 
   test('상태를 모르면 무난한 기본 문장', () => {
@@ -98,9 +104,19 @@ describe('buildMixedCleaningIssueRows — "수동배정 필요" 통합 목록', 
   });
 
   test('결과는 각 kind에 describeCleaningIssue를 적용한 것과 같은 view를 낸다', () => {
-    const item = { property_id: 'A', checkout_at: at(5) };
-    const [row] = buildMixedCleaningIssueRows([{ kind: 'failed', item }], NOW);
-    assert.deepEqual(row.view, describeCleaningIssue('failed', item, NOW));
+    const failed = { property_id: 'A', checkout_at: at(5), notified_count: 3, declined_count: 1 };
+    const cancelled = { property_id: 'B', checkout_at: at(6) };
+    const rows = buildMixedCleaningIssueRows([{ kind: 'needsRequest', item: cancelled }, { kind: 'failed', item: failed }], NOW);
+    assert.deepEqual(rows, [
+      { item: failed, view: {
+        severity: 'severe', text: '체크아웃이 5시간 뒤인데 청소할 사람을 못 구했어요 (3명 중 1명 거절, 2명 무응답)',
+        when: '9/24(목) 17:00', sortKey: -5,
+      } },
+      { item: cancelled, view: {
+        severity: 'severe', text: '체크아웃이 6시간 뒤인데 취소된 청소를 다시 요청해야 해요',
+        when: '9/24(목) 18:00', sortKey: -6,
+      } },
+    ]);
   });
 
   test('빈 입력·undefined도 안전', () => {
@@ -113,31 +129,44 @@ describe('buildMixedCleaningIssueRows — "수동배정 필요" 통합 목록', 
 // C. FutureMatrixPanel 배선 (L2 — 실제 소스)
 // ══════════════════════════════════════════════════════════════════════════
 describe('FutureMatrixPanel — 예약은 순차적으로, 청소배정은 완전히 별도, 세부는 팝업', () => {
-  const src = read('src/components/v2/reporting/FutureMatrixPanel.jsx');
-
-  test('체크인 예정과 퇴실예정은 각자 한 줄씩(순차적으로), 클릭 없음, 청소 배정 숫자가 섞이지 않는다', () => {
-    const start = src.indexOf('{/* 예약');
-    const end = src.indexOf('{/* 청소배정');
-    const block = src.slice(start, end);
-    assert.match(block, /label="체크인 예정" value=\{`\$\{checkIns\}건`\}/);
-    assert.match(block, /label="퇴실예정"\s+value=\{`\$\{checkOuts\}건`\}/);
-    assert.ok(!/onClick/.test(block), '예약 줄에 클릭 동작이 있음');
-    assert.ok(!/csAssigned|csUnassigned/.test(block), '퇴실예정 줄 안에 청소 배정 숫자가 섞여 있음');
-    // 나란히(flex 두 칸) 배치가 아니라 각자 줄
-    assert.ok(!/alignSelf: 'stretch', background: '#e2e8f0'/.test(block), '나란히 배치용 구분선이 남아 있음');
+  const component = 'src/components/v2/reporting/FutureMatrixPanel.jsx';
+  const src = read(component);
+  const reservations = [
+    { checkIn: new Date('2026-09-30T06:00:00Z'), checkOut: new Date('2026-10-02T02:00:00Z') },
+    { checkIn: new Date('2026-10-04T06:00:00Z'), checkOut: new Date('2026-10-06T02:00:00Z') },
+  ];
+  const properties = reservations.map((reservation, i) => ({
+    id: String(i), name: '숙소 ' + i, reservations: [reservation],
+  }));
+  const assigned = reservations.map((reservation, i) => ({
+    property_id: String(i), checkout_at: reservation.checkOut.toISOString(), status: 'ASSIGNED',
+  }));
+  const renderPanel = (items = assigned.slice(0, 1)) => renderComponent(component, {
+    stats: {}, period: 'next_month', properties,
+  }, {
+    replace: {
+      'src/hooks/useNow.js': { useNow: () => new Date(NOW) },
+      'src/hooks/useFutureCleaningStats.js': { useFutureCleaningStats: () => ({ data: { items }, loading: false, error: null }) },
+    },
   });
 
-  test('청소배정: 배정완료와 미배정이 각각 줄로 나뉜다', () => {
-    const start = src.indexOf('{/* 청소배정');
-    const end = src.indexOf('{/* 점유 예측');
-    const block = src.slice(start, end);
-    assert.match(block, /label="배정완료" value=\{fmtCleaning\(csAssigned\)\}/);
-    assert.match(block, /label="미배정"/);
-    assert.match(block, /value=\{fmtCleaning\(csUnassigned\)\}/);
+  test('체크인 예정과 퇴실예정은 각자 한 줄씩(순차적으로), 클릭 없음, 청소 배정 숫자가 섞이지 않는다', async () => {
+    const { html } = await renderPanel();
+    assert.match(html, /<div[^>]*><span[^>]*>체크인 예정<\/span><span[^>]*>1건<\/span><\/div><div[^>]*><span[^>]*>퇴실예정<\/span><span[^>]*>2건<\/span><\/div>/);
+    assert.match(visibleText(html), /^예약 체크인 예정 1건 퇴실예정 2건 청소배정 /);
   });
 
-  test('미배정 값은 0보다 크면 빨간색으로 강조한다 (지금처럼 컬러로)', () => {
-    assert.match(src, /red=\{cleaningReady && csUnassigned > 0\}/);
+  test('청소배정: 배정완료와 미배정이 각각 줄로 나뉜다', async () => {
+    const { html } = await renderPanel(assigned);
+    assert.match(visibleText(html), /청소배정 배정완료 2건 미배정 0건 점유 예측/);
+    assert.match(html, /배정완료<\/span><span[^>]*>2건<\/span><\/div><div[^>]*><span[^>]*>미배정<\/span>/);
+  });
+
+  test('미배정 값은 0보다 크면 빨간색으로 강조한다 (지금처럼 컬러로)', async () => {
+    const open = await renderPanel();
+    assert.match(open.html, /미배정<\/span><span[^>]*color:#dc2626[^>]*>1건<\/span>/);
+    const complete = await renderPanel(assigned);
+    assert.match(complete.html, /미배정<\/span><span[^>]*color:#1e293b[^>]*>0건<\/span>/);
   });
 
   test('미배정을 누르면 팝업(DrilldownSheet)이 뜨고, 배정완료는 그 팝업 안에 없다', () => {
@@ -257,9 +286,9 @@ describe('FutureMatrixPanel — 예약은 순차적으로, 청소배정은 완�
 
 describe('violationDetailDomain — 새 export가 문서화된 계약대로 동작', () => {
   test('buildMixedCleaningIssueRows / buildCleaningIssueRows 가 export 되어 있다', () => {
-    const src = read('src/domain/violationDetailDomain.js');
-    assert.match(src, /export function buildMixedCleaningIssueRows/);
-    assert.match(src, /export function buildCleaningIssueRows/);
+    const item = { property_id: 'A', checkout_at: at(5), status: 'PENDING' };
+    assert.equal(buildCleaningIssueRows('requesting', [item], NOW)[0].view.severity, 'info');
+    assert.equal(buildMixedCleaningIssueRows([{ kind: 'failed', item }], NOW)[0].view.severity, 'severe');
   });
 });
 
@@ -310,6 +339,10 @@ describe('getPropertyVacancyRates — 숙소 하나하나의 공실률', () => {
     const sumVacant   = rows.reduce((s, r) => s + r.vacantNights, 0);
     assert.equal(sumOccupied, 7); // B만 7박
     assert.equal(sumVacant, 7);   // A만 7박
+    const forecast = getOccupancyForecast(properties, weekStart, weekEnd);
+    assert.equal(forecast.occupiedNights, 7);
+    assert.equal(forecast.vacantNights, 7);
+    assert.equal(forecast.vacancyRate, 0.5);
   });
 
   test('정렬은 하지 않고 입력 순서 그대로 반환 (정렬은 화면 책임)', () => {
@@ -330,25 +363,26 @@ describe('getPropertyVacancyRates — 숙소 하나하나의 공실률', () => {
 // E. DrilldownSheet — footer (페이지 넘김 버튼 등, 목록 스크롤 밖에 고정)
 // ══════════════════════════════════════════════════════════════════════════
 describe('DrilldownSheet — footer', () => {
-  const src = read('src/components/v2/reporting/DrilldownSheet.jsx');
+  const sheet = 'src/components/v2/reporting/DrilldownSheet.jsx';
+  const props = { metricLabel: '공실률', staticItems: ['숙소 A'], renderItem: name => createElement('p', { key: name }, name) };
 
-  test('footer prop을 받아 목록 스크롤 영역 밖(아래)에 그린다', () => {
-    assert.match(src, /footer,\s*\n\s*\/\/ 공통/);
-    assert.match(src, /\{footer && \(/);
-    // 목록의 overflowY:auto div가 닫힌 뒤에 footer가 와야 한다 (스크롤에 같이 말려들지 않게)
-    const listDivIdx = src.indexOf("overflowY: 'auto'");
-    const footerIdx  = src.indexOf('{footer && (');
-    assert.ok(footerIdx > listDivIdx, 'footer가 스크롤 영역보다 앞에 있음');
+  test('footer prop을 받아 목록 스크롤 영역 밖(아래)에 그린다', async () => {
+    const { html } = await renderComponent(sheet, { ...props, footer: createElement('button', null, '다음') });
+    assert.match(html, /overflow-y:auto[^>]*><p>숙소 A<\/p><\/div><div[^>]*flex-shrink:0[^>]*><button>다음<\/button><\/div>/);
   });
 
-  test('footer가 없으면 아무것도 안 그린다 (기존 화면들은 그대로)', () => {
-    assert.match(src, /\{footer && \(/); // 조건부 렌더 — falsy 면 안 그림
+  test('footer가 없으면 아무것도 안 그린다 (기존 화면들은 그대로)', async () => {
+    const { html } = await renderComponent(sheet, props);
+    assert.match(html, /overflow-y:auto[^>]*><p>숙소 A<\/p><\/div><\/div>$/);
   });
 });
 
 describe('violationDetailDomain — 새 export가 문서화된 계약대로 동작 (getPropertyVacancyRates)', () => {
   test('getPropertyVacancyRates 가 export 되어 있다', () => {
-    const src = read('src/domain/futureWeekDomain.js');
-    assert.match(src, /export function getPropertyVacancyRates/);
+    const from = new Date('2026-09-28T15:00:00Z');
+    const to = new Date('2026-09-29T15:00:00Z');
+    assert.deepEqual(getPropertyVacancyRates([{ id: 'A', name: '숙소 A' }], from, to), [{
+      property_id: 'A', property_name: '숙소 A', occupiedNights: 0, vacantNights: 1, totalNights: 1, vacancyRate: 1,
+    }]);
   });
 });

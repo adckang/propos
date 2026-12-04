@@ -43,8 +43,10 @@ test('fetch 를 남김', () => { globalThis.fetch = async () => new Response('x'
 test('마지막', () => {});
 `);
   assert.equal(r.status, 1, r.out);
-  assert.match(r.out, /"env 를 남김" 이\(가\) 되돌리지 않음: 환경변수 S165_LEFT/);
-  assert.match(r.out, /"fetch 를 남김" 이\(가\) 되돌리지 않음: fetch/);
+  assert.deepEqual(r.out.match(/^  ".*" 이\(가\) 되돌리지 않음:.*$/gm), [
+    '  "env 를 남김" 이(가) 되돌리지 않음: 환경변수 S165_LEFT',
+    '  "fetch 를 남김" 이(가) 되돌리지 않음: fetch',
+  ]);
   assert.match(r.out, /ℹ pass 3/, '시험 자체는 통과해도 파일은 실패로 끝난다');
 });
 
@@ -212,21 +214,28 @@ test('useGlobal·onCleanup: 나중에 바꾼 것부터 되돌리고, 없던 속�
   const order = [];
   const t = { after: fn => after.push(fn) };
   useGlobal(t, target, 'a', 2);
+  onCleanup(t, () => order.push({ ...target }));
   useGlobal(t, target, 'a', 3);
   useGlobal(t, target, 'b', 'new');
-  onCleanup(t, () => order.push('정리'));
+  onCleanup(t, () => order.push({ ...target }));
+  assert.deepEqual(target, { a: 3, b: 'new' });
   assert.equal(after.length, 1, 't.after 는 한 번만 등록한다');
   await after[0]();
   assert.deepEqual(target, { a: 1 });
-  assert.deepEqual(order, ['정리']);
+  assert.deepEqual(order, [{ a: 3, b: 'new' }, { a: 2 }]);
 });
 
 test('useFetch: 시험이 끝나면 원래 fetch 로 돌아간다', async () => {
   const original = globalThis.fetch;
   const after = [];
-  useFetch({ after: fn => after.push(fn) }, async () => 'fake');
-  assert.notEqual(globalThis.fetch, original);
-  for (const fn of after) await fn();
+  const fetchFixture = async () => 'fake';
+  try {
+    assert.equal(useFetch({ after: fn => after.push(fn) }, fetchFixture), fetchFixture);
+    assert.equal(globalThis.fetch, fetchFixture);
+    assert.equal(await globalThis.fetch('https://fixture.invalid/'), 'fake');
+  } finally {
+    for (const fn of after) await fn();
+  }
   assert.equal(globalThis.fetch, original);
   assert.equal(existsSync(GUARD), true);
 });

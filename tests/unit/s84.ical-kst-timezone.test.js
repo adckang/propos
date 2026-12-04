@@ -46,11 +46,15 @@ describe(suiteName, () => {
   test('체크인 15시(KST) = 06:00 UTC — 자정(9시간 밀림)이 아니다', () => {
     const [r] = airbnbEventsToReservations(events('20261010', '20261012'), 15, 11);
     assert.equal(r.checkIn.toISOString(), '2026-10-10T06:00:00.000Z');
+    const [midnight] = airbnbEventsToReservations(events('20261010', '20261012'), 0, 11);
+    assert.equal(midnight.checkIn.toISOString(), '2026-10-09T15:00:00.000Z');
   });
 
   test('체크아웃 11시(KST) = 02:00 UTC — 오후 8시(9시간 밀림)가 아니다', () => {
     const [r] = airbnbEventsToReservations(events('20261010', '20261012'), 15, 11);
     assert.equal(r.checkOut.toISOString(), '2026-10-12T02:00:00.000Z');
+    const [early] = airbnbEventsToReservations(events('20261010', '20261012'), 15, 8);
+    assert.equal(early.checkOut.toISOString(), '2026-10-11T23:00:00.000Z');
   });
 
   test('기본값(체크인 15시/체크아웃 11시)도 동일하게 정확하다', () => {

@@ -18,7 +18,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 
-import { periodToWindowHighlight, periodToDateRange } from '../../src/domain/periodDomain.js';
+import { periodToWindowHighlight } from '../../src/domain/periodDomain.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const read = (rel) => readFileSync(path.join(ROOT, rel), 'utf8');
@@ -31,24 +31,20 @@ const DAY = 86_400_000;
 describe('periodToWindowHighlight — 기간이 타임라인 창의 어디를 차지하는지 퍼센트로', () => {
   const now = new Date('2026-09-24T11:00:00Z').getTime(); // KST 9/24 20:00
   // ListView(PropertyListView)의 실제 창 계산과 동일하게: 오늘(KST) 자정 기준 -6일 ~ +14일 = 총 20일
-  const todayMidnight = periodToDateRange('today', now).from;
+  const todayMidnight = new Date('2026-09-23T15:00:00Z');
 
   test('오늘(today) — 일 모드 타임라인 창 안에서 정확히 1/20칸(하루)을 가리킨다', () => {
     const windowStart = new Date(todayMidnight.getTime() - 6 * DAY);
     const windowMs = 20 * DAY;
     const result = periodToWindowHighlight('today', windowStart, windowMs, now);
-    assert.ok(result);
-    // 오늘은 창의 7번째 칸(0-indexed 6번째) → left = 6/20*100 = 30%
-    assert.ok(Math.abs(result.left - 30) < 0.01, `left=${result.left}`);
-    assert.ok(Math.abs(result.width - 5) < 0.01, `width=${result.width}`); // 하루 = 1/20 = 5%
+    assert.deepEqual(result, { left: 30, width: 5 });
   });
 
   test('이번주(this_week) — 주 전체(7일)만큼 너비를 차지한다', () => {
     const windowStart = new Date(todayMidnight.getTime() - 6 * DAY);
     const windowMs = 20 * DAY;
     const result = periodToWindowHighlight('this_week', windowStart, windowMs, now);
-    assert.ok(result);
-    assert.ok(Math.abs(result.width - 35) < 0.01, `width=${result.width}`); // 7일 = 7/20 = 35%
+    assert.deepEqual(result, { left: 15, width: 35 });
   });
 
   test('창을 완전히 벗어난 기간은 null (안 그림)', () => {
@@ -64,9 +60,9 @@ describe('periodToWindowHighlight — 기간이 타임라인 창의 어디를 �
     const windowStart = todayMidnight;
     const windowMs = 20 * DAY;
     const result = periodToWindowHighlight('this_week', windowStart, windowMs, now);
-    assert.ok(result);
-    assert.equal(result.left, 0); // 창 시작보다 앞선 부분은 0으로 클램프
-    assert.ok(result.width > 0 && result.width < 35);
+    assert.deepEqual(result, { left: 0, width: 20 });
+    assert.deepEqual(periodToWindowHighlight('this_week', new Date('2026-09-19T15:00:00Z'), 2 * DAY, now),
+      { left: 50, width: 50 });
   });
 
   test('windowMs가 0이면 null (0으로 나누기 방지)', () => {

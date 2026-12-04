@@ -113,6 +113,8 @@ describe('actual FCM sender — input, payload and provider receipt', () => {
   test('legacy caller retains its existing success shape without receipt validation', async t => {
     const f = await actualPush(t, { push: async () => undefined });
     assert.deepEqual(await f.sendPush(PUSH_CLEANER.fcm_token, PUSH_PAYLOAD), { success: true });
+    assertPushMessage(f, PUSH_PAYLOAD);
+    assert.equal(f.calls.push.length, 1);
   });
 });
 
@@ -158,7 +160,11 @@ describe('actual FCM sender — SDK errors and result certainty', () => {
       assert.deepEqual(await f.sendPush(PUSH_CLEANER.fcm_token, PUSH_PAYLOAD, { detailed }),
         { success: false, errorCode, ...(detailed ? { provider: 'FCM', outcome } : {}) });
       assert.equal(f.calls.push.length, 1); assert.deepEqual(f.calls.sms, []);
-      if (!detailed) { assert.equal(f.errors[0][0], '[push] FCM 발송 실패:'); assert.equal(f.errors[0][1].code, code); }
+      if (!detailed) {
+        assert.deepEqual(f.errors[0], ['[push] FCM 발송 실패:', {
+          code, message: 'fixture SDK error', errorInfo: undefined,
+        }]);
+      }
     });
   }
   test('Firebase errorInfo.code takes precedence over outer code', async t => {
@@ -195,9 +201,12 @@ describe('actual FCM sender — timeout and cleanup', () => {
   });
   test('success clears the detailed timeout instead of leaving a delayed failure', async t => {
     const f = await actualPush(t); t.mock.timers.enable({ apis: ['setTimeout'] });
+    const schedule = t.mock.method(globalThis, 'setTimeout');
     const clear = t.mock.method(globalThis, 'clearTimeout');
     assert.equal((await f.sendPush(PUSH_CLEANER.fcm_token, PUSH_PAYLOAD, { detailed: true })).outcome, 'ACCEPTED');
-    assert.equal(clear.mock.callCount(), 1);
+    assert.equal(schedule.mock.callCount(), 1);
+    assert.equal(schedule.mock.calls[0].arguments[1], 10_000);
+    assert.deepEqual(clear.mock.calls.map(call => call.arguments), [[schedule.mock.calls[0].result]]);
     t.mock.timers.tick(10000); assert.equal(f.calls.push.length, 1);
   });
 });
@@ -207,7 +216,10 @@ describe('actual FCM notification — recipient state and channel boundaries', (
     const f = await actualPush(t, { apps: [] });
     const { notify } = await actualCleaningModule('server/cleaning/_notify.js');
     const result = await notify(f.store.db, PUSH_CLEANER, { ...PUSH_PAYLOAD, smsText: 'Fixture SMS', deliveryId: 'fixture-delivery' });
-    assert.equal(result.outcome, 'FAILED'); assert.equal(result.channel, 'NONE'); assert.equal(result.ok, false);
+    assert.deepEqual(result, {
+      success: false, errorCode: 'UNKNOWN', provider: 'FCM', outcome: 'FAILED',
+      ok: false, attemptedChannel: 'FCM', channel: 'NONE',
+    });
     assert.deepEqual(f.calls.push, []); assert.deepEqual(f.calls.sms, []); assert.deepEqual(f.calls.slack, []);
     assert.deepEqual(f.store.queries, []);
   });
@@ -223,15 +235,28 @@ describe('actual FCM notification — recipient state and channel boundaries', (
       assert.ok(f.store.queries[0].sql.includes(`SET fcm_status='${status}' WHERE id=$1 AND fcm_token=$2`));
       assert.match(f.store.queries[0].sql, /WHERE id=\$1/);
       assert.deepEqual(f.store.queries[1].params, ['SMS_FALLBACK', 'fixture-notif']);
-      assert.equal(f.calls.slack.length, 1); assert.equal(f.calls.sms.length, 1); assert.equal(f.calls.push.length, 1);
+      assert.match(f.store.queries[1].sql, /UPDATE cleaning_notifs SET channel=\$1 WHERE id=\$2/);
+      const slack = status === 'unregistered'
+        ? '[PROPOS] ⚠️ Fixture Worker 앱 삭제 감지 — 푸시 전달 실패'
+        : '[PROPOS] ⚠️ Fixture Worker FCM 토큰 오류 — 재설치 필요';
+      assert.deepEqual(f.calls.slack, [[slack]]);
+      assert.deepEqual(f.calls.sms.map(({ method, body }) => ({ method, body })), [{
+        method: 'POST', body: { phoneNumbers: ['+821000000000'], message: 'Fixture SMS' },
+      }]);
+      assertPushMessage(f, PUSH_PAYLOAD);
+      assert.equal(f.calls.push.length, 1);
     });
   }
   for (const [code, outcome] of [['messaging/quota-exceeded', 'RETRYABLE'], ['app/network-error', 'UNKNOWN']]) test(`initial ${code} neither invalidates the recipient nor falls back to SMS`, async t => {
     const f = await actualPush(t, { push: async () => { throw Object.assign(new Error('fixture'), { code }); } });
     const { notify } = await actualCleaningModule('server/cleaning/_notify.js');
     const result = await notify(f.store.db, PUSH_CLEANER, { ...PUSH_PAYLOAD, smsText: 'Fixture SMS', deliveryId: 'fixture-delivery' });
-    assert.equal(result.outcome, outcome);
-    assert.equal(result.ok, false); assert.equal(result.channel, 'NONE');
+    assert.deepEqual(result, {
+      success: false, errorCode: code, provider: 'FCM', outcome,
+      ok: false, attemptedChannel: 'FCM', channel: 'NONE',
+    });
+    assertPushMessage(f, PUSH_PAYLOAD);
+    assert.equal(f.calls.push.length, 1);
     assert.deepEqual(f.store.queries, []); assert.deepEqual(f.calls.sms, []); assert.deepEqual(f.calls.slack, []);
   });
   test('legacy success records the actual FCM channel without changing recipient status', async t => {
@@ -240,6 +265,8 @@ describe('actual FCM notification — recipient state and channel boundaries', (
     assert.deepEqual(await notify(f.store.db, PUSH_CLEANER, { ...PUSH_PAYLOAD, smsText: 'Fixture SMS', notifId: 'fixture-notif' }), { ok: true, channel: 'FCM' });
     assert.match(f.store.queries[0].sql, /UPDATE cleaning_notifs SET channel=\$1 WHERE id=\$2/);
     assert.deepEqual(f.store.queries[0].params, ['FCM', 'fixture-notif']);
+    assertPushMessage(f, PUSH_PAYLOAD);
+    assert.equal(f.calls.push.length, 1);
     assert.deepEqual(f.calls.slack, []); assert.deepEqual(f.calls.sms, []);
   });
   for (const code of ['messaging/quota-exceeded', 'UNKNOWN']) test(`legacy ${code} preserves its SMS fallback without invalidating the recipient`, async t => {
@@ -251,7 +278,12 @@ describe('actual FCM notification — recipient state and channel boundaries', (
     assert.equal(f.store.queries.length, 1);
     assert.match(f.store.queries[0].sql, /UPDATE cleaning_notifs SET channel=\$1/);
     assert.deepEqual(f.store.queries[0].params, ['SMS_FALLBACK', 'fixture-notif']);
-    assert.equal(f.calls.sms.length, 1); assert.deepEqual(f.calls.slack, []);
+    assert.deepEqual(f.calls.sms.map(({ body }) => body), [{
+      phoneNumbers: ['+821000000000'], message: 'Fixture SMS',
+    }]);
+    assertPushMessage(f, PUSH_PAYLOAD);
+    assert.equal(f.calls.push.length, 1);
+    assert.deepEqual(f.calls.slack, []);
   });
 });
 
@@ -306,6 +338,8 @@ describe('actual FCM producers — VIP, BULK, reminder and completion', () => {
       const { sendCompletionSmsToRest } = await actualCleaningModule('server/cleaning/_dispatch.js');
       await sendCompletionSmsToRest(f.store.db, PUSH_JOB.id, 'fixture-assigned-cleaner');
       assertPushMessage(f, { title: '[PROPOS] 청소 배정 완료', body });
+      assert.equal(f.calls.push.length, 1);
+      assert.deepEqual(f.store.queries[0].params, [PUSH_JOB.id]);
       assert.match(f.store.queries[1].sql, /n.cleaner_id != \$2 AND n.response IS NULL/);
       assert.deepEqual(f.store.queries[1].params, [PUSH_JOB.id, 'fixture-assigned-cleaner']); assert.deepEqual(f.calls.sms, []);
     });
@@ -313,7 +347,11 @@ describe('actual FCM producers — VIP, BULK, reminder and completion', () => {
   for (const rows of [[], [{ ...PUSH_JOB, data_origin: 'SIMULATED' }]]) test(`completion skips missing/SIMULATED jobs (${rows.length})`, async t => {
     const f = await actualPush(t, { responses: [rows] });
     const { sendCompletionSmsToRest } = await actualCleaningModule('server/cleaning/_dispatch.js');
-    await sendCompletionSmsToRest(f.store.db, PUSH_JOB.id, 'fixture-assigned-cleaner'); assertNoPushSdk(f);
+    await sendCompletionSmsToRest(f.store.db, PUSH_JOB.id, 'fixture-assigned-cleaner');
+    assertNoPushSdk(f);
+    assert.equal(f.store.queries.length, 1);
+    assert.match(f.store.queries[0].sql, /FROM cleaning_jobs j[\s\S]*WHERE j\.id = \$1/);
+    assert.deepEqual(f.store.queries[0].params, [PUSH_JOB.id]);
   });
   test('SIMULATED dispatch never selects a recipient or sends a real notification', async t => {
     const f = await actualPush(t);
@@ -340,6 +378,7 @@ describe('actual FCM producers — VIP, BULK, reminder and completion', () => {
 
 // DEC-09 — 담당자 앱 재설치 때 옛 토큰이 정말 없어졌는지 시험 발송(기기에 안 감)으로 묻는다
 describe('actual FCM token probe (validate only)', () => {
+  const expectedProbe = [{ message: { token: 'old-token', data: { probe: '1' } }, dryRun: true }];
   async function actualProbe(t, { send, account = { fixture: true } } = {}) {
     const sent = [];
     const f = await actualPush(t, { account, sdk: { getMessaging: () => ({ send: async (message, dryRun) => { sent.push({ message, dryRun }); return send(message, dryRun); } }) } });
@@ -349,12 +388,13 @@ describe('actual FCM token probe (validate only)', () => {
   test('a live token is "alive" and the request is validate-only (nothing reaches the device)', async t => {
     const f = await actualProbe(t, { send: async () => 'projects/x/messages/fake' });
     assert.equal(await f.probeToken('old-token'), 'alive');
-    assert.deepEqual(f.sent, [{ message: { token: 'old-token', data: { probe: '1' } }, dryRun: true }]);
+    assert.deepEqual(f.sent, expectedProbe);
   });
   for (const code of ['messaging/registration-token-not-registered', 'messaging/invalid-registration-token']) {
     test(`${code} means the old token is gone → "dead"`, async t => {
       const f = await actualProbe(t, { send: async () => { throw Object.assign(new Error('fixture'), { errorInfo: { code } }); } });
       assert.equal(await f.probeToken('old-token'), 'dead');
+      assert.deepEqual(f.sent, expectedProbe);
     });
   }
   for (const [label, send] of [
@@ -364,7 +404,14 @@ describe('actual FCM token probe (validate only)', () => {
     ['no reply', () => new Promise(() => {})],
   ]) test(`${label} cannot tell → "unknown" (the caller keeps the number blocked)`, async t => {
     const f = await actualProbe(t, { send });
-    assert.equal(await f.probeToken('old-token', { timeoutMs: 20 }), 'unknown');
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    const schedule = t.mock.method(globalThis, 'setTimeout');
+    const result = f.probeToken('old-token', { timeoutMs: 20 });
+    assert.equal(schedule.mock.callCount(), 1);
+    assert.equal(schedule.mock.calls[0].arguments[1], 20);
+    if (label === 'no reply') t.mock.timers.tick(20);
+    assert.equal(await result, 'unknown');
+    assert.deepEqual(f.sent, expectedProbe);
   });
   test('missing Firebase setting → "unknown", and an empty token is "dead"', async t => {
     const f = await actualPush(t, { account: undefined, apps: [] });

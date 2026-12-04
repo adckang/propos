@@ -357,30 +357,26 @@ describe('getAvailableEvents', () => {
 
   test('VACANT/CLEANING_FINISHED — 상태별 + 글로벌 포함', () => {
     const events = getAvailableEvents(VACANT_CF);
-    // 상태별: checkin_prep_time_reached, reservation_cancelled, vacant_energy_waste_detected
-    // 글로벌: maintenance_required, maintenance_started, maintenance_finished
-    assert.ok(events.includes('checkin_prep_time_reached'));
-    assert.ok(events.includes('reservation_cancelled'));
-    assert.ok(events.includes('vacant_energy_waste_detected')); // T-VEW8
-    assert.ok(events.includes('maintenance_required'));
-    assert.ok(events.includes('maintenance_started'));
-    assert.ok(events.includes('maintenance_finished'));
+    assert.deepEqual([...events].sort(), [
+      'check_in_detected', 'checkin_prep_time_reached', 'maintenance_finished',
+      'maintenance_required', 'maintenance_started', 'reservation_cancelled',
+      'scheduled_checkin_reached', 'vacant_energy_waste_detected',
+    ]);
   });
   test('T-VEW8 VACANT/ENERGY_WASTE — vacant_energy_waste_resolved + checkin_prep_time_reached + 글로벌 포함', () => {
     const events = getAvailableEvents(VACANT_EW);
-    assert.ok(events.includes('vacant_energy_waste_resolved'));
-    assert.ok(events.includes('checkin_prep_time_reached'));
-    assert.ok(events.includes('maintenance_required'));
-    assert.ok(!events.includes('vacant_energy_waste_detected')); // 이미 에너지낭비 상태 — 재감지 불가
+    assert.deepEqual([...events].sort(), [
+      'check_in_detected', 'checkin_prep_time_reached', 'maintenance_finished',
+      'maintenance_required', 'maintenance_started', 'scheduled_checkin_reached',
+      'vacant_energy_waste_resolved',
+    ]);
   });
   test('OCCUPIED/ISSUE_AND_ENERGY — 상태별 3개 + 글로벌 3개', () => {
     const events = getAvailableEvents(OCC_IAE);
-    assert.ok(events.includes('check_out_detected'));       // OCCUPIED_COMMON
-    assert.ok(events.includes('complaint_resolved'));
-    assert.ok(events.includes('energy_waste_resolved'));
-    assert.ok(events.includes('maintenance_required'));     // 글로벌
-    assert.ok(events.includes('maintenance_started'));      // 글로벌
-    assert.ok(events.includes('maintenance_finished'));     // 글로벌
+    assert.deepEqual([...events].sort(), [
+      'check_out_detected', 'complaint_resolved', 'energy_waste_resolved', 'maintenance_finished',
+      'maintenance_required', 'maintenance_started', 'scheduled_checkout_reached',
+    ]);
   });
   test('잘못된 상태는 빈 배열', () => {
     assert.deepEqual(getAvailableEvents(null), []);
@@ -405,6 +401,7 @@ describe('createStatusSegment', () => {
   });
   test('timestamp 포함', () => {
     assert.equal(SEG.timestamp, '2026-07-02T14:00:00Z');
+    assert.equal(SEG.id, '2026-07-02T14:00:00Z-checkin_prep_time_reached');
   });
   test('prevState 없으면 throw', () => {
     assert.throws(() => createStatusSegment(null, PRE_OPTG, 'e', 't'), /prevState is required/);
@@ -417,14 +414,14 @@ describe('appendStatusTransitionLog', () => {
     const log = [];
     const seg = createStatusSegment(VACANT_CF, PRE_OPTG, 'checkin_prep_time_reached', '2026-07-02T14:00:00Z');
     const next = appendStatusTransitionLog(log, seg);
-    assert.equal(log.length, 0);
-    assert.equal(next.length, 1);
+    assert.deepEqual(log, []);
+    assert.deepEqual(next, [seg]);
   });
   test('누적 추가', () => {
     const seg1 = createStatusSegment(VACANT_CF,  PRE_OPTG,  'checkin_prep_time_reached', 't1');
     const seg2 = createStatusSegment(PRE_OPTG,   PRE_OPTD,  'optimization_finished',     't2');
     const log  = appendStatusTransitionLog(appendStatusTransitionLog([], seg1), seg2);
-    assert.equal(log.length, 2);
+    assert.deepEqual(log, [seg1, seg2]);
   });
 });
 
@@ -436,7 +433,7 @@ describe('filterLogByMainStatus', () => {
     const seg3 = createStatusSegment(OCC_EW,    CLN_PEND, 'check_out_detected',   't3');
     const log  = [seg1, seg2, seg3];
     const result = filterLogByMainStatus(log, 'OCCUPIED');
-    assert.equal(result.length, 2);
+    assert.deepEqual(result, [seg1, seg2]);
   });
 });
 
@@ -445,7 +442,7 @@ describe('getLatestSegment', () => {
   test('마지막 세그먼트 반환', () => {
     const seg1 = createStatusSegment(VACANT_CF, PRE_OPTG, 'checkin_prep_time_reached', 't1');
     const seg2 = createStatusSegment(PRE_OPTG,  PRE_OPTD, 'optimization_finished',     't2');
-    assert.equal(getLatestSegment([seg1, seg2]).event, 'optimization_finished');
+    assert.deepEqual(getLatestSegment([seg1, seg2]), seg2);
   });
   test('빈 배열이면 null', () => {
     assert.equal(getLatestSegment([]), null);

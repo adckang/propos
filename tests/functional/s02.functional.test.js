@@ -113,9 +113,7 @@ describe('TC-F-012  실행 순서 검증', () => {
 
     await handleDoorUnlocked(EVENT_CHECKIN, BOOKINGS, deps, NOW_VALID);
 
-    assert.equal(order[0], 'activateScene');
-    assert.equal(order[1], 'openChannel');
-    assert.equal(order[2], 'sendMessage');
+    assert.deepEqual(order, ['activateScene', 'openChannel', 'sendMessage']);
   });
 
   test('activateScene에 올바른 씬 ID가 전달된다', async () => {
@@ -123,8 +121,7 @@ describe('TC-F-012  실행 순서 검증', () => {
     await handleDoorUnlocked(EVENT_CHECKIN, BOOKINGS, deps, NOW_VALID);
 
     const { id } = deps._calls.activateScene[0];
-    assert.ok(id.startsWith('scene.checkin_welcome_'));
-    assert.ok(id.includes('p_042'));
+    assert.equal(id, 'scene.checkin_welcome_p_042');
   });
 
   test('sendMessage에 게스트 ID와 게스트 이름이 포함된 텍스트가 전달된다', async () => {
@@ -134,6 +131,7 @@ describe('TC-F-012  실행 순서 검증', () => {
     const { guestId, text } = deps._calls.sendMessage[0];
     assert.equal(guestId, 'guest_001');
     assert.ok(text.includes('김민준'));
+    assert.match(text, /입실 시각: 15:12/);
   });
 
   test('openChannel에 booking 객체가 전달된다', async () => {
@@ -141,7 +139,7 @@ describe('TC-F-012  실행 순서 검증', () => {
     await handleDoorUnlocked(EVENT_CHECKIN, BOOKINGS, deps, NOW_VALID);
 
     const { booking } = deps._calls.openChannel[0];
-    assert.equal(booking.propId, 'P-042');
+    assert.deepEqual(booking, BOOKINGS[0]);
   });
 });
 
@@ -164,6 +162,7 @@ describe('TC-F-013  체크인 시간창 외 도어락 열림', () => {
     assert.equal(deps._calls.openChannel.length,   0);
     assert.equal(deps._calls.sendMessage.length,   0);
     assert.equal(deps._calls.addAlert.length,      0);
+    assert.equal(deps._calls.updateStatus.length,  0);
   });
 });
 
@@ -177,7 +176,7 @@ describe('TC-F-014  context가 guest_checkin 아닌 경우', () => {
     const result      = await handleDoorUnlocked(manualEvent, BOOKINGS, deps, NOW_VALID);
 
     assert.equal(result, null);
-    assert.equal(deps._calls.activateScene.length, 0);
+    assert.deepEqual(Object.values(deps._calls).map(calls => calls.length), [0, 0, 0, 0, 0]);
   });
 });
 
@@ -191,6 +190,7 @@ describe('TC-F-015  예약 없는 propId', () => {
     const result       = await handleDoorUnlocked(unknownEvent, BOOKINGS, deps, NOW_VALID);
 
     assert.equal(result, null);
+    assert.deepEqual(Object.values(deps._calls).map(calls => calls.length), [0, 0, 0, 0, 0]);
   });
 
   test('allBookings 빈 배열이면 null 반환', async () => {
@@ -198,6 +198,7 @@ describe('TC-F-015  예약 없는 propId', () => {
     const result = await handleDoorUnlocked(EVENT_CHECKIN, [], deps, NOW_VALID);
 
     assert.equal(result, null);
+    assert.deepEqual(Object.values(deps._calls).map(calls => calls.length), [0, 0, 0, 0, 0]);
   });
 });
 
@@ -245,7 +246,8 @@ describe('TC-F-017  예외 — 채팅 채널 오픈 실패', () => {
     assert.equal(result.status,        'partial');
     assert.equal(result.steps.scene,   true);
     assert.equal(result.steps.channel, false);
-    assert.ok(result.error.includes('채팅 채널 오픈 실패'));
+    assert.equal(result.error, '채팅 채널 오픈 실패: 채널 서비스 오류');
+    assert.equal(result.steps.message, true);
   });
 
   test('채널 오픈 실패 후에도 sendMessage는 계속 호출된다', async () => {
@@ -256,6 +258,7 @@ describe('TC-F-017  예외 — 채팅 채널 오픈 실패', () => {
     await handleDoorUnlocked(EVENT_CHECKIN, BOOKINGS, deps, NOW_VALID);
 
     assert.equal(deps._calls.sendMessage.length, 1);
+    assert.equal(deps._calls.sendMessage[0].guestId, 'guest_001');
   });
 });
 
@@ -274,7 +277,7 @@ describe('TC-F-018  예외 — 메시지 발송 실패', () => {
     assert.equal(result.steps.scene,   true);
     assert.equal(result.steps.channel, true);
     assert.equal(result.steps.message, false);
-    assert.ok(result.error.includes('메시지 발송 실패'));
+    assert.equal(result.error, '메시지 발송 실패: 메시지 채널 오류');
   });
 });
 
@@ -289,6 +292,7 @@ describe('TC-F-019  알림 — 성공 시 info 알림', () => {
     const infoAlerts = deps._calls.addAlert.filter(a => a.type === 'info');
     assert.equal(infoAlerts.length, 1);
     assert.equal(infoAlerts[0].prop, 'P-042');
+    assert.equal(infoAlerts[0].msg, '입실 감지 — 김민준님 체크인 완료 (15:12)');
   });
 
   test('info 알림 메시지에 게스트 이름이 포함된다', async () => {
@@ -322,6 +326,9 @@ describe('TC-F-020  알림 — 씬 실패 시 error 알림', () => {
     const errorAlerts = deps._calls.addAlert.filter(a => a.type === 'error');
     const infoAlerts  = deps._calls.addAlert.filter(a => a.type === 'info');
     assert.equal(errorAlerts.length, 1);
+    assert.deepEqual(errorAlerts[0], {
+      type: 'error', prop: 'P-042', msg: '씬 실행 실패: timeout', time: '15:12',
+    });
     assert.equal(infoAlerts.length,  0);
   });
 });
@@ -354,7 +361,7 @@ describe('TC-F-021  handlePinLockout', () => {
     handlePinLockout(LOCKOUT_EVENT, deps);
 
     const alert = deps._calls.addAlert[0];
-    assert.ok(alert.msg.includes('3'));
+    assert.match(alert.msg, /^PIN 오류 3회 초과/);
   });
 
   test('알림 time이 이벤트 time과 일치한다', () => {
@@ -394,8 +401,7 @@ describe('TC-F-022  updateStatus', () => {
 
     await handleDoorUnlocked(EVENT_CHECKIN, BOOKINGS, deps, NOW_VALID);
 
-    assert.equal(deps._calls.updateStatus.length, 1);
-    assert.equal(deps._calls.updateStatus[0].status, 'occupied');
+    assert.deepEqual(deps._calls.updateStatus, [{ propId: 'P-042', status: 'occupied' }]);
   });
 });
 
@@ -406,7 +412,9 @@ describe('TC-F-023  haEvent.time 누락 시 fallback', () => {
   test('time이 없어도 정상 처리된다 (예외 없음)', async () => {
     const noTimeEvent = { ...EVENT_CHECKIN, time: undefined };
     const deps = makeDeps();
-    await assert.doesNotReject(() => handleDoorUnlocked(noTimeEvent, BOOKINGS, deps, NOW_VALID));
+    const result = await handleDoorUnlocked(noTimeEvent, BOOKINGS, deps, NOW_VALID);
+    assert.equal(result.status, 'success');
+    assert.equal(result.time, '15:12');
   });
 
   test('time이 없어도 sendMessage에 텍스트가 전달된다', async () => {
@@ -415,8 +423,8 @@ describe('TC-F-023  haEvent.time 누락 시 fallback', () => {
     await handleDoorUnlocked(noTimeEvent, BOOKINGS, deps, NOW_VALID);
 
     assert.equal(deps._calls.sendMessage.length, 1);
-    assert.equal(typeof deps._calls.sendMessage[0].text, 'string');
-    assert.ok(deps._calls.sendMessage[0].text.length > 0);
+    assert.equal(deps._calls.sendMessage[0].guestId, 'guest_001');
+    assert.match(deps._calls.sendMessage[0].text, /입실 시각: \d{2}:\d{2}/);
   });
 
   test('time이 없어도 updateStatus, addAlert는 호출된다', async () => {
@@ -424,7 +432,7 @@ describe('TC-F-023  haEvent.time 누락 시 fallback', () => {
     const deps = makeDeps();
     await handleDoorUnlocked(noTimeEvent, BOOKINGS, deps, NOW_VALID);
 
-    assert.equal(deps._calls.updateStatus.length, 1);
+    assert.deepEqual(deps._calls.updateStatus, [{ propId: 'P-042', status: 'occupied' }]);
     const infoAlerts = deps._calls.addAlert.filter(a => a.type === 'info');
     assert.equal(infoAlerts.length, 1);
   });

@@ -37,17 +37,14 @@ describe("parseAllFutureCheckouts — 오늘 이후 날짜 필터", () => {
     const nowMs = new Date("2026-10-01T00:00:00Z").getTime();
     const result = parseAllFutureCheckouts(SAMPLE_ICAL, nowMs);
     const dates = result.map((r) => r.date);
-    assert.ok(!dates.includes("2026-09-03"), "과거 날짜(2026-09-03) 포함되면 안 됨");
-    assert.ok(dates.includes("2026-11-03"), "미래 날짜(2026-11-03) 포함되어야 함");
-    assert.ok(dates.includes("2026-12-07"), "미래 날짜(2026-12-07) 포함되어야 함");
+    assert.deepEqual(dates, ["2026-11-03", "2026-12-07"]);
   });
 
   test("오늘 날짜 포함 (당일 체크아웃 처리)", () => {
-    // nowMs를 2026-11-03T00:00:00Z (당일 체크아웃 날짜)로 설정
-    const nowMs = new Date("2026-11-03T00:00:00Z").getTime();
-    const result = parseAllFutureCheckouts(SAMPLE_ICAL, nowMs);
-    const dates = result.map((r) => r.date);
-    assert.ok(dates.includes("2026-11-03"), "오늘 날짜(2026-11-03) 포함되어야 함");
+    // 이 파서는 UTC 날짜 경계로 당일 포함 여부를 판단한다.
+    const before = Date.parse("2026-11-03T23:59:59.999Z");
+    assert.deepEqual(parseAllFutureCheckouts(SAMPLE_ICAL, before).map(r => r.date), ["2026-11-03", "2026-12-07"]);
+    assert.deepEqual(parseAllFutureCheckouts(SAMPLE_ICAL, before + 1).map(r => r.date), ["2026-12-07"]);
   });
 
   test("UID 필드 파싱", () => {
@@ -55,6 +52,9 @@ describe("parseAllFutureCheckouts — 오늘 이후 날짜 필터", () => {
     const result = parseAllFutureCheckouts(SAMPLE_ICAL, nowMs);
     const r = result.find((x) => x.date === "2026-11-03");
     assert.equal(r?.uid, "near-reservation@airbnb.com");
+    const repeated = SAMPLE_ICAL.replace('END:VCALENDAR',
+      'BEGIN:VEVENT\nDTEND;VALUE=DATE:20261104\nUID: near-reservation@airbnb.com \nEND:VEVENT\nEND:VCALENDAR');
+    assert.deepEqual(parseAllFutureCheckouts(repeated, nowMs), result);
   });
 
   test("빈 iCal → 빈 배열", () => {
@@ -88,6 +88,10 @@ END:VEVENT
 END:VCALENDAR`;
     const nowMs = new Date("2026-10-01T00:00:00Z").getTime();
     const result = parseAllFutureCheckouts(ical, nowMs);
-    assert.equal(result.length, 3);
+    assert.deepEqual(result, [
+      { date: "2026-11-03", uid: "uid-1" },
+      { date: "2026-12-15", uid: "uid-2" },
+      { date: "2027-01-15", uid: "uid-3" },
+    ]);
   });
 });

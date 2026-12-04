@@ -5,12 +5,24 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import { parse } from '@babel/parser';
 
-const root = new URL('../../', import.meta.url).pathname;
+const root = fileURLToPath(new URL('../../', import.meta.url));
 const setupUrl = new URL('../integration/helpers/setup.js', import.meta.url).href;
 const watcherUrl = new URL('../integration/helpers/watcherHelper.js', import.meta.url).href;
 const haHelperUrl = new URL('../integration/helpers/haHelper.js', import.meta.url).href;
+const fixtureEnv = {
+  ...(process.env.TMPDIR ? { TMPDIR: process.env.TMPDIR } : {}),
+  PROPOS_HA_BASE_URL: 'http://ha.fixture.invalid',
+  PROPOS_HA_WS_URL: 'ws://ha.fixture.invalid/api/websocket',
+  PROPOS_HA_TOKEN: 'fixture-token',
+};
+const useExampleConfig = `
+  const { default: fs } = await import('node:fs');
+  const existsSync = fs.existsSync;
+  fs.existsSync = path => path === ${JSON.stringify(join(root, 'src', 'config', 'propos.config.json'))} ? false : existsSync(path);
+`;
 
 test('통합 워처 helper는 상속받은 저장 경로와 운영 인증값을 격리한다', t => {
   const canary = mkdtempSync(join(tmpdir(), 'propos-integration-canary-'));
@@ -19,6 +31,7 @@ test('통합 워처 helper는 상속받은 저장 경로와 운영 인증값을 
   const sentinel = JSON.stringify({ testCanary: true });
   for (const file of files) writeFileSync(join(canary, file), sentinel);
   const result = spawnSync(process.execPath, ['--input-type=module', '-e', `
+    ${useExampleConfig}
     const {readFileSync} = await import('node:fs');
     const {join} = await import('node:path');
     globalThis.fetch = async () => { throw new Error('Unexpected network blocked by canary'); };
@@ -46,9 +59,8 @@ test('통합 워처 helper는 상속받은 저장 경로와 운영 인증값을 
     }));
   `], {
     cwd: root, encoding: 'utf8', timeout: 10_000,
-    env: { ...process.env, RUN_LIVE_HA: '0', PROPOS_DATA_DIR: canary,
-      PROPOS_HA_BASE_URL: 'http://ha.fixture.invalid', PROPOS_HA_WS_URL: 'ws://ha.fixture.invalid/api/websocket',
-      PROPOS_HA_TOKEN: 'fixture-token', PROPOS_PI_SECRET: 'fixture-pi-secret', PROPOS_SLACK_WEBHOOK: 'https://slack.fixture.invalid/test' },
+    env: { ...fixtureEnv, RUN_LIVE_HA: '0', PROPOS_DATA_DIR: canary,
+      PROPOS_PI_SECRET: 'fixture-pi-secret', PROPOS_SLACK_WEBHOOK: 'https://slack.fixture.invalid/test' },
   });
   assert.equal(result.status, 0, result.stderr);
   const line = result.stdout.split('\n').find(line => line.startsWith('__ISOLATION_RESULT__'));
@@ -61,25 +73,26 @@ test('통합 워처 helper는 상속받은 저장 경로와 운영 인증값을 
 
 for (const enabled of [false, true]) test(`HA 통합시험은 명시적 실행값과 대상 호스트를 확인한다 — live=${enabled}`, () => {
   const result = spawnSync(process.execPath, ['--input-type=module', '-e', `
+    ${useExampleConfig}
     const assert = (await import('node:assert/strict')).default;
-    let calls=0;
-    globalThis.fetch=async()=>{calls++;return {ok:true};};
+    const calls = [];
+    globalThis.fetch=async url=>{calls.push(String(url));return {ok:true};};
     const setup=await import(${JSON.stringify(setupUrl)});
     assert.equal(setup.HA_AVAILABLE,${enabled});
+    assert.equal(setup.HA_BASE_URL, 'http://ha.fixture.invalid');
     await assert.rejects(fetch('https://proposonline.com/api/events/write',{method:'POST'}));
     await assert.rejects(fetch('https://slack.fixture.invalid/test',{method:'POST'}));
-    assert.equal(calls,0);
+    assert.deepEqual(calls, []);
     if(${enabled}){
       await fetch(setup.HA_BASE_URL+'/api/');
-      assert.equal(calls,1);
+      assert.deepEqual(calls, ['http://ha.fixture.invalid/api/']);
     }else{
       await assert.rejects(fetch(setup.HA_BASE_URL+'/api/'));
-      assert.equal(calls,0);
+      assert.deepEqual(calls, []);
     }
   `], {
     cwd: root, encoding: 'utf8', timeout: 10_000,
-    env: { ...process.env, RUN_LIVE_HA: enabled ? '1' : '0',
-      PROPOS_HA_BASE_URL: 'http://ha.fixture.invalid', PROPOS_HA_WS_URL: 'ws://ha.fixture.invalid/api/websocket', PROPOS_HA_TOKEN: 'fixture-token' },
+    env: { ...fixtureEnv, RUN_LIVE_HA: enabled ? '1' : '0' },
   });
   assert.equal(result.status, 0, result.stderr);
 });
@@ -98,6 +111,7 @@ for (const initial of ['on', 'off']) {
   for (const fails of [false, true]) {
     test(`실장치 시험의 실제 본문은 원래 상태를 finally에서 복원한다 — ${initial}, failure=${fails}`, () => {
       const result = spawnSync(process.execPath, ['--input-type=module', '-e', `
+        ${useExampleConfig}
         const assert = (await import('node:assert/strict')).default;
         let state = ${JSON.stringify(initial)};
         const commands = [];
@@ -138,8 +152,7 @@ for (const initial of ['on', 'off']) {
         assert.deepEqual(commands, ${JSON.stringify(initial === 'on' ? ['off', 'on'] : ['on', 'off'])});
       `], {
         cwd: root, encoding: 'utf8', timeout: 10_000,
-        env: { ...process.env, RUN_LIVE_HA: '1', PROPOS_HA_BASE_URL: 'http://ha.fixture.invalid',
-          PROPOS_HA_WS_URL: 'ws://ha.fixture.invalid/api/websocket', PROPOS_HA_TOKEN: 'fixture-token' },
+        env: { ...fixtureEnv, RUN_LIVE_HA: '1' },
       });
       assert.equal(result.status, 0, result.stderr);
     });

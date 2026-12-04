@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 mock.timers.enable({ apis: ['Date'], now: new Date('2026-09-24T03:00:00Z') });
 after(() => mock.timers.reset());
 const { getDemoCleaningStats } = await import('../../src/application/demoReportingService.js');
+const { PROPERTIES } = await import('../../src/data/roomStateMockData.js');
 
 describe('데모 청소 통계 — 상세 목록과 집계', () => {
   test('dev 스텁도 배정완료 항목에 cleaner_name을 채운다', () => {
@@ -12,6 +13,7 @@ describe('데모 청소 통계 — 상세 목록과 집계', () => {
     const assigned = result.items.filter(item => item.status === 'ASSIGNED');
     assert.ok(assigned.length > 0);
     assert.ok(assigned.every(item => item.cleaner_name));
+    assert.ok(result.items.filter(item => item.status !== 'ASSIGNED').every(item => item.cleaner_name === null));
   });
 
   test('dev 스텁 — 목업 숙소도 상태가 다양하다 (80% 배정완료, 나머지 20%는 요청중/실패/재요청)', () => {
@@ -25,6 +27,12 @@ describe('데모 청소 통계 — 상세 목록과 집계', () => {
       getDemoCleaningStats('next_month', options),
       getDemoCleaningStats('next_month', options),
     );
+    const selected = ['P003', 'P012'];
+    const expected = getDemoCleaningStats('next_month', options).items.filter(item => selected.includes(item.property_id));
+    const scoped = getDemoCleaningStats('next_month', { ...options, propertyIds: selected }).items;
+    const statuses = items => items.map(({ property_id, checkout_at, status }) => [property_id, checkout_at, status]);
+    assert.ok(expected.length > 0);
+    assert.deepEqual(statuses(scoped), statuses(expected));
   });
 
   test('dev 스텁 — 한 숙소가 그 기간에 여러 번 체크아웃하면 각각 잡을 만든다 (한 건도 빠지지 않게)', () => {
@@ -32,6 +40,12 @@ describe('데모 청소 통계 — 상세 목록과 집계', () => {
     const counts = new Map();
     for (const item of result.items) counts.set(item.property_id, (counts.get(item.property_id) ?? 0) + 1);
     assert.ok([...counts.values()].some(count => count > 1));
+    const from = new Date('2026-09-30T15:00:00Z'), to = new Date('2026-10-31T15:00:00Z');
+    const due = new Set(PROPERTIES.flatMap(property => (property.reservations ?? [])
+      .map(reservation => new Date(reservation.checkOut))
+      .filter(checkout => from <= checkout && checkout < to)
+      .map(checkout => `${property.id}|${checkout.toISOString()}`)));
+    assert.deepEqual(result.items.map(item => `${item.property_id}|${item.checkout_at}`).sort(), [...due].sort());
   });
 
   test('dev 스텁 — 배정완료/요청중/실패/요청필요 숫자는 items에서 그대로 센다 (합계가 항상 일치)', () => {

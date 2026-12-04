@@ -29,6 +29,23 @@ const RECOMMENDATIONS = [
   { propId: 'P-043', currentRate: 70_000, suggestedRate:  75_000, confidence: 0.75, reason: '경쟁사 대비 저평가' },
 ];
 
+const EXPECTED_REVENUE = {
+  totalGross: 15_600_000, totalFee: 936_000, totalNet: 14_664_000, operatingCost: 2_100_000, operatingProfit: 12_564_000,
+};
+const EXPECTED_TAX = {
+  vat: 1_256_400, incomeTaxEstimate: 1_884_600, netAfterTax: 11_307_600,
+  deductions: [
+    { item: '플랫폼 수수료', amount: 936_000 }, { item: '청소비', amount: 468_000 }, { item: '유지보수비', amount: 312_000 },
+  ],
+};
+const EXPECTED_RATES = [['P-042', 101_200], ['P-043', 82_500]];
+const SUCCESS_MESSAGES = [
+  '3월 수익 정산 시작 (48개 숙소)',
+  '수익 데이터 수집 완료\n총 수익: 15,600,000원 (48개 숙소)',
+  'AI 가격 최적화 완료\n예상 수익 향상: +19% (183,700원)',
+  '세금 리포트 생성 완료\n(VAT: 1,256,400원 / 소득세 추정: 1,884,600원)',
+];
+
 function makeParams(overrides = {}) {
   return { year: 2026, month: 3, propCount: 48, operatingCost: 2_100_000, marketTrend: 'spring_peak', ...overrides };
 }
@@ -98,15 +115,14 @@ describe('TC-F-055: runMonthlySettlement 전체 성공', () => {
   test('pricingData 반환됨', async () => {
     const deps   = makeDeps();
     const result = await runMonthlySettlement(makeParams(), deps);
-    assert.ok(result.pricingData);
-    assert.ok(result.pricingData.recommendations.length > 0);
+    assert.deepEqual(result.pricingData.recommendations.map(r => [r.propId, r.suggestedRate]), EXPECTED_RATES);
+    assert.equal(result.pricingData.totalProjected, 183_700);
   });
 
   test('taxData 반환됨', async () => {
     const deps   = makeDeps();
     const result = await runMonthlySettlement(makeParams(), deps);
-    assert.ok(result.taxData);
-    assert.ok(typeof result.taxData.vat === 'number');
+    assert.deepEqual(result.taxData, EXPECTED_TAX);
   });
 
   test('error = null', async () => {
@@ -124,7 +140,11 @@ describe('TC-F-055: runMonthlySettlement 전체 성공', () => {
     assert.equal(result.steps.dataCollected, true);
     assert.equal(result.steps.pricingOptimized, true);
     assert.equal(result.steps.taxReported, true);
-    assert.ok(result.taxData.netAfterTax <= result.revenueData.operatingProfit);
+    const { byPlatform, ...totals } = result.revenueData;
+    assert.deepEqual(totals, EXPECTED_REVENUE);
+    assert.deepEqual(byPlatform, { airbnb: AIRBNB_DATA, yanolja: YANOLJA_DATA });
+    assert.deepEqual(result.taxData, EXPECTED_TAX);
+    assert.deepEqual(result.pricingData.recommendations.map(r => [r.propId, r.suggestedRate]), EXPECTED_RATES);
   });
 });
 
@@ -133,50 +153,40 @@ describe('TC-F-056: runMonthlySettlement — 알림 순서 검증', () => {
     const deps = makeDeps();
     await runMonthlySettlement(makeParams(), deps);
     // 정산 시작 + 수익 집계 + AI 최적화 + 세금 리포트 = 4개
-    assert.ok(deps._alerts.length >= 4);
+    assert.deepEqual(deps._alerts.map(a => a.type), ['info', 'info', 'info', 'info']);
   });
 
   test('첫 번째 알림 = 정산 시작 (type: info)', async () => {
     const deps = makeDeps();
     await runMonthlySettlement(makeParams(), deps);
     assert.equal(deps._alerts[0].type, 'info');
-    assert.ok(deps._alerts[0].msg.includes('정산 시작'));
+    assert.equal(deps._alerts[0].msg, SUCCESS_MESSAGES[0]);
   });
 
   test('수익 집계 완료 알림 포함', async () => {
     const deps = makeDeps();
     await runMonthlySettlement(makeParams(), deps);
     const found = deps._alerts.find(a => a.msg.includes('수익 데이터 수집 완료'));
-    assert.ok(found, '수익 집계 완료 알림 없음');
+    assert.equal(found?.msg, SUCCESS_MESSAGES[1]);
   });
 
   test('AI 가격 최적화 완료 알림 포함', async () => {
     const deps = makeDeps();
     await runMonthlySettlement(makeParams(), deps);
     const found = deps._alerts.find(a => a.msg.includes('AI 가격 최적화 완료'));
-    assert.ok(found, 'AI 최적화 완료 알림 없음');
+    assert.equal(found?.msg, SUCCESS_MESSAGES[2]);
   });
 
   test('세금 리포트 완료 알림 포함', async () => {
     const deps = makeDeps();
     await runMonthlySettlement(makeParams(), deps);
     const found = deps._alerts.find(a => a.msg.includes('세금 리포트 생성 완료'));
-    assert.ok(found, '세금 리포트 완료 알림 없음');
+    assert.equal(found?.msg, SUCCESS_MESSAGES[3]);
   });
 
   test('핵심 알림이 정산 시작 → 수익 집계 → AI 최적화 → 세금 리포트 순서로 누적된다', async () => {
     const { deps } = await runSuccessSettlement();
-    const messages = deps._alerts.map(alert => alert.msg);
-
-    const startIndex = messages.findIndex(msg => msg.includes('정산 시작'));
-    const revenueIndex = messages.findIndex(msg => msg.includes('수익 데이터 수집 완료'));
-    const pricingIndex = messages.findIndex(msg => msg.includes('AI 가격 최적화 완료'));
-    const taxIndex = messages.findIndex(msg => msg.includes('세금 리포트 생성 완료'));
-
-    assert.ok(startIndex >= 0, '정산 시작 알림 없음');
-    assert.ok(revenueIndex > startIndex, '수익 집계 알림 순서 불일치');
-    assert.ok(pricingIndex > revenueIndex, 'AI 최적화 알림 순서 불일치');
-    assert.ok(taxIndex > pricingIndex, '세금 리포트 알림 순서 불일치');
+    assert.deepEqual(deps._alerts.map(alert => alert.msg), SUCCESS_MESSAGES);
   });
 });
 
@@ -184,19 +194,21 @@ describe('TC-F-057: runMonthlySettlement — store 저장 검증', () => {
   test('setRevenueData 호출됨', async () => {
     const deps = makeDeps();
     await runMonthlySettlement(makeParams(), deps);
-    assert.ok(deps._store.revenueData !== null);
+    assert.deepEqual(deps._store.revenueData, {
+      ...EXPECTED_REVENUE, byPlatform: { airbnb: AIRBNB_DATA, yanolja: YANOLJA_DATA },
+    });
   });
 
   test('setPricingData 호출됨', async () => {
     const deps = makeDeps();
     await runMonthlySettlement(makeParams(), deps);
-    assert.ok(deps._store.pricingData !== null);
+    assert.deepEqual(deps._store.pricingData.recommendations.map(r => [r.propId, r.suggestedRate]), EXPECTED_RATES);
   });
 
   test('setTaxData 호출됨', async () => {
     const deps = makeDeps();
     await runMonthlySettlement(makeParams(), deps);
-    assert.ok(deps._store.taxData !== null);
+    assert.deepEqual(deps._store.taxData, EXPECTED_TAX);
   });
 
   test('operatingCost 반영됨', async () => {
@@ -209,7 +221,7 @@ describe('TC-F-057: runMonthlySettlement — store 저장 검증', () => {
     const deps = makeDeps();
     await runMonthlySettlement(makeParams({ operatingCost: 2_100_000 }), deps);
     const { totalNet, operatingCost, operatingProfit } = deps._store.revenueData;
-    assert.equal(operatingProfit, totalNet - operatingCost);
+    assert.deepEqual([totalNet, operatingCost, operatingProfit], [14_664_000, 2_100_000, 12_564_000]);
   });
 });
 
@@ -229,7 +241,7 @@ describe('TC-F-058: runMonthlySettlement — 에어비앤비 API 3회 실패', (
       fetchAirbnb: async () => { throw new Error('503'); },
     });
     const result = await runMonthlySettlement(makeParams(), deps);
-    assert.equal(result.steps.dataCollected, false);
+    assert.deepEqual(result.steps, { dataCollected: false, pricingOptimized: false, taxReported: false });
   });
 
   test('에러 알림 생성됨 (type: error)', async () => {
@@ -237,8 +249,10 @@ describe('TC-F-058: runMonthlySettlement — 에어비앤비 API 3회 실패', (
       fetchAirbnb: async () => { throw new Error('503'); },
     });
     await runMonthlySettlement(makeParams(), deps);
-    const errAlert = deps._alerts.find(a => a.type === 'error');
-    assert.ok(errAlert, 'error 알림 없음');
+    assert.deepEqual(deps._alerts.filter(a => a.type === 'error').map(a => a.msg), [
+      '에어비앤비 API 3회 시도 실패 — 수동 처리 필요',
+      '정산 오류: 에어비앤비 API 실패 (3회 시도): 503',
+    ]);
   });
 
   test('재시도 경고 알림 생성됨 (type: warn)', async () => {
@@ -246,8 +260,10 @@ describe('TC-F-058: runMonthlySettlement — 에어비앤비 API 3회 실패', (
       fetchAirbnb: async () => { throw new Error('503'); },
     });
     await runMonthlySettlement(makeParams(), deps);
-    const warnAlerts = deps._alerts.filter(a => a.type === 'warn');
-    assert.ok(warnAlerts.length >= 1, 'warn 알림 없음');
+    assert.deepEqual(deps._alerts.filter(a => a.type === 'warn').map(a => a.msg), [
+      '에어비앤비 API 응답 없음\n5분 후 재시도 예정 (1/3)',
+      '에어비앤비 API 응답 없음\n5분 후 재시도 예정 (2/3)',
+    ]);
   });
 
   test('실패 시 반환값과 store가 부분 생성 없이 일관되게 비어 있다', async () => {
@@ -266,7 +282,7 @@ describe('TC-F-058: runMonthlySettlement — 에어비앤비 API 3회 실패', (
     assert.equal(deps._store.revenueData, null);
     assert.equal(deps._store.pricingData, null);
     assert.equal(deps._store.taxData, null);
-    assert.ok(result.error.includes('에어비앤비 API 실패'));
+    assert.equal(result.error, '에어비앤비 API 실패 (3회 시도): 503 Service Unavailable');
   });
 });
 
@@ -274,14 +290,14 @@ describe('TC-F-059: runMonthlySettlement — params 누락', () => {
   test('params 없으면 throw', async () => {
     await assert.rejects(
       () => runMonthlySettlement(null, makeDeps()),
-      /required/,
+      /^Error: params is required$/,
     );
   });
 
   test('deps 없으면 throw', async () => {
     await assert.rejects(
       () => runMonthlySettlement(makeParams(), null),
-      /required/,
+      /^Error: deps is required$/,
     );
   });
 });
@@ -327,6 +343,7 @@ describe('TC-F-061: fetchWithRetry — 1회 실패 후 성공', () => {
       { platform: '에어비앤비', addAlert: () => {} },
     );
     assert.equal(result.ok, true);
+    assert.equal(attempts, 2);
   });
 
   test('warn 알림 1개 생성됨', async () => {
@@ -342,9 +359,9 @@ describe('TC-F-061: fetchWithRetry — 1회 실패 후 성공', () => {
       { platform: '에어비앤비', addAlert: (a) => alerts.push(a) },
     );
     assert.equal(attempts, 2);
-    assert.equal(alerts.filter(a => a.type === 'warn').length, 1);
-    assert.ok(alerts[0].msg.includes('에어비앤비'));
-    assert.ok(alerts[0].msg.includes('1/3'));
+    assert.deepEqual(alerts.map(({ type, prop, msg }) => ({ type, prop, msg })), [{
+      type: 'warn', prop: 'SYSTEM', msg: '에어비앤비 API 응답 없음\n5분 후 재시도 예정 (1/3)',
+    }]);
   });
 });
 
@@ -360,35 +377,38 @@ describe('TC-F-062: fetchWithRetry — 3회 모두 실패', () => {
         3,
         { platform: '에어비앤비', addAlert: () => {} },
       ),
-      /에어비앤비 API 실패/,
+      /^Error: 에어비앤비 API 실패 \(3회 시도\): API 다운$/,
     );
     assert.equal(attempts, 3);
   });
 
   test('error 알림 1개 생성됨', async () => {
     const alerts = [];
-    try {
-      await fetchWithRetry(
+    await assert.rejects(
+      () => fetchWithRetry(
         async () => { throw new Error('API 다운'); },
         3,
         { platform: '에어비앤비', addAlert: (a) => alerts.push(a) },
-      );
-    } catch (_) {}
-    assert.equal(alerts.filter(a => a.type === 'error').length, 1);
+      ),
+      /에어비앤비 API 실패/,
+    );
+    assert.deepEqual(alerts.filter(a => a.type === 'error').map(a => a.msg), ['에어비앤비 API 3회 시도 실패 — 수동 처리 필요']);
   });
 
   test('warn 알림 2개 생성됨 (attempt 1, 2)', async () => {
     const alerts = [];
-    try {
-      await fetchWithRetry(
+    await assert.rejects(
+      () => fetchWithRetry(
         async () => { throw new Error('API 다운'); },
         3,
         { platform: '야놀자', addAlert: (a) => alerts.push(a) },
-      );
-    } catch (_) {}
-    assert.equal(alerts.filter(a => a.type === 'warn').length, 2);
-    assert.ok(alerts.some(a => a.msg.includes('1/3')));
-    assert.ok(alerts.some(a => a.msg.includes('2/3')));
+      ),
+      /야놀자 API 실패/,
+    );
+    assert.deepEqual(alerts.filter(a => a.type === 'warn').map(a => a.msg), [
+      '야놀자 API 응답 없음\n5분 후 재시도 예정 (1/3)',
+      '야놀자 API 응답 없음\n5분 후 재시도 예정 (2/3)',
+    ]);
   });
 });
 
@@ -396,9 +416,10 @@ describe('TC-F-062: fetchWithRetry — 3회 모두 실패', () => {
 
 describe('TC-F-063: applyPricingRecommendations — 전체 적용 성공', () => {
   test('applied = 적용된 숙소 수', async () => {
+    const updates = [];
     const deps = {
-      updateAirbnbPricing:  async () => {},
-      updateYanoljaPricing: async () => {},
+      updateAirbnbPricing:  async (rows) => { updates.push(['Airbnb', rows]); },
+      updateYanoljaPricing: async (rows) => { updates.push(['Yanolja', rows]); },
       addAlert: () => {},
     };
     const result = await applyPricingRecommendations(
@@ -408,6 +429,8 @@ describe('TC-F-063: applyPricingRecommendations — 전체 적용 성공', () =>
     );
     assert.equal(result.applied, 2);
     assert.equal(result.failed,  0);
+    const rows = [{ propId: 'P-042', suggestedRate: 101_200 }, { propId: 'P-043', suggestedRate: 75_000 }];
+    assert.deepEqual(updates, [['Airbnb', rows], ['Yanolja', rows]]);
   });
 
   test('알림 생성됨', async () => {
@@ -418,8 +441,7 @@ describe('TC-F-063: applyPricingRecommendations — 전체 적용 성공', () =>
       addAlert: (a) => alerts.push(a),
     };
     await applyPricingRecommendations(['P-042'], RECOMMENDATIONS, deps);
-    assert.ok(alerts.some(a => a.msg.includes('가격') && a.msg.includes('완료')));
-    assert.ok(alerts.some(a => a.type === 'info'));
+    assert.deepEqual(alerts.map(a => [a.type, a.prop, a.msg]), [['info', 'SYSTEM', 'AI 가격 최적화 적용 완료 (1개 숙소)']]);
   });
 
   test('propIds에 없는 숙소는 제외됨', async () => {
@@ -448,7 +470,7 @@ describe('TC-F-064: applyPricingRecommendations — 가격 업데이트 실패',
       addAlert: (a) => alerts.push(a),
     };
     await applyPricingRecommendations(['P-042'], RECOMMENDATIONS, deps);
-    assert.ok(alerts.some(a => a.type === 'error'));
+    assert.deepEqual(alerts.map(a => [a.type, a.prop, a.msg]), [['error', 'SYSTEM', '가격 업데이트 오류: API 오류']]);
   });
 
   test('failed 카운트 반환됨', async () => {
@@ -467,14 +489,14 @@ describe('TC-F-065: applyPricingRecommendations — 에러 케이스', () => {
   test('propIds 없으면 에러', async () => {
     await assert.rejects(
       () => applyPricingRecommendations([], RECOMMENDATIONS, {}),
-      /required/,
+      /^Error: propIds is required$/,
     );
   });
 
   test('recommendations 없으면 에러', async () => {
     await assert.rejects(
       () => applyPricingRecommendations(['P-042'], [], {}),
-      /required/,
+      /^Error: recommendations is required$/,
     );
   });
 });

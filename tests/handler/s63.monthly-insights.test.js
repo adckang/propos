@@ -83,6 +83,7 @@ describe('detectConcentrationInsights — 한 지표의 실패가 한 숙소에 
     assert.equal(out[0].propertyId, 'p1');
     assert.equal(out[0].evidence.totalFailures, 4);
     assert.equal(out[0].evidence.propertyFailures, 3);
+    assert.equal(out[0].evidence.ratio, 0.75);
   });
 
   test(`총합이 MIN_TOTAL_FAILURES(${MIN_TOTAL_FAILURES}) 미만이면 제외`, () => {
@@ -105,7 +106,10 @@ describe('detectConcentrationInsights — 한 지표의 실패가 한 숙소에 
       { propertyId: 'p2', propertyName: 'B', metricKey: 'm', metricLabel: 'M', failCount: 1 },
       { propertyId: 'p3', propertyName: 'C', metricKey: 'm', metricLabel: 'M', failCount: 1 },
     ];
-    assert.equal(detectConcentrationInsights(rows, '2026-09').length, 0);
+    // 비율 조건은 통과시켜 최다 숙소 건수 조건을 따로 확인한다.
+    assert.deepEqual(detectConcentrationInsights(rows, '2026-09', {
+      thresholds: { MIN_TOTAL_FAILURES: 3, MIN_PROPERTY_FAILURES: 2, MIN_RATIO: 1 / 3 },
+    }), []);
   });
 });
 
@@ -119,19 +123,27 @@ describe('detectMonthOverMonthInsights — 실패율이 전달 대비 임계값 
     assert.equal(out.length, 1);
     assert.equal(out[0].type, 'MONTH_OVER_MONTH');
     assert.equal(out[0].propertyId, null);
-    assert.ok(out[0].evidence.deltaPp >= MIN_DELTA_PP);
+    assert.deepEqual(out[0].evidence, {
+      currentFailRate: 40, previousFailRate: 6, deltaPp: 34,
+      currentNumerator: 12, currentDenominator: 20, previousNumerator: 17, previousDenominator: 18,
+    });
   });
 
   test(`분모가 MIN_CURRENT_TOTAL(${MIN_CURRENT_TOTAL})/MIN_PREVIOUS_TOTAL(${MIN_PREVIOUS_TOTAL}) 미만이면 제외 (표본 부족)`, () => {
     const current = [{ metricKey: 'm', metricLabel: 'M', numerator: 1, denominator: 2 }];
     const previous = [{ metricKey: 'm', metricLabel: 'M', numerator: 10, denominator: 10 }];
-    assert.equal(detectMonthOverMonthInsights(current, previous, '2026-09').length, 0);
+    assert.deepEqual(detectMonthOverMonthInsights(current, previous, '2026-09'), []);
+    const fewerPrevious = [{ metricKey: 'm', metricLabel: 'M', numerator: 2, denominator: 2 }];
+    const enoughCurrent = [{ metricKey: 'm', metricLabel: 'M', numerator: 5, denominator: 10 }];
+    assert.deepEqual(detectMonthOverMonthInsights(enoughCurrent, fewerPrevious, '2026-09'), []);
   });
 
   test('변화폭이 임계값 미만이면 제외', () => {
-    const current = [{ metricKey: 'm', metricLabel: 'M', numerator: 18, denominator: 20 }];
-    const previous = [{ metricKey: 'm', metricLabel: 'M', numerator: 18, denominator: 20 }];
-    assert.equal(detectMonthOverMonthInsights(current, previous, '2026-09').length, 0);
+    const current = [{ metricKey: 'm', metricLabel: 'M', numerator: 91, denominator: 100 }];
+    const previous = [{ metricKey: 'm', metricLabel: 'M', numerator: 100, denominator: 100 }];
+    assert.deepEqual(detectMonthOverMonthInsights(current, previous, '2026-09'), []);
+    const boundary = [{ ...current[0], numerator: 90 }];
+    assert.equal(detectMonthOverMonthInsights(boundary, previous, '2026-09')[0].evidence.deltaPp, 10);
   });
 
   test('직전 달 데이터가 없는 지표는 비교 불가로 제외', () => {
@@ -152,6 +164,9 @@ describe('detectConsecutiveInsights — 같은 지표가 최근 달부터 연속
     assert.equal(out.length, 1);
     assert.equal(out[0].evidence.consecutivePeriods, 3);
     assert.deepEqual(out[0].evidence.periods, ['2026-07', '2026-08', '2026-09']);
+    assert.deepEqual(out[0].evidence.periodCounts, [
+      { period: '2026-07', failCount: 3 }, { period: '2026-08', failCount: 1 }, { period: '2026-09', failCount: 2 },
+    ]);
   });
 
   test('가장 최근 달이 실패 0건이면 연속 자체가 성립하지 않음', () => {
@@ -194,6 +209,9 @@ describe('detectConsecutiveInsights — 같은 지표가 최근 달부터 연속
     const out = detectConsecutiveInsights(history, '2026-09');
     assert.equal(out.length, 1);
     assert.equal(out[0].evidence.consecutivePeriods, 3);
+    assert.deepEqual(out[0].evidence.periodCounts, [
+      { period: '2026-07', failCount: 5 }, { period: '2026-08', failCount: 1 }, { period: '2026-09', failCount: 2 },
+    ]);
   });
 
   test('연도 경계(2026-01 → 2025-12)를 넘어가도 정확히 연속으로 인정한다', () => {
@@ -204,6 +222,9 @@ describe('detectConsecutiveInsights — 같은 지표가 최근 달부터 연속
     const out = detectConsecutiveInsights(history, '2026-01');
     assert.equal(out.length, 1);
     assert.equal(out[0].evidence.consecutivePeriods, 2);
+    assert.deepEqual(out[0].evidence.periodCounts, [
+      { period: '2025-12', failCount: 1 }, { period: '2026-01', failCount: 2 },
+    ]);
   });
 });
 
@@ -221,16 +242,19 @@ describe('rankInsights — dedupe → 타입 우선순위 → 상위 3개', () =
     const insights = [
       { type: 'REPEAT', propertyId: 'p1', metricKey: 'm1', internalPriority: 999 },
       { type: 'CONCENTRATION', propertyId: 'p2', metricKey: 'm2', internalPriority: 0.5 },
+      { type: 'MONTH_OVER_MONTH', propertyId: null, metricKey: 'm3', internalPriority: 333 },
+      { type: 'CONSECUTIVE', propertyId: null, metricKey: 'm4', internalPriority: 1 },
     ];
-    const out = rankInsights(insights);
-    assert.equal(out[0].type, 'CONCENTRATION', 'REPEAT의 internalPriority가 훨씬 커도 타입 우선순위가 이긴다');
+    assert.deepEqual(rankInsights(insights, 4).map(row => row.type), [
+      'CONCENTRATION', 'CONSECUTIVE', 'MONTH_OVER_MONTH', 'REPEAT',
+    ]);
   });
 
   test('limit(기본 3)을 넘는 후보는 잘린다', () => {
     const insights = ['REPEAT', 'CONSECUTIVE', 'CONCENTRATION', 'MONTH_OVER_MONTH'].map((type, i) => ({
       type, propertyId: `p${i}`, metricKey: `m${i}`, internalPriority: 1,
     }));
-    assert.equal(rankInsights(insights).length, 3);
+    assert.deepEqual(rankInsights(insights).map(row => row.type), ['CONCENTRATION', 'CONSECUTIVE', 'MONTH_OVER_MONTH']);
   });
 });
 
@@ -261,7 +285,7 @@ describe('formatInsightSentence — reportPeriod을 그대로 써서 "이번달/
       type: 'MONTH_OVER_MONTH', reportPeriod: '2026-09', metricLabel: '빈방 절전 유지',
       evidence: { deltaPp: -20, previousFailRate: 40, currentFailRate: 20 },
     });
-    assert.match(down, /내려갔어요/);
+    assert.equal(down, '빈방 절전 유지 실패율이 지난달보다 20%p 내려갔어요 (지난달 40% → 이번 달 20%).');
   });
 
   test('CONSECUTIVE 문장', () => {
@@ -288,8 +312,7 @@ describe('buildMonthlyInsightSentences — 4개 detect + rank + format 통합', 
       currentAgg: [], previousAgg: [], periodHistory: [],
     };
     const out = buildMonthlyInsightSentences(data, '2026-09');
-    assert.equal(out.length, 1);
-    assert.match(out[0], /파주201/);
+    assert.deepEqual(out, ['파주201에서 청소시간 준수 실패가 9월에 2번 반복됐어요.']);
   });
 });
 
@@ -334,14 +357,21 @@ describe('getMonthlyInsights — period 게이트 + 숙소 스코프 파생 + DB
     await getMonthlyInsights('this_month', { db: makeDb(calls), propertyIds: null, now: new Date('2026-09-28T00:00:00Z') });
     const byPropertyCall = calls.find(c => /GROUP BY property_id/.test(c.sql));
     assert.ok(byPropertyCall, '숙소별 cleaning_jobs 조회가 호출되지 않음');
-    assert.deepEqual([...byPropertyCall.params[2]].sort(), ['p1', 'p2']);
+    assert.deepEqual(byPropertyCall.params, [
+      new Date('2026-08-31T15:00:00Z'), new Date('2026-09-28T00:00:00Z'), ['p1', 'p2'],
+    ]);
   });
 
   test('이벤트 조회를 조회 기간(오프셋)만큼 반복 호출한다 (MONTH_OVER_MONTH/CONSECUTIVE용 과거 이력)', async () => {
     const calls = [];
     await getMonthlyInsights('this_month', { db: makeDb(calls), now: new Date('2026-09-28T00:00:00Z') });
     const eventsCalls = calls.filter(c => /FROM events/.test(c.sql));
-    assert.equal(eventsCalls.length, 4, 'INSIGHT_LOOKBACK_MONTHS(4)만큼 조회해야 함');
+    assert.deepEqual(eventsCalls.map(call => call.params.map(date => date.toISOString())), [
+      ['2026-08-31T15:00:00.000Z', '2026-09-28T00:00:00.000Z'],
+      ['2026-07-31T15:00:00.000Z', '2026-08-31T15:00:00.000Z'],
+      ['2026-06-30T15:00:00.000Z', '2026-07-31T15:00:00.000Z'],
+      ['2026-05-31T15:00:00.000Z', '2026-06-30T15:00:00.000Z'],
+    ]);
   });
 
   test('매달 같은 실패가 반복되는 목업 → CONCENTRATION(p1 쏠림) + CONSECUTIVE(연속) + REPEAT(p1 반복) 문장이 나오고, 변화가 없으니 MONTH_OVER_MONTH는 안 나온다', async () => {
@@ -359,6 +389,8 @@ describe('getMonthlyInsights — period 게이트 + 숙소 스코프 파생 + DB
     const concentration = out.find(i => i.type === 'CONCENTRATION');
     assert.equal(concentration.propertyId, 'p1');
     assert.equal(concentration.metricKey, 'pre_stay_optimization');
+    assert.deepEqual(concentration.evidence, { propertyFailures: 2, totalFailures: 3, ratio: 2 / 3 });
+    assert.deepEqual(out.map(row => row.type), ['CONCENTRATION', 'CONSECUTIVE', 'REPEAT']);
     // periodKey — 팝업이 /api/stats/drilldown을 다시 부를 때 쓰는 원래 기간 키. reportPeriod("YYYY-MM")와
     // 달리 이 API가 실제로 아는 이름("this_month" 등)이어야 한다 — 혼동하면 팝업이 빈 목록을 보여준다
     // (실제로 겪은 버그, 2026-09-28: reportPeriod를 그대로 넘겼다가 드릴다운이 늘 "실패 0건"으로 보임).
@@ -380,8 +412,9 @@ describe('getMonthlyInsights — period 게이트 + 숙소 스코프 파생 + DB
 describe('useReportingStats — insights를 API 응답에서 그대로 노출한다', () => {
   const src = read('src/hooks/useReportingStats.js');
   test('초기·에러·성공 상태 모두 insights 필드를 갖는다', () => {
-    assert.match(src, /insights:\s*\[\]/);
-    assert.match(src, /insights:\s*data\.insights\s*\?\?\s*\[\]/);
+    assert.match(src, /useState\(\{[^}]*insights:\s*\[\]/);
+    assert.match(src, /\.then\(data => \{[\s\S]*?setState\(\{[^}]*insights:\s*data\.insights\s*\?\?\s*\[\]/);
+    assert.match(src, /\.catch\(err => \{[\s\S]*?setState\(\{[^}]*insights:\s*\[\]/);
   });
 });
 

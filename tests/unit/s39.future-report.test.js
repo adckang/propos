@@ -87,7 +87,7 @@ describe('assessDeviceReadiness — 기본', () => {
   test('friendly_name 없으면 entity_id 그대로', () => {
     const states = [makeHaState('binary_sensor.door', 'unavailable', {})];
     const r = assessDeviceReadiness(states, NOW);
-    assert.ok(r.issues[0].friendly_name || r.issues[0].entity_id);
+    assert.equal(r.issues[0].friendly_name, 'binary_sensor.door');
   });
 
 });
@@ -168,7 +168,9 @@ describe('assessDeviceReadiness — battery_low 판정', () => {
       [makeHaState('binary_sensor.door', 'off', { battery_level: 12 })],
       NOW,
     );
-    assert.ok(r.issues[0].detail.includes('12'));
+    assert.deepEqual(r.issues, [{
+      entity_id: 'binary_sensor.door', friendly_name: 'binary_sensor.door', problem: 'battery_low', detail: '배터리 12%',
+    }]);
   });
 
 });
@@ -213,7 +215,9 @@ describe('assessDeviceReadiness — 복합·집계', () => {
     assert.equal(r.total,    4);
     assert.equal(r.ready,    2);
     assert.equal(r.readyRate, 50);
-    assert.equal(r.issues.length, 2);
+    assert.deepEqual(r.issues.map(issue => [issue.entity_id, issue.problem]), [
+      ['binary_sensor.motion', 'offline'], ['sensor.humidity', 'battery_low'],
+    ]);
   });
 
   test('readyRate는 Math.round 정수', () => {
@@ -303,26 +307,26 @@ describe('getOccupancyIssues — OCCUPIED 외 무시', () => {
 
   test('VACANT → 무시', () => {
     const r = getOccupancyIssues(
-      [makeProp('P001', 'VACANT', 'CLEANING_FINISHED')],
+      [makeProp('P001', 'VACANT', 'ENERGY_WASTE')],
       NOW,
     );
-    assert.equal(r.issueCount, 0);
+    assert.deepEqual(r, { issueCount: 0, items: [] });
   });
 
   test('CLEANING → 무시', () => {
     const r = getOccupancyIssues(
-      [makeProp('P001', 'CLEANING', 'CLEANING_IN_PROGRESS')],
+      [makeProp('P001', 'CLEANING', 'ISSUE_COMPLAINT')],
       NOW,
     );
-    assert.equal(r.issueCount, 0);
+    assert.deepEqual(r, { issueCount: 0, items: [] });
   });
 
   test('PRE_STAY_READY → 무시', () => {
     const r = getOccupancyIssues(
-      [makeProp('P001', 'PRE_STAY_READY', 'OPTIMIZING')],
+      [makeProp('P001', 'PRE_STAY_READY', 'ISSUE_AND_ENERGY')],
       NOW,
     );
-    assert.equal(r.issueCount, 0);
+    assert.deepEqual(r, { issueCount: 0, items: [] });
   });
 
 });
@@ -366,9 +370,10 @@ describe('getOccupancyIssues — 복합', () => {
     ];
     const r = getOccupancyIssues(props, NOW);
     assert.equal(r.issueCount, 2);
-    assert.equal(r.items.length, 2);
-    assert.ok(r.items.every(i => i.property_id !== 'P001'));
-    assert.ok(r.items.every(i => i.property_id !== 'P004'));
+    assert.deepEqual(r.items, [
+      { property_id: 'P002', name: '숙소 P002', subStatus: 'ENERGY_WASTE', remainingNights: 1 },
+      { property_id: 'P003', name: '숙소 P003', subStatus: 'ISSUE_COMPLAINT', remainingNights: 3 },
+    ]);
   });
 
   test('items에 property_id, name, subStatus, remainingNights 모두 포함', () => {
@@ -376,11 +381,9 @@ describe('getOccupancyIssues — 복합', () => {
       [makeProp('P001', 'OCCUPIED', 'ISSUE_AND_ENERGY', 2 * H24_MS)],
       NOW,
     );
-    const item = r.items[0];
-    assert.ok('property_id'    in item);
-    assert.ok('name'           in item);
-    assert.ok('subStatus'      in item);
-    assert.ok('remainingNights' in item);
+    assert.deepEqual(r.items, [
+      { property_id: 'P001', name: '숙소 P001', subStatus: 'ISSUE_AND_ENERGY', remainingNights: 2 },
+    ]);
   });
 
 });

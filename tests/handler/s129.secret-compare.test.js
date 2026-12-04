@@ -43,6 +43,7 @@ describe('실제 핸들러는 거의 맞는 비밀값을 처리하지 않는다'
       for (const secret of NEAR_MISSES('fixture-key')) {
         const result = await eventRequest(action, event, { secret });
         assert.equal(result.res.code, 401, `${action || 'root'} ${secret}`);
+        assert.deepEqual(result.res.body, { error: 'Unauthorized' });
         assert.deepEqual(result.calls, []);
         assert.deepEqual(result.notices, []);
       }
@@ -70,6 +71,7 @@ describe('실제 핸들러는 거의 맞는 비밀값을 처리하지 않는다'
       const res = await f.invoke({ method: 'POST', url: '/api/cleaning/calendar-webhook',
         headers: { 'x-goog-channel-token': token, 'x-goog-resource-state': 'exists' } });
       assert.equal(res.code, 200, token);
+      assert.equal(res.body, undefined);
     }
   });
 
@@ -78,6 +80,7 @@ describe('실제 핸들러는 거의 맞는 비밀값을 처리하지 않는다'
     for (const url of [...NEAR_MISSES('fixture-webhook-secret').map(s => `/api/cleaning/gmail-webhook?secret=${s}`), '/api/cleaning/gmail-webhook']) {
       const res = await f.invoke({ method: 'POST', url, rawBody: 'not json' });
       assert.equal(res.code, 200, url);
+      assert.equal(res.body, undefined);
     }
   });
 
@@ -98,6 +101,8 @@ describe('실제 핸들러는 거의 맞는 비밀값을 처리하지 않는다'
         const res = cronResponse();
         await handler({ method: 'GET', url: '/api/cron/morning', query: {}, headers: { authorization } }, res);
         assert.equal(res.code, 401, authorization);
+        assert.equal(res.ended, true);
+        assert.equal(res.body, null);
         assert.deepEqual(fixture.calls, []);
       } finally { fixture.restore(); }
     }

@@ -79,7 +79,7 @@ describe('planJobDispatch — 출처와 첫 요청 시각 규칙', () => {
   });
 
   test('이미 지난 시작이면 바로(기존과 같음), 숫자·문자열 시각도 받는다', () => {
-    assert.equal(planJobDispatch(new Date(now.getTime() - DAY), now).source, 'SHORT_NOTICE');
+    assert.deepEqual(planJobDispatch(new Date(now.getTime() - DAY), now), { source: 'SHORT_NOTICE', dispatchAfter: now });
     const plan = planJobDispatch('2026-12-13T02:00:00.000Z', now.getTime());
     assert.equal(plan.source, 'MONTHLY_BATCH');
     assert.equal(plan.dispatchAfter.toISOString(), '2026-11-29T02:00:00.000Z');
@@ -89,7 +89,7 @@ describe('planJobDispatch — 출처와 첫 요청 시각 규칙', () => {
     for (const days of [14.01, 15, 30, 60, 200, 400]) {
       const plan = planJobDispatch(new Date(now.getTime() + days * DAY), now);
       assert.equal(plan.source, 'MONTHLY_BATCH');
-      assert.ok(plan.dispatchAfter.getTime() > now.getTime(), `${days}일 뒤`);
+      assert.equal(plan.dispatchAfter.getTime(), now.getTime() + days * DAY - 14 * DAY, `${days}일 뒤`);
     }
   });
 });
@@ -111,9 +111,8 @@ describe('관리자 일괄 등록(jobs/sync) — 실제 핸들러 실행', () =>
       console: { error() {} },
     };
     const res = { status(code) { this.code = code; return this; }, json(body) { this.body = body; return this; } };
-    const before = Date.now();
     await load('syncJobs', deps)({ method: 'POST' }, res);
-    return { res, inserts, opened, before, after: Date.now() };
+    return { res, inserts, opened };
   }
 
   const dispatchParam = insert => {
@@ -135,23 +134,29 @@ describe('관리자 일괄 등록(jobs/sync) — 실제 핸들러 실행', () =>
   });
 
   test('가상(SIMULATED) 숙소는 일정만 만들고 실제 캘린더 칸은 건드리지 않는다(RF-11)', async () => {
-    const { res, opened } = await runSyncJobs([{ date: kstDay(3), uid: 'uid-near' }, { date: kstDay(60), uid: 'uid-far' }], { origin: 'SIMULATED' });
-    assert.equal(res.body.created, 2);
+    const { res, opened, inserts } = await runSyncJobs([{ date: kstDay(3), uid: 'uid-near' }, { date: kstDay(60), uid: 'uid-far' }], { origin: 'SIMULATED' });
+    assert.deepEqual(res.body, { ok: true, created: 2, skipped: 0 });
+    assert.deepEqual(inserts.map(({ params }) => [params[1], params[5], params[6]]), [
+      ['uid-near', 'SHORT_NOTICE', 'SIMULATED'], ['uid-far', 'MONTHLY_BATCH', 'SIMULATED'],
+    ]);
     assert.deepEqual(opened, []);
   });
 
   test('지난 퇴실: 작업을 만들지 않고(블로커도 그대로) 건너뛴 건수로 센다', async () => {
-    const { res, inserts } = await runSyncJobs([{ date: kstDay(-2), uid: 'uid-past' }, { date: kstDay(30), uid: 'uid-next' }]);
+    const { res, inserts, opened } = await runSyncJobs([{ date: kstDay(-2), uid: 'uid-past' }, { date: kstDay(30), uid: 'uid-next' }]);
     assert.equal(res.code, 200);
     assert.deepEqual({ created: res.body.created, skipped: res.body.skipped }, { created: 1, skipped: 1 });
     assert.equal(inserts.length, 1);
     assert.ok(inserts[0].params.includes('uid-next'));
+    assert.deepEqual(opened, [kstDay(30)]);
   });
 
-  test('3일 뒤 퇴실: 바로 요청(SHORT_NOTICE)', async () => {
-    const { inserts, opened, before, after } = await runSyncJobs([{ date: kstDay(3), uid: 'uid-near' }]);
+  test('3일 뒤 퇴실: 바로 요청(SHORT_NOTICE)', async t => {
+    const now = Date.parse('2026-12-04T00:00:00Z');
+    t.mock.timers.enable({ apis: ['Date'], now });
+    const { inserts, opened } = await runSyncJobs([{ date: kstDay(3), uid: 'uid-near' }]);
     const at = dispatchParam(inserts[0]).getTime();
-    assert.ok(at >= before - 1000 && at <= after + 1000, '지금 요청');
+    assert.equal(at, now);
     assert.ok(inserts[0].params.includes('SHORT_NOTICE'));
     assert.deepEqual(opened, [kstDay(3)], '바로 요청할 일정은 칸도 바로 연다');
   });
@@ -267,6 +272,7 @@ describe('iCal 동기화 — 실제 핸들러 실행(같은 규칙을 쓰는지)
     const result = await runSync([far]);
     assert.equal(result.rebounds.length, 1);
     assert.match(result.rebounds[0].sql, /WHERE j\.property_id=\$1 AND j\.checkout_at=\$4/);
+    assert.deepEqual(result.rebounds[0].params, ['파주201', 'uid-0', 'obligation-fixture', far + 'T02:00:00.000Z']);
   });
 });
 
@@ -478,16 +484,10 @@ describe('월간 배치(매월 15일) — 실제 핸들러 실행 (RF-19, 시나
     assert.doesNotMatch(slack[0], /실패/);
   });
 
-  test('다음 달 범위는 한국 시간 자정부터 다음다음 달 자정 전까지', async () => {
+  test('다음 달 범위는 한국 시간 자정부터 다음다음 달 자정 전까지', async t => {
+    t.mock.timers.enable({ apis: ['Date'], now: new Date('2026-11-30T15:30:00Z') });
     const { ranges } = await runMonthly({ checkouts: [kstDay(40)], pendingJobs: [] });
-    const [from, to] = ranges[0].map(v => new Date(v));
-    const kst = d => new Date(d.getTime() + 9 * 3_600_000);
-    assert.equal(kst(from).getUTCDate(), 1);
-    assert.equal(kst(from).getUTCHours(), 0, '한국 시간 1일 0시');
-    assert.equal(kst(to).getUTCDate(), 1);
-    assert.equal(kst(to).getUTCHours(), 0);
-    const nowKst = kst(new Date());
-    assert.equal(kst(from).getUTCMonth(), (nowKst.getUTCMonth() + 1) % 12, '다음 달');
+    assert.deepEqual(ranges, [['2026-12-31T15:00:00.000Z', '2027-01-31T15:00:00.000Z']]);
   });
 });
 

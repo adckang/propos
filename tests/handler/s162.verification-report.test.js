@@ -30,6 +30,7 @@ function runNodeTest(source, reporter, extraEnv = {}) {
 const SAMPLE = `
 import { describe, test } from 'node:test';
 test('통과 하나', () => {});
+test('실패 하나', () => { throw new Error('시험 결과 파서 확인용 실패'); });
 test('실연동 시험 (괄호 있는 이름)', { skip: 'RUN_LIVE_DB=1 필요' }, () => {});
 test('이유 없는 건너뜀', { skip: true }, () => {});
 test.todo('수동으로 격리한 시험');
@@ -41,7 +42,7 @@ for (const [reporter, env] of [[null, {}], ['spec', {}], ['tap', {}], [null, { F
     const counts = parseNodeTestOutput(runNodeTest(SAMPLE, reporter, env));
     assert.ok(counts, '요약을 읽지 못했다');
     assert.equal(counts.pass, 1);
-    assert.equal(counts.fail, 0);
+    assert.equal(counts.fail, 1);
     assert.equal(counts.skipped, 2);
     assert.equal(counts.quarantined, 1);
     const byName = Object.fromEntries(counts.skips.map(s => [s.name, s.reason]));
@@ -157,6 +158,7 @@ test('결과 요약에는 실행·통과·실패 수, 건너뛴 이유, 기준 �
   });
   assert.match(md, /기준 커밋: `abc1234` \(커밋하지 않은 변경 포함\)/);
   assert.match(md, /격리 검증 판정: \*\*실패\*\*/);
+  assert.match(md, /외부 네트워크: 운영 주소 차단/);
   assert.match(md, /데이터베이스: PGlite/);
   assert.match(md, /격리 검증 중 운영 쓰기: 없음/);
   assert.match(md, /\| 통합 시험\(연습용 DB\) \| 실패 \| 2 \| 2 \| 0 \| 1 \| 1 \| 3 \|/);
@@ -205,6 +207,7 @@ test('가장 최근의 실제 HA 결과를 격리 요약에 표시하고 그 시
 
   saveRun('2026-12-02_15-35-22', 'real', 'unexpected', 'failed', [{ type: 'verdict', description: 'door-observation' }]);
   const liveHa = await readLatestLiveHaResult(baseDir);
+  assert.equal(liveHa.reportPath, 'live-ha/2026-12-02_15-35-22/e2e-003.json');
   const updated = buildSummaryMarkdown({ ...summary, liveHa });
   assert.match(updated, /최근 실제 HA E2E-003: \*\*실패\*\*/);
   assert.doesNotMatch(updated, /종전 판정 기준/);

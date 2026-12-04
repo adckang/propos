@@ -9,10 +9,12 @@ import { parse } from '@babel/parser';
 import * as domain from '../../src/domain/calendarAssignmentDomain.js';
 import { toKstDateKey } from '../../server/cleaning/_dispatch.js';
 import { assignFromCalendarEvents } from '../../server/cleaning/_calendarAssign.js';
+import { secretMatches } from '../../server/auth/secretMatch.js';
 import { createCleaningSqlFixture } from '../helpers/cleaningDeliveryFixture.js';
 
 const source = readFileSync(new URL('../../api/cleaning/[...slug].js', import.meta.url), 'utf8');
 const ast = parse(source, { sourceType: 'module' });
+const webhookSecret = 'fixture-calendar-secret';
 function load(name, deps) {
   const node = ast.program.body.find(n => n.type === 'FunctionDeclaration' && n.id?.name === name);
   assert.ok(node);
@@ -41,11 +43,11 @@ test('Calendar 예약 시각 — 실제 SQL, 반복 실행, 완료 상태 경쟁
              cleaning_end_at='2026-10-30T05:00:00Z', status='ASSIGNED', assigned_cleaner_id=$1, google_event_id=$2
        WHERE id=$3 RETURNING *`, [cleanerId, event.id, fixture.jobId]);
     const deps = {
-      ...domain, toKstDateKey, kv: {}, CALENDAR_API: 'https://example.invalid',
+      ...domain, toKstDateKey, secretMatches, kv: {}, CALENDAR_API: 'https://example.invalid',
+      process: { env: { GOOGLE_WEBHOOK_SECRET: webhookSecret } },
       getGoogleToken: async () => 'fixture-token',
       db: { query: async (sql, params) => {
-        if (sql.includes('FROM property_cleaning_config')) return { rows: [{ property_id: 'fixture-property', google_calendar_id: 's89-calendar' }] };
-        if (sql.includes('FROM cleaners')) return { rows: [cleaner] };
+        if (sql.includes('FROM property_cleaning_config') || sql.includes('FROM cleaners')) return db.query(sql, params);
         assert.ok(/^\s*(SELECT|UPDATE|WITH)\b/i.test(sql) && /\bcleaning_jobs\b/.test(sql), '예상하지 못한 쿼리');
         // 실제 API의 SQL을 격리 저장소에서 그대로 실행한다.
         const result = await db.query(sql, params);
@@ -127,16 +129,25 @@ test('Calendar 예약 시각 — 실제 SQL, 반복 실행, 완료 상태 경쟁
       const handler = load(name, deps);
       const req = { method: 'POST', headers: {
         'x-goog-resource-uri': 'https://example.invalid/calendars/s89-calendar/events',
-        'x-goog-channel-token': process.env.GOOGLE_WEBHOOK_SECRET,
+        'x-goog-channel-token': webhookSecret,
       } };
       const res = { status(code) { this.code = code; return this; }, end() {}, json(body) { this.body = body; return this; } };
       await handler(req, res);
       assert.equal(res.code, 200); assert.equal(writes, 1);
       assert.equal(notices, 2, 'S20·S22: 자동 알림·수동 스캔 모두 다른 담당자 완료 안내 + 운영자 Slack');
+      const assigned = await fixture.currentJob();
+      assert.equal(assigned.status, 'ASSIGNED');
+      assert.equal(assigned.assigned_cleaner_id, cleanerId);
+      assert.equal(assigned.google_event_id, event.id);
+      assert.equal(assigned.cleaning_start_at.toISOString(), '2026-10-30T03:00:00.000Z');
+      assert.equal(assigned.cleaning_end_at.toISOString(), '2026-10-30T06:00:00.000Z');
       notices = 0; writes = 0;
       await handler(req, res); assert.equal(writes, 0); assert.equal(notices, 0);
       events = [{ ...event, start: { dateTime: '2026-10-30T13:00:00+09:00' }, end: { dateTime: '2026-10-30T16:00:00+09:00' } }];
       await handler(req, res); assert.equal(writes, 1); assert.equal(notices, 0, '시간 변경은 배정 알림을 재발송하지 않음');
+      const moved = await fixture.currentJob();
+      assert.equal(moved.cleaning_start_at.toISOString(), '2026-10-30T04:00:00.000Z');
+      assert.equal(moved.cleaning_end_at.toISOString(), '2026-10-30T07:00:00.000Z');
       events = [event]; writes = 0; completeDuringRead = true;
       await handler(req, res); assert.equal(writes, 0); assert.equal(notices, 0);
       const { rows: [after] } = await db.query('SELECT status FROM cleaning_jobs');
@@ -149,7 +160,7 @@ test('Calendar 예약 시각 — 실제 SQL, 반복 실행, 완료 상태 경쟁
       barrier.ready = new Promise(resolve => { barrier.release = resolve; });
       readBarrier = barrier;
       const req = { method: 'POST', headers: { 'x-goog-resource-uri': 'https://example.invalid/calendars/s89-calendar/events',
-        'x-goog-channel-token': process.env.GOOGLE_WEBHOOK_SECRET } };
+        'x-goog-channel-token': webhookSecret } };
       const responses = ['handleCalendarWebhook', 'handleCalendarScan'].map(() => ({ status(code) { this.code = code; return this; }, end() {}, json() {} }));
       await Promise.all(['handleCalendarWebhook', 'handleCalendarScan'].map((name, i) => load(name, deps)(req, responses[i])));
       assert.equal(barrier.reads, 2, '두 경로 모두 아직 배정 전인 같은 행을 읽은 뒤 저장 경쟁');
@@ -160,7 +171,7 @@ test('Calendar 예약 시각 — 실제 SQL, 반복 실행, 완료 상태 경쟁
     });
     await t.test('취소·완료된 작업과 SIMULATED 작업은 자동 알림·수동 스캔으로 배정하지 않는다', async () => {
       const req = { method: 'POST', headers: { 'x-goog-resource-uri': 'https://example.invalid/calendars/s89-calendar/events',
-        'x-goog-channel-token': process.env.GOOGLE_WEBHOOK_SECRET } };
+        'x-goog-channel-token': webhookSecret } };
       for (const [status, origin] of [['CANCELLED', 'REAL'], ['COMPLETED', 'REAL'], ['PENDING', 'SIMULATED']]) {
         await db.query('UPDATE cleaning_jobs SET status=$1,data_origin=$2,assigned_cleaner_id=NULL,google_event_id=NULL', [status, origin]);
         writes = 0; notices = 0;
@@ -178,7 +189,7 @@ test('Calendar 예약 시각 — 실제 SQL, 반복 실행, 완료 상태 경쟁
     // TCR-05: 예전엔 s86 이 이 조건의 SQL 글자를 봤다
     await t.test('담당자 없이 "배정 완료"로 잘못 남은 작업은 캘린더 예약으로 담당자를 채워 복구한다(자동 알림·수동 스캔 모두)', async () => {
       const req = { method: 'POST', headers: { 'x-goog-resource-uri': 'https://example.invalid/calendars/s89-calendar/events',
-        'x-goog-channel-token': process.env.GOOGLE_WEBHOOK_SECRET } };
+        'x-goog-channel-token': webhookSecret } };
       for (const name of ['handleCalendarWebhook', 'handleCalendarScan']) {
         events = [event];
         await db.query("UPDATE cleaning_jobs SET status='ASSIGNED',data_origin='REAL',assigned_cleaner_id=NULL,google_event_id=NULL");

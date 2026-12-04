@@ -98,9 +98,10 @@ describe('RF-26 · observedFailCount — 실제로 감지된 실패', () => {
 
   test('computeObservedFailures는 4개 지표를 포함하고 데이터 없음만 뺀다', () => {
     const rows = byKey(computeObservedFailures({ ...EXAMPLE_STATS, cleaningAssigned: null }));
-    for (const key of EXCLUDED) assert.ok(rows[key], key);
-    assert.equal(rows.vacant_energy.failCount, 3);
-    assert.ok(!rows.cleaning_assign, '데이터 없음은 실패 0건으로 세지 않는다');
+    assert.deepEqual(Object.fromEntries(Object.entries(rows).map(([key, row]) => [key, row.failCount])), {
+      pre_stay_optimization: 1, post_checkout_energy: 2, post_checkout_security: 1,
+      vacant_energy: 3, post_cleaning_security: 1, cleaning_time: 2,
+    });
   });
 });
 
@@ -141,8 +142,7 @@ describe('RF-26 · 점수·등급·성공률은 비율 대상만, 실패 합계�
   test('계산 가능한 지표가 0개면 점수 없음 — 실제 실패가 있어도 "완벽해요"는 나오지 않는다', () => {
     const stats = { checkOuts: 2, postCheckoutEnergyWaste: 1, cleaningCreated: 0, cleaningAssigned: 0 };
     assert.equal(computeSafetyIndex(stats).score, null);
-    const s = summarizeOperationalMetrics('last_week', stats);
-    assert.ok(s == null || !s.includes('완벽해요'), `완벽해요가 나오면 안 된다: ${s}`);
+    assert.equal(summarizeOperationalMetrics('last_week', stats), '지난주 실패 1건이 있었어요.');
   });
 
   // 사용자 결정(2026-11-17): 계산 가능한 지표 0개 + 실제 실패 → "지난주 실패 1건이 있었어요"(진행 중 기간은 "있어요")
@@ -282,14 +282,19 @@ describe('RF-26 · 발견된 패턴 — 전월 대비만 비율 대상, 반복·
     // 이번 달 퇴실 6건 모두 실패, 지난달 퇴실 6건 실패 0 — 예전엔 "지난달 대비 +100%p"가 나왔다
     const db = makeDb(isCurrent => [...checkouts('p1', 6), ...(isCurrent ? failures('p1', 6) : [])]);
     const out = await getMonthlyInsights('this_month', { db, now: NOW });
-    assert.ok(!out.some(i => i.type === 'MONTH_OVER_MONTH' && i.metricKey === 'post_checkout_energy'), JSON.stringify(out));
+    const rows = out.filter(i => i.metricKey === 'post_checkout_energy');
+    assert.deepEqual(rows.map(row => row.type).sort(), ['CONCENTRATION', 'REPEAT']);
+    assert.deepEqual(rows.find(row => row.type === 'REPEAT').evidence, { count: 6 });
   });
 
   test('실제 실패는 반복·쏠림·연속 패턴에 그대로 남는다', async () => {
     const db = makeDb(() => [...checkouts('p1', 3), ...failures('p1', 3), ...checkouts('p2', 1)]);
     const out = await getMonthlyInsights('this_month', { db, now: NOW });
-    const types = out.filter(i => i.metricKey === 'post_checkout_energy').map(i => i.type).sort();
-    assert.deepEqual(types, ['CONCENTRATION', 'CONSECUTIVE', 'REPEAT'], JSON.stringify(out));
+    const rows = Object.fromEntries(out.filter(i => i.metricKey === 'post_checkout_energy').map(row => [row.type, row.evidence]));
+    assert.deepEqual(Object.keys(rows).sort(), ['CONCENTRATION', 'CONSECUTIVE', 'REPEAT']);
+    assert.deepEqual(rows.REPEAT, { count: 3 });
+    assert.deepEqual(rows.CONCENTRATION, { propertyFailures: 3, totalFailures: 3, ratio: 1 });
+    assert.deepEqual(rows.CONSECUTIVE.periodCounts.map(row => row.failCount), [3, 3, 3, 3]);
   });
 
   test('성공률 대상 지표는 전월 대비 패턴이 그대로 나온다(분리가 비율 패턴을 지우지 않는다)', async () => {
@@ -299,7 +304,12 @@ describe('RF-26 · 발견된 패턴 — 전월 대비만 비율 대상, 반복·
       isCurrent ? { property_id: 'p1', type: 'check_in_detected', hour: h + 1 } : { property_id: 'p1', type: 'optimization_finished', hour: h + 0.5 },
     ]);
     const out = await getMonthlyInsights('this_month', { db: makeDb(prep), now: NOW });
-    assert.ok(out.some(i => i.type === 'MONTH_OVER_MONTH' && i.metricKey === 'pre_stay_optimization'), JSON.stringify(out));
+    const comparison = out.find(i => i.type === 'MONTH_OVER_MONTH' && i.metricKey === 'pre_stay_optimization');
+    assert.ok(comparison, JSON.stringify(out));
+    assert.deepEqual(comparison.evidence, {
+      currentFailRate: 100, previousFailRate: 0, deltaPp: 100,
+      currentNumerator: 0, currentDenominator: 6, previousNumerator: 6, previousDenominator: 6,
+    });
   });
 
   test('reportingService는 비율 목록과 실패 목록을 따로 넘긴다', () => {
@@ -334,21 +344,29 @@ describe('RF-26 · 주간 발견된 패턴도 같은 규칙', () => {
 
   test('주간: 4개 지표는 전주 대비 패턴을 만들지 않는다', async () => {
     const out = await getWeeklyInsights('last_week', { db: makeWeekDb(isCurrent => [...co('p1', 4), ...(isCurrent ? fail('p1', 4) : [])]), now: NOW_W });
-    assert.ok(!out.some(i => i.type === 'MONTH_OVER_MONTH' && i.metricKey === 'post_checkout_energy'), JSON.stringify(out));
+    const rows = out.filter(i => i.metricKey === 'post_checkout_energy');
+    assert.deepEqual(rows.map(row => row.type).sort(), ['CONCENTRATION', 'REPEAT']);
+    assert.deepEqual(rows.find(row => row.type === 'REPEAT').evidence, { count: 4 });
   });
 
   test('주간: 실제 실패는 반복·쏠림·연속 패턴에 남는다', async () => {
     const out = await getWeeklyInsights('last_week', { db: makeWeekDb(() => [...co('p1', 3), ...fail('p1', 3), ...co('p2', 1)]), now: NOW_W });
-    const types = out.filter(i => i.metricKey === 'post_checkout_energy').map(i => i.type).sort();
-    assert.deepEqual(types, ['CONCENTRATION', 'CONSECUTIVE', 'REPEAT'], JSON.stringify(out));
+    const rows = Object.fromEntries(out.filter(i => i.metricKey === 'post_checkout_energy').map(row => [row.type, row.evidence]));
+    assert.deepEqual(Object.keys(rows).sort(), ['CONCENTRATION', 'CONSECUTIVE', 'REPEAT']);
+    assert.deepEqual(rows.REPEAT, { count: 3 });
+    assert.deepEqual(rows.CONCENTRATION, { propertyFailures: 3, totalFailures: 3, ratio: 1 });
+    assert.deepEqual(rows.CONSECUTIVE.periodCounts.map(row => row.failCount), [3, 3, 3, 3]);
   });
 });
 
 describe('RF-26 · DEMO·개발 스텁도 같은 계산 계약', () => {
   test('DEMO 지난주 요약은 도메인 함수 결과 그대로이고 4개 지표가 점수에서 빠진다', () => {
     const { stats, summary } = getDemoStats('last_week', { now: NOW_FIXED });
-    assert.ok(summary.startsWith(summarizeOperationalMetrics('last_week', stats)), summary);
-    assert.equal(computeSafetyIndex(stats).excluded, 4);
+    assert.equal(summary, '지난주 양호해요 (실패 10건)');
+    assert.equal(summarizeOperationalMetrics('last_week', stats), summary);
+    const safety = computeSafetyIndex(stats);
+    assert.equal(safety.excluded, 4);
+    assert.equal(safety.score, 92);
   });
 
   test('개발 스텁은 자체 계산 없이 실제 레포트 API(DEMO 분기 → DEMO 서비스)를 부른다', () => {

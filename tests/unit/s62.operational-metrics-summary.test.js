@@ -29,6 +29,7 @@ import {
   summarizeOperationalMetrics,
 } from '../../src/domain/operationalMetricsDomain.js';
 import { generateSummary } from '../../src/application/reportingService.js';
+import { renderComponent, visibleText } from '../helpers/renderComponent.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const read = (rel) => readFileSync(path.join(ROOT, rel), 'utf8');
@@ -58,6 +59,9 @@ describe('computeOperationalMetrics — 7개 지표, 짧은 라벨', () => {
     // RF-26(2026-11-17): 성공률 목록(computeMeasurableMetrics)에는 판정 기록이 없는 4개 지표가 없다 —
     // 분자/분모 자체는 computeOperationalMetrics에 그대로 있다(표의 대상 건수용).
     const rows = Object.fromEntries(computeOperationalMetrics(EXAMPLE_STATS).map(m => [m.key, m]));
+    assert.deepEqual(Object.values(rows).map(row => [row.numerator, row.denominator]), [
+      [11, 12], [10, 12], [11, 12], [9, 12], [11, 12], [10, 12], [12, 12],
+    ]);
     const pct = (k) => Math.round((rows[k].numerator / rows[k].denominator) * 100);
     assert.equal(pct('pre_stay_optimization'), 92);
     assert.equal(pct('post_checkout_energy'), 83);
@@ -73,14 +77,17 @@ describe('computeOperationalMetrics — 7개 지표, 짧은 라벨', () => {
   test('실패 건수 = 실제로 감지된 실패 (표의 빨간 배지 기준)', () => {
     // RF-26: 배지는 observedFailCount — 성공률 측정 제외 지표도 감지된 실패를 그대로 보인다
     const failByKey = Object.fromEntries(computeOperationalMetrics(EXAMPLE_STATS).map(m => [m.key, m.observedFailCount]));
-    assert.equal(failByKey.vacant_energy, 3);
-    assert.equal(failByKey.cleaning_time, 2);
-    assert.equal(failByKey.cleaning_assign, 0);
+    assert.deepEqual(failByKey, {
+      pre_stay_optimization: 1, post_checkout_energy: 2, post_checkout_security: 1,
+      vacant_energy: 3, post_cleaning_security: 1, cleaning_time: 2, cleaning_assign: 0,
+    });
   });
 
   test('청소 담당자 배정 조회 실패(null)는 측정 불가로 제외한다 — 0건으로 세지 않는다', () => {
     const metrics = computeMeasurableMetrics({ ...EXAMPLE_STATS, cleaningAssigned: null, cleaningCreated: null });
-    assert.ok(!metrics.some(m => m.key === 'cleaning_assign'));
+    assert.deepEqual(metrics.map(({ key, pct }) => [key, pct]), [
+      ['pre_stay_optimization', 92], ['cleaning_time', 83],
+    ]);
   });
 
   test('cleaningFinished가 stats에 아예 없으면(undefined) checkOuts로 대신 채우지 않는다 — 0으로 둔다', () => {
@@ -88,8 +95,10 @@ describe('computeOperationalMetrics — 7개 지표, 짧은 라벨', () => {
     // undefined인 건 "이 지표 자체가 없는 얕은 stats"라는 뜻 — checkOuts로 대신 채우면
     // "데이터가 없을 뿐"인 걸 "기준 미달"로 잘못 세게 된다.
     const metrics = computeMeasurableMetrics({ checkOuts: 5, postCheckoutEnergyWaste: 0 });
-    assert.ok(!metrics.some(m => m.key === 'vacant_energy'));
-    assert.ok(!metrics.some(m => m.key === 'cleaning_time'));
+    assert.deepEqual(metrics, []);
+    const rows = computeOperationalMetrics({ checkOuts: 5, postCheckoutEnergyWaste: 0 });
+    assert.deepEqual(rows.filter(m => ['vacant_energy', 'cleaning_time'].includes(m.key))
+      .map(m => [m.key, m.denominator, m.observedFailCount]), [['vacant_energy', 0, 0], ['cleaning_time', 0, 0]]);
   });
 });
 
@@ -119,7 +128,7 @@ describe('summarizeOperationalMetrics — 5단계 등급 + 실패 총건수', ()
   });
 
   test('평균 90점 이상(실패는 있음) → "양호해요"', () => {
-    // 7개 중 1개만 11/12(91.67%), 나머지 6개는 100% → 평균 (91.67+600)/7 ≈ 98.8 → round 99 ≥90
+    // 측정하는 세 지표 중 입실 준비만 한 건 실패한다.
     const s = summarizeOperationalMetrics('last_week', {
       preStayOptimized: 11, preStayAttempts: 12,
       checkOuts: 12, postCheckoutEnergyWaste: 0, postCheckoutSecurityBreach: 0,
@@ -139,7 +148,7 @@ describe('summarizeOperationalMetrics — 5단계 등급 + 실패 총건수', ()
       cleaningAssigned: 12, cleaningCreated: 12,
     };
     const s = summarizeOperationalMetrics('last_week', mostlyBad);
-    assert.match(s, /^지난주 아주 불안정해요 \(실패 \d+건\)$/);
+    assert.equal(s, '지난주 아주 불안정해요 (실패 62건)');
   });
 
   test('측정 가능한 지표가 하나도 없으면 null (호출부가 기존 문장으로 대체)', () => {
@@ -156,12 +165,10 @@ describe('summarizeOperationalMetrics — 5단계 등급 + 실패 총건수', ()
     const at = (pct) => summarizeOperationalMetrics('last_week', {
       preStayOptimized: pct, preStayAttempts: 100,
     });
-    assert.match(at(90), /양호해요/);
-    assert.match(at(89), /보통이에요/);
-    assert.match(at(75), /보통이에요/);
-    assert.match(at(74), /조금 불안정해요/);
-    assert.match(at(50), /조금 불안정해요/);
-    assert.match(at(49), /아주 불안정해요/);
+    assert.deepEqual([90, 89, 75, 74, 50, 49].map(at), [
+      '지난주 양호해요 (실패 10건)', '지난주 보통이에요 (실패 11건)', '지난주 보통이에요 (실패 25건)',
+      '지난주 조금 불안정해요 (실패 26건)', '지난주 조금 불안정해요 (실패 50건)', '지난주 아주 불안정해요 (실패 51건)',
+    ]);
   });
 });
 
@@ -180,7 +187,7 @@ describe('generateSummary — 운영 지표 데이터가 있으면 새 요약을
 
   test('노쇼 의심 안내는 붙이지 않는다 — 입실 미감지는 문제 목록·이상 건수에 있다 (DEC-17)', () => {
     const s = generateSummary('last_week', { ...EXAMPLE_STATS, checkIns: 5, noShowSuspected: 2 });
-    assert.doesNotMatch(s, /노쇼/);
+    assert.equal(s, '지난주 양호해요 (실패 10건)');
   });
 });
 
@@ -213,16 +220,27 @@ describe('EventMatrixPanel — computeOperationalMetrics를 표 정의의 단일
 // 드릴다운 화살표가 있는 행만 뒤로 붙어서 행마다 건수·성공률 칼럼 시작 위치가 밀렸다.
 // SharedMetricRow를 flex → CSS Grid(고정 칼럼 템플릿)로 바꿔 항상 정렬되게 했다.
 describe('SharedMetricRow — 실패가 하나라도 있으면 빨간 "실패 N건" 배지, 고정 그리드로 항상 정렬', () => {
-  const src = read('src/components/v2/reporting/SharedMetricRow.jsx');
+  const component = 'src/components/v2/reporting/SharedMetricRow.jsx';
+  const src = read(component);
+  const sample = { label: '청소시간 준수', numerator: 11, denominator: 12 };
 
-  test('failCount > 0이면 배지를 그린다(92%/실패 1건도 포함)', () => {
-    assert.match(src, /const showBadge = failCount > 0;/);
-    assert.match(src, /\{showBadge && \(/);
-    assert.match(src, /실패 \{failCount\}건/);
+  test('failCount > 0이면 배지를 그린다(92%/실패 1건도 포함)', async () => {
+    const failed = await renderComponent(component, sample);
+    const passed = await renderComponent(component, { ...sample, numerator: 12 });
+    assert.match(visibleText(failed.html), /청소시간 준수 11\/12건 92% 실패 1건/);
+    assert.match(visibleText(passed.html), /청소시간 준수 12\/12건 100%/);
+    assert.doesNotMatch(visibleText(passed.html), /실패/);
   });
 
-  test('드릴다운(›)은 배지와 같은 조건(failCount > 0)이지만, onDrilldown이 없으면 화살표만 안 뜬다', () => {
-    assert.match(src, /const tappable\s*= failCount > 0 && !!onDrilldown;/);
+  test('드릴다운(›)은 배지와 같은 조건(failCount > 0)이지만, onDrilldown이 없으면 화살표만 안 뜬다', async () => {
+    const onDrilldown = () => {};
+    const linked = await renderComponent(component, { ...sample, onDrilldown });
+    const unlinked = await renderComponent(component, sample);
+    const passed = await renderComponent(component, { ...sample, numerator: 12, onDrilldown });
+    assert.match(visibleText(linked.html), /실패 1건 ›/);
+    assert.match(visibleText(unlinked.html), /실패 1건/);
+    assert.doesNotMatch(visibleText(unlinked.html), /›/);
+    assert.doesNotMatch(visibleText(passed.html), /›/);
   });
 
   test('배지는 빨간 배경 + 흰 글자다', () => {
@@ -235,7 +253,7 @@ describe('SharedMetricRow — 실패가 하나라도 있으면 빨간 "실패 N�
 
   test('고정 그리드 템플릿을 쓴다 — 라벨(가변)+건수+성공률+배지+화살표 5칼럼, 항상 같은 위치(데스크톱/모바일 둘 다)', () => {
     assert.match(src, /export const ROW_GRID_TEMPLATE = '1fr 64px 50px 76px 16px';/);
-    assert.match(src, /export const ROW_GRID_TEMPLATE_MOBILE = '1fr \d+px \d+px \d+px \d+px';/);
+    assert.match(src, /export const ROW_GRID_TEMPLATE_MOBILE = '1fr 38px 34px 54px 12px';/);
     assert.match(src, /gridTemplateColumns: isMobile \? ROW_GRID_TEMPLATE_MOBILE : ROW_GRID_TEMPLATE/);
     // 각 칸이 gridColumn으로 명시적 위치를 가져야 — 배지가 없는 행에서 화살표 칸이 앞으로
     // 당겨오지 않는다(명시 안 하면 grid auto-placement가 빈 칸을 건너뛰어 버린다)
@@ -296,10 +314,11 @@ describe('DEC-02·RF-09 — 안심지수는 표와 요약이 한 함수로 계�
 
   test('측정 가능한 지표만 평균하고, 요약 등급과 같은 점수 구간이다', () => {
     const { score, measurable } = computeSafetyIndex(EXAMPLE_STATS);
-    assert.deepEqual(measurable, computeMeasurableMetrics(EXAMPLE_STATS));
-    assert.match(summarizeOperationalMetrics('last_week', EXAMPLE_STATS), /양호해요/);
-    assert.ok(score >= 90, `양호해요 구간(90~) — 실제 ${score}`);
-    assert.ok(Number.isInteger(score), '표에 정수 %로 보인다(반올림)');
+    assert.deepEqual(measurable.map(({ key, pct }) => [key, pct]), [
+      ['pre_stay_optimization', 92], ['cleaning_time', 83], ['cleaning_assign', 100],
+    ]);
+    assert.equal(summarizeOperationalMetrics('last_week', EXAMPLE_STATS), '지난주 양호해요 (실패 10건)');
+    assert.equal(score, 92);
   });
 
   test('분자가 없는 지표(청소 데이터 조회 실패)는 0%로 넣지 않고 뺀다 — 표가 요약보다 낮게 나오던 차이', () => {

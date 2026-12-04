@@ -1,5 +1,7 @@
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
+import { syncBuiltinESMExports } from 'node:module';
 import {
   hashPassword, verifyPassword, normalizeEmail, validatePassword, authenticateOperator, loadOperatorAccess, passwordFingerprint,
   resolveScope, scopePropertyIds, scopeQueryIds, canAccessProperty, isAdminScope, ADMIN_SCOPE, NO_ACCESS_ID,
@@ -64,12 +66,26 @@ describe('운영자 인증', () => {
     assert.equal(await authenticateOperator(db, 'not-an-email', 'right-password-1'), null);
     assert.equal(await authenticateOperator(db, 'a@x.com', ''), null);
   });
-  test('없는 이메일도 비밀번호 검증 시간을 쓴다 (응답 시간으로 계정 존재를 알아내지 못하게)', async () => {
+  test('없는 이메일도 비밀번호 검증 시간을 쓴다 (응답 시간으로 계정 존재를 알아내지 못하게)', async t => {
     const db = fakeDb();
-    const t0 = process.hrtime.bigint();
-    await authenticateOperator(db, 'nobody@x.com', 'whatever-password');
-    const ms = Number(process.hrtime.bigint() - t0) / 1e6;
-    assert.ok(ms > 5, `더미 해시 검증이 실행돼야 함 (${ms.toFixed(1)}ms)`);
+    const originalScrypt = crypto.scrypt;
+    const observedScrypt = t.mock.method(crypto, 'scrypt', (...args) => originalScrypt(...args));
+    syncBuiltinESMExports();
+    try {
+      const { authenticateOperator: freshAuthenticate } = await import('../../server/auth/operatorAccounts.js?scrypt-probe');
+      assert.equal(await freshAuthenticate(db, 'nobody@x.com', 'first-fixture-password'), null);
+      assert.equal(await freshAuthenticate(db, 'nobody@x.com', 'second-fixture-password'), null);
+      const calls = observedScrypt.mock.calls.map(({ arguments: [password, salt, keyLength] }) => ({ password, salt, keyLength }));
+      assert.equal(calls.length, 3);
+      assert.deepEqual(calls.slice(1), [
+        { password: 'first-fixture-password', salt: calls[0].salt, keyLength: 32 },
+        { password: 'second-fixture-password', salt: calls[0].salt, keyLength: 32 },
+      ]);
+      assert.equal(calls[0].salt.length, 16);
+    } finally {
+      observedScrypt.mock.restore();
+      syncBuiltinESMExports();
+    }
   });
 });
 

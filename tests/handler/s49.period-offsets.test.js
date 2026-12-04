@@ -110,12 +110,12 @@ describe('periodForOffset — 오프셋 → 기간 이름', () => {
   });
 
   test('허용 범위를 넘으면 최대치로 맞춰 항상 유효한 이름을 돌려준다', () => {
-    assert.notEqual(parseOffsetPeriod(periodForOffset('week', 99999)), null);
-    assert.notEqual(parseOffsetPeriod(periodForOffset('day', -99999)), null);
+    assert.equal(periodForOffset('week', 99999), 'weeks_ahead_520');
+    assert.equal(periodForOffset('day', -99999), 'days_ago_3650');
   });
 
   test('알 수 없는 단위는 오류', () => {
-    assert.throws(() => periodForOffset('month', 1));
+    assert.throws(() => periodForOffset('month', 1), { message: 'unknown unit: "month"' });
   });
 });
 
@@ -195,8 +195,14 @@ describe('periodToDateRange — 몇 주 뒤/전', () => {
   });
 
   test('표준 이름과 같은 오프셋은 같은 범위 (next_week == 주 +1)', () => {
-    for (const now of REFS) {
-      assert.deepEqual(periodToDateRange('next_week', now), periodToDateRange(periodForOffset('week', 1), now));
+    for (const [now, from, to] of [
+      [WED_NOON_KST, '2026-09-20T15:00:00.000Z', '2026-09-27T15:00:00.000Z'],
+      [SUN_LATE_KST, '2026-09-13T15:00:00.000Z', '2026-09-20T15:00:00.000Z'],
+      [MON_EARLY_KST, '2026-09-20T15:00:00.000Z', '2026-09-27T15:00:00.000Z'],
+    ]) {
+      const expected = { from: new Date(from), to: new Date(to) };
+      assert.deepEqual(periodToDateRange('next_week', now), expected);
+      assert.deepEqual(periodToDateRange('weeks_ahead_1', now), expected);
     }
   });
 });
@@ -220,20 +226,31 @@ describe('periodToDateRange — 며칠 뒤/전', () => {
   });
 
   test('어제·오늘도 범위를 계산한다 (이전에는 null)', () => {
-    assert.notEqual(periodToDateRange('yesterday', WED_NOON_KST), null);
-    assert.notEqual(periodToDateRange('today', WED_NOON_KST), null);
+    const yesterdayStart = new Date('2026-09-14T15:00:00.000Z');
+    const todayStart = new Date('2026-09-15T15:00:00.000Z');
+    const todayEnd = new Date('2026-09-16T15:00:00.000Z');
+    assert.deepEqual(periodToDateRange('yesterday', WED_NOON_KST), { from: yesterdayStart, to: todayStart });
+    assert.deepEqual(periodToDateRange('today', WED_NOON_KST), { from: todayStart, to: todayEnd });
   });
 });
 
 describe('getPeriodRange(이벤트 집계) ↔ periodToDateRange 경계 일치', () => {
-  const PERIODS = ['weeks_ahead_2', 'weeks_ahead_5', 'weeks_ago_2', 'weeks_ago_4', 'days_ahead_2', 'days_ahead_9', 'days_ago_2', 'days_ago_7'];
-  for (const period of PERIODS) {
+  const PERIODS = [['weeks_ahead_2', 2, 7], ['weeks_ahead_5', 5, 7], ['weeks_ago_2', -2, 7], ['weeks_ago_4', -4, 7],
+    ['days_ahead_2', 2, 1], ['days_ahead_9', 9, 1], ['days_ago_2', -2, 1], ['days_ago_7', -7, 1]];
+  const starts = new Map([
+    [WED_NOON_KST, ['2026-09-15T15:00:00Z', '2026-09-13T15:00:00Z']],
+    [SUN_LATE_KST, ['2026-09-12T15:00:00Z', '2026-09-06T15:00:00Z']],
+    [MON_EARLY_KST, ['2026-09-13T15:00:00Z', '2026-09-13T15:00:00Z']],
+  ]);
+  for (const [period, offset, length] of PERIODS) {
     test(`${period}: 시작 같음, 끝은 [to) 보다 1ms 앞`, () => {
       for (const now of REFS) {
         const a = getPeriodRange(period, new Date(now));
         const b = periodToDateRange(period, now);
-        assert.equal(a.from.getTime(), b.from.getTime());
-        assert.equal(a.to.getTime(), b.to.getTime() - 1);
+        const expectedStart = Date.parse(starts.get(now)[length === 7 ? 1 : 0]) + length * DAY * offset;
+        const expectedEnd = expectedStart + length * DAY;
+        assert.deepEqual(a, { from: new Date(expectedStart), to: new Date(expectedEnd - 1) });
+        assert.deepEqual(b, { from: new Date(expectedStart), to: new Date(expectedEnd) });
       }
     });
   }
@@ -249,7 +266,7 @@ describe('getPeriodRange(이벤트 집계) ↔ periodToDateRange 경계 일치',
   });
 
   test('알 수 없는 기간은 여전히 오류', () => {
-    assert.throws(() => getPeriodRange('weeks_ahead_x'));
+    assert.throws(() => getPeriodRange('weeks_ahead_x'), { message: 'unknown period: "weeks_ahead_x"' });
   });
 });
 
@@ -263,7 +280,7 @@ describe('periodToRemainingRange — 예정 구간', () => {
   test('이번 주는 지금부터 일요일 끝까지', () => {
     const r = periodToRemainingRange('this_week', WED_NOON_KST);
     assert.equal(r.from.getTime(), WED_NOON_KST);
-    assert.equal(r.to.getTime(), periodToDateRange('this_week', WED_NOON_KST).to.getTime());
+    assert.equal(r.to.toISOString(), '2026-09-20T15:00:00.000Z');
   });
   test('오늘은 지금부터 오늘 끝까지', () => {
     const r = periodToRemainingRange('today', WED_NOON_KST);
@@ -325,8 +342,8 @@ describe('futureSummaryFor — 예약 기준 요약 (미래 기간)', () => {
     assert.equal(futureSummaryFor('weeks_ago_2', PROPS, WED_NOON_KST), '');
   });
   test('기존 이름의 문구는 그대로', () => {
-    assert.match(futureSummaryFor('next_week', [], WED_NOON_KST), /^다음 주 /);
-    assert.match(futureSummaryFor('tomorrow', [], WED_NOON_KST), /^내일 /);
+    assert.equal(futureSummaryFor('next_week', [], WED_NOON_KST), '다음 주 예정된 체크인·체크아웃이 없어요.');
+    assert.equal(futureSummaryFor('tomorrow', [], WED_NOON_KST), '내일 예정된 체크인·체크아웃이 없어요.');
   });
 });
 
@@ -346,11 +363,10 @@ describe('getStatsForPeriod — 몇 주·며칠 뒤/전', () => {
     const db = makeDb();
     const now = new Date(WED_NOON_KST);
     const res = await getStatsForPeriod('weeks_ago_2', { db, propertyIds: null, now });
-    const expected = getPeriodRange('weeks_ago_2', now);
+    const expected = { from: '2026-08-30T15:00:00.000Z', to: '2026-09-06T14:59:59.999Z' };
     const eventsCall = db.calls[0];
-    assert.equal(eventsCall.params[0].getTime(), expected.from.getTime());
-    assert.equal(eventsCall.params[1].getTime(), expected.to.getTime());
-    assert.equal(res.range.from, expected.from.toISOString());
+    assert.deepEqual(eventsCall.params.slice(0, 2), [new Date(expected.from), new Date(expected.to)]);
+    assert.deepEqual(res.range, expected);
     assert.match(res.summary, /^2주 전 /);
   });
 
@@ -374,8 +390,12 @@ describe('getStatsForPeriod — 몇 주·며칠 뒤/전', () => {
 
   test('실패 지표 상세(드릴다운)도 새 과거 기간으로 조회', async () => {
     const db = makeDb();
-    const r = await getDrilldownForMetric('cleaning_time', 'weeks_ago_2', { db });
-    assert.equal(r.period, 'weeks_ago_2');
+    const r = await getDrilldownForMetric('cleaning_time', 'weeks_ago_2', { db, now: new Date(WED_NOON_KST) });
+    assert.deepEqual(r, { metric: 'cleaning_time', period: 'weeks_ago_2', failCount: 0, items: [] });
+    assert.match(db.calls[0].sql, /FROM events/);
+    assert.deepEqual(db.calls[0].params.slice(0, 2), [
+      new Date('2026-08-30T15:00:00.000Z'), new Date('2026-09-06T14:59:59.999Z'),
+    ]);
   });
 });
 

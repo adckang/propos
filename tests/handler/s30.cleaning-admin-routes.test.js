@@ -33,6 +33,7 @@ describe('actual bootstrap handler — target month dates', () => {
     const res = await f.send({ method: 'POST', url: '/api/cleaning/bootstrap',
       body: { property_id: property.property_id, month } });
     assert.equal(res.code, 200); assert.deepEqual(res.body, { ok: true, created: 0, skipped: count });
+    assert.deepEqual(f.queries[0].params, [property.property_id]);
     assert.deepEqual(f.queries[1].params, [property.property_id, dates]);
     assert.equal(f.queries[1].params[1].at(-1), last);
     assert.deepEqual(f.calendarRequests, []);
@@ -40,13 +41,15 @@ describe('actual bootstrap handler — target month dates', () => {
 
   test('an invalid month currently falls back to the current KST month', async t => {
     const realNow = Date.now;
-    Date.now = () => Date.parse('2026-11-18T03:00:00.000Z');
+    Date.now = () => Date.parse('2026-10-31T15:00:00.000Z');
     t.after(() => { Date.now = realNow; });
     const dates = Array.from({ length: 30 }, (_, index) => `2026-11-${String(index + 1).padStart(2, '0')}`);
     const f = await actualAdminRoute(t, { responses: [[property], dates.map(day => ({ day }))], calendar: {} });
     const res = await f.send({ method: 'POST', url: '/api/cleaning/bootstrap',
       body: { property_id: property.property_id, month: '2026-9' } });
-    assert.equal(res.code, 200); assert.deepEqual(f.queries[1].params[1], dates);
+    assert.equal(res.code, 200);
+    assert.deepEqual(res.body, { ok: true, created: 0, skipped: 30 });
+    assert.deepEqual(f.queries[1].params, [property.property_id, dates]);
   });
 });
 

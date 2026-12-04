@@ -89,7 +89,9 @@ describe('actual calendar webhook — request envelope', () => {
   for (const state of ['exists', 'not_exists', '', undefined]) test(`current resource state ${String(state)} reaches the property lookup`, async t => {
     const f = await actualWebhook(t, { responses: [[]] });
     assertWebhookEmpty(await f.send({ headers: { 'x-goog-resource-state': state } }));
-    assert.equal(f.tokenCalls.length, 1); assert.equal(f.queries.length, 1);
+    assert.deepEqual(f.tokenCalls, [[f.kv]]);
+    assert.equal(f.queries.length, 1);
+    assert.deepEqual(f.queries[0].params, [CALENDAR_ID]);
   });
   for (const uri of [undefined, '', 'https://example.invalid/', 'https://www.googleapis.com/calendar/v3/calendars/']) test(`missing calendar ID returns 400 (${String(uri)})`, async t => {
     const f = await actualWebhook(t);
@@ -110,12 +112,16 @@ describe('actual calendar webhook — request envelope', () => {
   test('current unset-secret behavior remains unchanged', async t => {
     const f = await actualWebhook(t, { responses: [[]], calendar: { secret: '' } });
     assertWebhookEmpty(await f.send({ headers: { 'x-goog-channel-token': undefined } }));
-    assert.equal(f.tokenCalls.length, 1); assert.equal(f.queries.length, 1);
+    assert.deepEqual(f.tokenCalls, [[f.kv]]);
+    assert.equal(f.queries.length, 1);
+    assert.deepEqual(f.queries[0].params, [CALENDAR_ID]);
   });
   test('OAuth adapter failure stops before DB and Google event lookup', async t => {
     const f = await actualWebhook(t, { expectedErrors: 1, calendar: { getToken: async () => { throw new Error('fixture token unavailable'); } } });
     assertWebhookEmpty(await f.send(), 500);
-    assert.equal(f.tokenCalls.length, 1); assert.deepEqual(f.queries, []); assert.deepEqual(f.calendarRequests, []);
+    assert.deepEqual(f.tokenCalls, [[f.kv]]);
+    assert.deepEqual(f.errors, [['[calendar-webhook] OAuth:', 'fixture token unavailable']]);
+    assert.deepEqual(f.queries, []); assert.deepEqual(f.calendarRequests, []);
   });
   test('DEMO refuses the webhook before every I/O boundary', async t => {
     const f = await actualWebhook(t, { profile: 'demo' });
@@ -157,21 +163,23 @@ describe('actual calendar webhook — complete Google event lookup', () => {
     assert.equal(new URL(f.calendarRequests[1].url).searchParams.get('pageToken'), 'fixture-page-2');
     assertCalendarAssignment(f, 'PENDING'); assert.equal(f.completionCalls.length, 1);
   });
-  for (const [label, response] of [
-    ['HTTP failure', () => new Response('fixture backendError', { status: 503 })],
-    ['network failure', () => new Error('fixture network unavailable')],
-    ['invalid JSON', () => new Response('{broken', { status: 200 })],
+  for (const [label, response, diagnostic] of [
+    ['HTTP failure', () => new Response('fixture backendError', { status: 503 }), /^\[calendar\] 일정 조회 실패 \(503\): fixture backendError$/],
+    ['network failure', () => new Error('fixture network unavailable'), /^\[calendar\] 일정 조회 실패: fixture network unavailable$/],
+    ['invalid JSON', () => new Response('{broken', { status: 200 }), /^\[calendar\] 일정 조회 실패: .*JSON/],
   ]) test(`${label} acknowledges without assigning partially read events`, async t => {
     const f = await actualWebhook(t, { responses: [[CAL_PROPERTY]], expectedErrors: 1,
       pages: [googlePage({ items: [CAL_EVENT], nextPageToken: 'more' }), response()] });
     assertWebhookEmpty(await f.send());
     assert.equal(f.queries.length, 1); assert.deepEqual(f.completionCalls, []); assert.deepEqual(f.slackCalls, []);
+    assert.match(f.errors[0][0], diagnostic);
   });
   test('page overflow acknowledges but never applies the first pages', async t => {
     const f = await actualWebhook(t, { responses: [[CAL_PROPERTY]], expectedErrors: 1,
       pages: Array.from({ length: 10 }, () => googlePage({ items: [CAL_EVENT], nextPageToken: 'more' })) });
     assertWebhookEmpty(await f.send());
     assert.equal(f.calendarRequests.length, 10); assert.equal(f.queries.length, 1); assert.deepEqual(f.completionCalls, []);
+    assert.deepEqual(f.errors, [['[calendar] 일정이 10쪽을 넘어 전체 조회 실패 (prop001@group.calendar.google.com)']]);
   });
 });
 
@@ -186,8 +194,7 @@ describe('actual calendar webhook — assignment and notifications', () => {
     assertCalendarAssignment(f, status);
     assert.equal(f.completionCalls.length, 1);
     assert.deepEqual(f.completionCalls[0], [f.db, CAL_JOB.id, CAL_CLEANER.id]);
-    assert.equal(f.slackCalls.length, 1); assert.ok(f.slackCalls[0][0].includes('Fixture Worker'));
-    assert.ok(f.slackCalls[0][0].includes('2026-11-20')); assert.match(f.slackCalls[0][0], /배정 완료/);
+    assert.deepEqual(f.slackCalls, [['[PROPOS] ✅ Fixture Property 2026-11-20 청소 배정 완료 (Fixture Worker)']]);
   });
   test('matching skips the organizer and unregistered candidates to find a registered cleaner', async t => {
     const event = { ...CAL_EVENT, attendees: [{ email: 'host@example.invalid' }, { email: 'unknown@example.invalid' }, { email: ' WORKER@Example.INVALID ' }] };
@@ -195,11 +202,14 @@ describe('actual calendar webhook — assignment and notifications', () => {
     assertWebhookEmpty(await f.send());
     assert.deepEqual(f.queries[1].params, [['unknown@example.invalid', 'worker@example.invalid']]);
     assertCalendarAssignment(f, 'PENDING');
+    assert.deepEqual(f.completionCalls, [[f.db, CAL_JOB.id, CAL_CLEANER.id]]);
+    assert.deepEqual(f.slackCalls, [['[PROPOS] ✅ Fixture Property 2026-11-20 청소 배정 완료 (Fixture Worker)']]);
   });
   test('a missing assignee on ASSIGNED is repaired and completion notices run once', async t => {
     const f = await actualWebhook(t, { responses: assignmentRows({ ...CAL_JOB, status: 'ASSIGNED' }), pages: [googlePage({ items: [CAL_EVENT] })] });
     assertWebhookEmpty(await f.send()); assertCalendarAssignment(f, 'ASSIGNED');
-    assert.equal(f.completionCalls.length, 1); assert.equal(f.slackCalls.length, 1);
+    assert.deepEqual(f.completionCalls, [[f.db, CAL_JOB.id, CAL_CLEANER.id]]);
+    assert.deepEqual(f.slackCalls, [['[PROPOS] ✅ Fixture Property 2026-11-20 청소 배정 완료 (Fixture Worker)']]);
   });
   test('same assignee/event time correction is silent', async t => {
     const job = { ...CAL_JOB, status: 'ASSIGNED', assigned_cleaner_id: CAL_CLEANER.id, google_event_id: CAL_EVENT.id };
@@ -211,6 +221,7 @@ describe('actual calendar webhook — assignment and notifications', () => {
     const job = { ...CAL_JOB, status: 'ASSIGNED', assigned_cleaner_id: '33333333-3333-4333-8333-333333333333', google_event_id: CAL_EVENT.id };
     const f = await actualWebhook(t, { responses: [[CAL_PROPERTY], [CAL_CLEANER], [job]], pages: [googlePage({ items: [CAL_EVENT] })] });
     assertWebhookEmpty(await f.send()); assert.equal(f.queries.length, 3);
+    assert.deepEqual(f.queries[2].params, ['fixture-calendar-property', '2026-11-20', 'fixture-calendar-event']);
     assert.deepEqual(f.completionCalls, []); assert.deepEqual(f.slackCalls, []);
   });
   test('a lost conditional UPDATE does not send assignment notices', async t => {
@@ -229,7 +240,12 @@ describe('actual calendar webhook — assignment and notifications', () => {
     const f = await actualWebhook(t, { responses: assignmentRows(), pages: [googlePage({ items: [CAL_EVENT] })], expectedErrors: 1,
       calendar: { complete: async () => { throw new Error('fixture completion delivery failed'); } } });
     assertWebhookEmpty(await f.send()); assertCalendarAssignment(f, 'PENDING');
-    assert.equal(f.completionCalls.length, 1); assert.equal(f.slackCalls.length, 1);
+    assert.deepEqual(f.completionCalls, [[f.db, CAL_JOB.id, CAL_CLEANER.id]]);
+    assert.deepEqual(f.slackCalls, [['[PROPOS] ✅ Fixture Property 2026-11-20 청소 배정 완료 (Fixture Worker)']]);
+    assert.deepEqual(f.errors, [[
+      '[calendar-assign] 나머지 담당자 "배정 완료" 안내 실패 (22222222-2222-4222-8222-222222222222):',
+      'fixture completion delivery failed',
+    ]]);
   });
 });
 
@@ -260,8 +276,11 @@ describe('actual calendar webhook — ignored events and unknown cleaner', () =>
       pages: [googlePage({ items: [event] }), googlePage({ items: [event] })], calendar: { kv } });
     assertWebhookEmpty(await f.send()); assertWebhookEmpty(await f.send());
     assert.equal(f.queries.length, 6); assert.equal(f.queries.filter(q => /UPDATE/.test(q.sql)).length, 0);
-    assert.deepEqual(f.completionCalls, []); assert.equal(f.slackCalls.length, 1);
-    assert.ok(f.slackCalls[0][0].includes('unknown@example.invalid'));
-    assert.ok(f.kvCalls.some(c => c.method === 'set' && c.args[0] === 'cleaning:unregistered-cleaner-alert:fixture-calendar-event' && c.args[2]?.ex === 86400));
+    assert.deepEqual(f.completionCalls, []);
+    assert.deepEqual(f.slackCalls, [['[PROPOS] ⚠️ 미등록 청소 담당자 이메일: unknown@example.invalid — 수동 확인 필요']]);
+    assert.deepEqual(f.kvCalls.filter(call => call.method === 'set').map(call => call.args), [
+      ['cleaning:unregistered-cleaner-alert:fixture-calendar-event:pending', 1, { nx: true, ex: 60 }],
+      ['cleaning:unregistered-cleaner-alert:fixture-calendar-event', 1, { ex: 86400 }],
+    ]);
   });
 });

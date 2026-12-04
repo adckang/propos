@@ -36,6 +36,9 @@ test('RF-25 설정: DB 마스터를 읽고 숙소 재정의만 우선 적용한�
   assert.deepEqual(saved.master.values, { ...INITIAL, device_offline: 8 });
   assert.deepEqual(saved.property.values, { noise: 3, cleaning_unassigned: 0 });
   assert.deepEqual(saved.effective, { ...INITIAL, noise: 3, device_offline: 8 });
+  assert.deepEqual(await settings.getAnomalyPolicySettings(f.pool, {
+    propertyId: PROPERTY, at: initial.master.effectiveFrom,
+  }), initial);
 });
 
 test('RF-25 설정: 숙소 값을 모두 비우면 빈 새 버전으로 공통값 상속을 복구한다', { skip: !enabled }, async t => {

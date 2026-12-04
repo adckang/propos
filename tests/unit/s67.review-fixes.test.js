@@ -28,6 +28,8 @@ import path from 'node:path';
 
 import { describeScopeComparisonTitle } from '../../src/domain/insightActionGuideDomain.js';
 import { buildMonthlyInsights, buildWeeklyInsights } from '../../src/domain/insightDomain.js';
+import { getMonthlyInsights, getWeeklyInsights } from '../../src/application/reportingService.js';
+import { PROBE, renderComponent } from '../helpers/renderComponent.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const read = (rel) => readFileSync(path.join(ROOT, rel), 'utf8');
@@ -55,44 +57,84 @@ describe('describeScopeComparisonTitle — 타입·periodUnit에 맞는 제목 �
   });
 });
 
-describe('InsightDrilldownSheet.jsx — scope_comparison 제목이 하드코딩이 아니라 describeScopeComparisonTitle을 쓴다', () => {
-  const src = read('src/components/v2/reporting/InsightDrilldownSheet.jsx');
-  test('describeScopeComparisonTitle(insight)를 metricLabel에 이어붙인다', () => {
-    assert.match(src, /import\s*DrilldownSheet[\s\S]*?describeScopeComparisonTitle[\s\S]*?from '\.\.\/\.\.\/\.\.\/domain\/insightActionGuideDomain\.js'/);
-    assert.match(src, /metricLabel=\{`\$\{insight\.metricLabel\}\$\{describeScopeComparisonTitle\(insight\)\}`\}/);
-    assert.ok(!src.includes('전월 대비`'), '하드코딩된 "전월 대비" 문자열이 여전히 남아있음');
+describe('InsightDrilldownSheet.jsx — scope_comparison 제목', () => {
+  test('describeScopeComparisonTitle(insight)를 metricLabel에 이어붙인다', async () => {
+    const sheet = 'src/components/v2/reporting/DrilldownSheet.jsx';
+    for (const [type, periodUnit, title] of [
+      ['MONTH_OVER_MONTH', 'week', '청소시간 준수 — 전주 대비'],
+      ['CONSECUTIVE', 'month', '청소시간 준수 — 월별 추이'],
+    ]) {
+      const evidence = type === 'MONTH_OVER_MONTH'
+        ? { previousNumerator: 3, previousDenominator: 4, currentNumerator: 2, currentDenominator: 4 }
+        : { periodCounts: [{ period: '2026-09', failCount: 2 }] };
+      const result = await renderComponent('src/components/v2/reporting/InsightDrilldownSheet.jsx',
+        { insight: { type, periodUnit, metricKey: 'cleaning_time', metricLabel: '청소시간 준수', evidence } },
+        { replace: { [sheet]: PROBE } });
+      assert.deepEqual(result.props(sheet).map(({ metricLabel }) => metricLabel), [title]);
+    }
   });
 });
 
 // ── 개선 3·4: reportingService.js 로그 라벨 + 병렬화 ─────────────────────────────
+const reportNow = new Date('2026-09-24T00:00:00Z');
+const fixtureProperty = '숙소 A';
+const failureEvents = ['2026-09-22T10:00:00Z', '2026-09-23T10:00:00Z'].map(time => ({
+  property_id: fixtureProperty, type: 'post_checkout_energy_waste_detected', device_time: new Date(time),
+}));
+
 describe('reportingService.js — cleaning_jobs 실패 로그에 호출자(logLabel)가 항상 찍힌다', () => {
-  const src = read('src/application/reportingService.js');
-  test('buildInsightDetectorInputs가 logLabel 매개변수를 받고 로그에 쓴다', () => {
-    assert.match(src, /async function buildInsightDetectorInputs\(db, periodDataList, propertyIds, logLabel\)/);
-    assert.match(src, /console\.error\(`\[reportingService\] \$\{logLabel\} 숙소별 cleaning_jobs 집계 실패:`/);
+  const db = { async query(sql) {
+    if (/GROUP BY property_id/.test(sql)) throw new Error('숙소별 조회 실패');
+    return { rows: [] };
+  } };
+  const options = { db, propertyIds: [fixtureProperty], now: reportNow };
+
+  test('buildInsightDetectorInputs가 logLabel 매개변수를 받고 로그에 쓴다', async t => {
+    const log = t.mock.method(console, 'error', () => {});
+    assert.deepEqual(await getMonthlyInsights('this_month', options), []);
+    assert.deepEqual(log.mock.calls.map(({ arguments: args }) => args), [
+      ['[reportingService] getMonthlyInsights 숙소별 cleaning_jobs 집계 실패:', '숙소별 조회 실패'],
+    ]);
   });
-  test('getMonthlyInsights/getWeeklyInsights 둘 다 자기 이름을 logLabel로 넘긴다', () => {
-    assert.match(src, /buildInsightDetectorInputs\(db, monthDataList, propertyIds, "getMonthlyInsights"\)/);
-    assert.match(src, /buildInsightDetectorInputs\(db, weekDataList, propertyIds, "getWeeklyInsights"\)/);
+  test('getMonthlyInsights/getWeeklyInsights 둘 다 자기 이름을 logLabel로 넘긴다', async t => {
+    const log = t.mock.method(console, 'error', () => {});
+    await getMonthlyInsights('this_month', options);
+    await getWeeklyInsights('this_week', options);
+    assert.deepEqual(log.mock.calls.map(call => call.arguments[0]), [
+      '[reportingService] getMonthlyInsights 숙소별 cleaning_jobs 집계 실패:',
+      '[reportingService] getWeeklyInsights 숙소별 cleaning_jobs 집계 실패:',
+    ]);
   });
 });
 
 describe('reportingService.js — computeAggregateMetricsForRange가 이벤트·청소잡 조회를 병렬로 실행한다', () => {
-  const src = read('src/application/reportingService.js');
-  test('Promise.all로 queryEvents와 queryCleaningJobCounts를 동시에 부른다', () => {
-    const start = src.indexOf('async function computeAggregateMetricsForRange');
-    const end = src.indexOf('\n}', start);
-    const block = src.slice(start, end);
-    assert.match(block, /Promise\.all\(\[/);
-    assert.match(block, /queryEvents\(db, \{ from, to \}, propertyIds\)/);
-    assert.match(block, /queryCleaningJobCounts\(db, \{ from, to \}, propertyIds\)/);
+  test('Promise.all로 queryEvents와 queryCleaningJobCounts를 동시에 부른다', async () => {
+    const events = Promise.withResolvers();
+    const calls = [];
+    const db = { async query(sql, params) {
+      calls.push({ sql, params });
+      return /FROM events/.test(sql) ? events.promise : { rows: [] };
+    } };
+    const result = getMonthlyInsights('this_month', { db, propertyIds: [fixtureProperty], now: reportNow });
+    const initial = calls.slice();
+    events.resolve({ rows: [] });
+    assert.deepEqual(await result, []);
+    const currentEvents = initial.find(({ sql, params }) => /FROM events/.test(sql) && +params[2] === +reportNow);
+    const currentJobs = initial.find(({ sql, params }) => /FROM cleaning_jobs/.test(sql) && +params[1] === +reportNow);
+    assert.deepEqual(currentEvents?.params, [[fixtureProperty], new Date('2026-08-31T15:00:00Z'), reportNow]);
+    assert.deepEqual(currentJobs?.params, [new Date('2026-08-31T15:00:00Z'), reportNow, [fixtureProperty]]);
   });
-  test('청소잡 조회가 실패해도(reject) events 결과는 살아있다 — try/catch 의미가 유지된다', () => {
-    const start = src.indexOf('async function computeAggregateMetricsForRange');
-    const end = src.indexOf('\n}', start);
-    const block = src.slice(start, end);
-    assert.match(block, /\.catch\(err => \(\{ ok: false, err \}\)\)/);
-    assert.match(block, /if \(jobsResult\.ok\)/);
+  test('청소잡 조회가 실패해도(reject) events 결과는 살아있다 — try/catch 의미가 유지된다', async t => {
+    t.mock.method(console, 'error', () => {});
+    const db = { async query(sql, params) {
+      if (/FROM events/.test(sql)) return { rows: failureEvents.filter(event => params[1] <= event.device_time && event.device_time <= params[2]) };
+      if (/FROM cleaning_jobs/.test(sql)) throw new Error('청소 집계 조회 실패');
+      throw new Error(`예상하지 못한 쿼리: ${sql.slice(0, 60)}`);
+    } };
+    const insights = await getMonthlyInsights('this_month', { db, propertyIds: [fixtureProperty], now: reportNow });
+    assert.deepEqual(insights.map(({ type, propertyId, metricKey, periodUnit, periodKey }) =>
+      [type, propertyId, metricKey, periodUnit, periodKey]),
+    [['REPEAT', fixtureProperty, 'post_checkout_energy', 'month', 'this_month']]);
   });
 });
 
@@ -116,7 +158,10 @@ describe('buildMonthlyInsights/buildWeeklyInsights — 내부 공용 파이프�
     assert.equal(monthly[0].periodUnit, 'month');
     assert.equal(monthly[0].sentence, 'P1에서 청소시간 준수 실패가 9월에 2번 반복됐어요.');
     // 주간은 CONCENTRATION 임계값(MIN_TOTAL_FAILURES=2)이 낮아 REPEAT 외에 CONCENTRATION도 함께 뜬다
-    assert.ok(weekly.some(i => i.type === 'CONCENTRATION' && i.periodUnit === 'week'));
-    assert.ok(weekly.some(i => i.type === 'REPEAT' && i.periodUnit === 'week'));
+    assert.deepEqual(weekly.map(({ type, periodUnit, evidence, sentence }) => ({ type, periodUnit, evidence, sentence })), [
+      { type: 'CONCENTRATION', periodUnit: 'week', evidence: { propertyFailures: 2, totalFailures: 2, ratio: 1 },
+        sentence: '9/22~9/28 청소시간 준수 실패 2건 중 2건이 P1에서 나왔어요.' },
+      { type: 'REPEAT', periodUnit: 'week', evidence: { count: 2 }, sentence: 'P1에서 청소시간 준수 실패가 9/22~9/28에 2번 반복됐어요.' },
+    ]);
   });
 });

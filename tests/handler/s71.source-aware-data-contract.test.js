@@ -37,6 +37,9 @@ describe('actual cron jobs pick real work only', () => {
     // 요청 전 일정의 첫 요청 / 단체 재안내 / 배정 실패 넘기기
     assert.equal(picks.length, 3);
     for (const sql of picks) assert.match(sql, REAL_ONLY, sql.trim().split('\n')[0]);
+    assert.match(picks[0], /status = 'PENDING' AND dispatch_after <= NOW\(\)/);
+    assert.match(picks[1], /n\.reminded_at IS NULL\s+AND n\.response IS NULL/);
+    assert.match(picks[2], /n\.first_sent < NOW\(\) - INTERVAL '3 hours'/);
     // 아직 막힌 청소 날 다시 열기는 공용 함수(_calendar.js listBlockedCleaningDays) — 실제 숙소만 고르는지는 s158 이 실제 SQL 로 확인
     assert.equal(calls.filter(c => c.name === 'listBlockedCleaningDays').length, 1);
   });
@@ -77,9 +80,10 @@ describe('actual manual dispatch API refuses simulated jobs', () => {
   });
 
   test('the same job as REAL is handed to the sender (the refusal is about origin only)', async t => {
-    const { res, f } = await dispatch(t, { ...JOB, data_origin: 'REAL' });
-    assert.equal(res.code, 200);
+    const job = { ...JOB, data_origin: 'REAL' };
+    const { res, f } = await dispatch(t, job);
+    assert.deepEqual({ code: res.code, body: res.body }, { code: 200, body: { ok: true } });
     assert.equal(f.advances.length, 1);
-    assert.equal(f.advances[0][1].id, JOB.id);
+    assert.deepEqual(f.advances[0][1], job);
   });
 });

@@ -44,6 +44,10 @@ describe('actual cleaning-followup handler — reminder and escalation', () => {
     const { fixture, res } = await actualFollowup(t, { dbQuery: followupDb({ bulkNotifs: [notif] }) });
     assert.deepEqual(res.body, { ok: true, advanced: 0, reminded: 1, escalated: 0 });
     const notify = fixture.calls.find(call => call.name === 'notify');
+    assert.equal(fixture.calls.filter(call => call.name === 'notify').length, 1);
+    assert.deepEqual(notify.args[1], {
+      id: 'fixture-cleaner', fcm_token: null, fcm_status: 'uninstalled', phone: '01000000000', name: undefined,
+    });
     assert.deepEqual(notify.args[2], {
       title: '[PROPOS] 청소 재안내', body: 'fixture-property 청소 일정 아직 미확정입니다',
       data: {
@@ -53,9 +57,11 @@ describe('actual cleaning-followup handler — reminder and escalation', () => {
       smsText: 'fixture reminder',
       notifId: 'fixture-notif',
     });
-    const sql = fixture.calls.filter(call => call.name === 'db.query').map(call => call.args[0]);
-    assert.ok(sql.some(text => /UPDATE cleaning_notifs SET reminded_at=NOW\(\)/.test(text)));
-    assert.ok(sql.some(text => /SET status='BULK_REMINDED'/.test(text)));
+    const [reminderUpdate, jobUpdate] = fixture.calls.filter(call => call.name === 'db.query' && /^\s*UPDATE cleaning_/.test(call.args[0]));
+    assert.match(reminderUpdate.args[0], /UPDATE cleaning_notifs SET reminded_at=NOW\(\) WHERE id=\$1/);
+    assert.deepEqual(reminderUpdate.args[1], ['fixture-notif']);
+    assert.match(jobUpdate.args[0], /SET status='BULK_REMINDED'[\s\S]*WHERE id=\$1 AND status='NOTIFYING_BULK'/);
+    assert.deepEqual(jobUpdate.args[1], ['fixture-job']);
   });
 
   test('escalates only the actual three-hour BULK candidates and sends the production Slack text', async t => {
@@ -66,11 +72,14 @@ describe('actual cleaning-followup handler — reminder and escalation', () => {
       dbQuery: followupDb({ bulkJobs: [job], escalationRows: [{ id: job.id }] }),
     });
     assert.deepEqual(res.body, { ok: true, advanced: 0, reminded: 0, escalated: 1 });
-    const sql = fixture.calls.filter(call => call.name === 'db.query').map(call => call.args[0]);
-    assert.ok(sql.some(text => /status IN \('NOTIFYING_BULK','BULK_REMINDED'\)[\s\S]*first_sent < NOW\(\) - INTERVAL '3 hours'/.test(text)));
-    assert.ok(sql.some(text => /WHERE id=\$1 AND status IN \('NOTIFYING_BULK','BULK_REMINDED'\)[\s\S]*RETURNING id/.test(text)));
-    const slack = fixture.calls.find(call => call.name === 'postSlack');
-    assert.deepEqual(slack.args, ['[PROPOS] 🚨 fixture-property 2026-11-20 청소 배정 실패. 수동 처리 필요.']);
+    const dbCalls = fixture.calls.filter(call => call.name === 'db.query');
+    const candidates = dbCalls.find(call => call.args[0].includes('MIN(sent_at)'));
+    assert.match(candidates.args[0], /tier = 'BULK'[\s\S]*status IN \('NOTIFYING_BULK','BULK_REMINDED'\)[\s\S]*first_sent < NOW\(\) - INTERVAL '3 hours'/);
+    const update = dbCalls.find(call => call.args[0].includes("SET status='ESCALATED'"));
+    assert.match(update.args[0], /WHERE id=\$1 AND status IN \('NOTIFYING_BULK','BULK_REMINDED'\)[\s\S]*RETURNING id/);
+    assert.deepEqual(update.args[1], ['fixture-job']);
+    assert.deepEqual(fixture.calls.filter(call => call.name === 'postSlack').map(call => call.args),
+      [['[PROPOS] 🚨 fixture-property 2026-11-20 청소 배정 실패. 수동 처리 필요.']]);
   });
 
   test('the escalation Slack names the Korean date — 08:30 KST on 11-20 is 11-20 (RF-49)', async t => {
@@ -86,6 +95,8 @@ describe('actual cleaning-followup handler — reminder and escalation', () => {
     const { fixture, res } = await actualFollowup(t, { dbQuery: followupDb({ bulkJobs: [job] }) });
     assert.equal(res.body.escalated, 0);
     assert.ok(!fixture.names().includes('postSlack'));
+    assert.deepEqual(fixture.calls.filter(call => call.name === 'db.query' && call.args[0].includes("SET status='ESCALATED'"))
+      .map(call => call.args[1]), [['fixture-job']]);
   });
 
   test('skips escalation when the reservation cancellation guard fires', async t => {
@@ -95,6 +106,7 @@ describe('actual cleaning-followup handler — reminder and escalation', () => {
       behavior: { isCheckoutCancelled: async () => true } });
     assert.equal(res.body.escalated, 0);
     assert.ok(!fixture.names().includes('postSlack'));
+    assert.deepEqual(fixture.calls.filter(call => call.name === 'isCheckoutCancelled').map(call => call.args[1]), [job]);
     assert.equal(fixture.calls.filter(call => call.name === 'db.query'
       && /UPDATE cleaning_jobs SET status='ESCALATED'/.test(call.args[0])).length, 0);
   });
@@ -135,6 +147,7 @@ describe('actual cleaning-followup — pending and VIP timeout jobs', () => {
     await advances[0][2].deleteBlocker(jobs[0]);
     const slot = fixture.calls.find(c => c.name === 'openCleaningSlot');
     assert.equal(slot.args[1].propertyId, 'p1');
+    assert.equal(slot.args[1].date, '2026-12-01');
     assert.ok(fixture.calls.some(c => c.name === 'toKstDateKey' && c.args[0] === jobs[0].checkout_at));
   });
 

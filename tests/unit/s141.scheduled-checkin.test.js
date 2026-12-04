@@ -18,6 +18,9 @@ const CFG = {
 };
 const CHECK_IN = Date.parse('2026-11-24T06:00:00.000Z'); // 11-24 15:00 KST
 const MIDNIGHT = Date.parse('2026-11-24T15:00:00.000Z'); // 11-25 00:00 KST
+const ARRIVAL = {
+  reservationUid: 'stay-1', checkIn: '2026-11-24T06:00:00.000Z', deadline: '2026-11-24T15:00:00.000Z',
+};
 const stay = (extra = {}) => ({ uid: 'stay-1', checkIn: new Date(CHECK_IN), checkOut: new Date(CHECK_IN + 20 * HOUR), ...extra });
 const OPTIMIZED = { mainStatus: 'PRE_STAY_READY', subStatus: 'OPTIMIZED' };
 const OCCUPIED = { mainStatus: 'OCCUPIED', subStatus: 'GOOD_CONDITION' };
@@ -56,7 +59,10 @@ describe('입실 시각에 체류로 (스케줄)', () => {
     assert.deepEqual(run(t, { roomState, now: CHECK_IN - 1 }), [], '입실 시각 전엔 그대로');
     const [event, ...rest] = run(t, { roomState, now: CHECK_IN });
     assert.equal(rest.length, 0);
-    assert.deepEqual([event.type, event.timestamp, event.data.entryConfirmed, event.data.reservationUid], ['scheduled_checkin_reached', CHECK_IN, false, 'stay-1']);
+    assert.deepEqual(event, {
+      type: 'scheduled_checkin_reached', timestamp: CHECK_IN, reason: '예정 체크인 시각 도래 — 체류 상태로 전환',
+      data: { ...ARRIVAL, entryConfirmed: false },
+    });
     assert.deepEqual(run(t, { roomState, now: CHECK_IN + MIN }), [], '예약당 한 번');
   });
 
@@ -69,7 +75,10 @@ describe('입실 시각에 체류로 (스케줄)', () => {
 
   test('입실 시각 전에 들어오면 조기 입실 알림, 입실 시각에는 이미 확인된 입실 — 기다리지 않는다', () => {
     const t = new SuspicionTracker();
-    assert.deepEqual(types(run(t, { sensorResult: entered, motionNow: true, now: CHECK_IN - 30 * MIN })), ['early_checkin_suspected']);
+    assert.deepEqual(run(t, { sensorResult: entered, motionNow: true, now: CHECK_IN - 30 * MIN }), [{
+      type: 'early_checkin_suspected', timestamp: CHECK_IN - 30 * MIN, recipients: ['guest'],
+      reason: '조기 체크인 감지 — 예약 체크인까지 30분 남음',
+    }]);
     const [event] = run(t, { now: CHECK_IN });
     assert.equal(event.data.entryConfirmed, true);
     assert.equal(t.checkinWatch, null);
@@ -78,8 +87,10 @@ describe('입실 시각에 체류로 (스케줄)', () => {
   });
 
   test('입실 시각과 같은 판정에서 들어온 것이 보이면 확인된 입실', () => {
-    const [event] = run(new SuspicionTracker(), { sensorResult: entered, motionNow: true, now: CHECK_IN });
-    assert.equal(event.data.entryConfirmed, true);
+    assert.deepEqual(run(new SuspicionTracker(), { sensorResult: entered, motionNow: true, now: CHECK_IN }), [{
+      type: 'scheduled_checkin_reached', timestamp: CHECK_IN, reason: '예정 체크인 시각 도래 — 입실 확인',
+      data: { ...ARRIVAL, entryConfirmed: true },
+    }]);
   });
 });
 
@@ -89,7 +100,9 @@ describe('입실 확인 — 그날 자정까지', () => {
     run(t, { now: CHECK_IN });
     assert.equal(t.stayEntryConfirmed, false);
     assert.deepEqual(run(t, { roomState: OCCUPIED, now: CHECK_IN + 4 * HOUR }), [], '손님이 늦게 오는 것은 흔하다');
-    assert.deepEqual(types(run(t, { roomState: OCCUPIED, sensorResult: entered, motionNow: true, now: CHECK_IN + 5 * HOUR })), ['checkin_confirmed']);
+    assert.deepEqual(run(t, { roomState: OCCUPIED, sensorResult: entered, motionNow: true, now: CHECK_IN + 5 * HOUR }), [{
+      type: 'checkin_confirmed', reason: '입실 확인 — 체류 기기 제어', timestamp: CHECK_IN + 5 * HOUR, data: ARRIVAL,
+    }]);
     assert.equal(t.stayEntryConfirmed, true);
     assert.deepEqual(run(t, { roomState: OCCUPIED, now: MIDNIGHT + 1 }), []);
   });
@@ -99,9 +112,9 @@ describe('입실 확인 — 그날 자정까지', () => {
     run(t, { now: CHECK_IN });
     assert.deepEqual(run(t, { roomState: OCCUPIED, now: MIDNIGHT - 1 }), []);
     const events = run(t, { roomState: OCCUPIED, now: MIDNIGHT });
-    assert.deepEqual(types(events), ['checkin_not_detected']);
-    assert.equal(events[0].timestamp, CHECK_IN);
-    assert.equal(events[0].data.reservationUid, 'stay-1');
+    assert.deepEqual(events, [{
+      type: 'checkin_not_detected', timestamp: CHECK_IN, reason: '입실 날 자정까지 입실이 확인되지 않음', data: ARRIVAL,
+    }]);
     assert.deepEqual(run(t, { roomState: OCCUPIED, now: MIDNIGHT + HOUR }), [], '예약당 한 번');
     assert.equal(t.stayEntryConfirmed, false, '확인되지 않은 체류는 체류 중 점검을 계속 쉰다');
   });
@@ -110,8 +123,12 @@ describe('입실 확인 — 그날 자정까지', () => {
     const late = Date.parse('2026-11-24T14:30:00.000Z'); // 23:30 KST
     const t = new SuspicionTracker();
     run(t, { res: stay({ checkIn: new Date(late) }), now: late });
-    assert.deepEqual(run(t, { roomState: OCCUPIED, res: stay({ checkIn: new Date(late) }), now: late + 59 * MIN }), []);
-    assert.deepEqual(types(run(t, { roomState: OCCUPIED, res: stay({ checkIn: new Date(late) }), now: late + 60 * MIN })), ['checkin_not_detected']);
+    assert.deepEqual(run(t, { roomState: OCCUPIED, res: stay({ checkIn: new Date(late) }), now: late + HOUR - 1 }), []);
+    const events = run(t, { roomState: OCCUPIED, res: stay({ checkIn: new Date(late) }), now: late + HOUR });
+    assert.deepEqual(events, [{
+      type: 'checkin_not_detected', timestamp: late, reason: '입실 날 자정까지 입실이 확인되지 않음',
+      data: { reservationUid: 'stay-1', checkIn: '2026-11-24T14:30:00.000Z', deadline: '2026-11-24T15:30:00.000Z' },
+    }]);
   });
 
   test('기다리는 중에 예약이 취소되거나 입실 시각이 바뀌면 판정하지 않는다', () => {
@@ -128,7 +145,11 @@ describe('입실 확인 — 그날 자정까지', () => {
     const t = new SuspicionTracker();
     const short = stay({ checkOut: new Date(CHECK_IN + 2 * HOUR) });
     run(t, { res: short, now: CHECK_IN });
-    assert.deepEqual(types(run(t, { roomState: OCCUPIED, res: short, now: CHECK_IN + 2 * HOUR })).slice(0, 1), ['scheduled_checkout_reached']);
+    const checkout = CHECK_IN + 2 * HOUR;
+    assert.deepEqual(run(t, { roomState: OCCUPIED, res: short, now: checkout }), [{
+      type: 'scheduled_checkout_reached', timestamp: checkout, reason: '예정 체크아웃 시각 도래 — 청소 대기 상태로 전환',
+      data: { reservationUid: 'stay-1', checkOut: '2026-11-24T08:00:00.000Z', exitConfirmed: false },
+    }]);
     assert.equal(t.checkinWatch, null);
     assert.equal(t.stayEntryConfirmed, true);
   });
@@ -140,6 +161,7 @@ describe('확인할 수 없으면 단정하지 않고 운영자에게 (DEC-11·1
     const events = run(t, { now: CHECK_IN, sensorsOff: OFF });
     assert.deepEqual(types(events), ['scheduled_checkin_reached', 'detection_unconfirmable']);
     assert.deepEqual([events[1].timestamp, events[1].data.phase, events[1].data.cause], [CHECK_IN, 'checkin', 'sensor_off']);
+    assert.equal(events[1].reason, '입실 시각에 감지 센서가 꺼져 있어 확인할 수 없음 (현관 움직임)');
     assert.deepEqual(events[1].data.sensors, [{ entityId: 'binary_sensor.motion', roleLabel: '움직임 센서', name: '현관 움직임' }]);
     assert.deepEqual(run(t, { roomState: OCCUPIED, now: MIDNIGHT }), []);
   });
@@ -148,14 +170,20 @@ describe('확인할 수 없으면 단정하지 않고 운영자에게 (DEC-11·1
     const t = new SuspicionTracker();
     run(t, { now: CHECK_IN });
     const events = run(t, { roomState: OCCUPIED, now: MIDNIGHT, sensorsOff: OFF });
-    assert.deepEqual(types(events), ['detection_unconfirmable']);
-    assert.equal(events[0].data.cause, 'sensor_off');
+    assert.deepEqual(events, [{
+      type: 'detection_unconfirmable', timestamp: CHECK_IN,
+      reason: '입실 시각에 감지 센서가 꺼져 있어 확인할 수 없음 (현관 움직임)',
+      data: { ...ARRIVAL, phase: 'checkin', cause: 'sensor_off', sensors: OFF },
+    }]);
   });
 
   test('자정이 지나 처음 판정하면(감시가 멈춰 있었음) 체류로 바꾸고 확인 불가(not_observed)', () => {
     const events = run(new SuspicionTracker(), { now: MIDNIGHT + HOUR });
     assert.deepEqual(types(events), ['scheduled_checkin_reached', 'detection_unconfirmable']);
-    assert.equal(events[1].data.cause, 'not_observed');
+    assert.deepEqual(events[1], {
+      type: 'detection_unconfirmable', timestamp: CHECK_IN, reason: '입실 시각 전후에 감시가 멈춰 있어 확인할 수 없음',
+      data: { ...ARRIVAL, phase: 'checkin', cause: 'not_observed' },
+    });
   });
 
   test('퇴실 시각에 센서가 꺼져 있으면 퇴실 확인 불가 — 지연을 기다리지 않는다', () => {
@@ -164,6 +192,11 @@ describe('확인할 수 없으면 단정하지 않고 운영자에게 (DEC-11·1
     const events = run(t, { roomState: OCCUPIED, res, now: CHECK_IN, sensorsOff: OFF });
     assert.deepEqual(types(events), ['scheduled_checkout_reached', 'detection_unconfirmable']);
     assert.deepEqual([events[0].data.exitConfirmed, events[1].data.phase], [false, 'checkout']);
+    assert.deepEqual(events[1], {
+      type: 'detection_unconfirmable', timestamp: CHECK_IN,
+      reason: '퇴실 시각에 감지 센서가 꺼져 있어 확인할 수 없음 (현관 움직임)',
+      data: { reservationUid: 'stay-1', checkOut: '2026-11-24T06:00:00.000Z', phase: 'checkout', cause: 'sensor_off', sensors: OFF },
+    });
     assert.deepEqual(run(t, { roomState: { mainStatus: 'CLEANING', subStatus: 'CLEANING_PENDING' }, res, now: CHECK_IN + 30 * MIN }), []);
   });
 
@@ -186,7 +219,9 @@ describe('확인할 수 없으면 단정하지 않고 운영자에게 (DEC-11·1
     const t = new SuspicionTracker();
     const events = run(t, { now: CHECK_IN, sensorsOff: OFF, entrySensorsOff: [] });
     assert.deepEqual(types(events), ['scheduled_checkin_reached']);
-    assert.ok(t.checkinWatch);
+    assert.deepEqual(t.checkinWatch, {
+      checkInMs: CHECK_IN, deadline: MIDNIGHT, data: ARRIVAL, needsExitFirst: false, unobserved: false,
+    });
   });
 
   test('센서가 꺼져 있으면 "움직임 없음"은 퇴실 확인이 아니다', () => {
@@ -204,6 +239,10 @@ describe('확인할 수 없으면 단정하지 않고 운영자에게 (DEC-11·1
     const events = run(t, { roomState: { mainStatus: 'CLEANING', subStatus: 'CLEANING_PENDING' }, res, now: CHECK_IN + 20 * MIN, sensorsOff: OFF });
     assert.deepEqual(types(events), ['detection_unconfirmable']);
     assert.equal(events[0].timestamp, CHECK_IN);
+    assert.equal(events[0].reason, '퇴실 시각에 감지 센서가 꺼져 있어 확인할 수 없음 (현관 움직임)');
+    assert.deepEqual(events[0].data, {
+      reservationUid: 'stay-1', checkOut: '2026-11-24T06:00:00.000Z', phase: 'checkout', cause: 'sensor_off', sensors: OFF,
+    });
   });
 });
 
@@ -216,7 +255,10 @@ describe('재시작해도 이어진다', () => {
     restarted.restore(saved);
     assert.equal(restarted.stayEntryConfirmed, false);
     assert.deepEqual(run(restarted, { roomState: OCCUPIED, now: CHECK_IN + MIN }), []);
-    assert.deepEqual(types(run(restarted, { roomState: OCCUPIED, now: MIDNIGHT })), ['checkin_not_detected']);
+    assert.deepEqual(run(restarted, { roomState: OCCUPIED, now: MIDNIGHT - 1 }), []);
+    assert.deepEqual(run(restarted, { roomState: OCCUPIED, now: MIDNIGHT }), [{
+      type: 'checkin_not_detected', timestamp: CHECK_IN, reason: '입실 날 자정까지 입실이 확인되지 않음', data: ARRIVAL,
+    }]);
   });
 
   test('깨진 저장값은 버린다', () => {
@@ -237,7 +279,9 @@ describe('리뷰에서 찾은 경우들', () => {
     run(t, { now: CHECK_IN });
     assert.deepEqual(types(run(t, { roomState: OCCUPIED, now: MIDNIGHT })), ['checkin_not_detected']);
     const [late] = run(t, { roomState: OCCUPIED, sensorResult: entered, motionNow: true, now: MIDNIGHT + 90 * MIN });
-    assert.deepEqual([late.type, late.data.reservationUid], ['checkin_confirmed', 'stay-1']);
+    assert.deepEqual(late, {
+      type: 'checkin_confirmed', reason: '늦은 입실 확인 — 체류 기기 제어', timestamp: MIDNIGHT + 90 * MIN, data: ARRIVAL,
+    });
     assert.equal(t.stayEntryConfirmed, true);
     assert.deepEqual(run(t, { roomState: OCCUPIED, sensorResult: entered, motionNow: true, now: MIDNIGHT + 3 * HOUR }), [], '한 번만');
   });
@@ -245,7 +289,9 @@ describe('리뷰에서 찾은 경우들', () => {
   test('입실 시각에 센서가 꺼져 확인 불가였어도, 나중에 들어온 것이 보이면 입실로 확인한다', () => {
     const t = new SuspicionTracker();
     run(t, { now: CHECK_IN, sensorsOff: OFF });
-    assert.deepEqual(types(run(t, { roomState: OCCUPIED, sensorResult: entered, motionNow: true, now: CHECK_IN + 2 * HOUR })), ['checkin_confirmed']);
+    assert.deepEqual(run(t, { roomState: OCCUPIED, sensorResult: entered, motionNow: true, now: CHECK_IN + 2 * HOUR }), [{
+      type: 'checkin_confirmed', reason: '늦은 입실 확인 — 체류 기기 제어', timestamp: CHECK_IN + 2 * HOUR, data: ARRIVAL,
+    }]);
   });
 
   test('입실이 끝내 확인되지 않은 체류는 퇴실이 안 보여도 퇴실 지연이 아니라 확인 불가(not_entered) — 유예 안에 나가는 게 보이면 청소 모드', () => {
@@ -257,6 +303,7 @@ describe('리뷰에서 찾은 경우들', () => {
     assert.deepEqual(types(run(t, { roomState: OCCUPIED, res: out, now: checkOut })), ['scheduled_checkout_reached']);
     const [problem] = run(t, { roomState: CLEANING_PENDING, res: out, now: checkOut + 20 * MIN });
     assert.deepEqual([problem.type, problem.data.cause, problem.timestamp], ['detection_unconfirmable', 'not_entered', checkOut]);
+    assert.equal(problem.reason, '입실이 확인되지 않은 체류라 퇴실을 확인할 수 없음');
     const seen = new SuspicionTracker();
     run(seen, { res: out, now: CHECK_IN });
     run(seen, { roomState: OCCUPIED, res: out, now: MIDNIGHT });
@@ -280,7 +327,10 @@ describe('리뷰에서 찾은 경우들', () => {
     assert.deepEqual(run(busy, { roomState: OCCUPIED, sensorResult: entered, motionNow: true, now: CHECK_IN + 10 * MIN }), []);
     const empty = new SuspicionTracker();
     run(empty, { roomState: CLEANING_PENDING, now: CHECK_IN });
-    assert.deepEqual(types(run(empty, { roomState: OCCUPIED, sensorResult: entered, motionNow: true, now: CHECK_IN + 10 * MIN })), ['checkin_confirmed']);
+    assert.equal(empty.checkinWatch?.needsExitFirst, false);
+    assert.deepEqual(run(empty, { roomState: OCCUPIED, sensorResult: entered, motionNow: true, now: CHECK_IN + 10 * MIN }), [{
+      type: 'checkin_confirmed', reason: '입실 확인 — 체류 기기 제어', timestamp: CHECK_IN + 10 * MIN, data: ARRIVAL,
+    }]);
   });
 
   test('기다리는 중에 운영자가 상태를 바꾸면(정비·청소 시작) 그 판단을 따른다 — 자정·유예 끝에 문제를 내지 않는다', () => {
@@ -298,10 +348,10 @@ describe('리뷰에서 찾은 경우들', () => {
   test('공실이어도 입실 2시간 안에 들어오면 조기 입실 — 그보다 이르면 운영자·청소일 수 있어 세지 않는다', () => {
     const VACANT = { mainStatus: 'VACANT', subStatus: 'CLEANING_FINISHED' };
     const near = new SuspicionTracker();
-    assert.deepEqual(types(run(near, { roomState: VACANT, sensorResult: entered, motionNow: true, now: CHECK_IN - 90 * MIN })), ['early_checkin_suspected']);
+    assert.deepEqual(types(run(near, { roomState: VACANT, sensorResult: entered, motionNow: true, now: CHECK_IN - 2 * HOUR })), ['early_checkin_suspected']);
     assert.equal(run(near, { roomState: VACANT, now: CHECK_IN })[0].data.entryConfirmed, true);
     const far = new SuspicionTracker();
-    assert.deepEqual(run(far, { roomState: VACANT, sensorResult: entered, motionNow: true, now: CHECK_IN - 3 * HOUR }), []);
+    assert.deepEqual(run(far, { roomState: VACANT, sensorResult: entered, motionNow: true, now: CHECK_IN - 2 * HOUR - 1 }), []);
     assert.equal(run(far, { roomState: VACANT, now: CHECK_IN })[0].data.entryConfirmed, false);
   });
 
@@ -368,16 +418,23 @@ describe('들어온 것이 확인되기 전엔 체류 중 점검을 쉰다', () 
     const m = new OccupancyMonitor();
     call(m, snap(), OPTIMIZED, CHECK_IN);
     for (let t = 1; t <= 30; t++) assert.deepEqual(call(m, snap(), OCCUPIED, CHECK_IN + t * MIN).filter(e => e.type === 'energy_waste_detected'), []);
-    assert.deepEqual(types(call(m, snap({ smokeDetected: true }), OCCUPIED, CHECK_IN + 31 * MIN)), ['complaint_detected']);
+    assert.deepEqual(call(m, snap({ smokeDetected: true }), OCCUPIED, CHECK_IN + 31 * MIN), [{
+      type: 'complaint_detected', subType: 'smoke', severity: 'CRITICAL', timestamp: CHECK_IN + 31 * MIN,
+      reason: '연기 감지기 작동 — 화재 또는 연기 발생',
+    }]);
   });
 
   test('들어온 것이 확인된 뒤엔 다시 점검한다', () => {
     const m = new OccupancyMonitor();
     m.restore({ stayEntryConfirmed: true });
     const s = snap();
-    call(m, snap({ motionDetected: true }), OCCUPIED, 0);
-    let found = false;
-    for (let t = 1; t <= 30 && !found; t++) found = call(m, s, OCCUPIED, t * MIN).some(e => e.type === 'energy_waste_detected');
-    assert.ok(found);
+    call(m, snap({ motionDetected: true }), OCCUPIED, CHECK_IN);
+    for (let t = 1; t < 19; t++) {
+      assert.deepEqual(call(m, s, OCCUPIED, CHECK_IN + t * MIN).filter(event => event.type === 'energy_waste_detected'), []);
+    }
+    assert.deepEqual(call(m, s, OCCUPIED, CHECK_IN + 19 * MIN).filter(event => event.type === 'energy_waste_detected'), [{
+      type: 'energy_waste_detected', timestamp: CHECK_IN + 19 * MIN,
+      reason: '외출 중 냉난방 가동 (18분 재실 없음, 전력 300W 확인)',
+    }]);
   });
 });

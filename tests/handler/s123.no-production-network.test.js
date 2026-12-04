@@ -9,6 +9,9 @@ import { fileURLToPath } from 'node:url';
 import { isProductionHost } from '../helpers/productionHosts.js';
 
 const trap = fileURLToPath(new URL('../helpers/productionFetchTrap.js', import.meta.url));
+const rejectNetwork = 'data:text/javascript,' + encodeURIComponent(
+  'globalThis.fetch = async () => { throw new Error("Unexpected underlying fetch"); };',
+);
 
 test('npm test 는 모든 테스트 파일보다 먼저 운영 주소 차단 장치를 불러온다', () => {
   const pkg = JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8'));
@@ -27,10 +30,11 @@ test('막는 주소: 운영 사이트·Pi 워처·Vercel·Slack·DB·KV·Google�
 });
 
 test('막은 요청이 있으면 실제로 보내지 않고, 끝날 때 무엇을 막았는지 출력하며 실패(종료 코드 1)한다', () => {
-  const leak = spawnSync(process.execPath, ['--import', trap, '--input-type=module', '-e',
+  const leak = spawnSync(process.execPath, ['--import', rejectNetwork, '--import', trap, '--input-type=module', '-e',
     "const r = await fetch('https://proposonline.com/api/events/write', { method: 'POST' }); if (r.status !== 599) process.exit(3);"],
   { encoding: 'utf8', timeout: 30_000 });
   assert.equal(leak.status, 1, leak.stderr);
+  assert.doesNotMatch(leak.stderr, /Unexpected underlying fetch/);
   assert.match(leak.stderr, /운영 쪽 주소로 요청하려 해서 막았습니다 \(1건\):\n {2}POST https:\/\/proposonline\.com\/api\/events\/write/);
 
   const clean = spawnSync(process.execPath, ['--import', trap, '--input-type=module', '-e', 'globalThis.ok = true;'], { encoding: 'utf8', timeout: 30_000 });
@@ -41,8 +45,8 @@ test('막은 요청이 있으면 실제로 보내지 않고, 끝날 때 무엇�
 test('npm test 로 실행 중이면 이 테스트 프로세스에도 장치가 걸려 있다(파일마다 걸리는지)', async (t) => {
   const installed = globalThis.__productionFetchTrap;
   if (!installed) { t.skip('npm test 가 아닌 단독 실행 — 장치가 없으므로 운영 주소를 부르지 않는다'); return; }
+  t.after(() => installed.reset());
   const response = await fetch('https://proposonline.com/api/events/write', { method: 'POST' });
   assert.equal(response.status, 599);
   assert.deepEqual(installed.calls, ['POST https://proposonline.com/api/events/write']);
-  installed.reset(); // 일부러 부른 1건 — 이 파일이 실패로 끝나지 않게 지운다
 });

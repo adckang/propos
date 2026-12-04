@@ -1,7 +1,7 @@
 import { TEST_DATA_DIR } from '../helpers/isolateDataDir.js';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 process.env.PROPOS_HA_BASE_URL = 'http://ha.test';
@@ -10,7 +10,8 @@ process.env.PROPOS_HA_TOKEN = 'fixture-token';
 process.env.PROPOS_PI_SECRET = 'fixture-secret';
 process.env.PROPOS_EVENT_API_URL = 'https://events.fixture.invalid/api/events/write';
 
-test('occupied Pi restart preserves the stay without preparation, device commands or notifications', async () => {
+test('occupied Pi restart preserves the stay without preparation, device commands or notifications', async t => {
+  t.mock.method(Date, 'now', () => Date.parse('2026-12-03T05:00:00.000Z'));
   const previousFetch = global.fetch, previousWs = global.WebSocket;
   const calls = [];
   class FixtureWebSocket {
@@ -36,19 +37,30 @@ test('occupied Pi restart preserves the stay without preparation, device command
     for (const [index, arrivalOffset] of [-60, 20].entries()) {
       const now = Date.now();
       writeFileSync(join(TEST_DATA_DIR, 'monitoring-state.json'), JSON.stringify({ roomState: { mainStatus: 'OCCUPIED', subStatus: 'GOOD_CONDITION' }, updatedAt: now }));
-      writeFileSync(join(TEST_DATA_DIR, 'monitoring-config.json'), JSON.stringify({ areaName: 'fixture-occupied-property', dataOrigin: 'REAL',
-        reservation: { uid: `fixture-booking-${index}`, checkIn: new Date(now + arrivalOffset * 60_000).toISOString(), checkOut: new Date(now + 48 * 60 * 60_000).toISOString() },
-        devices: { AC_MAIN: 'climate.fixture' } }));
+      const reservation = {
+        uid: `fixture-booking-${index}`,
+        checkIn: new Date(now + arrivalOffset * 60_000).toISOString(),
+        checkOut: new Date(now + 48 * 60 * 60_000).toISOString(),
+      };
+      const configFile = join(TEST_DATA_DIR, 'monitoring-config.json');
+      writeFileSync(configFile, JSON.stringify({
+        areaName: 'fixture-occupied-property', dataOrigin: 'REAL', reservation, devices: { AC_MAIN: 'climate.fixture' },
+      }));
       const watcher = await import(`../../server/occupancyWatcher.js?occupied-rollout=${index}`);
       try {
         watcher.startWatcher();
         for (let attempt = 0; attempt < 30 && !watcher.getMonitoringState().wsConnected; attempt++) await new Promise(resolve => setTimeout(resolve, 5));
         const state = watcher.getMonitoringState();
         assert.equal(state.wsConnected, true);
+        assert.deepEqual(state.config, { areaName: 'fixture-occupied-property' });
         assert.deepEqual(state.roomState, { mainStatus: 'OCCUPIED', subStatus: 'GOOD_CONDITION' });
         assert.equal(state.preparation.run, null);
         assert.equal(state.eventLog.length, 0);
         assert.equal(state.softEventLog.length, 0);
+        watcher.setMonitoringConfig({});
+        const persisted = JSON.parse(readFileSync(configFile, 'utf8'));
+        assert.deepEqual(persisted.reservation, reservation);
+        assert.deepEqual(persisted.devices, { AC_MAIN: 'climate.fixture' });
         await watcher.shutdownPreparation();
       } finally { watcher.stopWatcher(); }
     }

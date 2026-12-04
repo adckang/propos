@@ -58,15 +58,15 @@ function assertCancelReply(res, blocker = null) {
   assert.equal(res.code, 200); assert.equal(res.kind, 'json');
   assert.deepEqual(res.body, { ok: true, newBlockerEventId: blocker });
 }
-function assertCancelWrite(f, id = CANCEL_JOB.id) {
+function assertCancelWrite(f, id = CANCEL_JOB.id, { status, actor } = {}) {
   const write = f.queries.find(q => /UPDATE cleaning_jobs SET status='CANCELLED'/.test(q.sql));
   assert.ok(write, 'actual CANCELLED update must execute');
   // 읽어 둔 상태일 때만 취소한다 — 그사이 배정되면(구글 일정이 생김) 0행 → 409, 담당자 일정을 남긴 채 취소하지 않는다
   assert.match(write.sql, /updated_at=NOW\(\) WHERE id=\$1 AND status=\$2\s+RETURNING id/);
   assert.match(write.sql, /record_cleaning_assignment_history/);
   assert.equal(write.params[0], id);
-  assert.equal(typeof write.params[1], 'string');
-  assert.match(write.params[2], /^(?:ADMIN|OPERATOR)$/);
+  assert.equal(write.params[1], status ?? CANCEL_JOB.status);
+  assert.equal(write.params[2], actor ?? 'ADMIN');
   const recipients = f.queries.find(q => /SELECT n\.\*, c\.phone/.test(q.sql));
   assert.ok(recipients); assert.match(recipients.sql, /JOIN cleaners c ON c.id = n.cleaner_id/);
   assert.match(recipients.sql, /n.job_id = \$1 AND n.response IS NULL/);
@@ -95,7 +95,8 @@ describe('actual job cancellation — request and access contract', () => {
   for (const request of [{ url: '/api/cleaning/jobs' }, { body: {} }, { rawBody: '{bad json' }]) {
     test(`missing cancellation route/body does not write (${JSON.stringify(request)})`, async t => {
       const f = await actualCancellation(t); const r = await f.send(request);
-      assert.equal(r.code, 404); assert.deepEqual(f.queries, []);
+      assert.equal(r.code, 404); assert.deepEqual(r.body, { error: 'Not found' });
+      assert.deepEqual(f.queries, []);
     });
   }
   test('DEMO blocks cancellation before login/DB/delivery/Google', async t => {
@@ -121,10 +122,11 @@ describe('actual job cancellation — request and access contract', () => {
   ]) test(`UUID path fallback and query precedence: ${url}`, async t => {
     const f = await actualCancellation(t, { responses: [[CANCEL_JOB], [{ id }], []] });
     assertCancelReply(await f.send({ url })); assertCancelWrite(f, id);
+    assert.deepEqual(f.queries[0].params, [id]);
   });
   test('operator can cancel an assigned property', async t => {
     const f = await actualCancellation(t, { responses: [[CANCEL_OPERATOR], [CANCEL_JOB], [{ id: CANCEL_JOB.id }], []] });
-    assertCancelReply(await f.send({ role: 'operator' })); assertCancelWrite(f);
+    assertCancelReply(await f.send({ role: 'operator' })); assertCancelWrite(f, CANCEL_JOB.id, { actor: 'OPERATOR' });
     assert.deepEqual(f.queries[0].params, ['fixture-operator']);
     assert.match(f.queries[0].sql, /FROM operators o LEFT JOIN operator_properties/);
   });
@@ -135,7 +137,9 @@ describe('actual job cancellation — request and access contract', () => {
   });
   test('inactive operator is rejected before job lookup', async t => {
     const f = await actualCancellation(t, { responses: [[{ ...CANCEL_OPERATOR, active: false }]] });
-    const r = await f.send({ role: 'operator' }); assert.equal(r.code, 401); assert.equal(r.body.code, 'AUTH_REQUIRED');
+    const r = await f.send({ role: 'operator' });
+    assert.equal(r.code, 401);
+    assert.deepEqual(r.body, { error: '로그인이 필요해요', code: 'AUTH_REQUIRED' });
     assert.equal(f.queries.length, 1);
   });
 });
@@ -145,7 +149,7 @@ describe('actual job cancellation — state and retry results', () => {
     'NOTIFYING_BULK', 'BULK_REMINDED', 'ESCALATED', 'ASSIGNED']) {
     test(`${status} persists CANCELLED, queries unanswered recipients, and returns success`, async t => {
       const f = await actualCancellation(t, { responses: [[{ ...CANCEL_JOB, status }], [{ id: CANCEL_JOB.id }], []] });
-      assertCancelReply(await f.send()); assertCancelWrite(f);
+      assertCancelReply(await f.send()); assertCancelWrite(f, CANCEL_JOB.id, { status });
       assert.deepEqual(f.notifyCalls, []); assert.deepEqual(f.tokenCalls, []); assert.deepEqual(f.calendarRequests, []);
     });
   }
@@ -168,7 +172,10 @@ describe('actual job cancellation — state and retry results', () => {
   });
   test('a sequential retry sees CANCELLED and does not notify or update again', async t => {
     const f = await actualCancellation(t, { responses: [[CANCEL_JOB], [{ id: CANCEL_JOB.id }], [], [{ ...CANCEL_JOB, status: 'CANCELLED' }]] });
-    assertCancelReply(await f.send()); assert.equal((await f.send()).code, 409);
+    assertCancelReply(await f.send());
+    const retry = await f.send();
+    assert.equal(retry.code, 409);
+    assert.deepEqual(retry.body, { error: '이미 CANCELLED 상태' });
     assert.equal(f.queries.filter(q => /UPDATE cleaning_jobs/.test(q.sql)).length, 1);
     assertCancelWrite(f); assert.deepEqual(f.notifyCalls, []); assert.deepEqual(f.tokenCalls, []);
   });
@@ -197,8 +204,9 @@ describe('actual job cancellation — delivery boundary', () => {
     const other = { ...CANCEL_NOTIF, cleaner_id: 'fixture-other-cleaner' };
     const f = await actualCancellation(t, { responses: [[CANCEL_JOB], [{ id: CANCEL_JOB.id }], [CANCEL_NOTIF, other], [{ name: 'Fixture Property' }]],
       expectedErrors: 1, notify: async (_db, recipient) => { if (recipient.id === CANCEL_NOTIF.cleaner_id) throw new Error('fixture notification unavailable'); } });
-    assertCancelReply(await f.send()); assert.equal(f.notifyCalls.length, 2);
-    assert.match(f.errors[0][0], /취소 알림 실패/); assert.equal(f.errors[0][1], 'fixture notification unavailable');
+    assertCancelReply(await f.send());
+    assert.deepEqual(f.notifyCalls.map(([, recipient]) => recipient.id), [CANCEL_NOTIF.cleaner_id, other.cleaner_id]);
+    assert.deepEqual(f.errors[0], [`[cancelJob] 취소 알림 실패 (${CANCEL_NOTIF.cleaner_id}):`, 'fixture notification unavailable']);
   });
 });
 
@@ -207,7 +215,8 @@ describe('actual job cancellation — real blocker creation with fake Google', (
     const job = { ...CANCEL_JOB, status: 'ASSIGNED', google_calendar_id: CANCEL_CALENDAR, google_event_id: 'fixture-assigned-event' };
     const f = await actualCancellation(t, { responses: [[job], [{ id: job.id }], [], [], []],
       google: [new Response(null, { status: 204 }), blockerReply()] });
-    assertCancelReply(await f.send(), 'fixture-new-blocker'); assertCancelWrite(f); assertBlockerPersistence(f);
+    assertCancelReply(await f.send(), 'fixture-new-blocker');
+    assertCancelWrite(f, job.id, { status: 'ASSIGNED' }); assertBlockerPersistence(f);
     assert.deepEqual(f.tokenCalls, [[f.kv], [f.kv]]);
     assert.deepEqual(f.calendarRequests.map(r => r.options.method), ['DELETE', 'POST']);
     assert.equal(f.calendarRequests[0].url, `https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(CANCEL_CALENDAR)}/events/fixture-assigned-event`);
@@ -252,6 +261,7 @@ describe('actual job cancellation — real blocker creation with fake Google', (
     const f = await actualCancellation(t, { responses: [[ASSIGNED_JOB], [{ id: CANCEL_JOB.id }], [], [], []],
       google: [new Error('fixture DELETE unavailable'), blockerReply()], expectedErrors: 1, expectedSlack: DELETE_FAILED_SLACK });
     assertCancelReply(await f.send(), 'fixture-new-blocker'); assertBlockerPersistence(f); assertNoProblemRecord(f);
+    assert.equal(f.calendarRequests[0].url, `https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(CANCEL_CALENDAR)}/events/fixture-event`);
     assert.match(f.errors[0][0], /캘린더 이벤트 삭제 실패/);
     assert.equal(f.errors[0][1], 'fixture DELETE unavailable');
     assert.deepEqual(f.slackCalls, DELETE_FAILED_SLACK);
@@ -274,7 +284,7 @@ describe('actual job cancellation — real blocker creation with fake Google', (
     const f = await actualCancellation(t, { responses: [[{ ...CANCEL_JOB, google_calendar_id: CANCEL_CALENDAR }], [{ id: CANCEL_JOB.id }], []],
       expectedErrors: 1, calendar: { getToken: async () => { throw new Error('fixture OAuth unavailable'); } } });
     assertCancelReply(await f.send()); assertCancelWrite(f); assert.deepEqual(f.calendarRequests, []); assertNoProblemRecord(f);
-    assert.match(f.errors[0][0], /블로커 재생성 실패/);
+    assert.deepEqual(f.errors[0], [`[cancelJob] 블로커 재생성 실패 (${CANCEL_JOB.id}):`, 'fixture OAuth unavailable']);
     assert.deepEqual(f.slackCalls, [], '막힘 일정 실패는 로그만');
   });
   for (const response of [new Error('fixture POST unavailable'), new Response('fixture rejected', { status: 403 })]) {
@@ -297,7 +307,11 @@ describe('actual job cancellation — real blocker creation with fake Google', (
   test('both steps failing still answers 200 with the cancellation kept, both logged', async t => {
     const f = await actualCancellation(t, { responses: [[ASSIGNED_JOB], [{ id: CANCEL_JOB.id }], []],
       google: [new Response('fixture denied', { status: 403 }), new Response('fixture rejected', { status: 403 })], expectedErrors: 2, expectedSlack: DELETE_FAILED_SLACK });
-    assertCancelReply(await f.send()); assertCancelWrite(f); assertNoProblemRecord(f);
+    assertCancelReply(await f.send()); assertCancelWrite(f, CANCEL_JOB.id, { status: 'ASSIGNED' }); assertNoProblemRecord(f);
+    assert.deepEqual(f.errors, [
+      [`[cancelJob] 캘린더 이벤트 삭제 실패 (${CANCEL_JOB.id}):`, 'HTTP 403'],
+      [`[cancelJob] 블로커 재생성 실패 (${CANCEL_JOB.id}):`, 'Blocker 생성 실패 (2026-11-20): 403 fixture rejected'],
+    ]);
     assert.deepEqual(f.slackCalls, DELETE_FAILED_SLACK);
   });
   test('a Slack failure does not change the cancellation answer', async t => {

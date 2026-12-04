@@ -13,6 +13,8 @@ import { buildReservationHistorySegments, segmentsBefore } from '../../src/domai
 import { buildLiveProperty, deriveCurrentState, deriveTimeline, lastPastReservation } from '../../src/application/calendarSyncService.js';
 import { getWindowSegments, getGanttSegments } from '../../src/data/roomStateMockData.js';
 import { ASSIGNED_STATUSES } from '../../src/domain/cleaningStatsDomain.js';
+import { buildFutureReservationSegments } from '../../src/domain/monthlyCalendarDomain.js';
+import { periodToRemainingRange } from '../../src/domain/periodDomain.js';
 import { kst, withFrozenNow } from '../helpers/testTime.js';
 import { evaluateMemo, readSource } from '../helpers/sourceCode.js';
 
@@ -60,12 +62,12 @@ describe('buildReservationHistorySegments — 지난 예약을 미래와 같은 
       ['CLEANING', 'CLEANING_IN_PROGRESS', iso('10-27T11:00'), iso('10-27T14:00')],   // 청소 시각 없음 → 퇴실 + 3시간
       ['VACANT', 'CLEANING_FINISHED', iso('10-27T14:00'), iso('10-28T00:00')],
     ]);
-    assert.ok(segments.every(s => s.isFuture === false));
+    assert.deepEqual(segments.map(s => s.isFuture), Array(11).fill(false));
   });
 
   test('청소 구간은 그 청소를 만든 예약의 체크아웃 키를 갖는다 (담당자 찾기용)', () => {
     const cleaning = buildReservationHistorySegments(stays().slice(0, 2), at('10-28T00:00'), 3).filter(s => s.mainStatus === 'CLEANING');
-    assert.deepEqual(cleaning.map(s => s.cleaningCheckoutAt.toISOString()),
+    assert.deepEqual(cleaning.map(s => s.cleaningCheckoutAt?.toISOString()),
       [iso('10-22T11:00'), iso('10-22T11:00'), iso('10-27T11:00')]);
   });
 
@@ -90,6 +92,12 @@ describe('buildReservationHistorySegments — 지난 예약을 미래와 같은 
     const once = buildReservationHistorySegments(stays().slice(0, 2), at('10-28T00:00'), 3);
     const dup = buildReservationHistorySegments([...stays().slice(0, 2), { ...stays()[0], uid: 'a-dup' }], at('10-28T00:00'), 3);
     assert.deepEqual(rows(dup), rows(once));
+    assert.deepEqual(rows(dup.filter(s => s.mainStatus === 'PRE_STAY_READY')), [
+      ['PRE_STAY_READY', 'OPTIMIZING', iso('10-20T14:00'), iso('10-20T14:30')],
+      ['PRE_STAY_READY', 'OPTIMIZED', iso('10-20T14:30'), iso('10-20T15:00')],
+      ['PRE_STAY_READY', 'OPTIMIZING', iso('10-25T14:00'), iso('10-25T14:30')],
+      ['PRE_STAY_READY', 'OPTIMIZED', iso('10-25T14:30'), iso('10-25T15:00')],
+    ]);
   });
 
   test('겹치는 예약도 구간이 겹치거나 되돌아가지 않는다', () => {
@@ -100,6 +108,9 @@ describe('buildReservationHistorySegments — 지난 예약을 미래와 같은 
     const segments = buildReservationHistorySegments(overlapping, at('10-25T00:00'), 3);
     assertContiguous(segments);
     assert.ok(segments.every(s => s.end > s.start));
+    assert.deepEqual(rows(segments.filter(s => s.mainStatus === 'OCCUPIED')), [
+      ['OCCUPIED', 'GOOD_CONDITION', iso('10-20T15:00'), iso('10-24T11:00')],
+    ]);
   });
 
   test('기록이 없으면 아무것도 지어내지 않는다', () => {
@@ -134,16 +145,18 @@ describe('buildReservationHistorySegments — 겹침·경계 (코드 리뷰 반�
 
   test('openEnded: 지금을 포함하는 구간만 end=null 로 열고, 경계 시각은 deriveCurrentState 와 같다', () => {
     const cases = [
-      ['10-22T11:00', 'CLEANING', 'CLEANING_PENDING'],      // 퇴실 정각
-      ['10-22T12:00', 'CLEANING', 'CLEANING_IN_PROGRESS'],  // 청소 시작 정각
-      ['10-22T15:00', 'VACANT', 'CLEANING_FINISHED'],       // 청소 끝 정각 — 청소중으로 남지 않음
-      ['10-25T14:00', 'PRE_STAY_READY', 'OPTIMIZING'],      // 입실준비 시작 정각
-      ['10-25T15:00', 'OCCUPIED', 'GOOD_CONDITION'],        // 체크인 정각
+      ['10-22T11:00', 'CLEANING', 'CLEANING_PENDING', '10-22T11:00'],
+      ['10-22T12:00', 'CLEANING', 'CLEANING_IN_PROGRESS', '10-22T12:00'],
+      ['10-22T15:00', 'VACANT', 'CLEANING_FINISHED', '10-22T15:00'],
+      ['10-25T14:00', 'PRE_STAY_READY', 'OPTIMIZING', '10-25T14:00'],
+      ['10-25T15:00', 'OCCUPIED', 'GOOD_CONDITION', '10-25T15:00'],
+      ['10-25T19:00', 'OCCUPIED', 'GOOD_CONDITION', '10-25T15:00'],
     ];
-    for (const [now, main, sub] of cases) {
+    for (const [now, main, sub, start] of cases) {
       const segments = buildReservationHistorySegments(stays(), at(now), 3, { openEnded: true });
       const last = segments.at(-1);
       assert.deepEqual([last.mainStatus, last.subStatus, last.end], [main, sub, null], now);
+      assert.equal(last.start.toISOString(), iso(start), now);
       assert.ok(segments.slice(0, -1).every(seg => seg.end && seg.end <= at(now)), now);
       const current = deriveCurrentState(stays(), at(now), 3);
       assert.deepEqual([current.mainStatus, current.subStatus], [main, sub], `deriveCurrentState ${now}`);
@@ -171,6 +184,10 @@ describe('buildReservationHistorySegments — 겹침·경계 (코드 리뷰 반�
     const future = getGanttSegments(buildLiveProperty(template, stays()), at('11-04T10:00'), end)
       .filter(segment => segment.isFuture);
     assert.deepEqual(rows(future), rows(expected));
+    assert.deepEqual(rows(future.filter(s => s.mainStatus === 'PRE_STAY_READY')), [
+      ['PRE_STAY_READY', 'OPTIMIZING', iso('11-08T14:00'), iso('11-08T14:30')],
+      ['PRE_STAY_READY', 'OPTIMIZED', iso('11-08T14:30'), iso('11-08T15:00')],
+    ]);
   }));
 });
 
@@ -206,11 +223,16 @@ describe('청소가 다음 체크인을 넘길 때 / 겹친 예약 — 상태 �
       { uid: 'A', checkIn: at('10-28T10:00'), checkOut: at('11-01T09:00') },
       { uid: 'B', checkIn: at('10-29T10:00'), checkOut: at('10-30T16:00') },
     ];
-    for (const now of ['10-30T17:00', '11-01T09:30', '11-01T13:00']) withNow(now, () => {
+    for (const [now, state] of [
+      ['10-30T17:00', { mainStatus: 'OCCUPIED', subStatus: 'GOOD_CONDITION' }],
+      ['11-01T09:30', { mainStatus: 'CLEANING', subStatus: 'CLEANING_IN_PROGRESS' }],
+      ['11-01T13:00', { mainStatus: 'VACANT', subStatus: 'CLEANING_FINISHED' }],
+    ]) withNow(now, () => {
       const current = deriveTimeline(rowsAB, 3).at(-1);
-      assert.deepEqual(deriveCurrentState(rowsAB, at(now), 3), { mainStatus: current.mainStatus, subStatus: current.subStatus }, now);
+      assert.deepEqual([current.mainStatus, current.subStatus, current.end], [state.mainStatus, state.subStatus, null], now);
+      assert.deepEqual(deriveCurrentState(rowsAB, at(now), 3), state, now);
       const property = buildLiveProperty(template, rowsAB);
-      assert.deepEqual(property.currentState, { mainStatus: current.mainStatus, subStatus: current.subStatus }, `buildLiveProperty ${now}`);
+      assert.deepEqual(property.currentState, state, `buildLiveProperty ${now}`);
     });
   });
 });
@@ -252,8 +274,8 @@ describe('미래 청소가 다음 입실을 넘기는 경우 — 상세·리스�
         const comparable = future.filter(segment => segment.end > commonStart)
           .map(segment => ({ ...segment, start: segment.start < commonStart ? commonStart : segment.start }));
         assert.deepEqual(rows(comparable), rows(expected), '미래 표시도 같은 예약의 과거 계산과 일치');
-        const firstCleaning = future.find(segment => segment.cleaningCheckoutAt?.getTime() === at('11-10T11:00').getTime());
-        assert.ok(firstCleaning, '앞선 청소의 퇴실 연결 키 유지');
+        const keys = future.filter(segment => segment.mainStatus === 'CLEANING').map(segment => segment.cleaningCheckoutAt?.toISOString());
+        assert.deepEqual([...new Set(keys)], [iso('11-10T11:00'), iso('11-11T11:00'), iso('11-12T11:00')]);
       }
       assert.deepEqual(list, before, '저장된 예약·청소 시각은 바꾸지 않음');
     }));
@@ -318,7 +340,7 @@ describe('3차 코드 리뷰 반영 — 예측도 합친 숙박, since, 입실�
     ];
     const future = getWindowSegments(buildLiveProperty(template, rows3), 24, 7 * 24).filter(seg => seg.isFuture);
     const during = future.filter(seg => seg.start < at('11-08T11:00') && seg.end > at('11-05T15:00'));
-    assert.deepEqual(during.map(seg => seg.mainStatus), ['OCCUPIED']);
+    assert.deepEqual(rows(during), [['OCCUPIED', 'GOOD_CONDITION', iso('11-05T15:00'), iso('11-08T11:00')]]);
   }));
 
   test('그다음 예약(두 번째 이후)이 겹친 두 행이어도 예측이 숙박 도중에 청소·공실을 넣지 않는다', () => withNow('11-04T10:00', () => {
@@ -330,7 +352,7 @@ describe('3차 코드 리뷰 반영 — 예측도 합친 숙박, since, 입실�
     ];
     const future = getWindowSegments(buildLiveProperty(template, rows4), 24, 7 * 24).filter(seg => seg.isFuture);
     const during = future.filter(seg => seg.start < at('11-10T11:00') && seg.end > at('11-07T15:00'));
-    assert.deepEqual(during.map(seg => seg.mainStatus), ['OCCUPIED']);
+    assert.deepEqual(rows(during), [['OCCUPIED', 'GOOD_CONDITION', iso('11-07T15:00'), iso('11-10T11:00')]]);
   }));
 
   test('since: 그 이전에 끝난 숙박은 계산하지 않되, 화면에 걸치는 결과는 전체 계산과 같다', () => {
@@ -375,10 +397,17 @@ describe('deriveTimeline — 가장 최근 숙박 이전의 과거도 남는다'
   }));
 
   test('현재 상태 판정은 그대로다 (과거를 붙여도 deriveCurrentState 와 마지막 구간이 일치)', () => {
-    for (const now of ['11-04T10:00', '11-06T11:30', '11-06T13:00', '11-07T10:00', '11-08T14:20']) withNow(now, () => {
+    for (const [now, main, sub] of [
+      ['11-04T10:00', 'OCCUPIED', 'GOOD_CONDITION'],
+      ['11-06T11:30', 'CLEANING', 'CLEANING_PENDING'],
+      ['11-06T13:00', 'CLEANING', 'CLEANING_IN_PROGRESS'],
+      ['11-07T10:00', 'VACANT', 'CLEANING_FINISHED'],
+      ['11-08T14:20', 'PRE_STAY_READY', 'OPTIMIZING'],
+    ]) withNow(now, () => {
       const timeline = deriveTimeline(stays(), 3);
       const current = deriveCurrentState(stays(), at(now), 3);
-      assert.deepEqual([timeline.at(-1).mainStatus, timeline.at(-1).subStatus], [current.mainStatus, current.subStatus], now);
+      assert.deepEqual([timeline.at(-1).mainStatus, timeline.at(-1).subStatus], [main, sub], now);
+      assert.deepEqual(current, { mainStatus: main, subStatus: sub }, now);
     });
   });
 
@@ -410,11 +439,17 @@ describe('숙소 상세 — 지난 청소에도 담당자가 보인다', () => {
       '지금 진행 중인 청소(지난/미래 두 조각)는 미래 조각에 한 번만');
   }));
 
-  test('지난 청소가 완료(COMPLETED)로 바뀌어 있어도 배정으로 표시 (소스 계약)', () => {
+  test('지난 청소가 완료(COMPLETED)로 바뀌어 있어도 배정으로 표시 (소스 계약)', () => withNow('11-06T13:00', () => {
     const source = readSource('src/components/v2/PropertyDetailView.jsx');
     assert.match(source, /const isAssigned = ASSIGNED_STATUSES\.has\(res\.cleaningStatus\)/);
     assert.deepEqual([...ASSIGNED_STATUSES].sort(), ['ASSIGNED', 'COMPLETED']);
-  });
+    const property = buildLiveProperty(template, stays());
+    const map = indicatorMap(property, getWindowSegments(property, 20 * 24, 7 * 24));
+    const completed = [...map.entries()].filter(([seg]) => seg.cleaningCheckoutAt?.toISOString() === iso('10-22T11:00'));
+    assert.deepEqual(completed.map(([seg, cleaning]) => [seg.isFuture, cleaning]), [[false, {
+      cleaningStatus: 'COMPLETED', cleanerName: '김청소', cleaningAt: at('10-22T12:00'), cleaningEnd: at('10-22T15:00'),
+    }]]);
+  }));
 
   test('지난 청소가 아직 배정 안 된 상태로 남아 있으면(ESCALATED 등) "미배정"을 붙이지 않는다', () => withNow('11-06T13:00', () => {
     const list = stays().map(r => r.uid === 'a' ? { ...r, cleaningStatus: 'ESCALATED', cleanerName: undefined } : r);
@@ -431,18 +466,45 @@ describe('숙소 상세 — 지난 청소에도 담당자가 보인다', () => {
 
 // ── L2: 캘린더가 지난 막대를 예약 기록으로 그린다 ───────────────────────────
 describe('MonthlyCalendar — 지난 막대의 뼈대는 감지기가 아니라 예약 기록', () => {
-  const source = readSource('src/components/v2/reporting/MonthlyCalendar.jsx');
-  test('예약 기록 막대를 우선하고, 기록이 없는 숙소만 감지기 기록으로', () => {
-    assert.match(source, /import \{ buildReservationHistorySegments, segmentsBefore \} from '..\/..\/..\/domain\/reservationHistoryDomain\.js'/);
-    assert.match(source, /const history = buildReservationHistorySegments\(\s*singleProperty\.reservations,\s*pastUntil,\s*singleProperty\.cleaningDurationHours \?\? 2\.5,\s*\{ since: from \},/);
-    assert.match(source, /const fallback = data\?\.stateSegments\?\.length \? data\.stateSegments : getGanttSegments\(singleProperty, from, to\);/);
-    assert.match(source, /const past = history\.length\s*\?\s*\[\.\.\.segmentsBefore\(fallback, history\[0\]\.start\), \.\.\.history\]\s*:\s*fallback;/);
-  });
+  const file = 'src/components/v2/reporting/MonthlyCalendar.jsx';
+  function calendarSegments(singleProperty, options = {}) {
+    return evaluateMemo(file, 'stateSegments', {
+      singleProperty, statsPeriod: 'this_month', calendar: { year: 2026, month: 10 },
+      kstDate: (year, month, day) => new Date(Date.UTC(year, month, day) - 9 * 3_600_000),
+      buildReservationHistorySegments, segmentsBefore, getGanttSegments, buildFutureReservationSegments,
+      ...options,
+    });
+  }
+  test('예약 기록 막대를 우선하고, 기록이 없는 숙소만 감지기 기록으로', () => withNow('11-04T10:00', () => {
+    const fallback = [{
+      mainStatus: 'CLEANING', subStatus: 'CLEANING_IN_PROGRESS', start: at('11-01T00:00'), end: at('11-04T09:00'), isFuture: false,
+    }];
+    const options = { futureRange: null, data: { stateSegments: fallback } };
+    const property = buildLiveProperty(template, stays().slice(2, 3));
+    assert.deepEqual(rows(calendarSegments(property, options)), [
+      ['CLEANING', 'CLEANING_IN_PROGRESS', iso('11-01T00:00'), iso('11-03T14:00')],
+      ['PRE_STAY_READY', 'OPTIMIZING', iso('11-03T14:00'), iso('11-03T14:30')],
+      ['PRE_STAY_READY', 'OPTIMIZED', iso('11-03T14:30'), iso('11-03T15:00')],
+      ['OCCUPIED', 'GOOD_CONDITION', iso('11-03T15:00'), iso('11-04T10:00')],
+    ]);
+    assert.deepEqual(calendarSegments(buildLiveProperty(template, []), options), fallback);
+    assert.equal(fallback[0].end.toISOString(), iso('11-04T09:00'));
+  }));
+
   test('"지금" 경계는 칸의 지금 표시와 같은 1분 시계로 다시 잡는다 (탭을 연 순간에 고정되지 않음)', () => {
-    assert.match(source, /periodToRemainingRange\(statsPeriod, now\.getTime\(\)\)/);
-    assert.match(source, /\[needsFutureData, statsPeriod, now\],/);
+    assert.match(readSource(file), /\[needsFutureData, statsPeriod, now\],/);
+    for (const now of [at('11-04T09:59'), at('11-04T10:00')]) {
+      const range = evaluateMemo(file, 'futureRange', { needsFutureData: true, statsPeriod: 'this_month', now, periodToRemainingRange });
+      assert.deepEqual(range, { from: now, to: new Date('2026-11-30T15:00:00Z') });
+    }
   });
-  test('지난 막대는 미래 막대가 시작하는 시각에서 끝난다 (Date.now() 를 다시 읽지 않음)', () => {
-    assert.match(source, /const pastUntil = futureRange\?\.from\s*\?\s*new Date\(futureRange\.from\)\s*:\s*new Date\(Math\.min\(to\.getTime\(\), Date\.now\(\)\)\);/);
-  });
+  test('지난 막대는 미래 막대가 시작하는 시각에서 끝난다 (Date.now() 를 다시 읽지 않음)', () => withNow('11-04T10:15', () => {
+    const property = buildLiveProperty(template, stays().slice(2, 3));
+    const futureRange = { from: at('11-04T10:00'), to: at('11-30T23:59') };
+    const segments = calendarSegments(property, { futureRange, data: null });
+    const past = segments.filter(seg => !seg.isFuture);
+    const future = segments.filter(seg => seg.isFuture);
+    assert.deepEqual(rows(past).at(-1), ['OCCUPIED', 'GOOD_CONDITION', iso('11-03T15:00'), iso('11-04T10:00')]);
+    assert.deepEqual(rows(future), [['OCCUPIED', undefined, iso('11-04T10:00'), iso('11-06T11:00')]]);
+  }));
 });

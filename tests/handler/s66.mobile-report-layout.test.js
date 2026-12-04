@@ -49,9 +49,11 @@ describe('actual EventMatrixPanel — passes the mobile layout to every row (the
     const mobileRow = grids((await renderComponent('src/components/v2/reporting/SharedMetricRow.jsx', { ...ROW, isMobile: true })).html)[0];
     const desktopRow = grids((await renderComponent('src/components/v2/reporting/SharedMetricRow.jsx', ROW)).html)[0];
     for (const [isMobile, expected] of [[true, mobileRow], [false, desktopRow]]) {
-      const used = grids(await panel(isMobile));
+      const html = await panel(isMobile);
+      const used = grids(html);
       assert.equal(used.length, 8, 'header + 7 metric rows');
       assert.deepEqual([...new Set(used)], [expected], `${isMobile ? 'mobile' : 'desktop'} columns everywhere`);
+      assert.deepEqual(gaps(html), Array(8).fill(isMobile ? 4 : 6));
     }
   });
 

@@ -8,6 +8,7 @@ before(async () => { ({ default: handler } = await actualCronModule()); });
 after(() => { delete globalThis.__cronHandlerIO; });
 
 async function runCron(t, path, options = {}) {
+  t.mock.method(Date, 'now', () => Date.parse(options.now ?? '2026-11-16T23:00:00.000Z'));
   const fixture = installCronIO(options);
   t.after(() => fixture.restore());
   const res = cronResponse();
@@ -54,16 +55,21 @@ describe('actual cron handler — routing and guards', () => {
   });
 
   test('uses a string query slug before the URL action', async t => {
-    const { res } = await runCron(t, '/api/cron/unknown', { query: { slug: 'evening' } });
+    const { fixture, res } = await runCron(t, '/api/cron/unknown', { query: { slug: 'evening' } });
     assert.equal(res.code, 200);
-    assert.equal(res.body.ok, true);
-    assert.ok('stats' in res.body);
+    assert.deepEqual(res.body, {
+      ok: true, date: '2026-11-17', stats: { checkIns: 0, checkOuts: 0, anomalies: 0, energyWaste: 0 },
+    });
+    assert.ok(fixture.names().includes('queryEvents'));
   });
 
   test('uses the first array query slug like a Vercel catch-all route', async t => {
     const { res } = await runCron(t, '/api/cron/unknown', { query: { slug: ['morning', 'ignored'] } });
     assert.equal(res.code, 200);
-    assert.ok(Array.isArray(res.body.ran));
+    assert.deepEqual(res.body, {
+      ok: true,
+      ran: ['ical-sync', 'watcher-reservation', 'daily-plan', 'worker-health-check', 'cleaning-followup'],
+    });
   });
 
   test('falls back to the URL action and returns 404 for an unknown action', async t => {
@@ -76,29 +82,25 @@ describe('actual cron handler — routing and guards', () => {
 
 describe('actual cron handler — morning branch', () => {
   test('runs the current non-monthly morning pipeline and reports only completed work', async t => {
-    const realNow = Date.now;
-    Date.now = () => Date.parse('2026-11-16T23:00:00.000Z'); // KST 11/17 08:00
-    t.after(() => { Date.now = realNow; });
     const { fixture, res } = await runCron(t, '/api/cron/morning');
     assert.equal(res.code, 200);
     assert.deepEqual(res.body, {
       ok: true,
       ran: ['ical-sync', 'watcher-reservation', 'daily-plan', 'worker-health-check', 'cleaning-followup'],
     });
-    assert.equal(fixture.names().filter(name => name === 'checkStaleness').length, 2);
+    assert.deepEqual(fixture.calls.filter(call => call.name === 'checkStaleness').map(call => call.args.slice(1, 3)),
+      [['gmail_watch', 'Gmail Watch'], ['calendar_watch', 'Calendar Watch']]);
     assert.ok(!fixture.names().includes('getNextMonthDates'));
     assert.equal(fixture.names().at(-1), 'db.end');
   });
 
   test('runs monthly cleaning on the KST 15th before cleaning follow-up', async t => {
-    const realNow = Date.now;
-    Date.now = () => Date.parse('2026-11-14T23:00:00.000Z'); // KST 11/15 08:00
-    t.after(() => { Date.now = realNow; });
-    const { fixture, res } = await runCron(t, '/api/cron/morning');
+    const { fixture, res } = await runCron(t, '/api/cron/morning', { now: '2026-11-14T23:00:00.000Z' });
     assert.deepEqual(res.body.ran, [
       'ical-sync', 'watcher-reservation', 'daily-plan', 'worker-health-check', 'monthly-cleaning', 'cleaning-followup',
     ]);
     const names = fixture.names();
+    assert.ok(names.includes('getNextMonthDates'));
     assert.ok(names.indexOf('getNextMonthDates') < names.indexOf('recoverInitialDeliveries'));
   });
 
@@ -135,13 +137,23 @@ describe('actual cron handler — morning branch', () => {
 
 describe('actual cron handler — evening branch', () => {
   test('syncs reservations, pushes watchers, follows up, then returns the actual daily result response', async t => {
-    const { fixture, res } = await runCron(t, '/api/cron/evening');
+    const events = [{ type: 'checkin_confirmed' }];
+    const stats = { checkIns: 3, checkOuts: 2, anomalies: 4, energyWaste: 1 };
+    const { fixture, res } = await runCron(t, '/api/cron/evening', { behavior: {
+      queryEvents: async () => events,
+      countPeriodEvents: () => stats,
+    } });
     assert.equal(res.code, 200);
-    assert.deepEqual(res.body, {
-      ok: true,
-      date: new Date(Date.now() + 9 * 3600000).toISOString().slice(0, 10),
-      stats: { checkIns: 0, checkOuts: 0, anomalies: 0, energyWaste: 0 },
-    });
+    assert.deepEqual(res.body, { ok: true, date: '2026-11-17', stats });
+    const query = fixture.calls.find(call => call.name === 'queryEvents');
+    assert.deepEqual(query.args.slice(1), [{
+      from: new Date('2026-11-16T15:00:00.000Z'), to: new Date('2026-11-17T14:59:59.999Z'),
+    }, null]);
+    assert.deepEqual(fixture.calls.find(call => call.name === 'countPeriodEvents').args, [events]);
+    const message = fixture.calls.find(call => call.name === 'postSlack').args[0];
+    assert.match(message, /2026-11-17 \(화\)/);
+    assert.match(message, /체크인 \*3건\* · 체크아웃 \*2건\*/);
+    assert.match(message, /이상감지 \*4건\* \(에너지 낭비 1건 포함\)/);
     const names = fixture.names();
     assert.ok(names.indexOf('syncAllPropertiesIcal') < names.indexOf('pushCurrentReservationsToWatchers'));
     assert.ok(names.indexOf('recoverInitialDeliveries') < names.indexOf('queryEvents'));
@@ -154,8 +166,10 @@ describe('actual cron handler — evening branch', () => {
       pushCurrentReservationsToWatchers: new Error('fixture watcher failure'),
     } });
     assert.equal(res.code, 200);
+    assert.equal(res.body.date, '2026-11-17');
     assert.ok(fixture.names().includes('recoverInitialDeliveries'));
     assert.ok(fixture.names().includes('queryEvents'));
+    assert.equal(fixture.names().at(-1), 'db.end');
   });
 
   test('returns 500 when the non-isolated evening follow-up fails and still closes the pool', async t => {

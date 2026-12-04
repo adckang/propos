@@ -6,7 +6,7 @@
 import { TEST_DATA_DIR } from '../helpers/isolateDataDir.js';
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { SuspicionTracker } from '../../src/application/suspicionTracker.js';
@@ -44,10 +44,12 @@ function evaluate(tracker, { sensorResult = noSensor(), roomState = OCCUPIED, re
 describe('RF-29 체크아웃 시각 기준 전환과 퇴실 지연', () => {
   test('퇴실 확인이 없으면 예정 시각에 전환하고, 유예 시간이 지나야 퇴실 지연을 한 번 낸다', () => {
     const tracker = new SuspicionTracker();
-    const first = evaluate(tracker, { now: 1 });
+    assert.deepEqual(evaluate(tracker, { now: -1 }), []);
+    const first = evaluate(tracker, { now: 0 });
     assert.deepEqual(types(first), ['scheduled_checkout_reached'], '전환은 퇴실 확인을 기다리지 않는다');
+    assert.deepEqual(getNextRoomState(OCCUPIED, first[0].type), CLEANING);
     assert.equal(first[0].timestamp, 0, '예약 체크아웃 시각이 상태 전환 시각이다');
-    assert.equal(first[0].data.reservationUid, 'stay-1');
+    assert.deepEqual(first[0].data, { reservationUid: 'stay-1', checkOut: '1970-01-01T00:00:00.000Z', exitConfirmed: false });
 
     assert.deepEqual(evaluate(tracker, { roomState: CLEANING, now: 20 * MIN - 1 }), [], '유예 시간 중에는 판정하지 않는다');
     const late = evaluate(tracker, { roomState: CLEANING, now: 20 * MIN });
@@ -64,14 +66,22 @@ describe('RF-29 체크아웃 시각 기준 전환과 퇴실 지연', () => {
     const [transition] = evaluate(tracker, { now: 1 });
     assert.equal(transition.type, 'scheduled_checkout_reached');
     assert.equal(transition.data.exitConfirmed, false, '전환 순간엔 미확인 — 청소 모드는 아직');
-    assert.deepEqual(types(evaluate(tracker, { roomState: CLEANING, sensorResult: exitAt(-MIN), now: 4 * MIN })), ['checkout_confirmed']);
+    const confirmed = evaluate(tracker, { roomState: CLEANING, sensorResult: exitAt(-MIN), now: 4 * MIN });
+    assert.deepEqual(confirmed, [{
+      type: 'checkout_confirmed',
+      timestamp: 4 * MIN,
+      reason: '퇴실 확인 — 청소 모드 기기 제어',
+      data: { reservationUid: 'stay-1', checkOut: '1970-01-01T00:00:00.000Z' },
+    }]);
     assert.deepEqual(evaluate(tracker, { roomState: CLEANING, now: 25 * MIN }), []);
   });
 
   test('체크아웃 전 EXIT 뒤 재입실·모션이 없으면 예정 시각에 상태만 전환한다', () => {
     const tracker = new SuspicionTracker();
-    evaluate(tracker, { sensorResult: exitAt(-10 * MIN), now: -10 * MIN });
-    assert.deepEqual(types(evaluate(tracker, { now: 1 })), ['scheduled_checkout_reached']);
+    assert.deepEqual(evaluate(tracker, { sensorResult: exitAt(-10 * MIN), now: -10 * MIN }), []);
+    const transition = evaluate(tracker, { now: 0 });
+    assert.deepEqual(types(transition), ['scheduled_checkout_reached']);
+    assert.equal(transition[0].data.exitConfirmed, true);
     assert.deepEqual(evaluate(tracker, { roomState: CLEANING, now: 25 * MIN }), []);
   });
 
@@ -79,8 +89,10 @@ describe('RF-29 체크아웃 시각 기준 전환과 퇴실 지연', () => {
     const tracker = new SuspicionTracker();
     evaluate(tracker, { sensorResult: exitAt(-10 * MIN), now: -10 * MIN });
     evaluate(tracker, { sensorResult: entryAt(-5 * MIN), motionNow: true, now: -5 * MIN });
-    assert.deepEqual(types(evaluate(tracker, { motionNow: true, now: 1 })), ['scheduled_checkout_reached']);
-    assert.deepEqual(types(evaluate(tracker, { roomState: CLEANING, motionNow: true, now: 20 * MIN })), ['late_checkout_detected']);
+    const transition = evaluate(tracker, { now: 1 });
+    assert.deepEqual(types(transition), ['scheduled_checkout_reached']);
+    assert.equal(transition[0].data.exitConfirmed, false);
+    assert.deepEqual(types(evaluate(tracker, { roomState: CLEANING, now: 20 * MIN })), ['late_checkout_detected']);
   });
 
   test('예정 시각 직후 다시 들어온 관측(ENTRY)은 앞선 퇴실 의심을 지운다', () => {
@@ -92,13 +104,16 @@ describe('RF-29 체크아웃 시각 기준 전환과 퇴실 지연', () => {
 
   test('체크아웃 시각 이후 같은 관측에서 EXIT가 확인되면 지연 문제 없이 상태만 전환한다', () => {
     const tracker = new SuspicionTracker();
-    assert.deepEqual(types(evaluate(tracker, { sensorResult: exitAt(1), now: 1 })), ['scheduled_checkout_reached']);
+    const transition = evaluate(tracker, { sensorResult: exitAt(1), now: 1 });
+    assert.deepEqual(types(transition), ['scheduled_checkout_reached']);
+    assert.equal(transition[0].timestamp, 0);
+    assert.equal(transition[0].data.exitConfirmed, true);
     assert.deepEqual(evaluate(tracker, { roomState: CLEANING, now: 25 * MIN }), []);
   });
 
   test('유예 시간이 지난 뒤 처음 판정하면(워처가 꺼져 있었음) 퇴실 지연으로 단정하지 않고 확인 불가로 운영자에게 넘긴다 (DEC-11)', () => {
     const tracker = new SuspicionTracker();
-    const events = evaluate(tracker, { now: 3 * 60 * MIN });
+    const events = evaluate(tracker, { now: 20 * MIN });
     assert.deepEqual(types(events), ['scheduled_checkout_reached', 'detection_unconfirmable']);
     assert.equal(events[0].timestamp, 0);
     assert.deepEqual([events[1].timestamp, events[1].data.phase, events[1].data.cause], [0, 'checkout', 'not_observed']);
@@ -188,27 +203,39 @@ describe('RF-29 새 이벤트를 따라가는 곳', () => {
       { property_id: 'P', type: 'scheduled_checkout_reached', device_time: '2026-11-21T02:00:00.000Z' },
       { property_id: 'P', type: 'late_checkout_detected', device_time: '2026-11-21T02:00:00.000Z', data: { reservationUid: 'stay-1' } },
     ]);
-    assert.equal(items.length, 1);
-    assert.equal(items[0].type, 'late_checkout_detected');
-    assert.equal(items[0].category, 'CLEANING');
-    assert.equal(items[0].label, '퇴실 지연');
+    assert.deepEqual(items, [{
+      property_id: 'P', occurred_at: '2026-11-21T02:00:00.000Z', type: 'late_checkout_detected',
+      category: 'CLEANING', label: '퇴실 지연', resolved_at: null, detail: { reservationUid: 'stay-1' },
+    }]);
   });
 
   test('퇴실 후 위반의 기준 시각은 예정 시각 전환도 쓴다', () => {
-    const [row] = detectPostCheckoutFailures([
+    const rows = detectPostCheckoutFailures([
       { property_id: 'P', type: 'scheduled_checkout_reached', device_time: '2026-11-21T02:00:00.000Z' },
+      { property_id: 'Q', type: 'scheduled_checkout_reached', device_time: '2026-11-21T02:11:00.000Z' },
+      { property_id: 'P', type: 'scheduled_checkout_reached', device_time: '2026-11-21T02:13:00.000Z' },
       { property_id: 'P', type: 'post_checkout_energy_waste_detected', device_time: '2026-11-21T02:12:00.000Z' },
     ], 'post_checkout_energy_waste_detected');
-    assert.equal(row.detail.anchor_at, '2026-11-21T02:00:00.000Z');
+    assert.deepEqual(rows, [{
+      property_id: 'P', occurred_at: '2026-11-21T02:12:00.000Z',
+      detail: { anchor_at: '2026-11-21T02:00:00.000Z' },
+    }]);
   });
 
   test('예정 시각 전환은 진행 중인 입실 준비를 취소한다', async () => {
+    const calls = [], events = [];
     const controller = new PreStayOptimizationController({
-      callService: async () => {}, getStates: async () => ({}), emit: async () => {}, save: () => true,
+      callService: async (...args) => { calls.push(args); },
+      getStates: async () => ({ 'climate.fixture': { state: 'off' } }),
+      emit: async (type, data) => { events.push([type, data.optimizationRunId, data.status, data.reason]); },
+      save: () => true,
     });
-    controller.restore({ run: { id: 'run-1', status: 'PREPARING', controlled: [], pendingOff: [], readings: [] } });
+    controller.restore({ run: { id: 'run-1', status: 'PREPARING', controlled: ['climate.fixture'], pendingOff: [], readings: [] } });
     await controller.onLifecycleEvent('scheduled_checkout_reached', { config: {}, now: 0 });
     assert.equal(controller.snapshot().run.status, 'CANCELLED');
+    assert.deepEqual(controller.snapshot().run.pendingOff, []);
+    assert.deepEqual(calls, [['climate', 'turn_off', { entity_id: 'climate.fixture' }]]);
+    assert.deepEqual(events, [['optimization_cancelled', 'run-1', 'CANCELLED', 'room_no_longer_available_for_preparation']]);
   });
 });
 
@@ -227,17 +254,21 @@ async function until(predicate) {
 async function watcherFixture() {
   const previousFetch = global.fetch, previousWs = global.WebSocket, previousDir = process.env.PROPOS_DATA_DIR;
   const folder = mkdtempSync(join(TEST_DATA_DIR, 'rf29-'));
+  const services = [];
   process.env.PROPOS_DATA_DIR = folder;
   global.WebSocket = class { static OPEN = 1; readyState = 1; addEventListener() {} close() {} };
-  global.fetch = async (url) => {
+  global.fetch = async (url, options = {}) => {
     // 전송은 실패로 돌려 대기열에 남긴다 — 무엇을 보내려 했는지 대기열에서 확인한다
     if (String(url).endsWith('/api/events/write')) return { ok: false, status: 503, json: async () => ({}) };
     assert.ok(String(url).startsWith('http://ha.test/'), 'Tests must never call external services');
+    if (String(url).includes('/api/services/')) {
+      services.push({ service: String(url).split('/api/services/')[1], body: JSON.parse(options.body) });
+    }
     return { ok: true, text: async () => '[]', json: async () => ({}) };
   };
   const watcher = await import(`../../server/occupancyWatcher.js?rf29=${++sequence}`);
   return {
-    watcher,
+    watcher, folder, services,
     config: () => JSON.parse(readFileSync(join(folder, 'monitoring-config.json'), 'utf8')),
     outbox: () => JSON.parse(readFileSync(join(folder, 'monitoring-state.json'), 'utf8')).preparationOutbox,
     cleanup() { watcher.stopWatcher(); global.fetch = previousFetch; global.WebSocket = previousWs; process.env.PROPOS_DATA_DIR = previousDir; },
@@ -291,21 +322,38 @@ describe('RF-29 워처 — 체류 중 멈춤 재현', () => {
       await until(() => f.watcher.getMonitoringState().roomState.mainStatus === 'CLEANING');
       await until(() => f.config().reservation === null);
       assert.equal(Object.hasOwn(f.config(), 'pendingReservation'), false);
-      assert.deepEqual(ofCheckout(f.outbox()).map(event => event.type), ['scheduled_checkout_reached']);
+      const events = ofCheckout(f.outbox());
+      assert.deepEqual(events.map(event => event.type), ['scheduled_checkout_reached']);
+      assert.deepEqual([events[0].property_id, events[0].device_time, events[0].data.reservationUid, events[0].data.exitConfirmed],
+        ['fixture-rf29', checkOutMs, 'stay-1', false]);
     } finally { f.cleanup(); }
   });
 
-  test('꺼져 있다 켜진 워처는 유예가 지난 퇴실을 전환하고, 퇴실 지연으로 적지 않고 확인 불가로 운영자에게 넘긴다 (DEC-11)', async () => {
+  test('꺼져 있다 켜진 워처는 유예가 지난 퇴실을 전환하고, 퇴실 지연으로 적지 않고 확인 불가로 운영자에게 넘긴다 (DEC-11)', async t => {
+    t.mock.timers.enable({ apis: ['Date'], now: new Date('2026-12-03T05:00:00.000Z') });
     const f = await watcherFixture();
     try {
       const checkOutMs = Date.now() - 3 * 60 * MIN;
-      f.watcher.setRoomState(OCCUPIED);
-      f.watcher.setMonitoringConfig({ areaName: 'fixture-rf29', reservation: stay('stay-1', checkOutMs - 24 * 60 * MIN, checkOutMs) });
+      writeFileSync(join(f.folder, 'monitoring-state.json'), JSON.stringify({ roomState: OCCUPIED }));
+      writeFileSync(join(f.folder, 'monitoring-config.json'), JSON.stringify({
+        areaName: 'fixture-rf29', reservation: stay('stay-1', checkOutMs - 24 * 60 * MIN, checkOutMs),
+        optimization: { operatorNotifyService: 'notify.mobile_app_operator' },
+        devices: { LIGHT_LIVING: 'light.fixture_living' },
+      }));
+      f.watcher.startWatcher();
       await until(() => f.watcher.getMonitoringState().roomState.mainStatus === 'CLEANING');
       await until(() => f.outbox().some(event => event.type === 'detection_unconfirmable'));
       assert.deepEqual(ofCheckout(f.outbox()).map(event => event.type), ['scheduled_checkout_reached']);
       const problem = f.outbox().find(event => event.type === 'detection_unconfirmable');
-      assert.deepEqual([problem.device_time, problem.data.phase, problem.data.cause], [checkOutMs, 'checkout', 'not_observed']);
+      assert.deepEqual([problem.property_id, problem.device_time, problem.data.reservationUid, problem.data.phase, problem.data.cause],
+        ['fixture-rf29', checkOutMs, 'stay-1', 'checkout', 'not_observed']);
+      const message = '12/03 11:00 퇴실을 확인할 수 없어요(그 시각에 감시가 멈춰 있었어요). 청소 모드를 켜지 않았어요. 직접 확인하고 처리해 주세요.';
+      const title = '[PROPOS] fixture-rf29 퇴실 확인 불가';
+      assert.deepEqual(f.services.filter(call => call.body.title === title), [
+        { service: 'persistent_notification/create', body: { title, message, notification_id: `propos_detection_unconfirmable_checkout_${checkOutMs}` } },
+        { service: 'notify/mobile_app_operator', body: { title, message } },
+      ]);
+      assert.deepEqual(f.services.filter(call => call.service.startsWith('light/')), []);
     } finally { f.cleanup(); }
   });
 

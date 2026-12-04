@@ -27,7 +27,10 @@ describe('무엇이 바뀌는지 — 팝업을 띄울지', () => {
       [{ key: 'checkoutHour', label: '체크아웃 시각', from: '11시', to: '12시' }]);
     assert.deepEqual(cleaningSlotChanges(saved, { checkoutHour: 11, cleaningDurationHours: 3 }),
       [{ key: 'cleaningDurationHours', label: '청소 시간', from: '2.5시간', to: '3시간' }]);
-    assert.equal(cleaningSlotChanges(saved, { checkoutHour: 10, cleaningDurationHours: 3 }).length, 2);
+    assert.deepEqual(cleaningSlotChanges(saved, { checkoutHour: 10, cleaningDurationHours: 3 }), [
+      { key: 'checkoutHour', label: '체크아웃 시각', from: '11시', to: '10시' },
+      { key: 'cleaningDurationHours', label: '청소 시간', from: '2.5시간', to: '3시간' },
+    ]);
   });
 
   test('새 숙소(저장된 값 없음)는 막아 둔 칸이 없어 묻지 않는다', () => {
@@ -189,6 +192,8 @@ describe('실제 청소 관리 › 숙소 설정 — 청소 시간대를 바꾸�
     await button('설정 저장').props.onClick(); await f.flush();
     assert.equal(saves.length, 1);
     assert.equal(saves[0].host_phone, '010-0000-0000');
+    assert.deepEqual([saves[0].checkout_hour, saves[0].cleaning_duration_hours], [11, 2.5]);
+    assert.equal(button('그래도 변경'), undefined);
   });
 });
 
@@ -235,6 +240,7 @@ describe('실제 대시보드 ⚙설정 — 청소 시간대를 바꾸면 저장
     existing.save();
     assert.equal(existing.saves.length, 1);
     assert.equal(existing.saves[0].checkInHour, 16);
+    assert.equal(findElement(existing.render(), 'SlotChangeConfirmDialog'), null);
   });
 
   test('⚙설정을 연 뒤에 DB 값이 도착하면 손대지 않은 청소 시간대 칸을 그 값으로 바꾼다 — 안 바꿨는데 재확인이 뜨거나 옛 값을 보내지 않게', async t => {
@@ -330,17 +336,22 @@ describe('실제 대시보드 — ⚙설정의 청소 시간대는 DB 값(청소
 describe('설정 저장 때 청소 일정 옮기기', () => {
   const day = d => new Date(Date.now() + d * 86_400_000);
   const kst = (date, hour) => new Date(`${new Date(date.getTime() + 9 * 3_600_000).toISOString().slice(0, 10)}T${String(hour).padStart(2, '0')}:00:00+09:00`);
-  test('한 건을 옮기다 실패해도 나머지는 옮기고 실패 수를 돌려준다 — Slack 에도 남긴다', async () => {
+  test('한 건을 옮기다 실패해도 나머지는 옮기고 실패 수를 돌려준다 — Slack 에도 남긴다', async t => {
+    t.mock.method(Date, 'now', () => Date.parse('2026-12-04T00:00:00Z'));
     const jobs = [10, 20, 30].map((d, i) => ({ id: `j${i}`, status: 'PENDING', checkout_at: kst(day(d), 11), cleaning_end_at: kst(day(d), 14), cleaner_name: null }));
     const updates = [];
     const db = { query: async (sql, params) => {
       if (sql.includes('FROM cleaning_jobs j LEFT JOIN cleaners')) return { rows: jobs };
-      updates.push(params[0]);
+      updates.push(params);
       if (params[0] === 'j1') throw Object.assign(new Error('connection reset'), { code: '08006' });
       return { rowCount: 1, rows: [] };
     } };
     const result = await moveFutureJobsToSlot(db, { propertyId: 'P', checkoutHour: 12, durationHours: 3 });
-    assert.deepEqual(updates, ['j0', 'j1', 'j2'], '실패 뒤에도 계속');
+    assert.deepEqual(updates, [
+      ['j0', '2026-12-14T03:00:00.000Z', '2026-12-14T06:00:00.000Z', '2026-12-14T02:00:00.000Z'],
+      ['j1', '2026-12-24T03:00:00.000Z', '2026-12-24T06:00:00.000Z', '2026-12-24T02:00:00.000Z'],
+      ['j2', '2027-01-03T03:00:00.000Z', '2027-01-03T06:00:00.000Z', '2027-01-03T02:00:00.000Z'],
+    ], '실패 뒤에도 이어서 새 시작·끝 시각과 변경 전 퇴실 시각을 전달한다');
     assert.deepEqual({ moved: result.moved, failed: result.failed, kept: result.kept.length }, { moved: 2, failed: 1, kept: 0 });
     assert.match(describeSlotChange('파주201', result, { checkoutHour: 12, durationHours: 3 }), /1건은 옮기다 실패했어요\(옛 시간 그대로\)/);
   });

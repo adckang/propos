@@ -2,7 +2,7 @@
  * S14 OccupancyMonitor 단위 테스트
  * node --test tests/unit/s14.occupancy-monitor.test.js
  */
-import { describe, test, beforeEach } from 'node:test';
+import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { OccupancyMonitor } from '../../src/application/occupancyMonitor.js';
 
@@ -64,20 +64,19 @@ describe('기본 동작', () => {
 describe('연기 감지', () => {
   test('smokeDetected ON → complaint_detected (smoke, CRITICAL)', () => {
     const m = new OccupancyMonitor();
-    const events = call(m, snap({ smokeDetected: true }), GOOD);
-    assert.equal(events.length, 1);
-    assert.equal(events[0].type, 'complaint_detected');
-    assert.equal(events[0].subType, 'smoke');
-    assert.equal(events[0].severity, 'CRITICAL');
+    assert.deepEqual(call(m, snap({ smokeDetected: true }), GOOD, null, 1_000), [{
+      type: 'complaint_detected', subType: 'smoke', severity: 'CRITICAL',
+      reason: '연기 감지기 작동 — 화재 또는 연기 발생', timestamp: 1_000,
+    }]);
   });
 
   test('연기 ON 후 OFF → complaint_resolved', () => {
     const m = new OccupancyMonitor();
     call(m, snap({ smokeDetected: true }), GOOD, null, 0);
     const events = call(m, snap({ smokeDetected: false }), COMPLAINT, null, 1000);
-    assert.equal(events.length, 1);
-    assert.equal(events[0].type, 'complaint_resolved');
-    assert.equal(events[0].subType, 'smoke');
+    assert.deepEqual(events, [{
+      type: 'complaint_resolved', subType: 'smoke', reason: '연기 감지 해제', timestamp: 1_000,
+    }]);
   });
 
   test('연기 OFF 상태 유지 → 이벤트 없음', () => {
@@ -94,8 +93,7 @@ describe('환경 이상', () => {
     const m = new OccupancyMonitor();
     const s = snap({ outdoorTemp: 25, indoorTemps: [{ val: 29, label: '거실' }] });
     call(m, s, GOOD, null, 0);
-    const events = call(m, s, GOOD, null, 2 * MIN);
-    assert.equal(events.filter(e => e.type === 'complaint_detected').length, 0);
+    assert.deepEqual(call(m, s, GOOD, null, 3 * MIN - 1), []);
   });
 
   test('여름 고온(29°C) 3분 지속 → complaint_detected (environment)', () => {
@@ -104,9 +102,10 @@ describe('환경 이상', () => {
     call(m, s, GOOD, null, 0);
     call(m, s, GOOD, null, 1 * MIN);
     call(m, s, GOOD, null, 2 * MIN);
-    const events = call(m, s, GOOD, null, 3 * MIN + 1);
-    const ev = events.find(e => e.type === 'complaint_detected' && e.subType === 'environment');
-    assert.ok(ev, 'environment 이벤트 있어야 함');
+    assert.deepEqual(call(m, s, GOOD, null, 3 * MIN), [{
+      type: 'complaint_detected', subType: 'environment', severity: 'HIGH',
+      reason: '여름 실내 29.0°C (기준 27°C 초과 — 너무 더움)', timestamp: 3 * MIN,
+    }]);
   });
 
   test('여름 과습(70%) 3분 지속 → complaint_detected', () => {
@@ -115,8 +114,10 @@ describe('환경 이상', () => {
     call(m, s, GOOD, null, 0);
     call(m, s, GOOD, null, MIN);
     call(m, s, GOOD, null, 2 * MIN);
-    const events = call(m, s, GOOD, null, 3 * MIN + 1);
-    assert.ok(events.some(e => e.type === 'complaint_detected' && e.subType === 'environment'));
+    assert.deepEqual(call(m, s, GOOD, null, 3 * MIN), [{
+      type: 'complaint_detected', subType: 'environment', severity: 'HIGH',
+      reason: '여름 실내 습도 70% (기준 65% 초과 — 너무 습함)', timestamp: 3 * MIN,
+    }]);
   });
 
   test('겨울 저온(15°C) 3분 지속 → complaint_detected', () => {
@@ -125,8 +126,10 @@ describe('환경 이상', () => {
     call(m, s, GOOD, null, 0);
     call(m, s, GOOD, null, MIN);
     call(m, s, GOOD, null, 2 * MIN);
-    const events = call(m, s, GOOD, null, 3 * MIN + 1);
-    assert.ok(events.some(e => e.type === 'complaint_detected' && e.subType === 'environment'));
+    assert.deepEqual(call(m, s, GOOD, null, 3 * MIN), [{
+      type: 'complaint_detected', subType: 'environment', severity: 'HIGH',
+      reason: '겨울 실내 15.0°C (기준 18°C 미만 — 너무 추움)', timestamp: 3 * MIN,
+    }]);
   });
 
   test('이슈 후 정상 5분 지속 → complaint_resolved', () => {
@@ -139,9 +142,10 @@ describe('환경 이상', () => {
     // 정상 복귀 후 5분
     call(m, norm, COMPLAINT, null, 3 * MIN + 2);
     call(m, norm, COMPLAINT, null, 4 * MIN + 2);
-    call(m, norm, COMPLAINT, null, 5 * MIN + 2);
-    const events = call(m, norm, COMPLAINT, null, 8 * MIN + 3);
-    assert.ok(events.some(e => e.type === 'complaint_resolved'));
+    assert.deepEqual(call(m, norm, COMPLAINT, null, 8 * MIN + 1), []);
+    assert.deepEqual(call(m, norm, COMPLAINT, null, 8 * MIN + 2), [{
+      type: 'complaint_resolved', subType: 'environment', reason: '실내 온습도 정상 범위 복귀', timestamp: 8 * MIN + 2,
+    }]);
   });
 });
 
@@ -152,9 +156,7 @@ describe('에너지 낭비 (전력 센서)', () => {
   test('모션 있음 + AC 가동 → 에너지 낭비 아님', () => {
     const m = new OccupancyMonitor();
     const s = snap({ motionDetected: true, acPower: 300 });
-    for (let t = 0; t <= 20 * MIN; t += MIN) call(m, s, GOOD, null, t);
-    const events = call(m, s, GOOD, null, 21 * MIN);
-    assert.equal(events.filter(e => e.type === 'energy_waste_detected').length, 0);
+    for (let t = 0; t <= 21 * MIN; t += MIN) assert.deepEqual(call(m, s, GOOD, null, t), []);
   });
 
   test('모션 없음 15분 + AC 가동 3분 지속 → energy_waste_detected', () => {
@@ -170,9 +172,10 @@ describe('에너지 낭비 (전력 센서)', () => {
 
     // 추가 3분 지속 → energy_waste_detected
     call(m, withoutMotion, GOOD, null, 16 * MIN + 1);
-    call(m, withoutMotion, GOOD, null, 17 * MIN + 1);
-    const events = call(m, withoutMotion, GOOD, null, 18 * MIN + 2);
-    assert.ok(events.some(e => e.type === 'energy_waste_detected'), 'energy_waste_detected 있어야 함');
+    assert.deepEqual(call(m, withoutMotion, GOOD, null, 18 * MIN), []);
+    assert.deepEqual(call(m, withoutMotion, GOOD, null, 18 * MIN + 1), [{
+      type: 'energy_waste_detected', reason: '외출 중 냉난방 가동 (18분 재실 없음, 전력 300W 확인)', timestamp: 18 * MIN + 1,
+    }]);
   });
 
   test('고전력(600W) 3분 지속 → energy_waste_detected', () => {
@@ -181,8 +184,9 @@ describe('에너지 낭비 (전력 센서)', () => {
     call(m, s, GOOD, null, 0);
     call(m, s, GOOD, null, MIN);
     call(m, s, GOOD, null, 2 * MIN);
-    const events = call(m, s, GOOD, null, 3 * MIN + 1);
-    assert.ok(events.some(e => e.type === 'energy_waste_detected'));
+    assert.deepEqual(call(m, s, GOOD, null, 3 * MIN), [{
+      type: 'energy_waste_detected', reason: '고전력 냉난방 (600W — 기준 500W 초과)', timestamp: 3 * MIN,
+    }]);
   });
 
   test('에너지낭비 해소 5분 지속 → energy_waste_resolved', () => {
@@ -195,10 +199,10 @@ describe('에너지 낭비 (전력 센서)', () => {
     // 정상 복귀 5분 지속
     call(m, normal, ENERGY, null, 3 * MIN + 2);
     call(m, normal, ENERGY, null, 4 * MIN + 2);
-    call(m, normal, ENERGY, null, 5 * MIN + 2);
-    call(m, normal, ENERGY, null, 7 * MIN + 2);
-    const events = call(m, normal, ENERGY, null, 8 * MIN + 3);
-    assert.ok(events.some(e => e.type === 'energy_waste_resolved'));
+    assert.deepEqual(call(m, normal, ENERGY, null, 8 * MIN + 1), []);
+    assert.deepEqual(call(m, normal, ENERGY, null, 8 * MIN + 2), [{
+      type: 'energy_waste_resolved', reason: '에너지 낭비 조건 해소', timestamp: 8 * MIN + 2,
+    }]);
   });
 });
 
@@ -213,10 +217,11 @@ describe('에너지 낭비 (fallback 추정)', () => {
     call(m, s, GOOD, null, 0);
     call(m, s, GOOD, null, MIN);
     call(m, s, GOOD, null, 2 * MIN);
-    const events = call(m, s, GOOD, null, 3 * MIN + 1);
-    const ev = events.find(e => e.type === 'energy_waste_detected');
-    assert.ok(ev, 'energy_waste_detected 있어야 함');
-    assert.ok(ev.reason.startsWith('⚠'), '추정 모드 표시 있어야 함');
+    assert.deepEqual(call(m, s, GOOD, null, 3 * MIN), [{
+      type: 'energy_waste_detected',
+      reason: '⚠ 전력센서 없음 (추정) — 실외 30°C 대비 실내 17.0°C, 온도차 13.0°C → 과냉방 추정',
+      timestamp: 3 * MIN,
+    }]);
   });
 
   test('겨울 + 실내(33°C) >> 실외(5°C) 3분 → energy_waste_detected (추정)', () => {
@@ -226,18 +231,17 @@ describe('에너지 낭비 (fallback 추정)', () => {
     call(m, s, GOOD, null, 0);
     call(m, s, GOOD, null, MIN);
     call(m, s, GOOD, null, 2 * MIN);
-    const events = call(m, s, GOOD, null, 3 * MIN + 1);
-    const ev = events.find(e => e.type === 'energy_waste_detected');
-    assert.ok(ev, 'energy_waste_detected 있어야 함');
-    assert.ok(ev.reason.startsWith('⚠'), '추정 모드 표시 있어야 함');
+    assert.deepEqual(call(m, s, GOOD, null, 3 * MIN), [{
+      type: 'energy_waste_detected',
+      reason: '⚠ 전력센서 없음 (추정) — 실외 5°C 대비 실내 33.0°C, 온도차 28.0°C → 과난방 추정',
+      timestamp: 3 * MIN,
+    }]);
   });
 
   test('전력센서 없음 + 정상 온도차 → 이벤트 없음', () => {
     const m = new OccupancyMonitor();
     const s = snap({ outdoorTemp: 25, indoorTemps: [{ val: 23, label: '거실' }], acPower: null });
-    for (let t = 0; t <= 5 * MIN; t += MIN) call(m, s, GOOD, null, t);
-    const events = call(m, s, GOOD, null, 6 * MIN);
-    assert.equal(events.filter(e => e.type === 'energy_waste_detected').length, 0);
+    for (let t = 0; t <= 6 * MIN; t += MIN) assert.deepEqual(call(m, s, GOOD, null, t), []);
   });
 });
 
@@ -249,8 +253,7 @@ describe('장시간 문 열림', () => {
     const m = new OccupancyMonitor();
     const s = snap({ doorOpen: true });
     call(m, s, GOOD, null, 0);
-    const events = call(m, s, GOOD, null, 14 * MIN);
-    assert.equal(events.filter(e => e.subType === 'door_open').length, 0);
+    assert.deepEqual(call(m, s, GOOD, null, 15 * MIN - 1), []);
   });
 
   test('문 열림 15분 지속 → complaint_detected (door_open)', () => {
@@ -258,26 +261,30 @@ describe('장시간 문 열림', () => {
     const s = snap({ doorOpen: true });
     call(m, s, GOOD, null, 0);
     call(m, s, GOOD, null, 7 * MIN);
-    const events = call(m, s, GOOD, null, 15 * MIN + 1);
-    assert.ok(events.some(e => e.type === 'complaint_detected' && e.subType === 'door_open'));
+    assert.deepEqual(call(m, s, GOOD, null, 15 * MIN), [{
+      type: 'complaint_detected', subType: 'door_open', severity: 'WARN',
+      reason: '현관문 15분 이상 열림', timestamp: 15 * MIN,
+    }]);
   });
 
   test('문 닫혀 있으면 doorOpen이 null이어도 이벤트 없음', () => {
     const m = new OccupancyMonitor();
-    const s = snap({ doorOpen: false });
-    for (let t = 0; t <= 30 * MIN; t += MIN) call(m, s, GOOD, null, t);
-    const events = call(m, s, GOOD, null, 31 * MIN);
-    assert.equal(events.filter(e => e.subType === 'door_open').length, 0);
+    assert.deepEqual(call(m, snap({ doorOpen: false }), GOOD), []);
+    const s = snap({ doorOpen: null });
+    for (let t = MIN; t <= 31 * MIN; t += MIN) assert.deepEqual(call(m, s, GOOD, null, t), []);
   });
 
   test('문 열림 15분 후 닫힘 → complaint_resolved (door_open)', () => {
     const m = new OccupancyMonitor();
     // 문 열린 채 15분 경과 → complaint_detected 발화
-    call(m, snap({ doorOpen: true }), GOOD, null, 0);
-    call(m, snap({ doorOpen: true }), GOOD, null, 15 * MIN + 1);
+    const open = snap({ doorOpen: true, indoorTemps: [] });
+    call(m, open, GOOD, null, 0);
+    call(m, open, GOOD, null, 15 * MIN + 1);
     // 문 닫힘, 상태는 watcher가 COMPLAINT로 전환한 상황을 시뮬레이션
-    const events = call(m, snap({ doorOpen: false }), COMPLAINT, null, 15 * MIN + 2000);
-    assert.ok(events.some(e => e.type === 'complaint_resolved' && e.subType === 'door_open'));
+    const events = call(m, { ...open, doorOpen: false }, COMPLAINT, null, 15 * MIN + 2_000);
+    assert.deepEqual(events, [{
+      type: 'complaint_resolved', subType: 'door_open', reason: '현관문 닫힘', timestamp: 15 * MIN + 2_000,
+    }]);
   });
 
   test('연기 complaint 중 문 닫혀 있어도 door_open resolved 없음 (spurious 방지)', () => {
@@ -286,7 +293,9 @@ describe('장시간 문 열림', () => {
     call(m, snap({ smokeDetected: true, doorOpen: false }), GOOD, null, 0);
     // 연기 해제 시 complaint_resolved/smoke 발화 → door_open resolved는 없어야 함
     const events = call(m, snap({ smokeDetected: false, doorOpen: false }), COMPLAINT, null, 1000);
-    assert.ok(!events.some(e => e.type === 'complaint_resolved' && e.subType === 'door_open'));
+    assert.deepEqual(events, [{
+      type: 'complaint_resolved', subType: 'smoke', reason: '연기 감지 해제', timestamp: 1_000,
+    }]);
   });
 });
 
@@ -303,7 +312,7 @@ function runSteps(m, res, steps) {
   for (const [at, s] of steps) {
     for (const e of call(m, s, state, res, at)) {
       if (!CHECKOUT_TYPES.includes(e.type)) continue;
-      seen.push({ type: e.type, at, timestamp: e.timestamp });
+      seen.push({ type: e.type, at, timestamp: e.timestamp, data: e.data });
       if (e.type === 'scheduled_checkout_reached') state = CLEANING_PENDING;
     }
   }
@@ -327,7 +336,8 @@ describe('퇴실 (예정 시각 전환 + 퇴실 지연)', () => {
     assert.deepEqual(seen.map(e => e.type), ['scheduled_checkout_reached', 'late_checkout_detected']);
     assert.equal(seen[0].at, MIN, '예정 시각 뒤 첫 판정에서 전환');
     assert.equal(seen[1].at, 21 * MIN, '유예 20분이 지나서 판정');
-    assert.ok(seen.every(e => e.timestamp === 1), '두 이벤트 모두 발생 시각 = 예정 체크아웃');
+    assert.deepEqual(seen.map(e => e.timestamp), [1, 1]);
+    assert.deepEqual(seen[0].data, { reservationUid: null, checkOut: '1970-01-01T00:00:00.001Z', exitConfirmed: false });
   });
 
   test('체크아웃 전에 나감(EXIT 확정) → 예정 시각에 전환, 퇴실 지연 없음', () => {
@@ -336,6 +346,8 @@ describe('퇴실 (예정 시각 전환 + 퇴실 지연)', () => {
     const seen = runSteps(m, reservation(checkOutMs), [...exitSequence(2 * MIN), ...quietUntil(8 * MIN, 60 * MIN)]);
     assert.deepEqual(seen.map(e => e.type), ['scheduled_checkout_reached']);
     assert.equal(seen[0].at, checkOutMs);
+    assert.equal(seen[0].timestamp, 1_800_000);
+    assert.deepEqual(seen[0].data, { reservationUid: null, checkOut: '1970-01-01T00:30:00.000Z', exitConfirmed: true });
   });
 
   test('정시에 나간 손님 — EXIT 확정이 예정 시각보다 늦어도 퇴실 지연이 아니다', () => {
@@ -347,6 +359,8 @@ describe('퇴실 (예정 시각 전환 + 퇴실 지연)', () => {
       [moving, opening, closed, ...quietUntil(30 * MIN, 33 * MIN), confirmed, ...quietUntil(35 * MIN, 80 * MIN)]);
     assert.deepEqual(seen.map(e => e.type), ['scheduled_checkout_reached']);
     assert.equal(seen[0].at, checkOutMs, '전환은 EXIT 확정을 기다리지 않는다');
+    assert.equal(seen[0].timestamp, 1_800_000);
+    assert.equal(seen[0].data.exitConfirmed, false);
   });
 
   test('유예 시간을 넘겨 나간 손님 → 퇴실 지연 1건 (그 뒤 EXIT로 지워지지 않음)', () => {
@@ -356,6 +370,7 @@ describe('퇴실 (예정 시각 전환 + 퇴실 지연)', () => {
     const seen = runSteps(m, reservation(checkOutMs), [...present, ...exitSequence(62 * MIN), ...quietUntil(68 * MIN, 90 * MIN)]);
     assert.deepEqual(seen.map(e => e.type), ['scheduled_checkout_reached', 'late_checkout_detected']);
     assert.equal(seen[1].at, checkOutMs + 20 * MIN);
+    assert.deepEqual(seen.map(e => e.timestamp), [1_800_000, 1_800_000]);
   });
 
   test('EXIT 후 재입실(모션 재감지) → 예정 시각에 전환하고 유예 뒤 퇴실 지연', () => {
@@ -364,6 +379,7 @@ describe('퇴실 (예정 시각 전환 + 퇴실 지연)', () => {
     const back = Array.from({ length: 60 }, (_, i) => [8 * MIN + i * MIN, snap({ motionDetected: true, doorOpen: false })]);
     const seen = runSteps(m, reservation(checkOutMs), [...exitSequence(2 * MIN), ...back]);
     assert.deepEqual(seen.map(e => e.type), ['scheduled_checkout_reached', 'late_checkout_detected']);
+    assert.deepEqual(seen.map(e => [e.at, e.timestamp]), [[1_800_000, 1_800_000], [3_000_000, 1_800_000]]);
   });
 
   test('예약 없으면 퇴실 전환·지연 모두 없음', () => {
@@ -380,57 +396,58 @@ describe('소음 민원 감지', () => {
   test('소음 없음(50dB) → 이벤트 없음', () => {
     const m = new OccupancyMonitor();
     const events = call(m, snap({ noiseLevel: 50 }), GOOD, null, 0);
-    assert.deepEqual(events.filter(e => e.subType === 'noise'), []);
+    assert.deepEqual(events, []);
   });
 
   test('CRITICAL(90dB) 1회 → score 8 → complaint_detected (CRITICAL)', () => {
     const m = new OccupancyMonitor();
-    const events = call(m, snap({ noiseLevel: 90 }), GOOD, null, 0);
-    const ev = events.find(e => e.type === 'complaint_detected' && e.subType === 'noise');
-    assert.ok(ev, 'complaint_detected(noise) 이벤트 없음');
-    assert.equal(ev.severity, 'CRITICAL');
+    assert.deepEqual(call(m, snap({ noiseLevel: 90 }), GOOD, null, 10_000), [{
+      type: 'complaint_detected', subType: 'noise', severity: 'CRITICAL',
+      reason: '소음 민원 — 90dB (10분 누적 점수 8)', timestamp: 10_000,
+    }]);
   });
 
   test('HIGH(80dB) 3회 → score 9 → complaint_detected (HIGH)', () => {
     const m = new OccupancyMonitor();
     // 3회 모두 10분 윈도우 안
-    call(m, snap({ noiseLevel: 80 }), GOOD, null, 0);
-    call(m, snap({ noiseLevel: 80 }), GOOD, null, 30_000);
-    const events = call(m, snap({ noiseLevel: 80 }), GOOD, null, 60_000);
-    const ev = events.find(e => e.type === 'complaint_detected' && e.subType === 'noise');
-    assert.ok(ev, 'complaint_detected(noise) 이벤트 없음');
-    assert.equal(ev.severity, 'HIGH');
+    assert.deepEqual(call(m, snap({ noiseLevel: 80 }), GOOD, null, 0), []);
+    assert.deepEqual(call(m, snap({ noiseLevel: 80 }), GOOD, null, 30_000), []);
+    assert.deepEqual(call(m, snap({ noiseLevel: 80 }), GOOD, null, MIN), [{
+      type: 'complaint_detected', subType: 'noise', severity: 'HIGH',
+      reason: '소음 민원 — 80dB (10분 누적 점수 9)', timestamp: MIN,
+    }]);
   });
 
   test('WARN(70dB) 8회 → score 8 → complaint_detected (WARN)', () => {
     const m = new OccupancyMonitor();
-    let events = [];
-    for (let i = 0; i < 8; i++) {
-      events = call(m, snap({ noiseLevel: 70 }), GOOD, null, i * 30_000);
-    }
-    const ev = events.find(e => e.type === 'complaint_detected' && e.subType === 'noise');
-    assert.ok(ev, 'complaint_detected(noise) 이벤트 없음');
-    assert.equal(ev.severity, 'WARN');
+    for (let i = 0; i < 7; i++) assert.deepEqual(call(m, snap({ noiseLevel: 70 }), GOOD, null, i * 30_000), []);
+    assert.deepEqual(call(m, snap({ noiseLevel: 70 }), GOOD, null, 210_000), [{
+      type: 'complaint_detected', subType: 'noise', severity: 'WARN',
+      reason: '소음 민원 — 70dB (10분 누적 점수 8)', timestamp: 210_000,
+    }]);
   });
 
   test('임계값 미달(7점) → 이벤트 없음', () => {
     const m = new OccupancyMonitor();
-    // HIGH(80dB) 2회 = score 6 → 미달
+    // HIGH(80dB) 2회와 WARN(70dB) 1회는 7점이다.
     call(m, snap({ noiseLevel: 80 }), GOOD, null, 0);
-    const events = call(m, snap({ noiseLevel: 80 }), GOOD, null, 30_000);
-    assert.deepEqual(events.filter(e => e.subType === 'noise'), []);
+    call(m, snap({ noiseLevel: 80 }), GOOD, null, 30_000);
+    assert.deepEqual(call(m, snap({ noiseLevel: 70 }), GOOD, null, MIN), []);
   });
 
   test('소음 감지 후 10분간 침묵 → complaint_resolved', () => {
     const m = new OccupancyMonitor();
     // t=0: CRITICAL(90dB) → complaint_detected (noisy 항목이 윈도우에 들어옴)
-    call(m, snap({ noiseLevel: 90 }), GOOD, null, 0);
+    const quiet = snap({ noiseLevel: 50, indoorTemps: [] });
+    call(m, { ...quiet, noiseLevel: 90 }, GOOD, null, 0);
     // t=10min+1ms: 노이즈 항목이 윈도우 밖으로 밀려남 → score=0 → 침묵 타이머 시작
-    call(m, snap({ noiseLevel: 50 }), COMPLAINT, null, 10 * 60_000 + 1);
+    call(m, quiet, COMPLAINT, null, 10 * MIN + 1);
     // t=20min+1ms: 침묵 10분 경과 → complaint_resolved
-    const events = call(m, snap({ noiseLevel: 50 }), COMPLAINT, null, 20 * 60_000 + 1);
-    const ev = events.find(e => e.type === 'complaint_resolved' && e.subType === 'noise');
-    assert.ok(ev, 'complaint_resolved(noise) 이벤트 없음');
+    assert.deepEqual(call(m, quiet, COMPLAINT, null, 20 * MIN), []);
+    assert.deepEqual(call(m, quiet, COMPLAINT, null, 20 * MIN + 1), [{
+      type: 'complaint_resolved', subType: 'noise',
+      reason: '소음 10분간 정상 범위(65dB 미만) 유지', timestamp: 20 * MIN + 1,
+    }]);
   });
 
   test('ISSUE_COMPLAINT 상태에서 소음 재발 → 이벤트 없음 (중복 방지)', () => {
@@ -441,12 +458,10 @@ describe('소음 민원 감지', () => {
 
   test('10분 윈도우 밖 측정값은 점수에서 제외된다', () => {
     const m = new OccupancyMonitor();
-    // HIGH(80dB) 3회를 11분 간격으로 → 첫 측정값이 윈도우 밖으로 밀려남
+    // 세 번째 측정에서 첫 표본은 정확히 10분 전이다.
     call(m, snap({ noiseLevel: 80 }), GOOD, null, 0);
-    call(m, snap({ noiseLevel: 80 }), GOOD, null, 11 * 60_000);
-    const events = call(m, snap({ noiseLevel: 80 }), GOOD, null, 22 * 60_000);
-    // 윈도우(10분) 안에 2회만 남음 → score 6 → 미달
-    assert.deepEqual(events.filter(e => e.subType === 'noise'), []);
+    call(m, snap({ noiseLevel: 80 }), GOOD, null, 5 * MIN);
+    assert.deepEqual(call(m, snap({ noiseLevel: 80 }), GOOD, null, 10 * MIN), []);
   });
 });
 
@@ -463,30 +478,35 @@ describe('체크인 감지', () => {
     call(m, snap({ motionDetected: false, doorOpen: false }), PRE_STAY_OPTIMIZED, res, 1 * MIN);
     call(m, snap({ motionDetected: true,  doorOpen: false }), PRE_STAY_OPTIMIZED, res, 1 * MIN + 1);
     const early = call(m, snap({ motionDetected: true, doorOpen: false }), PRE_STAY_OPTIMIZED, res, 4 * MIN + 2);
-    assert.deepEqual(early.map(e => e.type), ['early_checkin_suspected']);
-    const [transition] = call(m, snap({ motionDetected: true, doorOpen: false }), PRE_STAY_OPTIMIZED, res, 10 * MIN);
-    assert.equal(transition.type, 'scheduled_checkin_reached');
-    assert.equal(transition.data.entryConfirmed, true);
+    assert.deepEqual(early, [{
+      type: 'early_checkin_suspected', reason: '조기 체크인 감지 — 예약 체크인까지 6분 남음',
+      recipients: ['guest'], timestamp: 4 * MIN + 2,
+    }]);
+    assert.deepEqual(call(m, snap({ motionDetected: true, doorOpen: false }), PRE_STAY_OPTIMIZED, res, 10 * MIN), [{
+      type: 'scheduled_checkin_reached', reason: '예정 체크인 시각 도래 — 입실 확인', timestamp: 10 * MIN,
+      data: { reservationUid: 'r1', checkIn: '1970-01-01T00:10:00.000Z', deadline: '1970-01-01T15:00:00.000Z', entryConfirmed: true },
+    }]);
   });
 
   test('도어 이벤트 없이 모션만 → check_in_detected 없음 (새 로직)', () => {
     const m = new OccupancyMonitor();
-    const events = call(m, snap({ motionDetected: true, doorOpen: false }), PRE_STAY_OPTIMIZED, null, 0);
-    assert.deepEqual(events, []);
+    const res = reservation(24 * 60 * MIN, 10 * MIN);
+    assert.deepEqual(call(m, snap({ motionDetected: true, doorOpen: false }), PRE_STAY_OPTIMIZED, res, 0), []);
+    assert.deepEqual(call(m, snap({ motionDetected: true, doorOpen: false }), PRE_STAY_OPTIMIZED, res, 5 * MIN), []);
   });
 
   test('도어 열림만 지속 (닫힘 없음) → check_in_detected 없음', () => {
     const m = new OccupancyMonitor();
+    const res = reservation(24 * 60 * MIN, 10 * MIN);
     // 문이 계속 열려있음 — falling edge 없으므로 entryPendingAt 설정 안 됨
-    call(m, snap({ motionDetected: false, doorOpen: true }), PRE_STAY_OPTIMIZED, null, 0);
-    const events = call(m, snap({ motionDetected: true,  doorOpen: true }), PRE_STAY_OPTIMIZED, null, 5 * MIN);
-    assert.equal(events.filter(e => e.type === 'check_in_detected').length, 0);
+    call(m, snap({ motionDetected: false, doorOpen: true }), PRE_STAY_OPTIMIZED, res, 0);
+    assert.deepEqual(call(m, snap({ motionDetected: true, doorOpen: true }), PRE_STAY_OPTIMIZED, res, 5 * MIN), []);
   });
 
   test('PRE_STAY_READY/OPTIMIZED + 모션·도어 없음 → 이벤트 없음', () => {
     const m = new OccupancyMonitor();
-    const events = call(m, snap({ motionDetected: false, doorOpen: false }), PRE_STAY_OPTIMIZED, null, 0);
-    assert.deepEqual(events, []);
+    const res = reservation(24 * 60 * MIN, 10 * MIN);
+    assert.deepEqual(call(m, snap({ motionDetected: false, doorOpen: false }), PRE_STAY_OPTIMIZED, res, 0), []);
   });
 
   test('최적화 진행 중에 입실 시각이 되면 체류로 바꾸고(환경 준비는 계속), 그 뒤 ENTRY가 확정되면 입실을 확인한다', () => {
@@ -497,7 +517,10 @@ describe('체크인 감지', () => {
     call(m, snap({ motionDetected: false, doorOpen: false }), GOOD, res, 1 * MIN);
     call(m, snap({ motionDetected: true,  doorOpen: false }), GOOD, res, 1 * MIN + 1);
     const events = call(m, snap({ motionDetected: true,  doorOpen: false }), GOOD, res, 4 * MIN + 2);
-    assert.deepEqual(events.map(e => e.type), ['checkin_confirmed']);
+    assert.deepEqual(events, [{
+      type: 'checkin_confirmed', reason: '입실 확인 — 체류 기기 제어', timestamp: 4 * MIN + 2,
+      data: { reservationUid: 'r1', checkIn: '1970-01-01T00:00:00.000Z', deadline: '1970-01-01T15:00:00.000Z' },
+    }]);
   });
 });
 
@@ -517,8 +540,11 @@ describe('복합 시나리오', () => {
     const s = snap({ smokeDetected: true });
     const e1 = call(m, s, GOOD, null, 0);
     const e2 = call(m, s, COMPLAINT, null, 0);  // smoke already lastSmoke=true, no re-fire
-    assert.equal(e1.filter(e => e.type === 'complaint_detected').length, 1);
-    assert.equal(e2.filter(e => e.type === 'complaint_detected').length, 0);
+    assert.deepEqual(e1, [{
+      type: 'complaint_detected', subType: 'smoke', severity: 'CRITICAL',
+      reason: '연기 감지기 작동 — 화재 또는 연기 발생', timestamp: 0,
+    }]);
+    assert.deepEqual(e2, []);
   });
 
   // ISSUE_AND_ENERGY 복합 경로 (room-state-machine.md: GOOD → ENERGY_WASTE → ISSUE_AND_ENERGY)
@@ -534,7 +560,10 @@ describe('복합 시나리오', () => {
     // t=3min+1: 에너지낭비 타이머 만료 + 연기 동시 발생 (같은 사이클)
     const events = call(m, snap({ acPower: 600, motionDetected: true, smokeDetected: true }), GOOD, null, ENERGY_DETECT + 1);
 
-    assert.ok(events.some(e => e.type === 'energy_waste_detected'), 'energy_waste_detected 포함');
-    assert.ok(events.some(e => e.type === 'complaint_detected'),    'complaint_detected 포함');
+    assert.deepEqual(events, [
+      { type: 'complaint_detected', subType: 'smoke', severity: 'CRITICAL',
+        reason: '연기 감지기 작동 — 화재 또는 연기 발생', timestamp: 3 * MIN + 1 },
+      { type: 'energy_waste_detected', reason: '고전력 냉난방 (600W — 기준 500W 초과)', timestamp: 3 * MIN + 1 },
+    ]);
   });
 });

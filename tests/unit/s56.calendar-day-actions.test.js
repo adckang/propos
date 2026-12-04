@@ -37,8 +37,10 @@ describe('kstDayOffsetFromToday', () => {
     assert.equal(kstDayOffsetFromToday('2027-01-01', dec31), 0);
   });
 
-  test('인자를 생략하면 현재 시각 기준 (throw 안 함)', () => {
-    assert.equal(typeof kstDayOffsetFromToday('2026-09-24'), 'number');
+  test('인자를 생략하면 현재 시각 기준 (throw 안 함)', t => {
+    t.mock.timers.enable({ apis: ['Date'], now: new Date('2026-09-23T15:00:00Z') });
+    assert.equal(kstDayOffsetFromToday('2026-09-24'), 0);
+    assert.equal(kstDayOffsetFromToday('2026-09-25'), 1);
   });
 });
 
@@ -69,9 +71,10 @@ describe('buildFutureCalendarDays — 숙소 ID 목록', () => {
       { id: 'C', name: 'C', reservations: [] },
     ];
     const days = buildFutureCalendarDays(properties, range, []);
-    for (const day of Object.values(days)) {
+    for (const [date, day] of Object.entries(days)) {
       const combined = [...day.occupiedPropertyIds, ...day.vacantPropertyIds].sort();
       assert.deepEqual(combined, ['A', 'B', 'C']);
+      assert.deepEqual(day.occupiedPropertyIds, date === '2026-10-01' ? ['A'] : []);
     }
   });
 
@@ -88,13 +91,18 @@ describe('buildFutureCalendarDays — 숙소 ID 목록', () => {
     assert.deepEqual(days['2026-09-30'].checkOutPropertyIds, ['B']);
     assert.equal(days['2026-09-29'].checkIns, 1);
     assert.equal(days['2026-09-30'].checkOuts, 1);
+    assert.deepEqual(days['2026-10-02'].checkOutPropertyIds, ['A']);
+    assert.deepEqual(days['2026-10-02'].occupiedPropertyIds, []);
   });
 
   test('숙소가 없으면 모든 날짜가 빈 배열 (에러 없음)', () => {
     const days = buildFutureCalendarDays([], range, []);
+    assert.deepEqual(Object.keys(days), ['2026-09-29', '2026-09-30', '2026-10-01', '2026-10-02', '2026-10-03', '2026-10-04', '2026-10-05']);
     for (const day of Object.values(days)) {
-      assert.deepEqual(day.occupiedPropertyIds, []);
-      assert.deepEqual(day.vacantPropertyIds, []);
+      assert.deepEqual(day, {
+        occupiedRooms: 0, vacantRooms: 0, checkIns: 0, checkOuts: 0,
+        occupiedPropertyIds: [], vacantPropertyIds: [], checkInPropertyIds: [], checkOutPropertyIds: [], cleaningItems: [],
+      });
     }
   });
 });
@@ -145,6 +153,8 @@ describe('classifyDayCleaningItems', () => {
     ];
     const r = classifyDayCleaningItems(items, ['A', 'B', 'C']);
     assert.deepEqual(r.noJob, ['C']);
+    assert.deepEqual(r.requesting, [items[0]]);
+    assert.deepEqual(r.manual, [items[1]]);
   });
 
   test('세 분류를 합치면 입력 건수와 같다 (건 누락 없음)', () => {
@@ -155,5 +165,8 @@ describe('classifyDayCleaningItems', () => {
     ];
     const r = classifyDayCleaningItems(items);
     assert.equal(r.assigned.length + r.requesting.length + r.manual.length, items.length);
+    assert.deepEqual(r, {
+      assigned: [items[0], items[5]], requesting: [items[1], items[3]], manual: [items[2], items[4]], noJob: [], orphan: [],
+    });
   });
 });

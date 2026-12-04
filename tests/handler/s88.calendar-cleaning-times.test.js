@@ -13,7 +13,7 @@ const ast = parse(source, { sourceType: 'module' });
 const checkout = '2026-10-30T02:00:00.000Z';
 const bookedStart = '2026-10-30T03:00:00.000Z';
 const bookedEnd = '2026-10-30T06:00:00.000Z';
-const cleaner = { id: 'cleaner-1', email: 'cleaner@example.invalid' };
+const cleaner = { id: 'cleaner-1', name: '검증 담당자', email: 'cleaner@example.invalid' };
 
 function booking(overrides = {}) {
   return {
@@ -64,8 +64,8 @@ function fakeKv({ broken = false } = {}) {
 }
 
 async function execute(name, { row = job(), events = [booking()], pages, calendarOk = true, checkoutGone = false, scanDate,
-  kv = fakeKv(), networkDown = false, body = {}, blockerRows = [] } = {}) {
-  const updates = [], notices = [], reads = [];
+  kv = fakeKv(), networkDown = false, body = {}, blockerRows = [], updates = [] } = {}) {
+  const notices = [], reads = [], requests = [];
   const postSlack = async value => { notices.push({ type: 'slack', value }); return true; };
   const deps = {
     db: { query: async (sql, params) => {
@@ -82,12 +82,13 @@ async function execute(name, { row = job(), events = [booking()], pages, calenda
       throw new Error('Unexpected DB call');
     } },
     getGoogleToken: async () => 'fake-token', kv, CALENDAR_API: 'https://example.invalid',
-    fetch: async () => {
+    fetch: async (url, options) => {
+      requests.push({ url: new URL(url), authorization: options.headers.Authorization });
       if (networkDown) throw new Error('fetch failed');
       return { ok: calendarOk, status: calendarOk ? 200 : 503, text: async () => 'backendError',
         json: async () => pages ? pages.shift() : { items: events } };
     },
-    deleteBlockerEvent: async (_calendarId, eventId) => { notices.push({ type: 'delete-blocker', eventId }); },
+    deleteBlockerEvent: async (calendarId, eventId) => { notices.push({ type: 'delete-blocker', calendarId, eventId }); },
     readBody: async () => ({ calendar_id: 'calendar-1', ...(scanDate ? { date: scanDate } : {}), ...body }),
     sendJson: (res, code, body) => res.status(code).json(body),
     toKstDateKey,
@@ -99,7 +100,7 @@ async function execute(name, { row = job(), events = [booking()], pages, calenda
     postSlack,
     postAssignmentSlack,
     goneAlertDeps: { store: { get: async () => [], set: async () => {} }, send: postSlack },
-    sendCompletionSmsToRest: async () => { notices.push({ type: 'sms' }); },
+    sendCompletionSmsToRest: async (_db, jobId, cleanerId) => { notices.push({ type: 'sms', jobId, cleanerId }); },
     console: { error() {} },
   };
   // 캘린더 알림·수동 스캔 공용(RF-14): 실제 배정 함수 + 실제 "여러 쪽 읽기"(가짜 fetch 위에서)
@@ -112,11 +113,11 @@ async function execute(name, { row = job(), events = [booking()], pages, calenda
   deps.assignFromCalendarEvents = assignFromCalendarEvents;
   deps.listCalendarEvents = load('listCalendarEvents', { fetch: deps.fetch, CALENDAR_API: deps.CALENDAR_API, URLSearchParams, console: deps.console });
   const handler = load(name, deps);
-  if (name === 'repairCalendarAssignments') return { result: await handler('property-1'), updates, notices, reads };
+  if (name === 'repairCalendarAssignments') return { result: await handler('property-1'), updates, notices, reads, requests };
   const req = { method: 'POST', headers: { 'x-goog-resource-uri': 'https://example.invalid/calendars/calendar-1/events' } };
   const res = { status(code) { this.code = code; return this; }, end() {}, json(body) { this.body = body; return this; } };
   await handler(req, res);
-  return { result: res.body, status: res.code, updates, notices, reads };
+  return { result: res.body, status: res.code, updates, notices, reads, requests };
 }
 
 function assertBookedTimes(update) {
@@ -128,6 +129,9 @@ function assertBookedTimes(update) {
   }
   const setClause = update.sql.slice(update.sql.indexOf('SET'), update.sql.indexOf('WHERE'));
   assert.doesNotMatch(setClause, /checkout_at\s*=/, 'Checkout identity must remain 11:00 KST');
+  assert.deepEqual(update.params.slice(0, 3), ['cleaner-1', 'event-1', 'job-1']);
+  assert.match(update.sql, /WHERE id=\$3 AND data_origin='REAL'/);
+  assert.match(update.sql, /checkout_at <= \$4::timestamptz/);
 }
 
 describe('Calendar booked times — source timestamps and checkout constraints', () => {
@@ -140,7 +144,9 @@ describe('Calendar booked times — source timestamps and checkout constraints',
 
   test('UTC timestamps match the KST calendar date, including UTC previous day', () => {
     const event = booking({ start: { dateTime: '2026-10-29T16:00:00Z' }, end: { dateTime: '2026-10-29T17:00:00Z' } });
-    assert.equal(calendarDomain.calendarCleaningTimes(event, '2026-10-29T15:00:00Z')?.date, '2026-10-30');
+    assert.deepEqual(calendarDomain.calendarCleaningTimes(event, '2026-10-29T15:00:00Z'), {
+      date: '2026-10-30', cleaning_start_at: '2026-10-29T16:00:00.000Z', cleaning_end_at: '2026-10-29T17:00:00.000Z',
+    });
   });
 
   for (const [label, event, checkoutAt] of [
@@ -159,12 +165,15 @@ describe('Actual Calendar repair — source times for existing assignments', () 
   test('restores missing cleaner and stores both booked timestamps', async () => {
     const state = await execute('repairCalendarAssignments', { row: job({ assigned_cleaner_id: null }) });
     assert.equal(state.result.repaired, 1);
+    assert.equal(state.updates.length, 1);
     assertBookedTimes(state.updates[0]);
+    assert.match(state.updates[0].sql, /'SYSTEM','CALENDAR_REPAIR'/);
     assert.deepEqual(state.notices, []);
   });
   test('already linked assignment gets time correction without reassignment or notices', async () => {
     const state = await execute('repairCalendarAssignments');
     assert.equal(state.result.repaired, 1);
+    assert.equal(state.updates.length, 1);
     assertBookedTimes(state.updates[0]);
     assert.deepEqual(state.notices, []);
   });
@@ -187,9 +196,12 @@ describe('Actual Calendar repair — source times for existing assignments', () 
     const state = await execute('repairCalendarAssignments', { pages });
     assertBookedTimes(state.updates[0]);
     assert.equal(pages.length, 0);
+    assert.deepEqual(state.requests.map(({ url }) => url.searchParams.get('pageToken')), [null, 'page-2']);
   });
   test('Calendar failure writes nothing', async () => {
-    await assert.rejects(execute('repairCalendarAssignments', { calendarOk: false }), /Calendar/);
+    const updates = [];
+    await assert.rejects(execute('repairCalendarAssignments', { calendarOk: false, updates }), { message: 'Calendar 조회 실패' });
+    assert.deepEqual(updates, []);
   });
 });
 
@@ -197,8 +209,16 @@ for (const handler of ['handleCalendarWebhook', 'handleCalendarScan']) describe(
   test('new assignment persists Google start/end and preserves checkout', async () => {
     const state = await execute(handler, { row: job({ status: 'PENDING', assigned_cleaner_id: null, google_event_id: null }) });
     assertBookedTimes(state.updates[0]);
+    assert.equal(state.updates.length, 1);
+    assert.deepEqual(state.updates[0].params.slice(5), [
+      'PENDING', ...(handler === 'handleCalendarScan' ? ['ADMIN', 'CALENDAR_RECHECK'] : ['CLEANER', 'CALENDAR_ASSIGNMENT']),
+      'calendar:event-1:job:job-1:assigned',
+    ]);
     assert.equal(state.status, 200);
-    assert.match(state.notices.find(n => n.type === 'slack')?.value ?? '', /✅/);
+    assert.deepEqual(state.notices, [
+      { type: 'sms', jobId: 'job-1', cleanerId: 'cleaner-1' },
+      { type: 'slack', value: '[PROPOS] ✅ property-1 2026-10-30 청소 배정 완료 (검증 담당자)' },
+    ]);
   });
   // RF-16 리뷰 3차(2026-11-11): 손님 취소 뒤 이미 나간 요청을 수락 → "배정 완료" 대신 퇴실 없음 경고(배정 자체는 그대로 저장)
   test('new assignment on a day whose checkout is gone warns instead of "배정 완료"', async () => {
@@ -208,12 +228,16 @@ for (const handler of ['handleCalendarWebhook', 'handleCalendarScan']) describe(
     assert.equal(slack.length, 1);
     assert.doesNotMatch(slack[0], /✅/);
     assert.match(slack[0], /그날 퇴실이 없어요/);
+    assert.match(slack[0], /property-1/);
   });
   // RF-14(2026-11-13): 시나리오 S20·S22 — 캘린더 알림이든 수동 스캔이든 새 배정이면 요청 받은 나머지 담당자에게 "배정 완료" 안내
   // (예전 수동 스캔은 Slack 만 보내고 이 안내를 빠뜨렸다)
   test('new assignment also tells the other requested cleaners it is taken', async () => {
     const state = await execute(handler, { row: job({ status: 'NOTIFYING_BULK', assigned_cleaner_id: null, google_event_id: null }) });
-    assert.deepEqual(state.notices.map(n => n.type), ['sms', 'slack']);
+    assert.deepEqual(state.notices, [
+      { type: 'sms', jobId: 'job-1', cleanerId: 'cleaner-1' },
+      { type: 'slack', value: '[PROPOS] ✅ property-1 2026-10-30 청소 배정 완료 (검증 담당자)' },
+    ]);
   });
   test('time correction for same linked event sends no duplicate assignment notice', async () => {
     const state = await execute(handler);
@@ -226,7 +250,11 @@ for (const handler of ['handleCalendarWebhook', 'handleCalendarScan']) describe(
       { events: [booking({ end: {} })] },
       { row: job({ checkout_at: '2026-10-30T04:00:00Z' }) },
       { row: job({ assigned_cleaner_id: 'other-cleaner' }) },
-    ]) assert.equal((await execute(handler, options)).updates.length, 0);
+    ]) {
+      const state = await execute(handler, options);
+      assert.deepEqual(state.updates, []);
+      assert.deepEqual(state.notices, []);
+    }
   });
 });
 
@@ -237,18 +265,28 @@ describe('RF-14 — 캘린더 알림·수동 스캔은 같은 배정 함수를 �
     const pages = [{ items: Array.from({ length: 30 }, (_, i) => blocker(i)), nextPageToken: 'page-2' }, { items: [booking()] }];
     const state = await execute('handleCalendarWebhook', { pages, row: job({ status: 'NOTIFYING_VIP_1', assigned_cleaner_id: null, google_event_id: null }) });
     assert.equal(pages.length, 0, '두 번째 쪽까지 읽음');
+    assert.deepEqual(state.requests.map(({ url, authorization }) => [url.pathname, url.searchParams.get('pageToken'), authorization]), [
+      ['/calendars/calendar-1/events', null, 'Bearer fake-token'],
+      ['/calendars/calendar-1/events', 'page-2', 'Bearer fake-token'],
+    ]);
     assertBookedTimes(state.updates[0]);
   });
 
   test('수동 스캔에서 날짜를 지정하면 그날 예약만 배정한다', async () => {
     const pending = job({ status: 'PENDING', assigned_cleaner_id: null, google_event_id: null });
     assert.equal((await execute('handleCalendarScan', { row: pending, scanDate: '2026-10-31' })).updates.length, 0, '다른 날 예약은 건너뜀');
-    assertBookedTimes((await execute('handleCalendarScan', { row: pending, scanDate: '2026-10-30' })).updates[0]);
+    const dated = await execute('handleCalendarScan', { row: pending, scanDate: '2026-10-30' });
+    assertBookedTimes(dated.updates[0]);
+    const { searchParams } = dated.requests[0].url;
+    assert.equal(searchParams.get('timeMin'), '2026-10-30T00:00:00+09:00');
+    assert.equal(searchParams.get('timeMax'), '2026-10-30T23:59:59+09:00');
+    assert.equal(searchParams.has('updatedMin'), false);
   });
 
   test('캘린더 조회가 실패하면 아무것도 바꾸지 않는다', async () => {
     const state = await execute('handleCalendarWebhook', { calendarOk: false, row: job({ status: 'PENDING', assigned_cleaner_id: null, google_event_id: null }) });
     assert.equal(state.updates.length, 0);
+    assert.deepEqual(state.notices, []);
     assert.equal(state.status, 200);
   });
 
@@ -260,26 +298,30 @@ describe('RF-14 — 캘린더 알림·수동 스캔은 같은 배정 함수를 �
     const scan = await execute('handleCalendarScan', { networkDown: true, row: pending });
     assert.equal(scan.updates.length, 0);
     assert.equal(scan.status, 502);
+    assert.deepEqual(scan.result, { error: '캘린더 조회 실패' });
+    assert.deepEqual(scan.notices, []);
   });
 
   describe('등록 안 된 사람이 청소 칸을 예약하면', () => {
     const pending = job({ status: 'NOTIFYING_VIP_1', assigned_cleaner_id: null, google_event_id: null });
     const stranger = (id = 'event-1') => booking({ id, attendees: [{ email: 'stranger@example.invalid' }] });
-    const warned = state => state.notices.filter(n => n.type === 'slack' && n.value.includes('미등록 청소 담당자')).length;
+    const warning = { type: 'slack', value: '[PROPOS] ⚠️ 미등록 청소 담당자 이메일: stranger@example.invalid — 수동 확인 필요' };
 
     test('배정하지 않고 운영자에게 알리되, 같은 예약은 캘린더 알림이 여러 번 와도 한 번만', async () => {
       const kv = fakeKv();
       const first = await execute('handleCalendarWebhook', { row: pending, events: [stranger()], kv });
       const again = await execute('handleCalendarWebhook', { row: pending, events: [stranger()], kv });
       const another = await execute('handleCalendarWebhook', { row: pending, events: [stranger('event-2')], kv });
-      assert.equal(first.updates.length + again.updates.length, 0, '배정하지 않음');
-      assert.equal(warned(first), 1);
-      assert.equal(warned(again), 0, '15일 블로커 30개로 알림이 연달아 와도 같은 경고를 반복하지 않음');
-      assert.equal(warned(another), 1, '다른 예약은 따로 알림');
+      assert.deepEqual([first.updates, again.updates, another.updates], [[], [], []]);
+      assert.deepEqual(first.notices, [warning]);
+      assert.deepEqual(again.notices, []);
+      assert.deepEqual(another.notices, [warning]);
     });
 
     test('기록 저장소가 고장 나도 경고는 보낸다(놓치는 것보다 낫다)', async () => {
-      assert.equal(warned(await execute('handleCalendarWebhook', { row: pending, events: [stranger()], kv: fakeKv({ broken: true }) })), 1);
+      const state = await execute('handleCalendarWebhook', { row: pending, events: [stranger()], kv: fakeKv({ broken: true }) });
+      assert.deepEqual(state.notices, [warning]);
+      assert.deepEqual(state.updates, []);
     });
   });
 
@@ -292,7 +334,10 @@ describe('RF-14 — 캘린더 알림·수동 스캔은 같은 배정 함수를 �
     const state = await execute('handleBlockerCleanup', { pages, blockerRows });
     assert.equal(state.status, 200);
     assert.deepEqual(state.result, { ok: true, scanned: 251, deleted: 1, dbTracked: 250 });
-    assert.deepEqual(state.notices.filter(n => n.type === 'delete-blocker'), [{ type: 'delete-blocker', eventId: 'blocker-orphan' }]);
+    assert.deepEqual(state.notices, [{ type: 'delete-blocker', calendarId: 'calendar-1', eventId: 'blocker-orphan' }]);
+    assert.deepEqual(state.requests.map(({ url }) => [url.searchParams.get('privateExtendedProperty'), url.searchParams.get('pageToken')]), [
+      ['propos=blocker', null], ['propos=blocker', 'page-2'],
+    ]);
   });
 
   test('배정 판단·저장은 공용 함수 한 곳에만 있다(복사본 없음)', () => {
@@ -308,10 +353,11 @@ describe('RF-14 — 캘린더 알림·수동 스캔은 같은 배정 함수를 �
 });
 
 describe('RF-14 — 조회가 완전하지 않으면 일부 일정으로 배정하거나 삭제하지 않는다', () => {
-  function reader(responses) {
+  function reader(responses, requests = []) {
     return load('listCalendarEvents', {
       URLSearchParams, CALENDAR_API: 'https://example.invalid', console: { error() {} },
-      fetch: async () => {
+      fetch: async (url, options) => {
+        requests.push({ url: new URL(url), authorization: options.headers.Authorization });
         const page = responses.shift();
         assert.ok(page, '예상한 페이지 수를 넘겨 조회함');
         return { ok: !page.failed, status: page.failed ? 503 : 200,
@@ -326,8 +372,10 @@ describe('RF-14 — 조회가 완전하지 않으면 일부 일정으로 배정�
   });
 
   test('마지막 허용 페이지에서 끝나면 정상이며 빈 달력도 조회 성공이다', async () => {
-    const list = reader([{ items: [booking()], nextPageToken: 'page-2' }, { items: [booking({ id: 'event-2' })] }]);
+    const requests = [];
+    const list = reader([{ items: [booking()], nextPageToken: 'page-2' }, { items: [booking({ id: 'event-2' })] }], requests);
     assert.deepEqual((await list('fixture-calendar', 'fixture-token', {}, { maxPages: 2 })).map(e => e.id), ['event-1', 'event-2']);
+    assert.deepEqual(requests.map(({ url }) => url.searchParams.get('pageToken')), [null, 'page-2']);
     assert.deepEqual(await reader([{ items: [] }])('fixture-calendar', 'fixture-token', {}), []);
   });
 
@@ -361,7 +409,10 @@ describe('RF-14 — 미등록 담당자 경고는 전송 성공 후에만 하루
     let calls = 0;
     const alert = warning(kv, async () => ++calls > 1);
     await alert('fixture-event', 'fixture warning');
-    kv.advance(61);
+    kv.advance(59);
+    await alert('fixture-event', 'fixture warning');
+    assert.equal(calls, 1, '전송 중 표시는 60초 전까지 유지한다');
+    kv.advance(1);
     await alert('fixture-event', 'fixture warning');
     assert.equal(calls, 2, '실패를 하루짜리 성공으로 기록하면 안 됨');
     kv.advance(61);
@@ -378,15 +429,15 @@ describe('RF-14 — 미등록 담당자 경고는 전송 성공 후에만 하루
     kv.advance(86_399);
     await alert('fixture-event', 'fixture warning');
     assert.equal(calls, 1);
-    kv.advance(2);
+    kv.advance(1);
     await alert('fixture-event', 'fixture warning');
     assert.equal(calls, 2);
   });
 
   test('KV 장애 때도 배정 처리를 멈추지 않고 경고 전송은 시도한다', async () => {
-    let calls = 0;
-    await warning(fakeKv({ broken: true }), async () => { calls++; return false; })('fixture-event', 'fixture warning');
-    assert.equal(calls, 1);
+    const messages = [];
+    await warning(fakeKv({ broken: true }), async text => { messages.push(text); return false; })('fixture-event', 'fixture warning');
+    assert.deepEqual(messages, ['fixture warning']);
   });
 });
 
@@ -407,7 +458,11 @@ describe('RF-14 — 실제 배정 완료 알림의 날짜는 한국 날짜다', 
       } };
       await dispatch.sendCompletionSmsToRest(db, 'fixture-job', 'selected-cleaner');
       assert.equal(io.calls.push.length, 1);
-      assert.equal(io.calls.push[0].notification.body, `검증숙소 ${expected} 건이 배정됐습니다. 감사합니다.`);
+      assert.deepEqual(io.calls.push[0], {
+        token: 'fixture-token', data: {},
+        notification: { title: '[PROPOS] 청소 배정 완료', body: `검증숙소 ${expected} 건이 배정됐습니다. 감사합니다.` },
+        android: { priority: 'high', notification: { sound: 'default' } },
+      });
       assert.equal(io.calls.sms.length, 0, '앱 경로의 시험이며 실제 문자 전송 없음');
     } finally { io.restore(); }
   });

@@ -84,14 +84,23 @@ describe('actual WorkerApprovalPanel', () => {
     ];
     const f = await actualPanel(t, [approvalResponse(200, rows)]);
     f.render(); await f.flush();
-    const visible = text(f.render());
+    const tree = f.render();
+    const visible = text(tree);
     assert.match(visible, /승인 대기 2\s*명/); assert.match(visible, /활성 직원 3\s*명/);
-    for (const label of ['앱 설치됨 · 승인 대기', '승인 대기', '활성 (앱)', '활성 (장기 미접속)', '활성 (SMS)']) {
-      assert.ok(visible.includes(label), `missing actual status: ${label}`);
+    for (const [id, label, badge, action] of [
+      [ID, '앱 설치됨 · 승인 대기', null, '승인'],
+      ['pending-sms', '승인 대기', null, '승인'],
+      [OTHER_ID, '활성 (앱)', '앱 활성', '비활성화'],
+      ['active-lazy', '활성 (장기 미접속)', '장기 미접속', '비활성화'],
+      ['active-invalid', '활성 (SMS)', '토큰 오류', '비활성화'],
+    ]) {
+      const row = nodes(tree).find(node => node?.props?.key === id);
+      assert.ok(row, `missing worker row: ${id}`);
+      const labels = nodes(row).filter(node => node?.type === 'span').map(text);
+      assert.ok(labels.includes(label), `missing status for ${id}: ${label}`);
+      if (badge) assert.ok(labels.includes(badge), `missing badge for ${id}: ${badge}`);
+      assert.deepEqual(nodes(row).filter(node => node?.type === 'button').map(text), [action]);
     }
-    assert.match(visible, /앱 활성/); assert.match(visible, /장기 미접속/); assert.match(visible, /토큰 오류/);
-    assert.equal(nodes(f.render()).filter(node => node?.type === 'button' && text(node) === '승인').length, 2);
-    assert.equal(nodes(f.render()).filter(node => node?.type === 'button' && text(node) === '비활성화').length, 3);
   });
 
   test('the actual falsy check currently treats null or missing active as pending', async t => {
@@ -132,7 +141,11 @@ describe('actual WorkerApprovalPanel', () => {
     f.render(); await f.flush();
     await button(f.render(), '비활성화').props.onClick();
     await f.flush();
-    assert.deepEqual(f.calls[1].body, { active: false });
+    assert.deepEqual(f.calls.map(({ url, method, body }) => [url, method, body]), [
+      ['/api/cleaning/cleaners', 'GET', undefined],
+      [`/api/cleaning/cleaners/${OTHER_ID}`, 'PATCH', { active: false }],
+      ['/api/cleaning/cleaners', 'GET', undefined],
+    ]);
     assert.deepEqual(f.toasts, [['비활성화 완료', 'success']]);
     assert.match(text(f.render()), /승인 대기 1\s*명.*활성 직원 0\s*명/);
   });
@@ -198,6 +211,9 @@ describe('actual cleaners approval API', () => {
     const f = await actualCleanerApi(t, { responses: [[]] });
     const res = await f.send({ method: 'PATCH', id: ID, body: { active: true } });
     assert.equal(res.code, 404); assert.deepEqual(res.body, { error: '청소자 없음' });
+    assert.deepEqual(f.queries.map(({ sql, params }) => [sql, params]), [
+      ['UPDATE cleaners SET active=$1 WHERE id=$2 RETURNING *', [true, ID]],
+    ]);
   });
 
   test('an unsupported method with an ID does not query or mutate cleaners', async t => {

@@ -9,7 +9,7 @@ import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
-import { actualCleaningModule } from '../helpers/cleaningDeliveryFixture.js';
+import { actualCleaningModule, installDeliveryIO } from '../helpers/cleaningDeliveryFixture.js';
 import { alertGoneCheckoutJobs, alertGoneCheckouts, describeOrphanedJobs, goneAlertKeyOf, goneAlertStoreKey, isCheckoutCancelled,
   isCompleteCalendar, lastSyncStoreKey, postAssignmentSlack, reservationUidOf, retireAfterSync } from '../../server/cleaning/_reservationSync.js';
 
@@ -112,8 +112,14 @@ describe('운영자 알림', () => {
   });
 
   test('보내기에 실패하면 알린 목록에 넣지 않는다 — 다음 동기화에 다시 보낸다', async () => {
-    const result = await alertGoneCheckoutJobs({ propertyName: '파주201', jobs, previouslyAlertedIds: [], send: sender(false).send });
+    const failed = sender(false);
+    const result = await alertGoneCheckoutJobs({ propertyName: '파주201', jobs, previouslyAlertedIds: [], send: failed.send });
     assert.deepEqual(result, { alerted: 0, alertedIds: [], sentIds: [] });
+    assert.equal(failed.sent.length, 1);
+    const retried = sender(true);
+    assert.deepEqual(await alertGoneCheckoutJobs({ propertyName: '파주201', jobs, previouslyAlertedIds: result.alertedIds, send: retried.send }),
+      { alerted: 2, alertedIds: ['a', 'b'], sentIds: ['a', 'b'] });
+    assert.deepEqual(retried.sent, failed.sent);
   });
 
   test('정상으로 돌아온 작업은 목록에서 빠진다 — 나중에 다시 사라지면 다시 알린다', async () => {
@@ -187,9 +193,11 @@ describe('알림 기록·캘린더 배정 경고 (동기화와 캘린더 배정�
 
   test('기록 저장소가 고장 나면 보내지 않는다 (예외 없이)', async () => {
     const s = sender(true);
-    const result = await alertGoneCheckouts(fakeDb({ gone: true, goneJobs: [goneJob] }), { propertyId: '파주201', store: fakeStore(undefined, { failGet: true }), send: s.send });
+    const store = fakeStore(undefined, { failGet: true });
+    const result = await alertGoneCheckouts(fakeDb({ gone: true, goneJobs: [goneJob] }), { propertyId: '파주201', store, send: s.send });
     assert.deepEqual(result, { alerted: 0, alertedIds: null, sentIds: [] });
     assert.equal(s.sent.length, 0);
+    assert.deepEqual(store.writes, []);
   });
 
   test('퇴실이 있는 날의 캘린더 배정은 예전 "배정 완료" 그대로', async () => {
@@ -244,8 +252,14 @@ describe('알림 기록·캘린더 배정 경고 (동기화와 캘린더 배정�
     process.env.PROPOS_SLACK_WEBHOOK = 'https://hooks.slack.invalid/fixture';
     try {
       const { postSlack } = await import(`../../server/cleaning/_slack.js?fixture=${Date.now()}`);
-      globalThis.fetch = async () => ({ ok: true, status: 200 });
+      const requests = [];
+      globalThis.fetch = async (url, options) => {
+        requests.push({ url, method: options.method, headers: options.headers, body: JSON.parse(options.body) });
+        return { ok: true, status: 200 };
+      };
       assert.equal(await postSlack('x'), true);
+      assert.deepEqual(requests, [{ url: 'https://hooks.slack.invalid/fixture', method: 'POST',
+        headers: { 'Content-Type': 'application/json' }, body: { text: 'x' } }]);
       globalThis.fetch = async () => ({ ok: false, status: 503 });
       assert.equal(await postSlack('x'), false);
       globalThis.fetch = async () => { throw new Error('network'); };
@@ -272,7 +286,9 @@ describe('발송 전 확인 — 퇴실이 없어진 날만 막는다', () => {
   });
 
   for (const [status, label] of [['PENDING', '첫 요청'], ['NOTIFYING_VIP_3', '단체 요청']]) {
-    test(`${label}: 퇴실이 없어진 날이면 보내지 않고, 작업·요청 기록도 바꾸지 않는다`, async () => {
+    test(`${label}: 퇴실이 없어진 날이면 보내지 않고, 작업·요청 기록도 바꾸지 않는다`, async t => {
+      const io = installDeliveryIO();
+      t.after(() => io.restore());
       const dispatch = await actualCleaningModule('server/cleaning/_dispatch.js');
       const queries = [];
       const db = {
@@ -287,22 +303,39 @@ describe('발송 전 확인 — 퇴실이 없어진 날만 막는다', () => {
       const result = await dispatch.advanceJob(db, { ...job, status });
       assert.deepEqual(result, { ok: false, state: 'CANCELLED', errorCode: 'RESERVATION_CANCELLED' });
       assert.ok(!queries.some(sql => /^\s*(INSERT|UPDATE|DELETE)/i.test(sql)), '쓰기 쿼리가 있음');
+      assert.deepEqual(io.calls, { sms: [], push: [], slack: [] });
+      assert.deepEqual(io.blocked, []);
     });
   }
 
-  test('이미 접수된 요청(ACCEPTED)의 상태 반영은 퇴실 확인 없이 그대로 한다 — 보내는 일이 아니므로', async () => {
+  test('이미 접수된 요청(ACCEPTED)의 상태 반영은 퇴실 확인 없이 그대로 한다 — 보내는 일이 아니므로', async t => {
+    const io = installDeliveryIO();
+    t.after(() => io.restore());
     const dispatch = await actualCleaningModule('server/cleaning/_dispatch.js');
     const queries = [];
+    const updated = [];
+    const current = { ...job, status: 'PENDING', property_data_origin: 'REAL', cleaning_start_at: '2026-12-20T03:00:00Z' };
+    const accepted = { id: 'n1', initial_delivery_state: 'ACCEPTED', initial_delivery_data: {
+      cleaner: { id: 'c1' }, propertyId: current.property_id, checkoutAt: current.checkout_at, cleaningStartAt: current.cleaning_start_at,
+      nextStatus: 'NOTIFYING_VIP_1', expectedStatus: 'PENDING',
+    } };
     const db = {
-      query: async sql => {
+      async query(sql, params) {
         queries.push(sql);
+        if (/^UPDATE cleaning_jobs/.test(sql)) { updated.push(params); return { rows: [{ id: job.id }] }; }
+        if (/FROM cleaning_jobs j/.test(sql)) return { rows: [current] };
         if (/FROM property_cleaning_config/.test(sql)) return { rows: [{ property_id: '파주201', name: '파주201', data_origin: 'REAL' }] };
-        if (/FROM cleaning_notifs/.test(sql)) return { rows: [{ id: 'n1', initial_delivery_state: 'ACCEPTED', initial_delivery_data: { cleaner: { id: 'c1' } } }] };
-        return { rows: [] };
+        if (/FROM cleaning_notifs/.test(sql)) return { rows: [accepted] };
+        if (/^(BEGIN|COMMIT|ROLLBACK)$/.test(sql)) return { rows: [] };
+        throw new Error(`예상하지 못한 DB 호출: ${sql.slice(0, 60)}`);
       },
+      async connect() { return { query: db.query, release() {} }; },
     };
-    await dispatch.advanceJob(db, { ...job, status: 'PENDING' }).catch(() => {}); // 이 가짜 DB 로는 상태 반영 단계에서 멈춘다
+    assert.deepEqual(await dispatch.advanceJob(db, current), { ok: true, state: 'ACCEPTED', jobAdvanced: true });
+    assert.deepEqual(updated, [['n1', 'NOTIFYING_VIP_1', 'PENDING', '파주201', current.checkout_at, current.cleaning_start_at]]);
     assert.ok(!queries.some(sql => /FROM property_reservations/.test(sql)), '접수된 요청 반영 전에 퇴실 확인을 함');
+    assert.deepEqual(io.calls, { sms: [], push: [], slack: [] });
+    assert.deepEqual(io.blocked, []);
   });
 
   test('퇴실 확인이 실패하면 예전처럼 진행한다 (확인 하나가 정상 요청·크론 전체를 멈추지 않게)', async () => {

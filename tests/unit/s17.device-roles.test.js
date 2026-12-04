@@ -50,10 +50,8 @@ describe('CMD', () => {
   });
 
   test('ON / OFF / SET_TEMP / LOCK / UNLOCK 포함', () => {
-    assert.ok(CMD.ON);
-    assert.ok(CMD.OFF);
-    assert.ok(CMD.SET_TEMP);
-    assert.ok(CMD.LOCK);
-    assert.ok(CMD.UNLOCK);
+    assert.deepEqual(CMD, {
+      ON: 'ON', OFF: 'OFF', SET_TEMP: 'SET_TEMP', LOCK: 'LOCK', UNLOCK: 'UNLOCK',
+    });
   });
 });

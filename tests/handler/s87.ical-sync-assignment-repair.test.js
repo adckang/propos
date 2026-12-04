@@ -89,8 +89,10 @@ describe("실제 복구 함수 — Google 이벤트와 DB 담당자 연결", () 
     await handler({ method: "POST" }, {}, {});
     assert.deepEqual(calls, [["sync", "fixture-property"], ["repair", "fixture-property"]]);
     assert.equal(status, 200);
-    assert.equal(body.created, 0);
-    assert.equal(body.assignmentRepair.error, "fixture OAuth failure");
+    assert.deepEqual(body, {
+      ok: true, property_id: "fixture-property", created: 0,
+      assignmentRepair: { scanned: 0, repaired: 0, error: "fixture OAuth failure" },
+    });
   });
 });
 
@@ -113,7 +115,8 @@ describe("동기화 화면 — HTTP 성공과 담당자 복구 성공 구분", (
 
   async function runDashboardSync(result) {
     const statuses = [], toasts = [], liveUpdates = [], monitoringConfigs = [];
-    let refreshes = 0, successTimestamps = 0;
+    const successTimestamps = [];
+    let refreshes = 0;
     const sync = loadFunction("src/components/v2/RoomStateApp.jsx", "runSync", {
       USE_DEMO_DATA: false,
       setSyncStatus: value => statuses.push(value),
@@ -123,12 +126,14 @@ describe("동기화 화면 — HTTP 성공과 담당자 복구 성공 구분", (
       refreshDbProperties: async () => { refreshes++; return [{ property_id: "fixture-property", data_origin: "REAL" }]; },
       cloudRowToLiveProperty: row => ({ id: row.property_id, reservation: null }),
       setLiveProperty: value => liveUpdates.push(value),
-      setLastSynced: () => { successTimestamps++; },
-      postMonitoringConfig: value => monitoringConfigs.push(value),
+      setLastSynced: value => successTimestamps.push(value),
+      postMonitoringConfig: (value, watcherId) => monitoringConfigs.push([value, watcherId]),
       toMonitoringReservation, // 순수 도메인 함수는 실제 구현(RF-27 — 서버 정기 작업과 같은 예약 모양)
       Toast: { show: (...args) => toasts.push(args) },
     });
-    await sync({ id: "fixture-property", name: "검증숙소", icalConfigured: true });
+    await sync({
+      id: "fixture-property", name: "검증숙소", district: "검증지역", watcherId: "fixture-watcher", icalConfigured: true,
+    });
     return { statuses, toasts, refreshes, liveUpdates, successTimestamps, monitoringConfigs };
   }
 
@@ -154,15 +159,19 @@ describe("동기화 화면 — HTTP 성공과 담당자 복구 성공 구분", (
     assert.equal(state.toasts[0][1], "e");
     assert.match(state.toasts[0][0], /fixture OAuth failure/);
     assert.equal(state.refreshes, 1);
-    assert.equal(state.liveUpdates.length, 1);
-    assert.equal(state.successTimestamps, 0);
-    assert.equal(state.monitoringConfigs.length, 1, "예약 동기화의 Pi 전달은 담당자 복구 오류와 독립적이다");
+    assert.deepEqual(state.liveUpdates, [{ id: "fixture-property", reservation: null }]);
+    assert.deepEqual(state.successTimestamps, []);
+    assert.deepEqual(state.monitoringConfigs, [
+      [{ areaName: "검증숙소", district: "검증지역", reservation: null }, "fixture-watcher"],
+    ]);
   });
 
-  test("대시보드: 정상 동기화는 성공 상태와 마지막 동기화 시각을 갱신한다", async () => {
+  test("대시보드: 정상 동기화는 성공 상태와 마지막 동기화 시각을 갱신한다", async t => {
+    const now = new Date("2026-10-31T02:00:00.000Z");
+    t.mock.timers.enable({ apis: ["Date"], now });
     const state = await runDashboardSync(successfulRepair);
     assert.deepEqual(state.statuses, ["syncing", "ok"]);
     assert.deepEqual(state.toasts, []);
-    assert.equal(state.successTimestamps, 1);
+    assert.deepEqual(state.successTimestamps, [now]);
   });
 });

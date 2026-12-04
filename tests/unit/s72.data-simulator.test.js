@@ -12,6 +12,7 @@ function validDataset(origin = 'SIMULATED') {
     reservationsPerProperty: 4,
     startDate: '2026-10-12T00:00:00Z',
   }));
+  if (origin === 'SIMULATED') return dataset;
   for (const rows of [dataset.properties, dataset.reservations, dataset.jobs, dataset.events]) {
     for (const row of rows) row.data_origin = origin;
   }
@@ -51,9 +52,12 @@ describe('data simulator contract', () => {
     assert.equal(dataset.properties.length, 2);
     assert.equal(dataset.reservations.length, 8);
     assert.equal(dataset.jobs.length, 8);
-    assert.ok(dataset.events.length >= 16);
-    assert.deepEqual(result.summary.origins.properties, { SIMULATED: 2 });
-    assert.deepEqual(result.summary.origins.jobs, { SIMULATED: 8 });
+    assert.equal(dataset.events.length, 21);
+    for (const [table, count] of [['properties', 2], ['reservations', 8], ['jobs', 8], ['events', 21]]) {
+      assert.deepEqual(result.summary.origins[table], { SIMULATED: count });
+    }
+    assert.deepEqual(dataset.events.slice(0, 1).map(event => [event.property_id, event.type, event.device_time]),
+      [['SIM_001', 'check_in_detected', '2026-10-12T00:00:00.000Z']]);
   });
 
   test('같은 입력은 같은 UID·이벤트를 만든다', () => {
@@ -61,6 +65,8 @@ describe('data simulator contract', () => {
     const first = buildSimulatedDataset(input, { seed: 'fixed-seed' });
     const second = buildSimulatedDataset(input, { seed: 'fixed-seed' });
     assert.deepEqual(first, second);
+    assert.deepEqual(first.reservations.slice(0, 1).map(reservation => reservation.reservation_uid),
+      ['sim:SIM_001:20261012000000000']);
   });
 
   test('check_out <= check_in은 오류다', () => {
@@ -68,7 +74,9 @@ describe('data simulator contract', () => {
     dataset.reservations[0].check_out = dataset.reservations[0].check_in;
     const result = validateDataset(dataset);
     assert.equal(result.ok, false);
-    assert.ok(result.issues.some(issue => issue.code === 'RESERVATION_DATE_ORDER'));
+    assert.deepEqual(result.issues.map(issue => [issue.code, issue.table, issue.key]), [
+      ['RESERVATION_DATE_ORDER', 'property_reservations', 'SIM_001/sim:SIM_001:20261012000000000'],
+    ]);
   });
 
   test('SIMULATED 청소작업의 예약 orphan은 오류다', () => {
@@ -126,7 +134,10 @@ describe('data simulator contract', () => {
     const result = validateDataset(dataset);
     assert.equal(result.ok, true);
     assert.equal(result.strictOk, false);
-    assert.ok(result.warnings.every(issue => issue.code === 'REAL_LEGACY_RESERVATION_UNMATCHED'));
+    assert.deepEqual(result.warnings.map(issue => [issue.code, issue.table]),
+      [['REAL_LEGACY_RESERVATION_UNMATCHED', 'cleaning_jobs']]);
+    assert.deepEqual(validateDataset(dataset, { allowLegacyRealJobs: false }).issues.map(issue => issue.code),
+      ['JOB_RESERVATION_MISSING']);
   });
 
   test('source_ref 없는 숙소는 오류다', () => {
@@ -139,12 +150,15 @@ describe('data simulator contract', () => {
 
   test('배정 완료인데 Google 이벤트·담당자 추적키가 없으면 warning이다', () => {
     const dataset = validDataset();
+    dataset.jobs[0].id = 'fixture-assignment';
     dataset.jobs[0].status = 'ASSIGNED';
     dataset.jobs[0].google_event_id = null;
     delete dataset.jobs[0].assigned_cleaner_id;
     const result = validateDataset(dataset);
     assert.equal(result.ok, true);
-    assert.ok(result.warnings.some(issue => issue.code === 'JOB_ASSIGNMENT_TRACE_MISSING'));
+    assert.deepEqual(result.warnings.map(issue => [issue.code, issue.table, issue.key]), [
+      ['JOB_ASSIGNMENT_TRACE_MISSING', 'cleaning_jobs', 'SIM_001/fixture-assignment'],
+    ]);
   });
 
   test('청소자·알림 관계와 data_origin 불일치를 탐지한다', () => {
@@ -161,7 +175,9 @@ describe('data simulator contract', () => {
     }];
     const result = validateDataset(dataset);
     assert.equal(result.ok, false);
-    assert.ok(result.issues.some(issue => issue.code === 'NOTIF_ORIGIN_MISMATCH'));
+    assert.deepEqual(result.issues.map(issue => [issue.code, issue.table, issue.key]), [
+      ['NOTIF_ORIGIN_MISMATCH', 'cleaning_notifs', 'notif-1'],
+    ]);
   });
 
   for (const origin of ['REAL', 'SIMULATED']) {

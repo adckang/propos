@@ -33,7 +33,7 @@ for (const file of files) {
     const ast = parse(source, { sourceType: 'module', plugins: ['jsx'] });
     const unbound = new Set();
     traverse(ast, {
-      CallExpression(path) {
+      'CallExpression|OptionalCallExpression'(path) {
         const callee = path.node.callee;
         if (callee.type !== 'Identifier') return;
         if (GLOBALS.has(callee.name) || path.scope.hasBinding(callee.name)) return;

@@ -12,19 +12,14 @@
  * periodToDateRange가 'next_hour'는 처리하면서 'last_hour'는 처리하지 않아 "−1h" 하이라이트가
  * 비어 있었다. 이번에 'last_hour'도 추가해 대칭을 맞췄다.
  *
- * 레이어: L1 = 실제 함수 import(periodToDateRange) / L2 = 실제 소스 파일 계약.
+ * 레이어: L1 = 실제 함수 import(periodToDateRange) / L2 = 상세 화면 렌더링.
  */
 
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
-import path from 'node:path';
-
+import { renderComponent } from '../helpers/renderComponent.js';
+import { PROPERTIES } from '../../src/data/roomStateMockData.js';
 import { periodToDateRange, describePeriod } from '../../src/domain/periodDomain.js';
-
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
-const read = (rel) => readFileSync(path.join(ROOT, rel), 'utf8');
 
 const HOUR = 3_600_000;
 
@@ -58,15 +53,25 @@ describe('periodToDateRange — last_hour (next_hour과 대칭)', () => {
 });
 
 // ══════════════════════════════════════════════════════════════════════════
-// B. PropertyDetailView 배선 (L2 — 실제 소스)
+// B. PropertyDetailView 하이라이트 (L2)
 // ══════════════════════════════════════════════════════════════════════════
 describe('PropertyDetailView — 레포트 기간 하이라이트 박스 배선', () => {
-  const src = read('src/components/v2/PropertyDetailView.jsx');
-
-  test('periodToDateRange로 기간의 날짜 범위를 구하고, 레포트 패널과 같은 시제 색을 쓴다', () => {
-    assert.match(src, /import \{ periodForOffset, periodToDateRange, describePeriod \} from '\.\.\/\.\.\/domain\/periodDomain\.js';/);
-    assert.match(src, /import \{ TENSE_STYLE \} from '\.\/reporting\/ReportPanel';/);
-    assert.match(src, /const periodRange = useMemo\(\(\) => periodToDateRange\(statsPeriod\), \[statsPeriod\]\);/);
-    assert.match(src, /const periodStyle = TENSE_STYLE\[periodTense\] \?\? TENSE_STYLE\.active;/);
+  test('periodToDateRange로 기간의 날짜 범위를 구하고, 레포트 패널과 같은 시제 색을 쓴다', async t => {
+    t.mock.timers.enable({ apis: ['Date'], now: new Date('2026-09-24T01:00:00Z') });
+    const { html } = await renderComponent('src/components/v2/PropertyDetailView.jsx', {
+      property: PROPERTIES[0], initialDayOffset: -1, onBack() {},
+    }, {
+      replace: {
+        'src/hooks/useMonthlyCalendar.js': { useMonthlyCalendar: () => ({ data: null, loading: false, error: null }) },
+        'src/hooks/useReportingStats.js': { useReportingStats: () => ({ stats: null, summary: '', insights: [], loading: false }) },
+      },
+    });
+    const matches = [...html.matchAll(/<div style="([^"]*;z-index:40;pointer-events:none)"\s*><\/div>/g)];
+    assert.equal(matches.length, 1);
+    const overlayStyles = matches[0][1].split(';');
+    // 한국 시간 오전 10시의 7일 전부터 어제 자정까지는 134시간이고, 시간당 38px이다.
+    for (const expected of ['top:5092px', 'height:912px', 'left:0', 'right:0', 'border:2px solid #475569', 'background:#4755690d']) {
+      assert.ok(overlayStyles.includes(expected), matches[0][0]);
+    }
   });
 });

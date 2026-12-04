@@ -90,6 +90,7 @@ async function renderCalendarCells(statsPeriod, { properties = PROPERTIES, data 
       unassigned: sum(/data-testid="future-cleaning-unassigned"[^>]*>청소 미배정 (?:<!-- -->)?(\d+)</g),
     },
     orphan: sum(/data-testid="future-cleaning-orphan" data-value="(\d+)"/g),
+    orphanRows: (rendered.html.match(/data-testid="future-cleaning-orphan"/g) ?? []).length,
   };
 }
 
@@ -180,6 +181,7 @@ describe('B. 같은 청소 데이터를 한 번만 받는다', () => {
     assert.match(visibleText(rendered.html), /청소배정/, '레포트 [예정]이 그려져야 레포트 쪽 요청도 검증된다');
     assert.deepEqual(providerCalls.at(-1), { period: 'this_month', propertyIds: ids });
     assert.equal(consumerCalls.length, 2, '레포트 [예정] + 캘린더');
+    assert.equal(providerCalls.length, 1);
     for (const call of consumerCalls) assert.deepEqual(call, ['this_month', ids]);
   }));
 
@@ -231,8 +233,8 @@ describe('B. 같은 청소 데이터를 한 번만 받는다', () => {
     };
     await assert.rejects(requestFutureCleaningStats('next_week', ['A'], fetchImpl), /503/);
     fail = false;
-    await requestFutureCleaningStats('next_week', ['A'], fetchImpl);
-    await requestFutureCleaningStats('next_week', ['A'], fetchImpl);
+    assert.deepEqual(await requestFutureCleaningStats('next_week', ['A'], fetchImpl), { items: [] });
+    assert.deepEqual(await requestFutureCleaningStats('next_week', ['A'], fetchImpl), { items: [] });
     assert.equal(urls.length, 3);
   });
 
@@ -288,7 +290,10 @@ describe('C. 공통 집계 함수 summarizeFutureCleaning', () => {
   test('청소 작업도 퇴실과 같은 구간만 센다 (구간 밖 작업은 배정완료·미배정에 안 들어간다)', () => {
     const outside = [job('A', '2026-11-30T11:00', 'ASSIGNED'), job('B', '2027-01-01T11:00', 'PENDING')];
     const summary = summarizeFutureCleaning(PROPERTIES, DECEMBER, [...ITEMS, ...outside]);
-    assert.deepEqual([summary.assigned.length, summary.requesting.length, summary.manual.length], [1, 1, 2]);
+    assert.deepEqual(summary.assigned, [ITEMS[0]]);
+    assert.deepEqual(summary.requesting, [ITEMS[1]]);
+    assert.deepEqual(summary.manual, [ITEMS[2], ITEMS[3]]);
+    assert.deepEqual(summary.orphan, []);
   });
 
   test('구간이 없거나 거꾸로면 null — 화면은 "—"', () => {
@@ -301,6 +306,7 @@ describe('C. 공통 집계 함수 summarizeFutureCleaning', () => {
     const detail = [
       { ...ITEMS[2], notified_count: 5, declined_count: 2 },
       { ...ITEMS[3], updated_at: kst('2026-12-05T10:00').toISOString() },
+      { ...job('B', '2026-12-14T11:00', 'ESCALATED'), notified_count: 9, declined_count: 9 },
     ];
     const rows = buildManualCleaningRows(manual, detail, Date.now());
     assert.deepEqual(rows.map(row => row.item.property_id), ['B', 'C'], '퇴실이 가까운 순');
@@ -347,6 +353,7 @@ describe('D. DEC-05 — 퇴실과 청소 작업을 1:1 로 맞춘다', () => {
     const calendar = await renderCalendarCells('next_month');
     assert.equal(reportOrphan(report.text), null);
     assert.equal(calendar.orphan, 0);
+    assert.equal(calendar.orphanRows, 0);
   }));
 
   test('같은 날 중복 예약은 퇴실 1건 — 배정완료 + 미배정 = 퇴실예정, 레포트와 캘린더가 같은 수', () => withFrozenNow(NOW, async () => {

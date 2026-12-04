@@ -67,6 +67,7 @@ test('RF-25 기기 오프라인: 정상 안정화·재발·재시작을 기기�
   assert.deepEqual(restarted.evaluate({ devices: [device('online')], now: 36 * MIN - 1 }), []);
   const [confirmed] = restarted.evaluate({ devices: [device('online')], now: 36 * MIN });
   assert.equal(confirmed.type, 'device_online_normal');
+  assert.equal(confirmed.data.normalStartedAt, new Date(31 * MIN).toISOString());
   const [recurred] = restarted.evaluate({ devices: [device('offline')], now: 37 * MIN });
   assert.equal(recurred.type, 'device_offline_recurred');
   assert.equal(recurred.data.entityId, ENTITY);
@@ -78,7 +79,8 @@ test('RF-25 기기 오프라인: 설정에서 빠진 활성 기기는 대상 사
   detector.evaluate({ devices: [device('offline')], now: 30 * MIN });
   const [removed] = detector.evaluate({ devices: [], now: 31 * MIN });
   assert.equal(removed.type, 'device_offline_tracking_removed');
-  assert.equal(removed.data.entityId, ENTITY);
+  assert.equal(removed.timestamp, 31 * MIN);
+  assert.deepEqual(removed.data, { entityId: ENTITY, deviceName: '거실 조명' });
   assert.deepEqual(detector.snapshot(), {});
 });
 
@@ -86,9 +88,11 @@ test('RF-25 기기 오프라인: 같은 순간 여러 기기의 전송 시각을
   const detector = new DeviceOfflineAnomalyDetector();
   const other = { entityId: 'switch.fixture_tv', name: 'TV', status: 'offline' };
   detector.evaluate({ devices: [device('offline'), other], now: 0 });
-  const events = detector.evaluate({ devices: [device('offline'), other], now: 30 * MIN });
-  assert.deepEqual(events.map(event => event.data.entityId), [ENTITY, other.entityId]);
-  assert.equal(new Set(events.map(event => event.timestamp)).size, 2);
+  const events = detector.evaluate({ devices: [other, device('offline')], now: 30 * MIN });
+  assert.deepEqual(Object.fromEntries(events.map(event => [event.data.entityId, event.timestamp])), {
+    [ENTITY]: 30 * MIN,
+    [other.entityId]: 30 * MIN + 1,
+  });
   assert.deepEqual(events.map(event => event.data.offlineStartedAt), [new Date(0).toISOString(), new Date(0).toISOString()]);
 });
 
@@ -104,6 +108,7 @@ test('RF-25 기기 점검 설정: 매핑 기기만 유한 시간 제외하고 �
   }, devices, 0), configured);
   assert.deepEqual(normalizeDeviceMaintenanceUntil(configured, devices, 4 * 60 * MIN), {});
   assert.throws(() => setDeviceMaintenanceHours({}, devices, ENTITY, 48, 0), /시간이 올바르지/);
+  assert.throws(() => setDeviceMaintenanceHours({}, devices, 'switch.not-mapped', 4, 0), /현재 숙소 기기 매핑에 없습니다/);
 });
 
 test('RF-25 기기 오프라인 관측: unavailable만 오프라인이고 unknown·점검은 구분한다', () => {
@@ -147,5 +152,10 @@ test('RF-25 기기 오프라인 이벤트 API는 정본 이력에 연결하고 �
   assert.equal(result.res.code, 200);
   assert.deepEqual(result.res.body, { inserted: false, id: null, anomaly });
   assert.equal(result.deviceOfflineSignals.length, 1);
+  assert.equal(result.deviceOfflineSignals[0][1].eventId, '15300000-0000-4000-8000-000000000001');
+  assert.equal(result.notices.length, 1);
+  assert.deepEqual(result.notices[0].slice(0, 3), [
+    '15300000-0000-4000-8000-000000000001', 'fixture-ingestion-property', 'device_offline_detected',
+  ]);
   assert.equal(result.notices[0][3].label, alertLabel);
 });

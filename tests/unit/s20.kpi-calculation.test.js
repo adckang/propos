@@ -37,7 +37,7 @@ describe("countCurrentStats — 실시간 KPI 집계", () => {
     assert.equal(stats.anomalyCount, 3); // GOOD_CONDITION 제외 전부
   });
 
-  test("체류중 ENERGY_WASTE도 anomalyCount에 포함 (리스트 긴급 표시·getOccupancyIssues와 동일 기준)", () => {
+  test("체류중 ENERGY_WASTE는 현재 KPI에서 이상 1건과 체류 1건으로 집계", () => {
     const props = [{ mainStatus: "OCCUPIED", subStatus: "ENERGY_WASTE" }];
     const stats = countCurrentStats(props);
     assert.equal(stats.anomalyCount, 1);
@@ -113,14 +113,10 @@ describe("countCurrentStats — 실시간 KPI 집계", () => {
     assert.equal(stats.total, 6);
   });
 
-  test("빈 배열 → 모든 값 0", () => {
-    const stats = countCurrentStats([]);
-    assert.equal(stats.occupied, 0);
-    assert.equal(stats.preStayReady, 0);
-    assert.equal(stats.vacant, 0);
-    assert.equal(stats.cleaning, 0);
-    assert.equal(stats.anomalyCount, 0);
-    assert.equal(stats.total, 0);
+  test("빈 숙소 배열 → 모든 현재 상태 카운터 0", () => {
+    assert.deepEqual(countCurrentStats([]), {
+      occupied: 0, preStayReady: 0, vacant: 0, vacantEnergyWaste: 0, cleaning: 0, anomalyCount: 0, total: 0,
+    });
   });
 });
 
@@ -182,28 +178,16 @@ describe("countPeriodEvents — 기간 이벤트 집계", () => {
     assert.equal(stats.energyWaste, 1);
   });
 
-  test("빈 배열 → 모든 값 0", () => {
-    const stats = countPeriodEvents([]);
-    assert.equal(stats.checkIns, 0);
-    assert.equal(stats.checkOuts, 0);
-    assert.equal(stats.anomalies, 0);
-    assert.equal(stats.energyWaste, 0);
-    assert.equal(stats.noShowSuspected, 0);
-    assert.equal(stats.earlyCheckinSuspected, 0);
-    assert.equal(stats.checkoutConfirmationNeeded, 0);
-    assert.equal(stats.vacantEnergyWaste, 0);
-    assert.equal(stats.vacantEnergyResolved, 0);
-    // 7개 운영 지표
-    assert.equal(stats.preStayAttempts, 0);
-    assert.equal(stats.preStayOptimized, 0);
-    assert.equal(stats.cleaningFinished, 0);
-    assert.equal(stats.cleaningOnTime, 0);
-    assert.equal(stats.cleaningAssigned, 0);
-    assert.equal(stats.cleaningCreated, 0);
-    // HA 센서 기반 (지표 2, 3, 5)
-    assert.equal(stats.postCheckoutEnergyWaste, 0);
-    assert.equal(stats.postCheckoutSecurityBreach, 0);
-    assert.equal(stats.postCleaningSecurityBreach, 0);
+  test("빈 이벤트 배열 → 모든 기간 지표 0", () => {
+    assert.deepEqual(countPeriodEvents([]), {
+      checkIns: 0, checkOuts: 0, anomalies: 0, lateCheckouts: 0,
+      checkinNotDetected: 0, detectionUnconfirmable: 0, cleaningNotDetected: 0, sensorOffline: 0,
+      energyWaste: 0, noShowSuspected: 0, earlyCheckinSuspected: 0, checkoutConfirmationNeeded: 0,
+      vacantEnergyWaste: 0, vacantEnergyResolved: 0,
+      preStayAttempts: 0, preStayOptimized: 0, cleaningFinished: 0,
+      cleaningOnTime: 0, cleaningAssigned: 0, cleaningCreated: 0,
+      postCheckoutEnergyWaste: 0, postCheckoutSecurityBreach: 0, postCleaningSecurityBreach: 0,
+    });
   });
 
   test("vacant_energy_waste_detected → vacantEnergyWaste 카운트 (anomalies 미포함)", () => {

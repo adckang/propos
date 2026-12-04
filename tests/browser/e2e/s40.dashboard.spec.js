@@ -418,7 +418,9 @@ test('E2E-009 [TC-UI-DASHBOARD-009] 다음 달 달력에서 입퇴실, 청소 �
     await close.click();
   }
 
-  await cell(18).getByTestId('future-cleaning-unassigned').click();
+  const noJobBadge = cell(18).getByTestId('future-cleaning-unassigned');
+  await expect(noJobBadge).toHaveText('청소 미배정 1');
+  await noJobBadge.click();
   for (const label of ['배정 요청중', '수동배정 필요']) {
     await page.getByRole('button', { name: `${label} 0건` }).click();
     await expect(page.getByText('12월 18일 청소 미배정')).toBeVisible();

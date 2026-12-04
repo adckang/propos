@@ -45,6 +45,10 @@ describe('RF-25 정책 적용값', () => {
       () => resolveAnomalyPolicy({ type: 'noise', master: { ...master, values: { ...MASTER_VALUES, noise: -1 } } }),
       /noise/,
     );
+    assert.throws(
+      () => resolveAnomalyPolicy({ type: 'noise', master: { ...master, values: { ...MASTER_VALUES, noise: 0.5 } } }),
+      /noise/,
+    );
   });
 
   test('숙소 재정의가 없으면 마스터 값을 당시 버전과 함께 스냅샷한다', () => {
@@ -70,7 +74,13 @@ describe('RF-25 정책 적용값', () => {
       propertyPolicyVersionId: 'property-v3',
       policyEffectiveFrom: '2026-11-25T03:00:00.000Z',
     });
-    assert.equal(resolveAnomalyPolicy({ type: 'device_offline', master, property }).stabilizationMinutes, 5);
+    assert.deepEqual(resolveAnomalyPolicy({ type: 'device_offline', master, property }), {
+      type: 'device_offline',
+      stabilizationMinutes: 5,
+      masterPolicyVersionId: 'master-v1',
+      propertyPolicyVersionId: null,
+      policyEffectiveFrom: '2026-11-24T00:00:00.000Z',
+    });
   });
 });
 

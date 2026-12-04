@@ -80,7 +80,9 @@ describe('TC-F-024: 정상 센서값 폴링 — 이상 없음', () => {
     assert.equal(result.anomaly.severity, null);
     assert.deepEqual(result.anomaly.sensors, []);
     assert.equal(updatedPropId, 'P-001', 'updateReadings에 propId가 전달되어야 함');
-    assert.deepEqual(updatedReading, result.reading, 'updateReadings에 전달된 reading이 반환값과 일치해야 함');
+    const expected = { propId: 'P-001', time: '14:00', temp: 25, humidity: 60, noise: 40, power: 500 };
+    assert.deepEqual(updatedReading, expected);
+    assert.deepEqual(result.reading, expected);
     assert.equal(alertCalled, false, '정상 시 addAlert 호출 안됨');
   });
 });
@@ -132,6 +134,7 @@ describe('TC-F-026: critical 이상 감지 — 긴급 알림 생성', () => {
     assert.equal(alerts[0].type, 'error');
     assert.ok(alerts[0].msg.includes('[긴급]'), `알림 메시지: ${alerts[0].msg}`);
     assert.equal(alerts[0].prop, 'P-001');
+    assert.equal(alerts[0].time, '14:00');
   });
 });
 
@@ -150,9 +153,10 @@ describe('TC-F-027: 복합 센서 이상 — 가장 높은 severity 적용', () 
     const result = await pollSensors('P-001', T, deps);
 
     assert.equal(result.anomaly.severity, 'critical');
-    assert.ok(result.anomaly.sensors.includes('temp'));
-    assert.ok(result.anomaly.sensors.includes('humidity'));
+    assert.deepEqual(result.anomaly.sensors, ['temp', 'humidity']);
+    assert.equal(alerts.length, 1);
     assert.equal(alerts[0].type, 'error');
+    assert.equal(alerts[0].time, '14:00');
   });
 });
 
@@ -162,16 +166,19 @@ describe('TC-F-027: 복합 센서 이상 — 가장 높은 severity 적용', () 
 describe('TC-F-028: 폴링 실패 — HA 연결 오류 처리', () => {
   test('getSensorStates throw → status=error, warn 알림 생성, 예외 미전파', async () => {
     const alerts = [];
+    const updates = [];
 
     const deps = makeDeps({
       getSensorStates: async () => { throw new Error('Connection timeout'); },
+      updateReadings: (...args) => updates.push(args),
       addAlert:        (alert) => alerts.push(alert),
     });
 
     const result = await pollSensors('P-001', T, deps);
 
     assert.equal(result.status, 'error');
-    assert.ok(result.error.includes('Connection timeout'));
+    assert.equal(result.error, 'Connection timeout');
+    assert.deepEqual(updates, []);
     assert.equal(alerts.length, 1);
     assert.equal(alerts[0].type, 'warn');
     assert.ok(alerts[0].msg.includes('마지막 정상값 유지'), `알림: ${alerts[0].msg}`);
@@ -193,6 +200,7 @@ describe('TC-F-028: 폴링 실패 — HA 연결 오류 처리', () => {
     const results = await pollAll(['P-001', 'P-002', 'P-003'], T, deps);
 
     assert.equal(results.length, 3);
+    assert.deepEqual(results.map(result => result.propId), ['P-001', 'P-002', 'P-003']);
     assert.equal(results[0].status, 'ok');
     assert.equal(results[1].status, 'error');
     assert.equal(results[2].status, 'ok');
@@ -218,6 +226,7 @@ describe('TC-F-029: pollAll — 여러 숙소 일괄 폴링', () => {
     const results = await pollAll(['P-001', 'P-002', 'P-003'], T, deps);
 
     assert.equal(results.length, 3);
+    assert.deepEqual(results.map(result => result.propId), ['P-001', 'P-002', 'P-003']);
     assert.deepEqual(updated, ['P-001', 'P-002', 'P-003']);
     for (const r of results) {
       assert.equal(r.status, 'ok');
@@ -258,6 +267,7 @@ describe('TC-F-030: handleGuestMessage — WiFi 키워드 → 초안 생성', ()
     assert.equal(draftPropId, 'P-001');
     assert.ok(draftText && draftText.length > 0, '초안 텍스트 비어있음');
     assert.ok(draftText.includes('WiFi') || draftText.includes('와이파이'), `초안: ${draftText}`);
+    assert.match(draftText, /SSID와 비밀번호를 다시 안내/);
     assert.equal(alerts.length, 1);
     assert.equal(alerts[0].type, 'info');
     assert.equal(alerts[0].prop, 'P-001');
@@ -272,10 +282,11 @@ describe('TC-F-030: handleGuestMessage — WiFi 키워드 → 초안 생성', ()
 describe('TC-F-031: handleGuestMessage — 온도 키워드 → 온도 초안', () => {
   test('"덥다" 메시지 → 에어컨/온도 관련 초안', () => {
     const alerts = [];
+    let draftPropId = null;
     let draftText = null;
 
     const deps = makeDeps({
-      setDraft: (_, text) => { draftText = text; },
+      setDraft: (propId, text) => { draftPropId = propId; draftText = text; },
       addAlert: (alert) => alerts.push(alert),
     });
 
@@ -285,7 +296,8 @@ describe('TC-F-031: handleGuestMessage — 온도 키워드 → 온도 초안', 
       deps
     );
 
-    assert.ok(draftText.includes('에어컨') || draftText.includes('온도') || draftText.includes('냉방'));
+    assert.equal(draftPropId, 'P-001');
+    assert.match(draftText, /에어컨\/난방 조절 방법/);
     assert.ok(draftText.includes('김민준'));
     assert.equal(alerts.length, 1);
     assert.equal(alerts[0].time, '16:00');
@@ -298,10 +310,11 @@ describe('TC-F-031: handleGuestMessage — 온도 키워드 → 온도 초안', 
 describe('TC-F-032: handleGuestMessage — 키워드 없음 → 일반 응대', () => {
   test('키워드 없는 메시지 → 일반 응대 초안 + 게스트 이름 포함', () => {
     const alerts = [];
+    let draftPropId = null;
     let draftText = null;
 
     const deps = makeDeps({
-      setDraft: (_, text) => { draftText = text; },
+      setDraft: (propId, text) => { draftPropId = propId; draftText = text; },
       addAlert: (alert) => alerts.push(alert),
     });
 
@@ -311,8 +324,8 @@ describe('TC-F-032: handleGuestMessage — 키워드 없음 → 일반 응대', 
       deps
     );
 
-    assert.ok(draftText.includes('김민준'), `초안: ${draftText}`);
-    assert.ok(draftText.length > 0);
+    assert.equal(draftPropId, 'P-001');
+    assert.match(draftText, /김민준님!\n문의 주셔서 감사합니다\./);
     assert.equal(alerts.length, 1);
     assert.equal(alerts[0].type, 'info');
   });
@@ -353,18 +366,18 @@ describe('TC-F-034: pollSensors — updateReadings 이상 여부 무관 항상 �
     await pollSensors('P-001', T, deps);
     assert.equal(called, true);
     assert.equal(updated.propId, 'P-001');
-    assert.equal(updated.reading.propId, 'P-001');
+    assert.deepEqual(updated.reading, makeReading());
   });
 
   test('이상 감지 → updateReadings도 여전히 호출', async () => {
-    let called = false;
+    const updates = [];
     const deps = makeDeps({
       getSensorStates: async () => makeReading({ temp: 36 }),
-      updateReadings: () => { called = true; },
+      updateReadings: (...args) => updates.push(args),
       addAlert: () => {},
     });
     await pollSensors('P-001', T, deps);
-    assert.equal(called, true);
+    assert.deepEqual(updates, [['P-001', makeReading({ temp: 36 })]]);
   });
 });
 
@@ -377,12 +390,10 @@ describe('TC-F-035: pollSensors — S03PollResult 구조 검증', () => {
       getSensorStates: async () => makeReading({ propId: 'P-042' }),
     }));
 
-    assert.ok('propId'  in result, 'propId 없음');
-    assert.ok('status'  in result, 'status 없음');
-    assert.ok('reading' in result, 'reading 없음');
-    assert.ok('anomaly' in result, 'anomaly 없음');
-    assert.ok('error'   in result, 'error 없음');
-    assert.equal(result.propId, 'P-042');
+    assert.deepEqual(result, {
+      propId: 'P-042', status: 'ok', reading: makeReading({ propId: 'P-042' }),
+      anomaly: { isAnomaly: false, severity: null, sensors: [] }, error: null,
+    });
   });
 
   test('에러 결과에 error 메시지 포함', async () => {

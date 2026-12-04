@@ -18,7 +18,6 @@ import {
   resolveServerDataProfile,
 } from '../../src/config/dataProfile.js';
 import { getMonthlyInsights, getWeeklyInsights } from '../../src/application/reportingService.js';
-import { periodToDateRange } from '../../src/domain/periodDomain.js';
 import { cleaningDeclineFixture } from '../helpers/cleaningDeclineFixture.js';
 import { useEnv } from '../helpers/sandbox.js';
 
@@ -72,11 +71,11 @@ describe('데이터 프로필 결정 — 로컬과 운영은 같은 hybrid, 명�
 
 describe('공통 demo 데이터 — 항목, 합계, 필터, 출처가 일치한다', () => {
   test('숙소 ID는 유일하고 설정 행도 같은 20개 DEMO 숙소다', () => {
-    assert.equal(DEMO_PROPERTY_IDS.length, 20);
-    assert.equal(new Set(DEMO_PROPERTY_IDS).size, DEMO_PROPERTY_IDS.length);
+    assert.deepEqual([...DEMO_PROPERTY_IDS], Array.from({ length: 20 }, (_, index) => `P${String(index + 1).padStart(3, '0')}`));
     const configs = getDemoPropertyConfigs();
     assert.deepEqual(configs.map(row => row.property_id), [...DEMO_PROPERTY_IDS]);
-    assert.ok(configs.every(row => row.data_origin === 'DEMO' && row.ical_url === null));
+    assert.ok(configs.every(row => row.data_origin === 'DEMO' && row.ical_url === null
+      && row.google_calendar_id === null && row.google_calendar_booking_url === null && row.host_phone === null));
   });
 
   test('청소 통계 합계는 항목에서 재계산한 값과 정확히 같다', () => {
@@ -89,8 +88,8 @@ describe('공통 demo 데이터 — 항목, 합계, 필터, 출처가 일치한�
     assert.equal(result.needsRequest, count('CANCELLED'));
     assert.equal(result.total, result.assigned + result.requesting + result.failed);
     assert.equal(result.items.length, result.total + result.needsRequest);
-    assert.equal(result.failedItems.length, result.failed);
-    assert.equal(result.needsRequestItems.length, result.needsRequest);
+    assert.deepEqual(result.failedItems, result.items.filter(item => item.status === 'ESCALATED'));
+    assert.deepEqual(result.needsRequestItems, result.items.filter(item => item.status === 'CANCELLED'));
     assert.ok(result.items.every(item => item.data_origin === 'DEMO'));
     const jobKeys = result.items.map(item => `${item.property_id}|${item.checkout_at}`);
     assert.equal(new Set(jobKeys).size, jobKeys.length, '같은 숙소·체크아웃의 청소 잡이 중복됨');
@@ -109,6 +108,8 @@ describe('공통 demo 데이터 — 항목, 합계, 필터, 출처가 일치한�
     const calendar = getDemoMonthlyCalendar('this_month', { now: NOW });
     const dayTotal = Object.values(calendar.days).reduce((sum, day) => sum + day.total, 0);
     assert.equal(dayTotal, calendar.items.length);
+    assert.equal(calendar.days['2026-09-20']?.categories.CLEANING, 2);
+    assert.equal(calendar.days['2026-09-24'], undefined, '24일 오후 사건은 아직 발생 전이다');
     assert.ok(calendar.items.every(item => new Date(item.occurred_at) <= NOW));
     assert.ok(calendar.items.every(item => item.data_origin === 'DEMO'));
   });
@@ -138,12 +139,15 @@ describe('API 경계 — demo는 공통 서비스만 읽고 실제 캘린더는 
     assert.equal(res.status, 200);
     assert.deepEqual(res.json, getDemoStats('now', { propertyIds: ['P001'] }));
     assert.equal(res.json.dataProfile, 'demo');
+    assert.deepEqual(['occupied', 'preStayReady', 'cleaning', 'vacant'].map(key => res.json.stats[key]), [1, 0, 0, 0]);
   });
 
-  test('/api/ical은 demo에서 실제 Airbnb·Google 원본을 읽지 않는다', async () => {
+  test('/api/ical은 demo에서 실제 Airbnb·Google 원본을 읽지 않는다', async t => {
+    const fetchProbe = t.mock.method(globalThis, 'fetch', async () => { throw new Error('Unexpected calendar request'); });
     const res = await callHandler(icalHandler, '/api/ical', { query: {}, env: { PROPOS_DATA_PROFILE: 'demo' } });
     assert.equal(res.status, 403);
-    assert.equal(res.json.dataProfile, 'demo');
+    assert.deepEqual(res.json, { error: 'demo profile cannot access real calendars', dataProfile: 'demo' });
+    assert.equal(fetchProbe.mock.callCount(), 0);
   });
 
   test('화면과 Vite는 hybrid에서 DB 혼합 데이터를 사용한다', () => {
@@ -205,20 +209,22 @@ describe('현재 주·월 인사이트 — 미래 checkout을 실패 이력에 �
     };
   }
 
-  async function assertCurrentRangeCapped(period, run) {
+  async function assertCurrentRangeCapped(from, run) {
     const calls = [];
     await run(makeDb(calls));
-    const fromMs = periodToDateRange(period, NOW.getTime()).from.getTime();
+    const fromMs = Date.parse(from);
     const currentCalls = calls.filter(call => new Date(call.params?.[0]).getTime() === fromMs);
-    assert.ok(currentCalls.length >= 2, `${period} 현재 구간의 이벤트·청소 조회를 찾지 못함`);
-    assert.ok(currentCalls.every(call => new Date(call.params[1]).getTime() === NOW.getTime()));
+    assert.deepEqual(currentCalls.map(({ sql, params }) => [sql.match(/FROM (\w+)/)?.[1], params]), [
+      ['events', [new Date(from), NOW]],
+      ['cleaning_jobs', [new Date(from), NOW]],
+    ]);
   }
 
   test('this_month의 조회 끝은 월말이 아니라 now', async () => {
-    await assertCurrentRangeCapped('this_month', db => getMonthlyInsights('this_month', { db, now: NOW }));
+    await assertCurrentRangeCapped('2026-08-31T15:00:00.000Z', db => getMonthlyInsights('this_month', { db, now: NOW }));
   });
 
   test('this_week의 조회 끝은 주말이 아니라 now', async () => {
-    await assertCurrentRangeCapped('this_week', db => getWeeklyInsights('this_week', { db, now: NOW }));
+    await assertCurrentRangeCapped('2026-09-20T15:00:00.000Z', db => getWeeklyInsights('this_week', { db, now: NOW }));
   });
 });

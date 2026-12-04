@@ -38,7 +38,10 @@ test('화면 진입 HTML(소스·빌드)에는 인라인 스크립트가 없다 
     const scripts = [...html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script>/gi)];
     assert.ok(scripts.length > 0, file);
     for (const [, attrs, body] of scripts) {
-      assert.match(attrs, /\bsrc=/, `${file}: src 없는 <script>`);
+      const sources = [...attrs.matchAll(/(?:^|\s+)([^\s"'<>/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/g)]
+        .filter(([, name]) => name.toLowerCase() === 'src');
+      assert.equal(sources.length, 1, `${file}: <script>의 src 개수`);
+      assert.ok((sources[0][2] ?? sources[0][3] ?? sources[0][4])?.trim(), `${file}: <script>의 src 값`);
       assert.equal(body.trim(), '', `${file}: <script> 안에 코드`);
     }
     assert.doesNotMatch(html, /\son[a-z]+\s*=/i, `${file}: onclick 같은 인라인 이벤트 속성`);

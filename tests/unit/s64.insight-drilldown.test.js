@@ -51,12 +51,27 @@ describe('describeInsightAction — 타입 힌트 + 지표 체크리스트 조�
   });
 
   test('타입 4종·지표 7종 전부 빈 문자열 없이 텍스트가 나온다(체크리스트 누락 없음 확인)', () => {
-    const types = ['REPEAT', 'CONCENTRATION', 'MONTH_OVER_MONTH', 'CONSECUTIVE'];
-    const metrics = ['pre_stay_optimization', 'post_checkout_energy', 'post_checkout_security', 'vacant_energy', 'post_cleaning_security', 'cleaning_time', 'cleaning_assign'];
-    for (const type of types) {
-      for (const metricKey of metrics) {
+    const hints = {
+      REPEAT: '계속되고 있어요',
+      CONCENTRATION: '이 숙소만 그래요',
+      MONTH_OVER_MONTH: '지난달과 뭐가 달라졌는지',
+      CONSECUTIVE: '몇 달째 이어지고 있어요',
+    };
+    const checks = {
+      pre_stay_optimization: '체크인 전 자동화 씬',
+      post_checkout_energy: '조명·냉난방 자동 차단',
+      post_checkout_security: '도어락 자동 잠금',
+      vacant_energy: '절전 재실행',
+      post_cleaning_security: '청소 후 문단속',
+      cleaning_time: '담당 청소자와 소통',
+      cleaning_assign: '담당 청소 인력 풀이 부족',
+    };
+    for (const [type, hint] of Object.entries(hints)) {
+      for (const [metricKey, checklist] of Object.entries(checks)) {
         const text = describeInsightAction({ type, metricKey });
-        assert.ok(text.length > 10, `${type}/${metricKey} 가이드 문구가 비어있음`);
+        const hintAt = text.indexOf(hint);
+        const checklistAt = text.indexOf(checklist);
+        assert.ok(hintAt >= 0 && checklistAt > hintAt, `${type}/${metricKey}: ${text}`);
       }
     }
   });
@@ -72,6 +87,10 @@ describe('buildScopeComparisonRows — MONTH_OVER_MONTH(2행)/CONSECUTIVE(N행)'
     assert.deepEqual(rows, [
       { label: '지난달', text: '18건 중 1건 실패 (6%)' },
       { label: '이번 달', text: '20건 중 8건 실패 (40%)' },
+    ]);
+    assert.deepEqual(buildScopeComparisonRows({ ...insight, periodUnit: 'week' }), [
+      { label: '지난주', text: '18건 중 1건 실패 (6%)' },
+      { label: '이번 주', text: '20건 중 8건 실패 (40%)' },
     ]);
   });
 

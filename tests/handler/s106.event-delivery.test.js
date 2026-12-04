@@ -11,6 +11,7 @@ process.env.PROPOS_HA_TOKEN = 'fixture-token';
 process.env.PROPOS_PI_SECRET = 'fixture-key';
 process.env.PROPOS_EVENT_API_URL = 'https://events.fixture.invalid/api/events/write';
 let sequence = 0;
+const occurredAt = Date.parse('2026-12-03T04:30:00.000Z');
 const settle = async () => { await new Promise(setImmediate); await new Promise(setImmediate); };
 async function until(predicate) {
   for (let n = 0; n < 100; n++) { if (predicate()) return; await new Promise(resolve => setTimeout(resolve, 5)); }
@@ -60,78 +61,127 @@ async function fixture() {
   };
 }
 
+function assertCleaningOccurrence(payload) {
+  assert.match(payload.source_ref, /^watcher:event:[0-9a-f-]{36}$/);
+  assert.deepEqual(payload, {
+    type: 'cleaning_finished',
+    is_soft: false,
+    device_time: occurredAt,
+    property_id: 'fixture-delivery-property',
+    source_system: 'HA_WATCHER',
+    source_ref: payload.source_ref,
+    data: {
+      prevState: { mainStatus: 'CLEANING', subStatus: 'CLEANING_IN_PROGRESS' },
+      newState: { mainStatus: 'VACANT', subStatus: 'CLEANING_FINISHED' },
+      reason: '운영자 수동 처리',
+    },
+  });
+}
+
 test('event delivery URL has no code fallback and accepts only an explicit write endpoint', async () => {
   const { resolveEventApiUrl } = await import(`../../server/occupancyWatcher.js?event-url=${++sequence}`);
   assert.equal(resolveEventApiUrl({}), null);
   assert.equal(resolveEventApiUrl({ PROPOS_EVENT_API_URL: 'https://events.test/api/events' }), null);
   assert.equal(resolveEventApiUrl({ PROPOS_EVENT_API_URL: 'https://user:secret@events.test/api/events/write' }), null);
+  assert.equal(resolveEventApiUrl({ PROPOS_EVENT_API_URL: 'https://events.test/api/events/write?sample=1' }), null);
+  assert.equal(resolveEventApiUrl({ PROPOS_EVENT_API_URL: 'https://events.test/api/events/write#sample' }), null);
   assert.equal(resolveEventApiUrl({ PROPOS_EVENT_API_URL: '  https://events.test/api/events/write/  ' }), 'https://events.test/api/events/write');
 });
 
 for (const status of [401, 500]) {
-  test(`ordinary event survives HTTP ${status}, retries unchanged, and accepts duplicate acknowledgement`, async () => {
+  test(`ordinary event survives HTTP ${status}, retries unchanged, and accepts duplicate acknowledgement`, async t => {
+    let now = occurredAt;
+    t.mock.method(Date, 'now', () => now);
     const f = await fixture();
     try {
       f.respond(async () => ({ ok: false, status }));
       await f.emit();
-      assert.equal(f.stored().preparationOutbox.length, 1);
-      const first = structuredClone(f.calls[0].body);
-      assert.ok(first.source_ref, 'Occurrence needs its own stable trace');
-      assert.equal(first.source_system, 'HA_WATCHER');
+      const [{ body: first }] = f.calls;
+      assertCleaningOccurrence(first);
+      assert.ok(f.calls.every(call => call.body.source_ref === first.source_ref));
+      assert.deepEqual(f.stored().preparationOutbox, [first]);
+      assert.deepEqual(f.stored().eventDeliveryRejected, []);
+      const attemptsBeforeAck = f.calls.length;
+      now += 60_000;
       f.respond(async () => ({ ok: true, status: 200, json: async () => ({ inserted: false, id: null }) }));
       await f.tick();
       await until(() => f.stored().preparationOutbox.length === 0);
-      assert.deepEqual(f.calls[1].body, first);
-      assert.equal(f.calls[1].url, process.env.PROPOS_EVENT_API_URL);
-      assert.equal(f.calls[1].options.headers['x-pi-secret'], 'fixture-key');
-      assert.ok(f.calls[1].options.signal instanceof AbortSignal);
+      assert.equal(f.calls.length, attemptsBeforeAck + 1);
+      const retry = f.calls.at(-1);
+      assert.deepEqual(retry.body, first);
+      assert.equal(retry.url, process.env.PROPOS_EVENT_API_URL);
+      assert.equal(retry.options.headers['x-pi-secret'], 'fixture-key');
+      assert.ok(retry.options.signal instanceof AbortSignal);
     } finally { f.cleanup(); }
   });
 }
 
-test('ordinary network failures remain durable and retry after Pi module restart', async () => {
+test('ordinary network failures remain durable and retry after Pi module restart', async t => {
+  let now = occurredAt;
+  t.mock.method(Date, 'now', () => now);
   const f = await fixture();
   try {
     f.respond(async () => { throw new Error('fixture offline'); });
     await f.emit();
-    assert.equal(f.stored().preparationOutbox.length, 1);
-    const first = structuredClone(f.calls[0].body);
+    const [{ body: first }] = f.calls;
+    assertCleaningOccurrence(first);
+    assert.deepEqual(f.stored().preparationOutbox, [first]);
+    const attemptsBeforeRestart = f.calls.length;
     f.watcher.stopWatcher();
+    now += 60_000;
     f.respond(async () => ({ ok: true, status: 200, json: async () => ({ inserted: true, id: 'fixture-receipt' }) }));
     const restored = await f.load(); restored.startWatcher();
-    await until(() => f.calls.length >= 2 && f.stored().preparationOutbox.length === 0);
-    assert.deepEqual(f.calls[1].body, first);
+    await until(() => f.stored().preparationOutbox.length === 0);
+    assert.equal(f.calls.length, attemptsBeforeRestart + 1);
+    assert.deepEqual(f.calls.at(-1).body, first);
     assert.equal(restored.getMonitoringState().roomState.subStatus, 'CLEANING_FINISHED');
   } finally { f.cleanup(); }
 });
 
-test('events persist while credentials are missing and send once credentials are available on restart', async () => {
+test('events persist while credentials are missing and send once credentials are available on restart', async t => {
+  t.mock.method(Date, 'now', () => occurredAt);
   const previousSecret = process.env.PROPOS_PI_SECRET;
   delete process.env.PROPOS_PI_SECRET;
   const f = await fixture();
   try {
     await f.emit();
     assert.equal(f.calls.length, 0);
-    assert.equal(f.stored().preparationOutbox.length, 1);
+    const pending = f.stored().preparationOutbox;
+    assert.equal(pending.length, 1);
+    assertCleaningOccurrence(pending[0]);
     f.watcher.stopWatcher(); process.env.PROPOS_PI_SECRET = previousSecret;
     f.respond(async () => ({ ok: true, status: 200, json: async () => ({ inserted: true, id: 'fixture-receipt' }) }));
     const restored = await f.load(); restored.startWatcher();
     await until(() => f.calls.length === 1 && f.stored().preparationOutbox.length === 0);
+    const [sent] = f.calls;
+    assert.equal(sent.url, 'https://events.fixture.invalid/api/events/write');
+    assert.equal(sent.options.method, 'POST');
+    assert.equal(sent.options.headers['x-pi-secret'], 'fixture-key');
+    assert.deepEqual(sent.body, pending[0]);
   } finally { process.env.PROPOS_PI_SECRET = previousSecret; f.cleanup(); }
 });
 
-test('concurrent ordinary events use one sender and preserve FIFO occurrence payloads', async () => {
+test('concurrent ordinary events use one sender and preserve FIFO occurrence payloads', async t => {
+  let now = occurredAt;
+  t.mock.method(Date, 'now', () => now);
   const f = await fixture(); let release;
   const gate = new Promise(resolve => { release = resolve; });
   try {
     f.respond(async () => { await gate; return { ok: true, status: 200, json: async () => ({ inserted: true, id: 'fixture-receipt' }) }; });
     await f.emit();
+    now += 1000;
     await f.watcher.dispatchMonitoringEvent({ type: 'maintenance_started', propertyId: f.config.areaName });
     assert.equal(f.calls.length, 1);
-    assert.equal(f.stored().preparationOutbox.length, 2);
+    const pending = f.stored().preparationOutbox;
+    assert.equal(pending.length, 2);
+    assertCleaningOccurrence(pending[0]);
+    assert.equal(pending[1].device_time, occurredAt + 1000);
+    assert.equal(pending[1].property_id, 'fixture-delivery-property');
+    assert.notEqual(pending[1].source_ref, pending[0].source_ref);
     release();
     await until(() => f.stored().preparationOutbox.length === 0);
     assert.deepEqual(f.calls.map(call => call.body.type), ['cleaning_finished', 'maintenance_started']);
+    assert.deepEqual(f.calls.map(call => call.body), pending);
   } finally { release(); await settle(); f.cleanup(); }
 });
 
@@ -147,11 +197,18 @@ test('stopping the watcher aborts an in-flight delivery and keeps its durable qu
     }));
     await f.emit();
     await until(() => f.calls.length === 1 && f.stored().preparationOutbox.length === 1);
+    const [{ body: first, options: { signal } }] = f.calls;
+    assert.equal(signal.aborted, false);
 
     f.watcher.stopWatcher();
-    await until(() => aborted);
+    assert.equal(aborted, true);
     assert.equal(f.calls.length, 1);
-    assert.equal(f.stored().preparationOutbox.length, 1);
+    assert.deepEqual(f.stored().preparationOutbox, [first]);
+
+    f.respond(async () => ({ ok: true, status: 200, json: async () => ({ inserted: false, id: null }) }));
+    const restored = await f.load(); restored.startWatcher();
+    await until(() => f.stored().preparationOutbox.length === 0);
+    assert.deepEqual(f.calls.map(call => call.body), [first, first]);
   } finally { f.cleanup(); }
 });
 
@@ -175,7 +232,9 @@ test('unacknowledged 200 responses do not erase a queued event', async () => {
   try {
     f.respond(async () => ({ ok: true, status: 200, json: async () => ({}) }));
     await f.emit();
-    assert.equal(f.stored().preparationOutbox.length, 1);
+    assert.ok(f.calls.length > 0, 'The incomplete acknowledgement must come from a send');
+    assert.deepEqual(f.stored().preparationOutbox, [f.calls[0].body]);
+    assert.deepEqual(f.stored().eventDeliveryRejected, []);
   } finally { f.cleanup(); }
 });
 
@@ -184,9 +243,8 @@ test('permanent validation rejection is retained separately and does not block t
   try {
     f.respond(async () => ({ ok: false, status: 400 }));
     await f.emit();
-    assert.equal(f.stored().eventDeliveryRejected.length, 1);
-    assert.equal(f.stored().eventDeliveryRejected[0].httpStatus, 400);
-    assert.equal(f.stored().eventDeliveryRejected[0].payload.type, 'cleaning_finished');
+    assert.deepEqual(f.stored().preparationOutbox, []);
+    assert.deepEqual(f.stored().eventDeliveryRejected, [{ httpStatus: 400, payload: f.calls[0].body }]);
     f.respond(async () => ({ ok: true, status: 200, json: async () => ({ inserted: true, id: 'fixture-receipt' }) }));
     await f.watcher.dispatchMonitoringEvent({ type: 'maintenance_started', propertyId: f.config.areaName });
     await until(() => f.stored().preparationOutbox.length === 0);
@@ -196,11 +254,14 @@ test('permanent validation rejection is retained separately and does not block t
     f.watcher.stopWatcher();
     const restored = await f.load(); restored.startWatcher(); await settle();
     assert.equal(restored.getMonitoringState().eventDeliveryRejectedCount, 1);
-    assert.deepEqual(f.stored().eventDeliveryRejected[0].payload, f.calls[0].body);
+    assert.deepEqual(f.stored().eventDeliveryRejected, [{ httpStatus: 400, payload: f.calls[0].body }]);
+    assert.deepEqual(f.calls.map(call => call.body.type), ['cleaning_finished', 'maintenance_started']);
   } finally { f.cleanup(); }
 });
 
-test('no network send occurs before durable enqueue succeeds', async () => {
+test('no network send occurs before durable enqueue succeeds', async t => {
+  let now = occurredAt;
+  t.mock.method(Date, 'now', () => now);
   const f = await fixture();
   try {
     mkdirSync(`${f.stateFile}.tmp`);
@@ -208,9 +269,16 @@ test('no network send occurs before durable enqueue succeeds', async () => {
     assert.equal(f.calls.length, 0);
     assert.equal(f.watcher.getMonitoringState().statePersistenceFailed, true);
     rmdirSync(`${f.stateFile}.tmp`);
-    f.respond(async () => ({ ok: true, status: 200, json: async () => ({ inserted: true, id: 'fixture-receipt' }) }));
+    now += 60_000;
+    let durableAtSend;
+    f.respond(async () => {
+      durableAtSend = f.stored().preparationOutbox;
+      return { ok: true, status: 200, json: async () => ({ inserted: true, id: 'fixture-receipt' }) };
+    });
     await f.tick();
     await until(() => f.calls.length === 1 && f.stored().preparationOutbox.length === 0);
+    assertCleaningOccurrence(f.calls[0].body);
+    assert.deepEqual(durableAtSend, [f.calls[0].body]);
   } finally { f.cleanup(); }
 });
 
@@ -221,14 +289,17 @@ test('failure to persist an acknowledgement keeps the event for a duplicate-safe
     await f.emit();
     assert.equal(f.watcher.getMonitoringState().eventDeliveryPending, 1);
     const first = structuredClone(f.calls[0].body);
+    assert.deepEqual(f.stored().preparationOutbox, [first]);
     rmdirSync(`${f.stateFile}.tmp`);
     f.respond(async () => ({ ok: true, status: 200, json: async () => ({ inserted: false, id: null }) }));
     await f.tick(); await until(() => f.stored().preparationOutbox.length === 0);
+    assert.equal(f.calls.length, 2);
     assert.deepEqual(f.calls[1].body, first);
   } finally { f.cleanup(); }
 });
 
-test('actual watcher payload passes the actual API validator/INSERT and adds no server Slack or cache effects', async () => {
+test('actual watcher payload passes the actual API validator/INSERT and adds no server Slack or cache effects', async t => {
+  t.mock.method(Date, 'now', () => occurredAt);
   const f = await fixture(); const apiCalls = [];
   try {
     f.respond(async call => {
@@ -237,10 +308,22 @@ test('actual watcher payload passes the actual API validator/INSERT and adds no 
       return { ok: result.res.code === 200, status: result.res.code, json: async () => result.res.body };
     });
     await f.emit(); await until(() => f.stored().preparationOutbox.length === 0);
-    assert.equal(apiCalls[0].res.code, 200);
-    assert.equal(apiCalls[0].calls.filter(call => call.sql.includes('INSERT INTO events')).length, 1);
-    assert.deepEqual(apiCalls[0].notices, []);
-    assert.deepEqual(apiCalls[0].cache, []);
-    assert.ok(!apiCalls[0].calls.some(call => call.sql.includes('UPDATE events')));
+    assert.equal(apiCalls.length, 1);
+    const [api] = apiCalls;
+    assert.equal(api.res.code, 200);
+    const inserts = api.calls.filter(call => call.sql.includes('INSERT INTO events'));
+    assert.equal(inserts.length, 1);
+    const [id, ...fields] = inserts[0].params;
+    const { body } = f.calls[0];
+    assertCleaningOccurrence(body);
+    assert.match(id, /^[0-9a-f-]{36}$/);
+    assert.deepEqual(fields, [
+      'fixture-delivery-property', 'cleaning_finished', false, new Date(occurredAt),
+      body.data, 'HA_WATCHER', body.source_ref,
+    ]);
+    assert.deepEqual(api.res.body, { inserted: true, id });
+    assert.deepEqual(api.notices, []);
+    assert.deepEqual(api.cache, []);
+    assert.ok(!api.calls.some(call => call.sql.includes('UPDATE events')));
   } finally { f.cleanup(); }
 });

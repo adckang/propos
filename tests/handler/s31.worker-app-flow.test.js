@@ -65,9 +65,9 @@ describe('actual Worker App API client', () => {
   test('declineJob calls the production path with format=api and returns its success receipt', async t => {
     const f = await actualWorkerApp(t, { answer: () => response(200, { ok: true, message: '거절 처리 완료' }) });
     const { declineJob } = await f.loadApi();
-    assert.deepEqual(await declineJob('ABC123'), { ok: true, message: '거절 처리 완료' });
+    assert.deepEqual(await declineJob('ABC+123/'), { ok: true, message: '거절 처리 완료' });
     assert.deepEqual(f.calls, [{
-      url: 'https://www.proposonline.com/api/cleaning/d?token=ABC123&format=api',
+      url: 'https://www.proposonline.com/api/cleaning/d?token=ABC%2B123%2F&format=api',
       method: 'GET', body: undefined, headers: {}, signal: undefined,
     }]);
   });
@@ -191,6 +191,7 @@ describe('actual Worker App navigation and Home screen', () => {
     assert.ok(registration, 'actual App must render its registration screen');
     await registration.props.onComplete('010-1234-5678', 'user@example.com');
     assert.deepEqual(f.calls, []);
+    assert.deepEqual(f.writes, []);
     assert.equal(f.values.has('@propos/registered'), false);
   });
 
@@ -238,8 +239,14 @@ describe('actual Worker App navigation and Home screen', () => {
     assert.equal(received.method, 'GET');
     assert.equal(received.headers.Authorization, 'Bearer fixture-old');
     requests = [historyRequest];
+    const reads = () => f.calls.filter(call => call.url.endsWith('/requests'));
+    f.emitAppState('background');
+    await flushPromises();
+    assert.equal(reads().length, 1);
     f.emitAppState('active');
     await flushPromises();
+    assert.deepEqual(reads().map(({ method, headers }) => [method, headers.Authorization]),
+      [['GET', 'Bearer fixture-old'], ['GET', 'Bearer fixture-old']]);
     const tree = f.render(HomeScreen);
     assert.match(textContent(tree), /Fixture Property2026-12-06 11:00/);
     press(tree, 'Fixture Property');
@@ -252,6 +259,7 @@ describe('actual Worker App navigation and Home screen', () => {
     f.render(HomeScreen);
     await flushPromises();
     f.cleanupEffects();
+    assert.equal(f.io.appStateListeners.size, 0);
     await f.emitForeground(remoteMessage);
     await f.emitOpened(remoteMessage);
     assert.deepEqual(f.calls, []);
@@ -278,41 +286,54 @@ describe('actual Worker App Job screen', () => {
     const { default: JobScreen } = await f.loadJob();
     const props = { route: { params: { request: { ...historyRequest, declineToken: 'OPEN01' } } }, navigation: { goBack() {} } };
     press(f.render(JobScreen, props), '거절');
+    assert.deepEqual(f.calls, []);
     await f.io.ui.alerts[0].actions[1].onPress();
-    assert.equal(f.calls[0].url, 'https://www.proposonline.com/api/cleaning/d?token=OPEN01&format=api&source=history');
+    assert.deepEqual(f.calls.map(({ method, url }) => [method, url]), [
+      ['GET', 'https://www.proposonline.com/api/cleaning/d?token=OPEN01&format=api&source=history'],
+    ]);
   });
 
   test('a confirmed successful decline switches to the actual completed state', async t => {
     const f = await actualWorkerApp(t, { answer: () => response(200, { ok: true, message: '거절 처리 완료' }) });
     const { default: JobScreen } = await f.loadJob();
-    const props = { route: { params: { payload } }, navigation: { goBack() {} } };
+    let backs = 0;
+    const props = { route: { params: { payload } }, navigation: { goBack() { backs++; } } };
     const tree = f.render(JobScreen, props);
     press(tree, '✕ 거절');
     assert.deepEqual(f.io.ui.alerts[0]?.title, '거절 확인');
     await f.io.ui.alerts[0].actions[1].onPress();
-    assert.match(textContent(f.render(JobScreen, props)), /거절 완료/);
-    assert.equal(f.calls[0].url, `https://www.proposonline.com/api/cleaning/d?token=${payload.token}&format=api`);
+    const done = f.render(JobScreen, props);
+    assert.match(textContent(done), /거절 완료/);
+    assert.deepEqual(f.calls.map(({ method, url }) => [method, url]), [
+      ['GET', `https://www.proposonline.com/api/cleaning/d?token=${payload.token}&format=api`],
+    ]);
+    press(done, '닫기');
+    assert.equal(backs, 1);
   });
 
   test('a non-2xx decline displays the screen fallback because the API client returns no message', async t => {
     const f = await actualWorkerApp(t, { answer: () => response(409, { ok: false, message: 'server detail' }) });
     const { default: JobScreen } = await f.loadJob();
-    const tree = f.render(JobScreen, { route: { params: { payload } }, navigation: { goBack() {} } });
+    const props = { route: { params: { payload } }, navigation: { goBack() {} } };
+    const tree = f.render(JobScreen, props);
     press(tree, '✕ 거절');
     await f.io.ui.alerts[0].actions[1].onPress();
     assert.deepEqual(f.io.ui.alerts[1], {
       title: '처리 불가', message: '이미 처리된 요청이거나 연결 오류입니다.', actions: undefined,
     });
+    assert.match(textContent(f.render(JobScreen, props)), /✕ 거절/);
   });
 
   test('a decline network failure displays the actual generic error boundary', async t => {
     const f = await actualWorkerApp(t, { answer: () => { throw new Error('fixture network failure'); } });
     const { default: JobScreen } = await f.loadJob();
-    const tree = f.render(JobScreen, { route: { params: { payload } }, navigation: { goBack() {} } });
+    const props = { route: { params: { payload } }, navigation: { goBack() {} } };
+    const tree = f.render(JobScreen, props);
     press(tree, '✕ 거절');
     await f.io.ui.alerts[0].actions[1].onPress();
     assert.deepEqual(f.io.ui.alerts[1], {
       title: '오류', message: '처리 중 문제가 발생했습니다. 다시 시도해주세요.', actions: undefined,
     });
+    assert.match(textContent(f.render(JobScreen, props)), /✕ 거절/);
   });
 });

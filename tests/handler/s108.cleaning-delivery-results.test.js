@@ -20,7 +20,8 @@ test('Initial SMS: definite invalid input is not retried', async () => {
   try {
     const { sendSms } = await actualCleaningModule('server/cleaning/_sms.js');
     const result = await sendSms('01000000000', 'Fixture', { detailed: true });
-    assert.equal(io.calls.sms.length, 1); assert.equal(result.outcome, 'FAILED');
+    assert.deepEqual(result, { outcome: 'FAILED', provider: 'SMS', errorCode: 'SMS_HTTP_400' });
+    assert.equal(io.calls.sms.length, 1);
   } finally { io.restore(); }
 });
 
@@ -39,8 +40,11 @@ test('Initial FCM: accepted message ID is preserved; legacy response remains com
   try {
     const { sendPush } = await actualCleaningModule('server/cleaning/_push.js');
     const result = await sendPush('fixture-token', { title: 'Fixture', body: 'Fixture' }, { detailed: true });
-    assert.equal(result.providerMessageId, 'projects/fixture/messages/message-id'); assert.equal(result.outcome, 'ACCEPTED');
+    assert.deepEqual(result, {
+      success: true, outcome: 'ACCEPTED', provider: 'FCM', providerMessageId: 'projects/fixture/messages/message-id',
+    });
     assert.deepEqual(await sendPush('fixture-token', { title: 'Fixture', body: 'Fixture' }), { success: true });
+    assert.deepEqual(io.calls.push.map(message => message.token), ['fixture-token', 'fixture-token']);
   } finally { io.restore(); }
 });
 
@@ -87,7 +91,11 @@ test('Initial FCM: a definite unregistered token keeps the existing SMS fallback
     const { notify } = await actualCleaningModule('server/cleaning/_notify.js');
     const result = await notify({ query: async () => ({ rows: [] }) }, { id: 'fixture', phone: '01000000000', fcm_status: 'active', fcm_token: 'fixture' },
       { title: 'Fixture', body: 'Fixture', smsText: 'Fixture', deliveryId: 'fixture' });
-    assert.equal(result.ok, true); assert.equal(result.channel, 'SMS_FALLBACK'); assert.equal(io.calls.sms.length, 1);
+    assert.equal(result.ok, true);
+    assert.equal(result.channel, 'SMS_FALLBACK');
+    assert.equal(result.fcmFailureCode, 'UNREGISTERED');
+    assert.deepEqual(io.calls.push.map(message => message.token), ['fixture']);
+    assert.deepEqual(io.calls.sms.map(call => call.body), [{ phoneNumbers: ['+821000000000'], message: 'Fixture' }]);
   } finally { io.restore(); }
 });
 
@@ -96,9 +104,11 @@ test('Initial FCM: timeout or missing receipt stays unknown without SMS', async 
   try {
     const { sendPush } = await actualCleaningModule('server/cleaning/_push.js');
     const result = await sendPush('fixture', { title: 'Fixture', body: 'Fixture' }, { detailed: true, timeoutMs: 5 });
-    assert.equal(result.outcome, 'UNKNOWN'); assert.equal(io.calls.sms.length, 0);
+    assert.deepEqual(result, { success: false, outcome: 'UNKNOWN', provider: 'FCM', errorCode: 'FCM_RESPONSE_TIMEOUT' });
     globalThis.__cleaningDeliveryIO.push = async () => undefined;
-    assert.equal((await sendPush('fixture', { title: 'Fixture', body: 'Fixture' }, { detailed: true })).outcome, 'UNKNOWN');
+    const missing = await sendPush('fixture', { title: 'Fixture', body: 'Fixture' }, { detailed: true });
+    assert.deepEqual(missing, { success: false, outcome: 'UNKNOWN', provider: 'FCM', errorCode: 'FCM_RECEIPT_MISSING' });
+    assert.equal(io.calls.sms.length, 0);
   } finally { io.restore(); }
 });
 
@@ -117,8 +127,11 @@ test('Initial SMS: missing configuration is a definite failure without network a
   try {
     delete process.env.PROPOS_SMS_GW_ID;
     const { sendSms } = await actualCleaningModule('server/cleaning/_sms.js');
-    assert.equal((await sendSms('01000000000', 'Fixture', { detailed: true })).outcome, 'FAILED');
+    assert.deepEqual(await sendSms('01000000000', 'Fixture', { detailed: true }), {
+      outcome: 'FAILED', provider: 'SMS', errorCode: 'SMS_CONFIG_MISSING',
+    });
     assert.equal(io.calls.sms.length, 0);
+    assert.deepEqual(io.blocked, []);
   } finally { io.restore(); }
 });
 
@@ -126,23 +139,30 @@ test('Both actual followup handlers use the shared receipt clock and recovery im
   for (const [file, name] of [['../../api/cleaning/[...slug].js', 'runFollowupChecks'], ['../../api/cron/[...slug].js', 'handleCleaningFollowup']]) {
     const source = readFileSync(new URL(file, import.meta.url), 'utf8');
     const node = parse(source, { sourceType: 'module' }).program.body.find(n => n.type === 'FunctionDeclaration' && n.id.name === name);
-    let clocks = 0, recoveries = 0;
+    const stages = [];
     const db = { query: async () => ({ rows: [] }) };
-    const deps = { db, getVipFollowupJobs: async received => { assert.equal(received, db); clocks++; return { rows: [] }; },
-      recoverInitialDeliveries: async received => { assert.equal(received, db); recoveries++; return 0; } };
+    const deps = {
+      db,
+      getVipFollowupJobs: async received => { assert.equal(received, db); stages.push('clock'); return { rows: [] }; },
+      recoverInitialDeliveries: async received => { assert.equal(received, db); stages.push('recovery'); return 0; },
+      recordUnassignedAtStart: async () => 0,
+      listBlockedCleaningDays: async () => [],
+    };
     const actual = new Function(...Object.keys(deps), `return (${source.slice(node.start, node.end)});`)(...Object.values(deps));
     const res = { status() { return this; }, json() {} };
-    await actual(db, res); assert.equal(clocks, 1); assert.equal(recoveries, 1);
+    await actual(db, res);
+    assert.deepEqual(stages, ['recovery', 'clock'], name);
   }
 });
 
 for (const rollbackFails of [false, true]) {
   test(`Initial delivery transaction ${rollbackFails ? 'discards a connection after failed rollback' : 'reuses a connection after successful rollback'}`, async () => {
     const { prepareInitialDelivery } = await actualCleaningModule('server/cleaning/_initialDelivery.js');
-    const released = [];
+    const released = [], queries = [];
     const rollbackError = new Error('fixture rollback failure');
     const client = {
       async query(sql) {
+        queries.push(sql);
         if (sql === 'ROLLBACK') {
           if (rollbackFails) throw rollbackError;
           return { rows: [] };
@@ -155,6 +175,9 @@ for (const rollbackFails of [false, true]) {
     await assert.rejects(prepareInitialDelivery({ connect: async () => client },
       { job: { id: 'fixture-job' }, cleaner: { id: 'fixture-cleaner' }, nextStatus: 'NOTIFYING_VIP_1', payload: {} }),
     error => error.message === 'INITIAL_DELIVERY_STORAGE_FAILED' && error.code === 'XX000');
+    assert.equal(queries[0], 'BEGIN');
+    assert.equal(queries.at(-1), 'ROLLBACK');
+    assert.equal(queries.includes('COMMIT'), false);
     assert.deepEqual(released, [rollbackFails ? rollbackError : undefined]);
   });
 }

@@ -77,6 +77,7 @@ describe('actual router — paths the dashboard calls', () => {
     assert.equal(res.code, 404);
     assert.deepEqual(res.body, { error: 'Not found' });
     assert.deepEqual(f.queries, []);
+    assert.deepEqual(f.advances, []);
   });
 
   for (const [label, url] of [
@@ -91,9 +92,13 @@ describe('actual router — paths the dashboard calls', () => {
   });
 
   test('a query id takes precedence over a different id in the path', async t => {
-    const f = await router(t, [[]]);
-    await f.call('DELETE', `/api/cleaning/cleaners/${JOB}?id=${CLEANER}`);
-    assert.deepEqual(f.queries.map(q => q.params), [[CLEANER]]);
+    const f = await router(t, [[{ id: CLEANER }]]);
+    const res = await f.call('DELETE', `/api/cleaning/cleaners/${JOB}?id=${CLEANER}`);
+    assert.equal(res.code, 200);
+    assert.deepEqual(res.body, { ok: true });
+    assert.deepEqual(f.queries.map(q => [q.sql, q.params]), [
+      ['UPDATE cleaners SET active=false WHERE id=$1 RETURNING id', [CLEANER]],
+    ]);
   });
 
   test('a non-UUID second path segment is not treated as an id, so DELETE does not reach deleteCleaner', async t => {
@@ -135,7 +140,7 @@ describe('actual router — public booking link /c/:id (cleaner SMS · push)', (
   }
 
   test('a property without a booking page returns the HTML link-error page', async t => {
-    const f = await router(t, [[]]);
+    const f = await router(t, [[{ google_calendar_booking_url: null }]]);
     const res = await f.call('GET', rewritten('/c/:id', PROPERTY), { headers: {} });
     assert.equal(res.code, 404);
     assert.equal(res.kind, 'html');
@@ -143,12 +148,16 @@ describe('actual router — public booking link /c/:id (cleaner SMS · push)', (
     assert.match(res.body, /<title>링크 오류<\/title>/);
     assert.match(res.body, /해당 숙소의 예약 캘린더가 설정되지 않았습니다\./);
     assert.equal(res.headers.location, undefined);
+    assert.deepEqual(f.queries.map(q => [q.sql, q.params]), [
+      ['SELECT google_calendar_booking_url FROM property_cleaning_config WHERE property_id=$1', [PROPERTY]],
+    ]);
   });
 
   test('non-GET on the booking link is 405 before any DB work', async t => {
     const f = await router(t);
     const res = await f.call('POST', rewritten('/c/:id', PROPERTY), { headers: {} });
     assert.equal(res.code, 405);
+    assert.equal(res.kind, 'empty');
     assert.deepEqual(f.queries, []);
   });
 

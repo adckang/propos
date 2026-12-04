@@ -68,7 +68,7 @@ describe('actual RoomStateApp — which property the dashboard opens with', () =
     ['otherwise a REAL row named after itself', [row({ property_id: 'SIM', name: 'SIM', data_origin: 'SIMULATED' }), row({ property_id: '파주202', name: '파주202', ical_url: null })], '파주202', null],
   ]) test(`picks the right REAL row: ${label}`, async t => {
     const { f } = await openApp(t, { dbRows: rows });
-    assert.equal(saved(f).id, opened);
+    assert.equal(saved(f)?.id, opened);
     const move = f.calls.find(c => c.url === '/api/cleaning/properties' && c.method === 'POST');
     assert.equal(move?.body.previous_property_id ?? null, movedFrom);
   });
@@ -85,7 +85,9 @@ describe('actual RoomStateApp — which property the dashboard opens with', () =
     const { f, monthly } = await openApp(t, { dbError: true });
     assert.deepEqual(monthly.props.properties, []);
     assert.equal(saved(f), null);
-    assert.deepEqual(writes(f), []);
+    assert.deepEqual(f.calls.map(({ method, url }) => [method, url]).sort(), [
+      ['GET', '/api/cleaning/properties'], ['GET', '/api/properties'],
+    ]);
   });
 
   test('the last saved DB reservations show right away even when the server iCal sync fails', async t => {
@@ -95,6 +97,7 @@ describe('actual RoomStateApp — which property the dashboard opens with', () =
     assert.deepEqual(shown[0].reservations.map(r => r.uid), ['booking-1']);
     // 그냥 DB 목록의 한 줄이 아니라 실시간 숙소(센서·모니터링 상태가 붙는 자리)로 열려 있다
     assert.ok('monitorState' in shown[0] && 'serverWatcherActive' in shown[0], 'opened as the live property');
+    assert.equal(shown[0].serverWatcherActive, false);
     assert.ok(f.toasts.some(([m, kind]) => kind === 'e' && /캘린더 동기화 실패: iCal down/.test(m)));
   });
 });
@@ -126,6 +129,7 @@ describe('actual RoomStateApp — the DB is the source, the browser cache never 
     assert.deepEqual(post.body, { property_id: '파주201', name: '파주201', checkout_hour: 10, cleaning_duration_hours: 3,
       ical_url: ICAL, host_phone: null, previous_property_id: 'prop_9' });
     const put = f.calls.find(c => c.url === '/api/properties' && c.method === 'PUT');
+    assert.ok(f.calls.indexOf(post) < f.calls.indexOf(put), 'the database move precedes the watcher update');
     assert.deepEqual(put.body, [{ id: '파주201', name: '파주201', district: '파주', watcherId: 'watcher1', devices: { LIGHT_LIVING: 'light.a' } }],
       'no iCal address, reservations or cleaning values go to the Pi');
     assert.equal(saved(f).id, '파주201');
@@ -147,7 +151,9 @@ describe('actual RoomStateApp — iCal sync goes through the server', () => {
     assert.deepEqual(f.calls[sync].body, { property_id: '파주201' });
     const reread = f.calls.findIndex((c, i) => i > sync && c.url === '/api/cleaning/properties' && c.method === 'GET');
     assert.ok(reread > sync, 'the DB is read again after the server sync');
-    assert.deepEqual(liveOf(monthly).reservations.map(r => r.uid), ['booking-2']);
+    assert.deepEqual(liveOf(monthly).reservations.map(({ uid, checkIn, checkOut }) => [
+      uid, new Date(checkIn).toISOString(), new Date(checkOut).toISOString(),
+    ]), [['booking-2', later.reservations[0].checkIn, later.reservations[0].checkOut]]);
     const watcher = f.calls.find((c, i) => i > reread && c.url.startsWith('/api/monitoring/config'));
     assert.deepEqual(watcher.body.reservation, { uid: 'booking-2', checkIn: later.reservations[0].checkIn, checkOut: later.reservations[0].checkOut });
     assert.ok(f.calls.every(c => c.url.startsWith('/api/')), 'the browser never fetches iCal or Google itself');
@@ -182,17 +188,20 @@ describe('actual SettingsModal — "load server defaults"', () => {
     const { f, saves, button } = await modal(t, { dbRows: [row({ property_id: 'SIM', name: 'SIM', data_origin: 'SIMULATED' })] });
     assert.ok(f.toasts.some(([m]) => m === '운영 DB에 저장된 숙소 설정이 없습니다.'));
     button('저장 및 동기화').props.onClick();
-    assert.equal(saves[0].name, '내 숙소', 'the form still holds the blank defaults');
+    assert.equal(saves.length, 1);
+    assert.deepEqual([saves[0].name, saves[0].airbnbIcalUrl, saves[0].checkOutHour, saves[0].cleaningDurationHours],
+      ['내 숙소', '', 11, 2.5], 'the form still holds the blank defaults');
   });
 
   test('keeps the time-bounded restart/firmware exclusion inside the folded HA settings', async t => {
+    t.mock.method(Date, 'now', () => Date.parse('2026-11-20T00:00:00Z'));
     const f = await roomStateAppFixture({ route: server({}) });
     t.after(() => f.restore());
     const saves = [];
     const props = {
       config: { name: '파주201', district: '파주', watcherId: 'watcher1', airbnbIcalUrl: ICAL,
         checkInHour: 15, checkOutHour: 10, cleaningDurationHours: 3,
-        devices: { LIGHT_LIVING: 'light.a' }, deviceMaintenanceUntil: {} },
+        devices: { LIGHT_LIVING: 'light.a', LOCK_ENTRANCE: 'lock.b' }, deviceMaintenanceUntil: {} },
       onSave: cfg => saves.push(cfg), onClose: () => {},
     };
     const button = (tree, label) => nodes(tree).find(n => n.type === 'button' && text(n).includes(label));
@@ -203,14 +212,14 @@ describe('actual SettingsModal — "load server defaults"', () => {
     assert.ok(text(tree).includes('펌웨어 작업 중 오프라인 감지 제외'));
     const selects = nodes(tree).filter(n => n.type === 'select');
     assert.equal(selects[0].props.value, 'light.a');
+    selects[0].props.onChange({ target: { value: 'lock.b' } });
     selects[1].props.onChange({ target: { value: '4' } });
     tree = f.renderModal(props);
-    const before = Date.now();
     button(tree, '적용').props.onClick();
     tree = f.renderModal(props);
-    assert.ok(text(tree).includes('light.a'));
     button(tree, '저장 및 동기화').props.onClick();
-    const until = Date.parse(saves[0].deviceMaintenanceUntil['light.a']);
-    assert.ok(until >= before + 4 * 60 * 60_000 && until <= Date.now() + 4 * 60 * 60_000);
+    assert.deepEqual(saves.map(({ deviceMaintenanceUntil }) => deviceMaintenanceUntil), [
+      { 'lock.b': '2026-11-20T04:00:00.000Z' },
+    ]);
   });
 });

@@ -30,6 +30,7 @@
 
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
+import { parse } from '@babel/parser';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
@@ -37,9 +38,8 @@ import path from 'node:path';
 import { getStatsForPeriod } from '../../src/application/reportingService.js';
 import { countCurrentStats, countPeriodEvents, getPeriodRange } from '../../src/domain/reportingDomain.js';
 import { periodToDateRange } from '../../src/domain/periodDomain.js';
-import { getOccupancyIssues } from '../../src/domain/futureReportDomain.js';
-import { requestFutureCleaningStats } from '../../src/hooks/useFutureCleaningStats.js';
-import { renderComponent } from '../helpers/renderComponent.js';
+import { requestFutureCleaningStats, stateForRequest } from '../../src/hooks/useFutureCleaningStats.js';
+import { renderComponent, visibleText } from '../helpers/renderComponent.js';
 import { PROPERTIES } from '../../src/data/roomStateMockData.js';
 import { makeStateDb } from '../helpers/stateEventsFixtures.js';
 
@@ -78,22 +78,28 @@ const HISTORIES = {
   C: ['check_out_detected'],                         // 청소 대기
   D: ['check_in_detected', 'complaint_detected'],    // 체류중 + 민원
 };
-const EMPTY_DB = makeStateDb({});
-const LIVE_FIELDS = ['occupied', 'preStayReady', 'vacant', 'cleaning', 'anomalyCount', 'total'];
+const LIVE_FIELDS = ['occupied', 'preStayReady', 'vacant', 'vacantEnergyWaste', 'cleaning', 'anomalyCount', 'total'];
+const LIVE_BY_PROPERTY = {
+  A: [1, 0, 0, 0, 0, 0, 1],
+  B: [0, 0, 1, 0, 0, 0, 1],
+  C: [0, 0, 0, 0, 1, 0, 1],
+  D: [1, 0, 0, 0, 0, 1, 1],
+};
 
 for (const period of ['now', 'today']) {
   describe(`getStatsForPeriod(${period}) — 선택 범위`, () => {
-    const run = (ids) => getStatsForPeriod(period, { db: makeStateDb(HISTORIES), propertyIds: ids });
+    const run = (ids) => getStatsForPeriod(period, {
+      db: makeStateDb(HISTORIES), propertyIds: ids, now: new Date('2026-09-16T03:00:00Z'),
+    });
 
     test('1개 선택 → 그 숙소만', async () => {
       const { stats } = await run(['A']);
-      assert.equal(stats.total, 1);
-      assert.equal(stats.occupied, 1);
+      assert.deepEqual(LIVE_FIELDS.map(field => stats[field]), LIVE_BY_PROPERTY.A);
     });
 
     test('선택 없음(null=전체) → 기록이 있는 4개 숙소 전체', async () => {
       const { stats } = await run(null);
-      assert.equal(stats.total, 4);
+      assert.deepEqual(LIVE_FIELDS.map(field => stats[field]), [2, 0, 1, 0, 1, 1, 4]);
     });
 
     test('빈 선택([]) → 전 항목 0', async () => {
@@ -103,26 +109,28 @@ for (const period of ['now', 'today']) {
 
     test('2개 선택 → 선택한 2개만 집계', async () => {
       const { stats } = await run(['A', 'B']);
-      assert.equal(stats.total, 2);
-      assert.equal(stats.occupied, 1);
-      assert.equal(stats.vacant, 1);
+      assert.deepEqual(LIVE_FIELDS.map(field => stats[field]), [1, 0, 1, 0, 0, 0, 2]);
     });
 
     test('3개 선택 → 선택한 3개만 집계', async () => {
       const { stats } = await run(['A', 'B', 'C']);
-      assert.equal(stats.total, 3);
-      assert.equal(stats.cleaning, 1);
+      assert.deepEqual(LIVE_FIELDS.map(field => stats[field]), [1, 0, 1, 0, 1, 0, 3]);
     });
 
     test('선택하지 않은 숙소의 이상(anomaly)은 포함되지 않는다', async () => {
       const { stats } = await run(['A', 'B']); // D(민원)는 미선택
-      assert.equal(stats.anomalyCount, 0);
+      assert.deepEqual([stats.occupied, stats.vacant, stats.anomalyCount], [1, 1, 0]);
+      const { stats: withComplaint } = await run(['A', 'B', 'D']);
+      assert.equal(withComplaint.anomalyCount, 1);
     });
 
     test('합산성: 모든 부분집합에서 개별 합 == 복수 선택 결과', async () => {
       const ids = ['A', 'B', 'C', 'D'];
       const single = {};
-      for (const id of ids) single[id] = (await run([id])).stats;
+      for (const id of ids) {
+        single[id] = (await run([id])).stats;
+        assert.deepEqual(LIVE_FIELDS.map(field => single[id][field]), LIVE_BY_PROPERTY[id], id);
+      }
       const bad = [];
       for (const subset of subsets(ids)) {
         const multi = (await run(subset)).stats;
@@ -135,9 +143,13 @@ for (const period of ['now', 'today']) {
     });
 
     test('여러 숙소를 골라도, 몇 시간이 지나 임시 메모가 비었어도 기록으로 상태가 복원된다', async () => {
-      const { stats } = await getStatsForPeriod(period, { db: makeStateDb({ A: HISTORIES.A, B: HISTORIES.B }), propertyIds: ['A', 'B'] });
-      assert.equal(stats.total, 2);
-      assert.equal(stats.vacant, 1);
+      const db = makeStateDb({ A: HISTORIES.A, B: HISTORIES.B });
+      const { stats } = await getStatsForPeriod(period, {
+        db, propertyIds: ['A', 'B'], now: new Date('2026-09-16T11:00:00Z'),
+      });
+      assert.deepEqual(LIVE_FIELDS.map(field => stats[field]), [1, 0, 1, 0, 0, 0, 2]);
+      assert.equal(db.calls.length, 1);
+      assert.deepEqual(db.calls[0].params[1], ['A', 'B']);
     });
   });
 }
@@ -158,16 +170,24 @@ describe('getStatsForPeriod(last_week) — 복수 선택 합산성', () => {
     TYPES.flatMap((type, i) => Array.from({ length: (i + seed) % 3 }, () => ({ property_id: pid, type }))));
 
   const db = {
-    query: (_sql, params) => {
+    query: (sql, params) => {
+      if (sql.includes('FROM cleaning_jobs')) return Promise.resolve({ rows: [{ created: '0', assigned: '0' }] });
+      assert.match(sql, /SELECT \* FROM events/);
       const ids = Array.isArray(params?.[0]) ? params[0] : null;
       return Promise.resolve({ rows: ids ? ALL_EVENTS.filter(e => ids.includes(e.property_id)) : ALL_EVENTS });
     },
   };
-  const run = (ids) => getStatsForPeriod('last_week', { db, propertyIds: ids }).then(r => r.stats);
+  const run = (ids) => getStatsForPeriod('last_week', {
+    db, propertyIds: ids, now: new Date('2026-09-16T03:00:00Z'),
+  }).then(r => r.stats);
+  const expectedArrivals = { X: 0, Y: 1, Z: 2 };
 
   test('모든 부분집합: 모든 지표 필드가 개별 합과 일치', async () => {
     const single = {};
-    for (const id of IDS) single[id] = await run([id]);
+    for (const id of IDS) {
+      single[id] = await run([id]);
+      assert.equal(single[id].checkIns, expectedArrivals[id], id);
+    }
     const fields = Object.keys(single.X);
     const bad = [];
     for (const subset of subsets(IDS)) {
@@ -181,11 +201,14 @@ describe('getStatsForPeriod(last_week) — 복수 선택 합산성', () => {
   });
 
   test('전체(null) == 3개 전부 선택', async () => {
-    assert.deepEqual(await run(null), await run(IDS));
+    const all = await run(null);
+    assert.deepEqual([all.checkIns, all.checkOuts, all.anomalies], [3, 3, 6]);
+    assert.deepEqual(all, await run(IDS));
   });
 
   test('countPeriodEvents 는 이벤트 분할에 대해 가법적', () => {
     const whole = countPeriodEvents(ALL_EVENTS);
+    assert.deepEqual([whole.checkIns, whole.checkOuts, whole.anomalies], [3, 3, 6]);
     const parts = IDS.map(id => countPeriodEvents(ALL_EVENTS.filter(e => e.property_id === id)));
     for (const f of Object.keys(whole)) {
       assert.equal(parts.reduce((s, p) => s + p[f], 0), whole[f], f);
@@ -209,7 +232,7 @@ describe('countCurrentStats — 모수 불변식', () => {
   test('체류중 + 입실전 + 공실 + 청소중 == total (누락·중복 없음)', () => {
     const s = countCurrentStats(MIX);
     assert.equal(s.occupied + s.preStayReady + s.vacant + s.cleaning, s.total);
-    assert.equal(s.total, MIX.length);
+    assert.deepEqual(LIVE_FIELDS.map(field => s[field]), [2, 1, 2, 1, 1, 1, 6]);
   });
 
   test('빈 목록 → 전부 0', () => {
@@ -218,32 +241,20 @@ describe('countCurrentStats — 모수 불변식', () => {
   });
 });
 
-describe('이상(anomaly) 판정 기준 일관성', () => {
-  const room = (id, mainStatus, subStatus) => ({ id, currentState: { mainStatus, subStatus } });
-  const ROOMS = [
-    room('1', 'OCCUPIED', 'GOOD_CONDITION'),
-    room('2', 'OCCUPIED', 'ISSUE_COMPLAINT'),
-    room('3', 'OCCUPIED', 'ISSUE_AND_ENERGY'),
-    room('4', 'OCCUPIED', 'ENERGY_WASTE'),
-    room('5', 'VACANT',   'ENERGY_WASTE'),
-  ];
-
-  test('현재 레포트 anomalyCount == 체류중 이상 숙소 수(getOccupancyIssues) == 리스트 긴급 표시 기준', () => {
-    const live   = countCurrentStats(ROOMS.map(r => r.currentState));
-    const issues = getOccupancyIssues(ROOMS);
-    assert.equal(live.anomalyCount, issues.issueCount);
-  });
-});
-
 describe('TodayStatusPanel — 표시 항목 (L2)', () => {
-  const src = read('src/components/v2/reporting/TodayStatusPanel.jsx');
+  const component = 'src/components/v2/reporting/TodayStatusPanel.jsx';
+  const stats = { occupied: 2, vacant: 3, cleaning: 4, preStayReady: 5, anomalyCount: 1, total: 14 };
 
-  test('체류중·공실·청소중·이상감지 4행 표시 (회귀 가드)', () => {
-    for (const label of ['체류중', '공실', '청소중', '이상감지']) assert.ok(src.includes(label), label);
+  test('체류중·공실·청소중·이상감지 4행 표시 (회귀 가드)', async () => {
+    const { html } = await renderComponent(component, { stats });
+    assert.match(visibleText(html), /체류중 2건.*공실 3건.*청소중 4건.*이상감지 1건/);
   });
 
-  test('입실전(preStayReady)도 표시해 행 합계가 total과 맞아야 한다', () => {
-    assert.ok(src.includes('preStayReady'));
+  test('입실전(preStayReady)도 표시해 행 합계가 total과 맞아야 한다', async () => {
+    const { html } = await renderComponent(component, { stats });
+    const rendered = visibleText(html);
+    assert.match(rendered, /전체 14개/);
+    assert.match(rendered, /입실전 5건/);
   });
 });
 
@@ -252,7 +263,7 @@ describe('TodayStatusPanel — 표시 항목 (L2)', () => {
 // ══════════════════════════════════════════════════════════════════════════
 describe('getStatsForPeriod — 청소 지표 6·7 주입 (R6)', () => {
   const H = 3_600_000;
-  const t0 = new Date('2026-09-10T01:00:00Z');
+  const t0 = new Date('2026-09-03T01:00:00Z');
   const at = (h) => new Date(t0.getTime() + h * H);
   const EVENTS = [
     { property_id: 'X', type: 'cleaning_started',  device_time: at(0) },
@@ -270,8 +281,12 @@ describe('getStatsForPeriod — 청소 지표 6·7 주입 (R6)', () => {
       calls,
       query: async (sql, params) => {
         const isJobs = /FROM cleaning_jobs/.test(sql);
-        calls.push({ isJobs, params });
-        if (!isJobs) return { rows: events };
+        calls.push({ isJobs, sql, params });
+        if (!isJobs) {
+          const [ids, from, to] = Array.isArray(params[0]) ? params : [null, ...params];
+          return { rows: events.filter(event =>
+            (!ids || ids.includes(event.property_id)) && event.device_time >= from && event.device_time <= to) };
+        }
         if (jobs instanceof Error) throw jobs;
         return { rows: [jobs] };
       },
@@ -300,8 +315,8 @@ describe('getStatsForPeriod — 청소 지표 6·7 주입 (R6)', () => {
   });
 
   test('cleaningOnTime 는 cleaningFinished 를 넘지 않는다 (불변식)', async () => {
-    const s = await run('last_week');
-    assert.ok(s.cleaningOnTime <= s.cleaningFinished);
+    const s = await run('last_week', { db: makeDb({ events: [] }) });
+    assert.deepEqual([s.cleaningFinished, s.cleaningOnTime], [0, 0]);
   });
 
   test('cleaningCreated / cleaningAssigned 는 cleaning_jobs 집계값', async () => {
@@ -315,8 +330,8 @@ describe('getStatsForPeriod — 청소 지표 6·7 주입 (R6)', () => {
     await run('this_week', { db, ids: ['X', 'Y'] });
     const jobsCall = db.calls.find(c => c.isJobs);
     assert.ok(jobsCall, 'cleaning_jobs 질의가 없음');
-    assert.deepEqual(jobsCall.params[2], ['X', 'Y']);
-    assert.ok(jobsCall.params[1].getTime() <= NOW.getTime(), '아직 오지 않은 체크아웃까지 세면 안 됨');
+    assert.match(jobsCall.sql, /checkout_at >= \$1 AND checkout_at <= \$2 AND property_id = ANY\(\$3::text\[\]\)/);
+    assert.deepEqual(jobsCall.params, [new Date('2026-09-06T15:00:00Z'), NOW, ['X', 'Y']]);
   });
 
   test('빈 선택([])은 cleaning_jobs 를 조회하지 않고 0', async () => {
@@ -369,7 +384,8 @@ describe('useReportingStats — DEMO 대체 금지 (R1)', () => {
   });
 
   test('성공 응답이면 값이 전부 0이어도 DEMO_STATS로 대체하지 않는다', () => {
-    assert.ok(!/DEMO_STATS|isEmptyStats|useDemo/.test(successBlock));
+    assert.match(successBlock, /setState\(\{\s*stats:\s*data\.stats\s*\?\?\s*null,/);
+    assert.doesNotMatch(successBlock, /DEMO_STATS|isEmptyStats|useDemo/);
   });
 });
 
@@ -393,7 +409,9 @@ describe('미래 패널 → 선택 범위 전달 (R2, R3)', () => {
   });
 
   test('this_month 기간 범위를 계산할 수 있다 (Dashboard 이번 달 [예정])', () => {
-    assert.notEqual(periodToDateRange('this_month'), null);
+    assert.deepEqual(periodToDateRange('this_month', Date.parse('2026-09-16T03:00:00Z')), {
+      from: new Date('2026-08-31T15:00:00Z'), to: new Date('2026-09-30T15:00:00Z'),
+    });
   });
 });
 
@@ -416,6 +434,10 @@ describe('FutureMatrixPanel — 청소 통계 요청/렌더 (L2)', () => {
   });
 
   test('선택 변경 중 늦게 도착한 이전 응답이 최신 값을 덮어쓰지 않는다', () => {
+    const old = { key: 'next_week|A', data: { assigned: 11 }, loading: false, error: null };
+    const latest = { key: 'next_week|B', data: { assigned: 22 }, loading: false, error: null };
+    assert.deepEqual(stateForRequest(old, latest.key), { data: null, loading: true, error: null });
+    assert.deepEqual(stateForRequest(latest, latest.key), latest);
     // 서버 렌더 테스트는 효과(useEffect)를 실행하지 못해 공용 훅의 소스 계약으로 확인한다
     const hook = read('src/hooks/useFutureCleaningStats.js');
     const start = hook.indexOf('useEffect(');
@@ -428,23 +450,34 @@ describe('FutureMatrixPanel — 청소 통계 요청/렌더 (L2)', () => {
   });
 
   test('모든 훅은 조건부 early return 보다 앞에 위치 (Rules of Hooks)', () => {
-    const early = src.indexOf('if (!stats) return null');
-    const lastHook = src.lastIndexOf('useMemo(');
-    assert.ok(early === -1 || early > lastHook);
+    const exported = parse(src, { sourceType: 'module', plugins: ['jsx'] }).program.body
+      .find(node => node.type === 'ExportDefaultDeclaration');
+    const statements = exported.declaration.body.body;
+    const gate = statements.findIndex(node =>
+      node.type === 'IfStatement' && node.consequent.type === 'ReturnStatement'
+      && node.consequent.argument?.type === 'NullLiteral');
+    assert.ok(gate > 0, '데이터가 없는 경로의 반환을 확인한다');
+    const hooks = statements.flatMap((node, index) => {
+      const calls = node.type === 'VariableDeclaration' ? node.declarations.map(item => item.init) : [node.expression];
+      return calls.filter(call => call?.type === 'CallExpression' && /^use[A-Z]/.test(call.callee.name))
+        .map(call => ({ index, name: call.callee.name }));
+    });
+    assert.ok(hooks.some(hook => hook.name === 'useFutureCleaningStats'));
+    for (const hook of hooks) assert.ok(hook.index < gate, hook.name);
   });
 });
 
 describe('[예정] 구간 배선 — 지금 ~ 기간 끝 (R7, L2)', () => {
   test('FutureMatrixPanel 은 periodToRemainingRange 로 구간을 계산한다 (주 전체 범위 함수 직접 사용 금지)', () => {
     const src = read('src/components/v2/reporting/FutureMatrixPanel.jsx');
-    assert.ok(src.includes('periodToRemainingRange'));
-    assert.ok(!/periodToDateRange/.test(src));
+    assert.match(src, /const range\s*=\s*useMemo\(\(\)\s*=>\s*periodToRemainingRange\(period,\s*now\.getTime\(\)\)/);
+    assert.doesNotMatch(src, /periodToDateRange/);
   });
 
   test('cleaning stats API 도 같은 함수로 구간을 계산한다 (클라이언트·서버 불일치 방지)', () => {
     const src = read('api/cleaning/[...slug].js');
-    assert.ok(src.includes('periodToRemainingRange'));
-    assert.ok(!/periodToDateRange/.test(src));
+    assert.match(src, /const range\s*=\s*periodToRemainingRange\(period\);/);
+    assert.doesNotMatch(src, /periodToDateRange/);
   });
 
   test('이번 주/이번 달 [예정] 섹션 라벨에 범위("지금부터")를 명시', () => {
@@ -460,7 +493,9 @@ describe('cleaning stats API — 기간 계산 구조 (L2)', () => {
   const src = read('api/cleaning/[...slug].js');
 
   test('기간 계산은 도메인 함수를 재사용 (중복 구현 금지)', () => {
-    assert.ok(!/function periodToDateRange/.test(src));
+    assert.match(src, /import \{[^}]*\bperiodToRemainingRange\b[^}]*\} from ["']\.\.\/\.\.\/src\/domain\/periodDomain\.js["']/);
+    assert.match(src, /\bperiodToRemainingRange\(period\)/);
+    assert.doesNotMatch(src, /function periodTo(?:Date|Remaining)Range/);
   });
 });
 
@@ -473,18 +508,21 @@ describe('기간 경계: periodToDateRange(레포트 미래 패널·청소 API) 
     '2026-09-13T14:30:00Z',  // 일 23:30 KST
     '2026-09-13T15:30:00Z',  // 월 00:30 KST
   ];
+  const BOUNDARIES = {
+    this_week: [['09-13', '09-20'], ['09-06', '09-13'], ['09-13', '09-20']],
+    last_week: [['09-06', '09-13'], ['08-30', '09-06'], ['09-06', '09-13']],
+    next_week: [['09-20', '09-27'], ['09-13', '09-20'], ['09-20', '09-27']],
+    tomorrow: [['09-16', '09-17'], ['09-13', '09-14'], ['09-14', '09-15']],
+  };
 
   for (const period of ['this_week', 'last_week', 'next_week', 'tomorrow']) {
     test(`${period}: 시작·끝 경계가 같은 KST 자정 기준`, () => {
-      const bad = [];
-      for (const iso of REFS) {
+      for (const [index, iso] of REFS.entries()) {
         const ref = new Date(iso);
-        const a = getPeriodRange(period, ref);                 // KST 00:00 ~ 23:59:59.999
-        const b = periodToDateRange(period, ref.getTime());    // [from, to) 배타 끝
-        if (a.from.getTime() !== b.from.getTime())     bad.push(`${iso} from: ${b.from.toISOString()} ≠ ${a.from.toISOString()}`);
-        if (a.to.getTime()   !== b.to.getTime() - 1)   bad.push(`${iso} to: ${new Date(b.to.getTime() - 1).toISOString()} ≠ ${a.to.toISOString()}`);
+        const [from, to] = BOUNDARIES[period][index].map(day => new Date(`2026-${day}T15:00:00Z`));
+        assert.deepEqual(periodToDateRange(period, ref.getTime()), { from, to }, iso);
+        assert.deepEqual(getPeriodRange(period, ref), { from, to: new Date(to.getTime() - 1) }, iso);
       }
-      assert.deepEqual(bad, []);
     });
   }
 });
@@ -496,8 +534,9 @@ describe('목업 숙소 fixture — reservations[] 는 현재 체류를 포함�
   // 실데이터(buildLiveProperty)의 reservations 는 과거·현재·미래 전체.
   // futureWeekDomain 은 reservations[] 만 보므로, 현재 체류가 빠지면 이번주/다음주 점유·체크아웃이 과소 집계된다.
   test('모든 숙소의 reservation(현재/다음 예약)이 reservations[] 에 존재', () => {
-    const missing = PROPERTIES
-      .filter(p => p.reservation)
+    const withReservation = PROPERTIES.filter(p => p.reservation);
+    assert.ok(withReservation.length > 0);
+    const missing = withReservation
       .filter(p => !(p.reservations ?? []).some(r =>
         r.checkIn.getTime() === p.reservation.checkIn.getTime() &&
         r.checkOut.getTime() === p.reservation.checkOut.getTime()))

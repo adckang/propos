@@ -56,8 +56,10 @@ const KST_DAY = (from, to) => ({ from, to });
 
 describe('actual GET /api/events/history — report period rules (KST)', () => {
   test('"now" is today in KST like the report, not the UTC day', async t => {
-    const { res, range } = await history(t, { period: 'now' });
+    const { res, range, queries } = await history(t, { period: 'now' });
     assert.equal(res.code, 200);
+    assert.deepEqual(res.body, { events: [], total: 0 });
+    assert.equal(queries.length, 1);
     assert.deepEqual(range, KST_DAY('2026-11-17T15:00:00.000Z', '2026-11-18T14:59:59.999Z'));
   });
 
@@ -70,9 +72,11 @@ describe('actual GET /api/events/history — report period rules (KST)', () => {
     ['last_month', '2026-09-30T15:00:00.000Z', '2026-10-31T14:59:59.999Z'],
     ['last_hour', '2026-11-17T22:30:00.000Z', '2026-11-17T23:29:59.999Z'],
   ]) test(`${period} uses the report's KST range`, async t => {
-    const { res, range } = await history(t, { period });
+    const { res, range, queries } = await history(t, { period });
     assert.equal(res.code, 200);
     assert.deepEqual(range, { from, to });
+    assert.equal(queries.length, 1);
+    assert.match(queries[0].sql, /device_time >= \$1[\s\S]*device_time <= \$2/);
   });
 
   test('no period defaults to this week (KST Monday 00:00 boundaries)', async t => {
@@ -93,6 +97,7 @@ describe('actual GET /api/events/history — report period rules (KST)', () => {
   test('a repeated period parameter (array) is rejected instead of being coerced', async t => {
     const { res, queries } = await history(t, { period: ['this_week'] });
     assert.equal(res.code, 400);
+    assert.deepEqual(res.body, { error: 'invalid period: this_week' });
     assert.deepEqual(queries, []);
   });
 
@@ -101,7 +106,10 @@ describe('actual GET /api/events/history — report period rules (KST)', () => {
     const { res, queries } = await history(t, { period: 'today', property_id: 'Fixture Stay', limit: '2' }, { rows });
     assert.equal(res.code, 200);
     assert.deepEqual(res.body, { events: [{ id: 'e1' }, { id: 'e2' }], total: 3 });
-    assert.deepEqual(queries[0].params[0], ['Fixture Stay']);
+    assert.equal(queries.length, 1);
+    assert.deepEqual(queries[0].params, [
+      ['Fixture Stay'], new Date('2026-11-17T15:00:00.000Z'), new Date('2026-11-18T14:59:59.999Z'),
+    ]);
     assert.match(queries[0].sql, /property_id = ANY\(\$1::text\[\]\)[\s\S]*device_time >= \$2[\s\S]*device_time <= \$3/);
   });
 });

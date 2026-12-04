@@ -41,7 +41,7 @@ describe("generateSummary — 현재 (now)", () => {
       anomalyCount: 0,
       total: 15,
     });
-    assert.ok(s.length > 0, "문장이 비어있음");
+    assert.equal(s, "현재 15개 숙소 정상 운영 중이에요.");
   });
 
   test("이상 있을 때 → 숫자나 '확인' 포함", () => {
@@ -53,10 +53,7 @@ describe("generateSummary — 현재 (now)", () => {
       anomalyCount: 2,
       total: 15,
     });
-    assert.ok(
-      s.includes("2") || s.includes("확인"),
-      `이상 건수가 없는 문장: "${s}"`
-    );
+    assert.equal(s, "현재 이상 징후 2건이 확인됐어요. 바로 확인이 필요해요.");
   });
 
   test("content-guide: 한 문장에 숫자 최대 2개 (now, 이상 있음)", () => {
@@ -68,6 +65,7 @@ describe("generateSummary — 현재 (now)", () => {
       anomalyCount: 3,
       total: 18,
     });
+    assert.match(s, /\S/);
     assert.ok(countNumbers(s) <= 2, `숫자 ${countNumbers(s)}개 초과: "${s}"`);
   });
 
@@ -80,6 +78,7 @@ describe("generateSummary — 현재 (now)", () => {
       anomalyCount: 0,
       total: 15,
     });
+    assert.match(s, /\S/);
     assert.ok(!hasInternalTerm(s), `내부 용어 노출됨: "${s}"`);
   });
 });
@@ -92,7 +91,7 @@ describe("generateSummary — 이번 주 / 이번 달", () => {
       anomalies: 0,
       energyWaste: 0,
     });
-    assert.ok(s.length > 0);
+    assert.equal(s, "이번 주 체크인 3건, 체크아웃 5건이에요.");
   });
 
   // D-026(2026-09-25 후속: 5단계 등급 요약으로 단순화): anomalies는 이 요약 문장이 다루는
@@ -119,7 +118,7 @@ describe("generateSummary — 이번 주 / 이번 달", () => {
       anomalies: 0,
       energyWaste: 0,
     });
-    assert.ok(s.length > 0);
+    assert.equal(s, "이번 달 체크인 12건, 체크아웃 10건이에요.");
   });
 
   test("content-guide: 한 문장에 숫자 최대 2개 (this_week)", () => {
@@ -129,6 +128,7 @@ describe("generateSummary — 이번 주 / 이번 달", () => {
       anomalies: 0,
       energyWaste: 0,
     });
+    assert.match(s, /\S/);
     assert.ok(countNumbers(s) <= 2, `숫자 ${countNumbers(s)}개 초과: "${s}"`);
   });
 
@@ -139,6 +139,7 @@ describe("generateSummary — 이번 주 / 이번 달", () => {
       anomalies: 0,
       energyWaste: 0,
     });
+    assert.match(s, /\S/);
     assert.ok(!hasInternalTerm(s), `내부 용어 노출됨: "${s}"`);
   });
 });
@@ -151,8 +152,7 @@ describe("generateSummary — 지난주 / 지난달", () => {
       anomalies: 0,
       energyWaste: 0,
     });
-    assert.ok(s.length > 0);
-    assert.ok(!hasInternalTerm(s), `내부 용어 노출됨: "${s}"`);
+    assert.equal(s, "지난주 체크인 8건 완료, 이상 없었어요.");
   });
 
   // D-026(2026-09-25 후속): anomalies는 이 요약이 다루는 신호가 아니다 — 성공률 대상 지표가 있고
@@ -168,6 +168,7 @@ describe("generateSummary — 지난주 / 지난달", () => {
       cleaningAssigned: 29,
     });
     assert.equal(s, '지난달 완벽해요 (실패 0건)');
+    assert.match(s, /\S/);
     assert.ok(countNumbers(s) <= 2, `숫자 ${countNumbers(s)}개 초과: "${s}"`);
   });
 });
@@ -180,8 +181,7 @@ describe("generateSummary — 다음 주 / 다음 달", () => {
       anomalies: 0,
       energyWaste: 0,
     });
-    assert.ok(s.includes("5"), `체크인 건수(5) 없음: "${s}"`);
-    assert.ok(!s.includes("6"), `체크아웃 건수(6)가 잘못 노출됨: "${s}"`);
+    assert.equal(s, "다음 주 체크인 5건 예정이에요.");
   });
 
   test("next_week, checkIns=0 → 예약 없음 문장", () => {
@@ -191,7 +191,7 @@ describe("generateSummary — 다음 주 / 다음 달", () => {
       anomalies: 0,
       energyWaste: 0,
     });
-    assert.ok(s.includes("없"), `'없음' 문구 없음: "${s}"`);
+    assert.equal(s, "다음 주 예약이 없어요.");
   });
 
   test("next_month → 비어 있지 않은 문장", () => {
@@ -201,8 +201,7 @@ describe("generateSummary — 다음 주 / 다음 달", () => {
       anomalies: 0,
       energyWaste: 0,
     });
-    assert.ok(s.length > 0);
-    assert.ok(countNumbers(s) <= 2, `숫자 ${countNumbers(s)}개 초과: "${s}"`);
+    assert.equal(s, "다음 달 체크인 20건 예정이에요.");
   });
 });
 
@@ -214,8 +213,7 @@ describe("generateSummary — 일 단위 (yesterday / today / tomorrow)", () => 
       anomalies: 0,
       energyWaste: 0,
     });
-    assert.ok(s.length > 0);
-    assert.ok(!hasInternalTerm(s), `내부 용어 노출됨: "${s}"`);
+    assert.equal(s, "어제 체크인 3건 완료, 이상 없었어요.");
   });
 
   // D-026: 완료 기간(어제/지난주/지난달/이번 주/이번 달)의 요약 문장은 이제 7개 운영 지표
@@ -233,6 +231,7 @@ describe("generateSummary — 일 단위 (yesterday / today / tomorrow)", () => 
       cleaningAssigned: 2,
     });
     assert.equal(s, '어제 완벽해요 (실패 0건)');
+    assert.match(s, /\S/);
     assert.ok(countNumbers(s) <= 2, `숫자 ${countNumbers(s)}개 초과: "${s}"`);
   });
 
@@ -245,8 +244,7 @@ describe("generateSummary — 일 단위 (yesterday / today / tomorrow)", () => 
       anomalyCount: 0,
       total: 15,
     });
-    assert.ok(s.length > 0);
-    assert.ok(!hasInternalTerm(s), `내부 용어 노출됨: "${s}"`);
+    assert.equal(s, "현재 15개 숙소 정상 운영 중이에요.");
   });
 
   test("tomorrow, checkIns=0 → 예약 없음 문장", () => {
@@ -256,7 +254,7 @@ describe("generateSummary — 일 단위 (yesterday / today / tomorrow)", () => 
       anomalies: 0,
       energyWaste: 0,
     });
-    assert.ok(s.includes("없"), `'없음' 문구 없음: "${s}"`);
+    assert.equal(s, "내일 예약된 체크인이 없어요.");
   });
 
   test("tomorrow, checkIns=2 → 예정 건수 포함", () => {
@@ -266,8 +264,7 @@ describe("generateSummary — 일 단위 (yesterday / today / tomorrow)", () => 
       anomalies: 0,
       energyWaste: 0,
     });
-    assert.ok(s.includes("2"), `체크인 건수 없음: "${s}"`);
-    assert.ok(countNumbers(s) <= 2, `숫자 ${countNumbers(s)}개 초과: "${s}"`);
+    assert.equal(s, "내일 체크인 2건 예정이에요.");
   });
 });
 
@@ -279,8 +276,7 @@ describe("generateSummary — 시간 단위 (last_hour / next_hour)", () => {
       anomalies: 0,
       energyWaste: 0,
     });
-    assert.ok(s.length > 0);
-    assert.ok(!hasInternalTerm(s), `내부 용어 노출됨: "${s}"`);
+    assert.equal(s, "지난 1시간 이벤트 3건이 있었어요.");
   });
 
   test("last_hour, 이벤트 없음 → 없음 문장", () => {
@@ -290,7 +286,7 @@ describe("generateSummary — 시간 단위 (last_hour / next_hour)", () => {
       anomalies: 0,
       energyWaste: 0,
     });
-    assert.ok(s.includes("없"), `'없음' 문구 없음: "${s}"`);
+    assert.equal(s, "지난 1시간 이벤트가 없어요.");
   });
 
   test("next_hour, checkIns=1 → 예정 문장", () => {
@@ -300,7 +296,7 @@ describe("generateSummary — 시간 단위 (last_hour / next_hour)", () => {
       anomalies: 0,
       energyWaste: 0,
     });
-    assert.ok(s.includes("1") || s.includes("예정"), `예정 관련 없음: "${s}"`);
+    assert.equal(s, "1시간 내 체크인 1건 예정이에요.");
   });
 
   test("next_hour, checkIns=0 → 없음 문장", () => {
@@ -310,7 +306,7 @@ describe("generateSummary — 시간 단위 (last_hour / next_hour)", () => {
       anomalies: 0,
       energyWaste: 0,
     });
-    assert.ok(s.includes("없"), `'없음' 문구 없음: "${s}"`);
+    assert.equal(s, "1시간 내 예정된 이벤트가 없어요.");
   });
 });
 
@@ -319,31 +315,37 @@ describe("generateSummary — content-guide 어조 금지어 (양호합니다 / 
 
   test("now, 이상 없음 → 금지어 미포함", () => {
     const s = generateSummary("now", { occupied: 3, preStayReady: 1, vacant: 10, cleaning: 1, anomalyCount: 0, total: 15 });
+    assert.match(s, /\S/);
     for (const w of FORBIDDEN) assert.ok(!s.includes(w), `금지어 "${w}" 노출됨: "${s}"`);
   });
 
   test("this_week → 금지어 미포함", () => {
     const s = generateSummary("this_week", { checkIns: 5, checkOuts: 4, anomalies: 0, energyWaste: 0 });
+    assert.match(s, /\S/);
     for (const w of FORBIDDEN) assert.ok(!s.includes(w), `금지어 "${w}" 노출됨: "${s}"`);
   });
 
   test("last_week → 금지어 미포함", () => {
     const s = generateSummary("last_week", { checkIns: 8, checkOuts: 8, anomalies: 0, energyWaste: 0 });
+    assert.match(s, /\S/);
     for (const w of FORBIDDEN) assert.ok(!s.includes(w), `금지어 "${w}" 노출됨: "${s}"`);
   });
 
   test("next_week → 금지어 미포함", () => {
     const s = generateSummary("next_week", { checkIns: 3, checkOuts: 4, anomalies: 0, energyWaste: 0 });
+    assert.match(s, /\S/);
     for (const w of FORBIDDEN) assert.ok(!s.includes(w), `금지어 "${w}" 노출됨: "${s}"`);
   });
 
   test("yesterday → 금지어 미포함", () => {
     const s = generateSummary("yesterday", { checkIns: 2, checkOuts: 2, anomalies: 0, energyWaste: 0 });
+    assert.match(s, /\S/);
     for (const w of FORBIDDEN) assert.ok(!s.includes(w), `금지어 "${w}" 노출됨: "${s}"`);
   });
 
   test("tomorrow → 금지어 미포함", () => {
     const s = generateSummary("tomorrow", { checkIns: 1, checkOuts: 0, anomalies: 0, energyWaste: 0 });
+    assert.match(s, /\S/);
     for (const w of FORBIDDEN) assert.ok(!s.includes(w), `금지어 "${w}" 노출됨: "${s}"`);
   });
 });
@@ -354,18 +356,16 @@ describe("generateSummary — SOFT 이벤트 접미사 없음 (DEC-17)", () => {
     for (const period of ["last_week", "yesterday"]) {
       const s = generateSummary(period, { checkIns: 8, checkOuts: 7, anomalies: 0, energyWaste: 0, noShowSuspected: 2 });
       assert.ok(!s.includes("노쇼"), `노쇼 안내 남음: "${s}"`);
-      assert.equal(s, generateSummary(period, { checkIns: 8, checkOuts: 7, anomalies: 0, energyWaste: 0 }));
+      const label = period === "last_week" ? "지난주" : "어제";
+      assert.equal(s, `${label} 체크인 8건 완료, 이상 없었어요.`);
     }
   });
 
   test("last_week, noShowSuspected=0 → 기존 문장과 동일 (접미사 없음)", () => {
-    const withoutSoft = generateSummary("last_week", {
-      checkIns: 5, checkOuts: 4, anomalies: 0, energyWaste: 0,
-    });
     const withZeroSoft = generateSummary("last_week", {
       checkIns: 5, checkOuts: 4, anomalies: 0, energyWaste: 0,
       noShowSuspected: 0,
     });
-    assert.equal(withoutSoft, withZeroSoft);
+    assert.equal(withZeroSoft, "지난주 체크인 5건 완료, 이상 없었어요.");
   });
 });

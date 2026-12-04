@@ -75,6 +75,7 @@ test('actual Vite middleware forwards query, auth cookies, status and write body
     res.setHeader('Content-Type', 'application/json');
     if (req.url === '/api/auth/login') res.setHeader('Set-Cookie', 'propos_session=fixture-session; Path=/; HttpOnly; Secure; SameSite=Strict');
     if (!req.headers.cookie && req.url.startsWith('/api/monitoring/')) res.statusCode = 401;
+    if (req.method === 'POST' && req.url.startsWith('/api/monitoring/event') && req.headers.cookie) res.statusCode = 202;
     res.end(JSON.stringify({ backend: 'shared-production-fixture' }));
   });
   const target = await listen(upstream);
@@ -96,7 +97,11 @@ test('actual Vite middleware forwards query, auth cookies, status and write body
     }
     assert.equal((await fetch(`${base}/api/monitoring/state?watcherId=watcher1`)).status, 401);
     const body = JSON.stringify({ type: 'cleaning_finished', propertyId: 'fixture-property' });
-    await fetch(`${base}/api/monitoring/event?watcherId=watcher1`, { method: 'POST', headers: { cookie, 'Content-Type': 'application/json' }, body });
+    const write = await fetch(`${base}/api/monitoring/event?watcherId=watcher1`, {
+      method: 'POST', headers: { cookie, 'Content-Type': 'application/json' }, body,
+    });
+    assert.equal(write.status, 202);
+    assert.deepEqual(await write.json(), { backend: 'shared-production-fixture' });
     assert.equal(seen.at(-1).body, body);
     const login = await fetch(`${base}/api/auth/login`, { method: 'POST' });
     assert.match(login.headers.get('set-cookie'), /HttpOnly; Secure; SameSite=Strict/);

@@ -15,6 +15,7 @@ import { dirname, join } from 'node:path';
 
 import { safetyIndexTone, summarizeOperationalMetrics, computeSafetyIndex } from '../../src/domain/operationalMetricsDomain.js';
 import { isUrgentSummary } from '../../src/domain/reportSummaryDomain.js';
+import { renderComponent, visibleText } from '../helpers/renderComponent.js';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '../..');
 const read = (p) => readFileSync(join(ROOT, p), 'utf8');
@@ -50,17 +51,20 @@ describe('① 안심지수 칸 색 단계 — 요약 등급과 같은 기준', (
       assert.equal(score, n);
       const summary = summarizeOperationalMetrics('last_month', stats);
       const tone = safetyIndexTone(score);
+      const expected = n >= 90 ? 'good' : n >= 75 ? 'fair' : 'poor';
+      assert.equal(tone, expected, `${n}점의 색상 단계`);
       assert.equal(tone === 'poor', isUrgentSummary(summary), `${n}점: 칸 ${tone} / 요약 "${summary}"`);
       assert.equal(tone === 'good', /양호해요|완벽해요/.test(summary), `${n}점: 칸 ${tone} / 요약 "${summary}"`);
     }
   });
 
-  test('EventMatrixPanel 안심지수 칸은 safetyIndexTone 으로 색을 정하고, 행 색 기준(90/70)을 빌려 쓰지 않는다', () => {
-    const src = read('src/components/v2/reporting/EventMatrixPanel.jsx');
-    assert.match(src, /import \{[^}]*safetyIndexTone[^}]*\} from '..\/..\/..\/domain\/operationalMetricsDomain\.js'/);
-    assert.match(src, /safetyIndexTone\(avgScore\)/);
-    assert.ok(!/avgScore >= 70/.test(src), '안심지수 칸에 70점 기준이 남아 있음');
-    assert.ok(!/pctColor\(avgScore\)/.test(src), '안심지수 칸이 행 색 함수(90/70)를 그대로 씀');
+  test('EventMatrixPanel 안심지수 칸은 safetyIndexTone 으로 색을 정하고, 행 색 기준(90/70)을 빌려 쓰지 않는다', async () => {
+    for (const [score, expected] of [[72, '#fef2f2'], [75, '#fffbeb'], [90, '#f0fdf4'], [null, '#f8fafc']]) {
+      const stats = score == null ? { preStayAttempts: 0 } : statsWithScore(score);
+      const { html } = await renderComponent('src/components/v2/reporting/EventMatrixPanel.jsx', { stats, period: 'last_month' });
+      const card = /<div style="[^"]*background:(#[0-9a-f]+);[^"]*"><div><div[^>]*>안심지수<\/div>/.exec(html);
+      assert.equal(card?.[1], expected, `안심지수 ${score ?? '미집계'}의 배경색`);
+    }
   });
 });
 
@@ -114,8 +118,10 @@ describe('③ 데모에서 절차 점검 — 영어 오류 대신 안내 줄', (
     assert.match(check, /\}, \[apiFetch, demo\]\);/);
   });
 
-  test('demo 이면 관리자 전용 안내와 같은 회색(info) 줄로 안내한다', () => {
-    assert.match(check, /if \(demo\) \{\n\s+return <Line level="info" title="데모에서는 절차 점검을 쓸 수 없어요"/);
+  test('demo 이면 관리자 전용 안내와 같은 회색(info) 줄로 안내한다', async () => {
+    const { html } = await renderComponent('src/components/v2/CleaningProcessCheck.jsx', { demo: true, apiFetch: () => {} });
+    assert.match(visibleText(html), /데모에서는 절차 점검을 쓸 수 없어요 실제 청소 일정과 캘린더로만 확인할 수 있어요/);
+    assert.match(html, /background:#eff6ff;border:1px solid #bfdbfe;color:#1e40af/);
   });
 
   test('데모 여부는 앱(RoomStateApp) → 청소 관리(CleaningManager) → 절차 점검으로 전달된다', () => {

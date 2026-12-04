@@ -105,9 +105,12 @@ test('RF-25 게스트 불만: 먼저 저장된 센서 이상도 뒤따른 Gmail 
     gmailMessageId: 'gmail-sensor-first', airbnbRoomId: ROOM, airbnbThreadId: 'thread-2',
     occurredAt: at(30 * 60_000), topics: ['humidity'],
   }, { now: new Date(base + 30 * 60_000) });
-  assert.equal(duplicate.recorded, 1);
+  assert.deepEqual(duplicate, { propertyId: PROPERTY, recorded: 1, paired: 0, alerts: [] });
   const { rows: signals } = await f.pool.query(`SELECT * FROM guest_complaint_signals`);
   assert.equal(signals.length, 1);
+  assert.equal(signals[0].stay_id, reservation.stayId);
+  assert.equal(signals[0].topic, 'humidity');
+  assert.equal(new Date(signals[0].occurred_at).toISOString(), at(30 * 60_000));
   assert.deepEqual(Object.keys(signals[0]).sort(), [
     'airbnb_room_id', 'airbnb_thread_id', 'gmail_message_id', 'occurred_at',
     'property_id', 'recorded_at', 'stay_id', 'topic',

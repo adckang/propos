@@ -95,6 +95,7 @@ test('[TC-UI-APP-SMOKE-001] 청소 숙소 설정에서 Gmail·Calendar Watch 상
   ]);
   await expect(calendar).toBeDisabled();
   await expect(page.getByText('위 Google Calendar ID를 입력 후 설정 저장 필요')).toBeVisible();
+  await expect(page.getByText(/✅ 정상/)).toHaveCount(1);
   expect(calendarChecks).toEqual([]);
 
   await gmail.click();
@@ -195,6 +196,7 @@ test('[TC-UI-APP-SMOKE-003] 운영자 로그인과 세션 만료 뒤에는 관�
   const syncs = [];
   const operatorWatcherPolls = [];
   const controlWrites = [];
+  let logoutRequests = 0;
   let activeRole;
   await page.route(url => url.origin === origin && url.pathname.startsWith('/api/auth/'), async route => {
     const request = route.request();
@@ -209,6 +211,11 @@ test('[TC-UI-APP-SMOKE-003] 운영자 로그인과 세션 만료 뒤에는 관�
       logins.push(body);
       activeRole = body.email ? 'operator' : 'admin';
       return route.fulfill({ json: { ok: true }, headers: { 'set-cookie': 'fixture_session=' + activeRole + '; HttpOnly; Path=/' } });
+    }
+    if (pathname === '/api/auth/logout' && request.method() === 'POST') {
+      logoutRequests++;
+      activeRole = null;
+      return route.fulfill({ json: { ok: true }, headers: { 'set-cookie': 'fixture_session=; HttpOnly; Path=/; Max-Age=0' } });
     }
     return route.fallback();
   });
@@ -281,12 +288,21 @@ test('[TC-UI-APP-SMOKE-003] 운영자 로그인과 세션 만료 뒤에는 관�
   await expect(heading).toBeVisible();
   await expect(dialog).toHaveCount(0);
 
+  await password.fill('fixture-admin-password');
+  await signIn.click();
+  await expect(manage).toBeVisible();
+  await expect(dialog).toHaveCount(0);
+  await page.getByRole('button', { name: '로그아웃', exact: true }).click();
+  await expect(heading).toBeVisible();
+  expect(logoutRequests).toBe(1);
+
   await page.getByRole('textbox', { name: '이메일' }).fill(operatorEmail);
   await password.fill('fixture-operator-password');
   await signIn.click();
   await expect(page.getByRole('button', { name: '로그아웃' })).toBeVisible();
   await expect(manage).toHaveCount(0);
   expect(logins).toEqual([
+    { email: '', password: 'fixture-admin-password' },
     { email: '', password: 'fixture-admin-password' },
     { email: operatorEmail, password: 'fixture-operator-password' },
   ]);
@@ -299,7 +315,9 @@ test('[TC-UI-APP-SMOKE-003] 운영자 로그인과 세션 만료 뒤에는 관�
   await expect(page.getByRole('button', { name: /절차 점검/ })).toHaveCount(0);
   await page.getByRole('button', { name: '숙소 설정' }).click();
   await expect.poll(() => syncs).toEqual([{ property_id: CLEANING_PROPERTY.property_id }]);
-  await page.getByRole('button', { name: '서버 직접 동기화' }).click();
+  const manualSync = page.getByRole('button', { name: '서버 직접 동기화' });
+  await expect(manualSync).toBeEnabled();
+  await manualSync.click();
   await expect(page.getByText(/서버 iCal 동기화 완료/)).toBeVisible();
   expect(syncs).toEqual([
     { property_id: CLEANING_PROPERTY.property_id },
@@ -505,7 +523,7 @@ test.describe("PROPOS smoke", () => {
     await page.goto("/privacy-policy");
     await expect(page.getByRole("heading", { name: "개인정보처리방침" })).toBeVisible();
     await page.goto("/terms-of-service");
-    await expect(page.locator("h1").first()).toBeVisible();
+    await expect(page.getByRole("heading", { name: "서비스 이용약관", exact: true })).toBeVisible();
 
     await page.goto("/");
     await expect(page.getByText("현황 대시보드")).toBeVisible();

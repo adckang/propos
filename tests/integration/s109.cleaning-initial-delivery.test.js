@@ -14,7 +14,11 @@ const dispatch = await actualCleaningModule('server/cleaning/_dispatch.js');
 async function run(options, fn) {
   const io = installDeliveryIO(options?.io);
   let f;
-  try { f = await createCleaningSqlFixture(options); await fn(f, io, job => dispatch.advanceJob(f.pool, job)); }
+  try {
+    f = await createCleaningSqlFixture(options);
+    await fn(f, io, job => dispatch.advanceJob(f.pool, job));
+    assert.deepEqual(io.blocked, []);
+  }
   finally { try { await f?.close(); } finally { io.restore(); } }
 }
 
@@ -40,7 +44,10 @@ test('SQL: FCM initial requests do not require configured SMS credentials', { sk
 
 test('SQL: failed SMS leaves the job pending and records a failed request', { skip: !enabled }, () => run({ io: { sms: async () => ({ ok: false, status: 400, text: async () => 'Fixture' }) } }, async (f, io, advance) => {
   await advance(await f.currentJob());
-  assert.equal((await f.currentJob()).status, 'PENDING'); assert.equal((await f.notifications())[0].initial_delivery_state, 'FAILED');
+  assert.equal((await f.currentJob()).status, 'PENDING');
+  const [notification] = await f.notifications();
+  assert.deepEqual([notification.initial_delivery_state, notification.initial_accepted_at, notification.initial_delivery_data.result.errorCode],
+    ['FAILED', null, 'SMS_HTTP_400']);
   assert.equal(io.calls.sms.length, 1);
 }));
 
@@ -97,6 +104,8 @@ test('SQL: a definite FCM rejection with no SMS route is skipped and the same cl
   await advance(await f.currentJob());
   assert.equal(io.calls.push.length, 1); assert.equal(io.calls.sms.length, 0);
   assert.equal((await f.currentJob()).status, 'ESCALATED');
+  assert.equal((await f.pool.query('SELECT fcm_status FROM cleaners WHERE id=$1', [f.cleanerId])).rows[0].fcm_status, 'unregistered');
+  assert.match(slackLines(io)[0], /Fixture Cleaner 앱 삭제 감지 — 푸시 전달 실패/);
   assert.ok(slackLines(io).some(message => /Fixture Cleaner 담당자.*앱 알림/.test(message)));
   assert.equal((await f.notifications())[0].initial_delivery_state, 'FAILED');
 }));
@@ -142,7 +151,11 @@ test('SQL: when no bulk cleaner can be reached the operator is told to contact s
 
 test('SQL: concurrent calls deliver once and share one notification row', { skip: !enabled }, () => run({}, async (f, io, advance) => {
   const job = await f.currentJob(); await Promise.all([advance(job), advance(job)]);
-  assert.equal(io.calls.sms.length, 1); assert.equal((await f.notifications()).length, 1);
+  assert.equal(io.calls.sms.length, 1);
+  const notifications = await f.notifications();
+  assert.deepEqual(notifications.map(row => [row.cleaner_id, row.initial_delivery_state, row.initial_delivery_data.attempts]),
+    [[f.cleanerId, 'ACCEPTED', 1]]);
+  assert.equal((await f.currentJob()).status, 'NOTIFYING_VIP_1');
 }));
 
 test('SQL: accepted record repairs failed job projection without repeating delivery', { skip: !enabled }, () => run({}, async (f, io, advance) => {
@@ -151,8 +164,9 @@ test('SQL: accepted record repairs failed job projection without repeating deliv
     if (!failed && /UPDATE cleaning_jobs SET status=/.test(sql)) { failed = true; throw new Error('Fixture projection failure'); }
     return original(sql, params);
   };
-  const job = await f.currentJob(); await assert.rejects(() => advance(job));
+  const job = await f.currentJob(); await assert.rejects(() => advance(job), /Fixture projection failure/);
   assert.equal((await f.notifications())[0].initial_delivery_state, 'ACCEPTED');
+  assert.equal((await f.currentJob()).status, 'PENDING');
   await advance(job); assert.equal(io.calls.sms.length, 1); assert.equal((await f.currentJob()).status, 'NOTIFYING_VIP_1');
 }));
 
@@ -160,6 +174,9 @@ test('SQL: cancellation before delivery prevents sending', { skip: !enabled }, (
   const job = await f.currentJob();
   await dispatch.advanceJob(f.pool, job, { deleteBlocker: async () => f.pool.query("UPDATE cleaning_jobs SET status='CANCELLED' WHERE id=$1", [f.jobId]) });
   assert.equal(io.calls.sms.length, 0); assert.equal((await f.currentJob()).status, 'CANCELLED');
+  const [notification] = await f.notifications();
+  assert.deepEqual([notification.initial_delivery_state, notification.initial_accepted_at, notification.initial_delivery_data.result.errorCode],
+    ['CANCELLED', null, 'JOB_OR_RECIPIENT_CHANGED']);
 }));
 
 test('SQL: cancellation during delivery cannot be overwritten by late acceptance', { skip: !enabled }, () => run({}, async (f, io, advance) => {
@@ -172,12 +189,18 @@ test('SQL: cancellation during delivery cannot be overwritten by late acceptance
 }));
 
 test('SQL: current simulated property blocks a stale real job', { skip: !enabled }, () => run({ propertyOrigin: 'SIMULATED' }, async (f, io, advance) => {
-  await advance(await f.currentJob()); assert.equal(io.calls.sms.length, 0); assert.equal((await f.notifications()).length, 0);
+  assert.deepEqual(await advance(await f.currentJob()), { ok: false, state: 'CANCELLED', errorCode: 'DELIVERY_NOT_REAL' });
+  assert.deepEqual(io.calls, { sms: [], push: [], slack: [] });
+  assert.deepEqual(await f.notifications(), []);
 }));
 
 test('SQL: legacy notification with unknown channel is not re-sent', { skip: !enabled }, () => run({}, async (f, io, advance) => {
   await f.pool.query("INSERT INTO cleaning_notifs(job_id,cleaner_id,tier,token) VALUES($1,$2,'VIP_1','OLD001')", [f.jobId, f.cleanerId]);
-  await advance(await f.currentJob()); assert.equal(io.calls.sms.length, 0); assert.equal((await f.notifications())[0].initial_delivery_state, null);
+  const result = await advance(await f.currentJob());
+  assert.deepEqual(result, { state: 'LEGACY', ok: false, errorCode: 'LEGACY_DELIVERY_UNCONFIRMED' });
+  assert.deepEqual(io.calls, { sms: [], push: [], slack: [] });
+  assert.deepEqual((await f.notifications()).map(row => [row.token, row.initial_delivery_state, row.channel]), [['OLD001', null, null]]);
+  assert.equal((await f.currentJob()).status, 'PENDING');
 }));
 
 test('SQL: lost response is recorded as unknown and repeated calls cannot resend', { skip: !enabled }, () => run({ io: { sms: async () => { throw new Error('Fixture response lost'); } } }, async (f, io, advance) => {
@@ -293,7 +316,10 @@ test('SQL: response clock uses acceptance for tracked requests and sent_at only 
 }));
 
 test('SQL: an explicitly simulated job never creates delivery records or contacts a provider', { skip: !enabled }, () => run({ jobOrigin: 'SIMULATED' }, async (f, io, advance) => {
-  await advance(await f.currentJob()); assert.equal(io.calls.sms.length, 0); assert.equal((await f.notifications()).length, 0);
+  assert.deepEqual(await advance(await f.currentJob()), { simulated: true, skippedExternalSideEffects: true });
+  assert.deepEqual(io.calls, { sms: [], push: [], slack: [] });
+  assert.deepEqual(await f.notifications(), []);
+  assert.equal((await f.currentJob()).status, 'PENDING');
 }));
 
 test('SQL: repeated rate limiting stops after three controlled attempts', { skip: !enabled }, () => run({ io: { sms: async () => ({ ok: false, status: 429 }) } }, async (f, io, advance) => {
@@ -326,6 +352,7 @@ test('SQL: public job detail preserves legacy fields without exposing private de
       sendJson: (res, code, body) => Object.assign(res, { code, body }) };
     const actual = new Function(...Object.keys(deps), `return (${source.slice(node.start, node.end)});`)(...Object.values(deps));
     const res = {}; await actual(res, f.jobId, {}); assert.equal(res.code, 200);
+    assert.equal(res.body.notifs[0].channel, 'FCM');
     assert.equal(Object.hasOwn(res.body.notifs[0], 'token'), admin);
     assert.equal(Object.hasOwn(res.body.notifs[0], 'initial_delivery_data'), false);
     assert.equal(JSON.stringify(res.body).includes('fixture-token'), false);
@@ -398,7 +425,10 @@ test('SQL: legacy bulk fallback also preserves a cancellation that arrives durin
     io.calls.sms.push({}); await f.pool.query("UPDATE cleaning_jobs SET status='CANCELLED' WHERE id=$1", [f.jobId]);
     return { ok: true, status: 200, json: async () => ({ id: 'fixture-provider-id' }) };
   };
-  await advance(await f.currentJob()); assert.equal((await f.currentJob()).status, 'CANCELLED');
+  assert.deepEqual(await advance(await f.currentJob()), { ok: false, state: 'CANCELLED', errorCode: 'JOB_STATE_CHANGED' });
+  assert.equal((await f.currentJob()).status, 'CANCELLED');
+  assert.equal(io.calls.sms.length, 1);
+  assert.deepEqual((await f.notifications()).map(row => [row.tier, row.channel, row.initial_delivery_state]), [['BULK', 'SMS', null]]);
 }));
 
 test('SQL: initial request snapshots the current locked schedule rather than a stale caller object', { skip: !enabled }, () => run({}, async (f, io, advance) => {
@@ -418,6 +448,8 @@ test('SQL: a changed schedule blocks retry of the previous request body', { skip
 test('SQL: schedule changes immediately before the wire prevent delivery', { skip: !enabled }, () => run({}, async (f, io) => {
   await dispatch.advanceJob(f.pool, await f.currentJob(), { deleteBlocker: async () => f.pool.query("UPDATE cleaning_jobs SET cleaning_start_at='2026-11-10T03:00:00Z'") });
   assert.equal(io.calls.sms.length, 0); assert.equal((await f.currentJob()).status, 'PENDING');
+  assert.deepEqual((await f.notifications()).map(row => [row.initial_delivery_state, row.initial_delivery_data.result.errorCode]),
+    [['CANCELLED', 'JOB_OR_RECIPIENT_CHANGED']]);
 }));
 
 test('SQL: acceptance of an old schedule cannot mark a changed schedule as notified', { skip: !enabled }, () => run({}, async (f, io, advance) => {

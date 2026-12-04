@@ -14,10 +14,15 @@ test('운영자 목록은 배정 숙소와 공개 필드만 반환한다', {
     VALUES ('assigned@example.invalid','Assigned','fixture-hash-1',true,'2026-10-01T00:00:00Z'),
            ('unassigned@example.invalid',NULL,'fixture-hash-2',false,'2026-10-02T00:00:00Z')
     RETURNING id,email,name,active,created_at`);
-  await pool.query('INSERT INTO operator_properties (operator_id,property_id) VALUES ($1,$2)', [assigned.id, 'fixture-property']);
+  await pool.query(`
+    INSERT INTO property_cleaning_config (property_id, name, data_origin)
+    VALUES ('fixture-property-z', 'Second fixture property', 'REAL')`);
+  await pool.query(`
+    INSERT INTO operator_properties (operator_id,property_id)
+    VALUES ($1,'fixture-property-z'), ($1,'fixture-property')`, [assigned.id]);
 
   const expected = [
-    { ...assigned, property_ids: ['fixture-property'] },
+    { ...assigned, property_ids: ['fixture-property', 'fixture-property-z'] },
     { ...unassigned, property_ids: [] },
   ];
   const response = {

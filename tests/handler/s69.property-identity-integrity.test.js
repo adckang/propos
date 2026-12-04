@@ -56,7 +56,9 @@ describe('actual upsertProperty — the same name cannot be registered twice', (
   });
 
   test('the first check looks for the name under any other property id (the property itself is excluded)', async t => {
-    const { f } = await saveProperty(t, [[SAVED_ROW], [], [SAVED_ROW]]);
+    const { res, f } = await saveProperty(t, [[SAVED_ROW], [], [SAVED_ROW]]);
+    assert.equal(res.code, 200);
+    assert.deepEqual(res.body, SAVED_ROW);
     const dup = f.queries[1];
     assert.match(dup.sql, /FROM property_cleaning_config WHERE name = \$1 AND property_id <> ALL\(\$2::text\[\]\)/);
     assert.deepEqual(dup.params, [PROPERTY, [PROPERTY]]);
@@ -155,6 +157,7 @@ describe('actual PropertyPanel — the property name cannot be edited here', () 
     assert.equal(saved[0].body.name, PROPERTY, 'name is the loaded value (server requires it), never typed');
     // 다른 칸은 실제로 바뀌었다 — 입력 이벤트가 효과가 있는데도 이름만 그대로라는 뜻
     assert.equal(saved[0].body.checkout_hour, 9);
+    assert.equal(saved[0].body.cleaning_duration_hours, 9);
     assert.equal(saved[0].body.host_phone, 'typed-value');
     assert.deepEqual(f.toasts, [['숙소 청소 설정 저장 완료', 's']]);
   });

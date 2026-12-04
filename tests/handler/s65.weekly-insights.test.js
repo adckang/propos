@@ -42,9 +42,10 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 const read = (rel) => readFileSync(path.join(ROOT, rel), 'utf8');
 
 // ── L1: periodUnit='week' 분기 ────────────────────────────────────────────────
-describe('periodLabel — 월은 "9월", 주는 월요일 기준 "9/22~9/28"', () => {
+describe('periodLabel — 월은 "9월", 주는 월요일 기준 "9/21~9/27"', () => {
   test('week 단위는 월요일부터 일요일까지 날짜 범위로 표시 (D-017 ReportPanel 제목과 같은 표기 관례)', () => {
-    assert.equal(periodLabel('2026-09-22', 'week'), '9/22~9/28');
+    assert.equal(periodLabel('2026-09-21', 'week'), '9/21~9/27');
+    assert.equal(periodLabel('2025-12-29', 'week'), '12/29~1/4');
   });
   test('month 단위는 기존과 동일하게 "N월"', () => {
     assert.equal(periodLabel('2026-09', 'month'), '9월');
@@ -57,19 +58,19 @@ describe('4개 detector가 periodUnit을 결과 insight에 그대로 태그한�
     assert.equal(r.periodUnit, 'month');
   });
   test('opts.periodUnit="week"를 넘기면 그대로 붙는다 (REPEAT/CONCENTRATION/MONTH_OVER_MONTH/CONSECUTIVE 전부)', () => {
-    const [repeat] = detectRepeatInsights([{ propertyId: 'p1', propertyName: 'P1', metricKey: 'm', metricLabel: 'M', failCount: 2 }], '2026-09-22', { periodUnit: 'week' });
+    const [repeat] = detectRepeatInsights([{ propertyId: 'p1', propertyName: 'P1', metricKey: 'm', metricLabel: 'M', failCount: 2 }], '2026-09-21', { periodUnit: 'week' });
     const [conc] = detectConcentrationInsights([
       { propertyId: 'p1', propertyName: 'P1', metricKey: 'm', metricLabel: 'M', failCount: 3 },
-    ], '2026-09-22', { periodUnit: 'week' });
+    ], '2026-09-21', { periodUnit: 'week' });
     const [mom] = detectMonthOverMonthInsights(
       [{ metricKey: 'm', metricLabel: 'M', numerator: 1, denominator: 4 }],
       [{ metricKey: 'm', metricLabel: 'M', numerator: 4, denominator: 4 }],
-      '2026-09-22', { periodUnit: 'week', thresholds: WEEKLY_INSIGHT_THRESHOLDS.MONTH_OVER_MONTH },
+      '2026-09-21', { periodUnit: 'week', thresholds: WEEKLY_INSIGHT_THRESHOLDS.MONTH_OVER_MONTH },
     );
     const [cons] = detectConsecutiveInsights([
-      { period: '2026-09-22', metricKey: 'm', metricLabel: 'M', failCount: 2 },
-      { period: '2026-09-15', metricKey: 'm', metricLabel: 'M', failCount: 1 },
-    ], '2026-09-22', { periodUnit: 'week' });
+      { period: '2026-09-21', metricKey: 'm', metricLabel: 'M', failCount: 2 },
+      { period: '2026-09-14', metricKey: 'm', metricLabel: 'M', failCount: 1 },
+    ], '2026-09-21', { periodUnit: 'week' });
     assert.equal(repeat.periodUnit, 'week');
     assert.equal(conc.periodUnit, 'week');
     assert.equal(mom.periodUnit, 'week');
@@ -80,24 +81,27 @@ describe('4개 detector가 periodUnit을 결과 insight에 그대로 태그한�
 describe('detectConsecutiveInsights — week 단위도 달력상 진짜 연속(바로 전 주)인지 확인한다', () => {
   test('중간 주가 통째로 빠지면(측정 불가) 연속으로 이어붙이지 않는다 — 월 단위와 같은 과다 주장 방지 가드', () => {
     const history = [
-      { period: '2026-09-22', metricKey: 'm', metricLabel: 'M', failCount: 2 },
-      // 2026-09-15(그 전주)가 아예 없음
-      { period: '2026-09-08', metricKey: 'm', metricLabel: 'M', failCount: 3 },
+      { period: '2026-09-21', metricKey: 'm', metricLabel: 'M', failCount: 2 },
+      // 2026-09-14(그 전주)가 아예 없음
+      { period: '2026-09-07', metricKey: 'm', metricLabel: 'M', failCount: 3 },
     ];
-    const out = detectConsecutiveInsights(history, '2026-09-22', { periodUnit: 'week' });
+    const out = detectConsecutiveInsights(history, '2026-09-21', { periodUnit: 'week' });
     assert.equal(out.length, 0, '중간 주 데이터가 없는데 이어붙여 연속으로 판정하면 안 됨');
   });
 
   test('진짜로 연속인 3주(빠진 주 없음)는 정상 인정, evidence.periods가 월요일 키로 정확히 쌓인다', () => {
     const history = [
-      { period: '2026-09-22', metricKey: 'm', metricLabel: 'M', failCount: 2 },
-      { period: '2026-09-15', metricKey: 'm', metricLabel: 'M', failCount: 1 },
-      { period: '2026-09-08', metricKey: 'm', metricLabel: 'M', failCount: 3 },
+      { period: '2026-09-21', metricKey: 'm', metricLabel: 'M', failCount: 2 },
+      { period: '2026-09-14', metricKey: 'm', metricLabel: 'M', failCount: 1 },
+      { period: '2026-09-07', metricKey: 'm', metricLabel: 'M', failCount: 3 },
     ];
-    const out = detectConsecutiveInsights(history, '2026-09-22', { periodUnit: 'week' });
+    const out = detectConsecutiveInsights(history, '2026-09-21', { periodUnit: 'week' });
     assert.equal(out.length, 1);
     assert.equal(out[0].evidence.consecutivePeriods, 3);
-    assert.deepEqual(out[0].evidence.periods, ['2026-09-08', '2026-09-15', '2026-09-22']);
+    assert.deepEqual(out[0].evidence.periods, ['2026-09-07', '2026-09-14', '2026-09-21']);
+    assert.deepEqual(out[0].evidence.periodCounts, [
+      { period: '2026-09-07', failCount: 3 }, { period: '2026-09-14', failCount: 1 }, { period: '2026-09-21', failCount: 2 },
+    ]);
   });
 
   test('연도 경계를 넘는 주(12월 마지막 주 → 1월 첫 주)도 정확히 연속으로 인정한다', () => {
@@ -109,13 +113,16 @@ describe('detectConsecutiveInsights — week 단위도 달력상 진짜 연속(�
     const out = detectConsecutiveInsights(history, '2026-01-05', { periodUnit: 'week' });
     assert.equal(out.length, 1);
     assert.equal(out[0].evidence.consecutivePeriods, 2);
+    assert.deepEqual(out[0].evidence.periodCounts, [
+      { period: '2025-12-29', failCount: 1 }, { period: '2026-01-05', failCount: 2 },
+    ]);
   });
 });
 
 describe('WEEKLY_INSIGHT_THRESHOLDS — 월간과 의도적으로 다른 값', () => {
   test('물량 기준(표본 수)은 월간보다 낮고, %p 변화 기준은 오히려 높다(적은 표본일수록 우연 변동폭이 큼)', () => {
-    assert.ok(WEEKLY_INSIGHT_THRESHOLDS.MONTH_OVER_MONTH.MIN_CURRENT_TOTAL < 5);
-    assert.ok(WEEKLY_INSIGHT_THRESHOLDS.MONTH_OVER_MONTH.MIN_DELTA_PP > 10);
+    assert.deepEqual(WEEKLY_INSIGHT_THRESHOLDS.MONTH_OVER_MONTH,
+      { MIN_CURRENT_TOTAL: 3, MIN_PREVIOUS_TOTAL: 3, MIN_DELTA_PP: 15 });
   });
   test('연속 판정 최소 개수(MIN_STREAK)는 월/주 동일 — "한 번이 아니라 최소 두 번 이상"이라는 질적 기준이라 물량과 무관', () => {
     assert.equal(WEEKLY_INSIGHT_THRESHOLDS.CONSECUTIVE.MIN_STREAK, 2);
@@ -125,29 +132,30 @@ describe('WEEKLY_INSIGHT_THRESHOLDS — 월간과 의도적으로 다른 값', (
 describe('formatInsightSentence — periodUnit="week"이면 "이번 주"/"지난주"/"주 연속" 문구를 쓴다', () => {
   test('MONTH_OVER_MONTH가 "지난달" 대신 "지난주"를 쓴다', () => {
     const s = formatInsightSentence({
-      type: 'MONTH_OVER_MONTH', reportPeriod: '2026-09-22', periodUnit: 'week', metricLabel: '빈방 절전 유지',
+      type: 'MONTH_OVER_MONTH', reportPeriod: '2026-09-21', periodUnit: 'week', metricLabel: '빈방 절전 유지',
       evidence: { deltaPp: 40, previousFailRate: 0, currentFailRate: 40 },
     });
-    assert.match(s, /지난주보다/);
-    assert.match(s, /이번 주 40%/);
-    assert.ok(!s.includes('지난달'));
+    assert.equal(s, '빈방 절전 유지 실패율이 지난주보다 40%p 올랐어요 (지난주 0% → 이번 주 40%).');
   });
   test('CONSECUTIVE가 "개월" 대신 "주"를 쓴다', () => {
     const s = formatInsightSentence({
-      type: 'CONSECUTIVE', reportPeriod: '2026-09-22', periodUnit: 'week', metricLabel: '청소시간 준수',
-      evidence: { consecutivePeriods: 3, periods: ['2026-09-08', '2026-09-15', '2026-09-22'] },
+      type: 'CONSECUTIVE', reportPeriod: '2026-09-21', periodUnit: 'week', metricLabel: '청소시간 준수',
+      evidence: { consecutivePeriods: 3, periods: ['2026-09-07', '2026-09-14', '2026-09-21'] },
     });
-    assert.match(s, /3주 연속/);
-    assert.ok(!s.includes('개월'));
+    assert.equal(s, '청소시간 준수 실패가 3주 연속 발생했어요 (9/7~9/13, 9/14~9/20, 9/21~9/27).');
   });
 });
 
 describe('describeInsightAction — week 단위는 "지난달"/"몇 달째" 대신 "지난주"/"몇 주째"', () => {
   test('MONTH_OVER_MONTH 힌트', () => {
-    assert.match(describeInsightAction({ type: 'MONTH_OVER_MONTH', periodUnit: 'week', metricKey: 'cleaning_time' }), /지난주/);
+    const hint = describeInsightAction({ type: 'MONTH_OVER_MONTH', periodUnit: 'week', metricKey: 'cleaning_time' });
+    assert.match(hint, /^지난주와 뭐가 달라졌는지부터 확인하세요/);
+    assert.match(hint, /담당 청소자와 소통해보고, 숙소 면적 대비 배정 시간이 현실적인지 확인해보세요\.$/);
   });
   test('CONSECUTIVE 힌트', () => {
-    assert.match(describeInsightAction({ type: 'CONSECUTIVE', periodUnit: 'week', metricKey: 'cleaning_time' }), /몇 주째/);
+    const hint = describeInsightAction({ type: 'CONSECUTIVE', periodUnit: 'week', metricKey: 'cleaning_time' });
+    assert.match(hint, /^몇 주째 이어지고 있어요/);
+    assert.match(hint, /담당 청소자와 소통해보고, 숙소 면적 대비 배정 시간이 현실적인지 확인해보세요\.$/);
   });
 });
 
@@ -157,14 +165,17 @@ describe('buildScopeComparisonRows — week 단위는 라벨이 "지난주"/"이
       type: 'MONTH_OVER_MONTH', periodUnit: 'week',
       evidence: { previousNumerator: 4, previousDenominator: 4, currentNumerator: 1, currentDenominator: 4 },
     });
-    assert.deepEqual(rows.map(r => r.label), ['지난주', '이번 주']);
+    assert.deepEqual(rows, [
+      { label: '지난주', text: '4건 중 0건 실패 (0%)' },
+      { label: '이번 주', text: '4건 중 3건 실패 (75%)' },
+    ]);
   });
   test('CONSECUTIVE', () => {
     const rows = buildScopeComparisonRows({
       type: 'CONSECUTIVE', periodUnit: 'week',
-      evidence: { periodCounts: [{ period: '2026-09-15', failCount: 1 }, { period: '2026-09-22', failCount: 2 }] },
+      evidence: { periodCounts: [{ period: '2026-09-14', failCount: 1 }, { period: '2026-09-21', failCount: 2 }] },
     });
-    assert.deepEqual(rows, [{ label: '9/15~9/21', text: '1건 실패' }, { label: '9/22~9/28', text: '2건 실패' }]);
+    assert.deepEqual(rows, [{ label: '9/14~9/20', text: '1건 실패' }, { label: '9/21~9/27', text: '2건 실패' }]);
   });
 });
 
@@ -174,7 +185,7 @@ describe('buildWeeklyInsights — WEEKLY_INSIGHT_THRESHOLDS를 쓰고 전부 per
     const propertyMetricRows = [
       { propertyId: 'p1', propertyName: 'P1', metricKey: 'm', metricLabel: 'M', failCount: 2 },
     ];
-    const out = buildWeeklyInsights({ propertyMetricRows, currentAgg: [], previousAgg: [], periodHistory: [] }, '2026-09-22');
+    const out = buildWeeklyInsights({ propertyMetricRows, currentAgg: [], previousAgg: [], periodHistory: [] }, '2026-09-21');
     assert.ok(out.some(i => i.type === 'CONCENTRATION'), 'CONCENTRATION이 주간 완화 기준으로 감지돼야 함');
     assert.ok(out.every(i => i.periodUnit === 'week'));
   });
@@ -211,7 +222,12 @@ describe('getWeeklyInsights — period 게이트 + 숙소 스코프 파생 + DB 
   test('이벤트 조회를 INSIGHT_LOOKBACK_WEEKS(4)만큼 반복 호출한다', async () => {
     const calls = [];
     await getWeeklyInsights('this_week', { db: makeDb(calls), now: new Date('2026-09-28T00:00:00Z') });
-    assert.equal(calls.filter(c => /FROM events/.test(c.sql)).length, 4);
+    assert.deepEqual(calls.filter(c => /FROM events/.test(c.sql)).map(call => call.params.map(date => date.toISOString())), [
+      ['2026-09-27T15:00:00.000Z', '2026-09-28T00:00:00.000Z'],
+      ['2026-09-20T15:00:00.000Z', '2026-09-27T15:00:00.000Z'],
+      ['2026-09-13T15:00:00.000Z', '2026-09-20T15:00:00.000Z'],
+      ['2026-09-06T15:00:00.000Z', '2026-09-13T15:00:00.000Z'],
+    ]);
   });
 
   test('this_week — 매주 같은 실패가 반복되는 목업 → CONCENTRATION+CONSECUTIVE+REPEAT, periodKey는 "this_week" 그대로', async () => {
@@ -219,15 +235,19 @@ describe('getWeeklyInsights — period 게이트 + 숙소 스코프 파생 + DB 
     assert.equal(out.length, 3);
     assert.ok(out.every(i => i.periodKey === 'this_week'));
     assert.ok(out.every(i => i.periodUnit === 'week'));
-    assert.ok(out.some(i => i.type === 'CONCENTRATION'));
-    assert.ok(out.some(i => i.type === 'CONSECUTIVE'));
-    assert.ok(out.some(i => i.type === 'REPEAT'));
+    assert.deepEqual(out.map(row => row.type), ['CONCENTRATION', 'CONSECUTIVE', 'REPEAT']);
+    assert.deepEqual(out[0].evidence, { propertyFailures: 2, totalFailures: 3, ratio: 2 / 3 });
+    assert.equal(out[0].propertyId, 'p1');
+    assert.deepEqual(out[2].evidence, { count: 2 });
   });
 
   test('last_week는 reportPeriod가 지난주 월요일로 밀리고 periodKey도 "last_week"', async () => {
     const out = await getWeeklyInsights('last_week', { db: makeDb([]), now: new Date('2026-09-28T00:00:00Z') }); // 2026-09-28은 월요일
+    assert.equal(out.length, 3);
     assert.ok(out.every(i => i.periodKey === 'last_week'));
     assert.ok(out.every(i => i.reportPeriod === '2026-09-21'));
+    assert.equal(out[0].type, 'CONCENTRATION');
+    assert.deepEqual(out[0].evidence, { propertyFailures: 2, totalFailures: 3, ratio: 2 / 3 });
   });
 });
 

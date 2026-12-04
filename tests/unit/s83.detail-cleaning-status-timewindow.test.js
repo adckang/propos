@@ -30,7 +30,7 @@
  * 2026-11-04 추가: 예약 시각에 따라 대기/진행을 나누면서 진행 시작은 checkOut과 달라졌다.
  * 분할·클리핑 전 퇴실 키를 cleaningCheckoutAt에 보존해 같은 예약을 찾는다(s90 실행 검증).
  *
- * 레이어: L1 — buildLiveProperty 실제 호출(①). L2 — PropertyDetailView.jsx 소스 계약(②).
+ * buildLiveProperty와 PropertyDetailView의 청소 표시 계산을 실행하고, 화면 배선은 소스로 확인한다.
  */
 
 import { beforeEach, describe, test } from 'node:test';
@@ -40,6 +40,8 @@ import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 
 import { buildLiveProperty, lastPastReservation, deriveCurrentState, deriveTimeline } from '../../src/application/calendarSyncService.js';
+import { ASSIGNED_STATUSES } from '../../src/domain/cleaningStatsDomain.js';
+import { evaluateMemo } from '../helpers/sourceCode.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const read = (rel) => readFileSync(path.join(ROOT, rel), 'utf8');
@@ -75,7 +77,7 @@ describe('buildLiveProperty — 예약이 이미 cleaningStatus를 들고 있으
     ];
     // cleaningSlots가 있어도(비어있지 않아도) 겹치지 않는 시각이라 old 로직이면 UNASSIGNED로 덮였을 것
     const cleaningSlots = [
-      { start: new Date('2026-11-08T02:00:00Z'), end: new Date('2026-11-08T05:00:00Z'), cleanerName: '김철수' },
+      { start: new Date('2026-11-08T02:00:00Z'), end: new Date('2026-11-08T05:00:00Z'), cleanerName: '다른 담당자' },
     ];
     const live = buildLiveProperty(TEMPLATE, reservations, cleaningSlots);
     const res = live.reservations.find(r => r.checkOut.getTime() === new Date('2026-11-08T11:00:00Z').getTime());
@@ -96,6 +98,8 @@ describe('buildLiveProperty — 예약이 이미 cleaningStatus를 들고 있으
     const res = live.reservations[0];
     assert.equal(res.cleaningStatus, 'ASSIGNED', '폴백 겹침 매칭 자체는 여전히 동작해야 함(기존 동작 유지)');
     assert.equal(res.cleanerName, '이영희');
+    assert.equal(res.cleaningAt?.toISOString(), '2026-11-06T02:00:00.000Z');
+    assert.equal(res.cleaningEnd?.toISOString(), '2026-11-06T05:00:00.000Z');
   });
 
   test('cleaningStatus 없고 겹치는 슬롯도 없으면 UNASSIGNED (기존 동작 유지)', () => {
@@ -112,8 +116,22 @@ describe('buildLiveProperty — 예약이 이미 cleaningStatus를 들고 있으
 });
 
 describe('PropertyDetailView.jsx — cleaningInfoMap이 체크아웃 키 동일성으로 예약 자신의 cleaningStatus를 읽는다 (②)', () => {
-  const src = read('src/components/v2/PropertyDetailView.jsx');
+  const component = 'src/components/v2/PropertyDetailView.jsx';
+  const src = read(component);
   const fnMatch = src.match(/const cleaningInfoMap = useMemo\(\(\) => \{[\s\S]*?\}, \[recentSegs, property\.reservations\]\);/);
+  const first = {
+    checkOut: new Date('2026-10-29T02:00:00Z'), cleaningStatus: 'ASSIGNED', cleanerName: '첫 담당자',
+  };
+  const second = {
+    checkOut: new Date('2026-10-30T02:00:00Z'), cleaningStatus: 'COMPLETED', cleanerName: '두 번째 담당자',
+  };
+  const cleaning = {
+    mainStatus: 'CLEANING', subStatus: 'CLEANING_IN_PROGRESS', isFuture: true,
+    start: new Date('2026-10-30T03:00:00Z'), cleaningCheckoutAt: first.checkOut,
+  };
+  const indicator = (property, segment = cleaning) => evaluateMemo(component, 'cleaningInfoMap', {
+    property, recentSegs: [segment], lastPastReservation, ASSIGNED_STATUSES,
+  });
 
   test('cleaningInfoMap 블록을 찾을 수 있다', () => {
     assert.ok(fnMatch, 'cleaningInfoMap 정의를 찾지 못함(의존성 배열이 바뀌었다면 정규식도 갱신 필요)');
@@ -129,22 +147,23 @@ describe('PropertyDetailView.jsx — cleaningInfoMap이 체크아웃 키 동일�
   });
 
   test('분할·클리핑 전 체크아웃 키와 예약의 checkOut이 같은 예약을 찾는다', () => {
-    assert.match(fnMatch[0], /const checkoutAt = seg\.cleaningCheckoutAt \?\? seg\.start/);
-    assert.match(fnMatch[0], /r\.checkOut\.getTime\(\)\s*===\s*checkoutAt\.getTime\(\)/);
+    const map = indicator({ reservations: [first, second] });
+    assert.equal(map.size, 1);
+    assert.equal(map.get(cleaning)?.cleanerName, '첫 담당자');
   });
 
   test('찾은 예약 자신의 cleaningStatus를 그대로 쓴다(재계산 없음)', () => {
-    assert.match(fnMatch[0], /cleaningStatus:\s*res\.cleaningStatus/);
+    const segment = { ...cleaning, cleaningCheckoutAt: second.checkOut };
+    assert.deepEqual(indicator({ reservations: [first, second] }, segment).get(segment), {
+      cleaningStatus: 'COMPLETED', cleanerName: '두 번째 담당자', cleaningAt: undefined, cleaningEnd: undefined,
+    });
   });
 
   test('(2차 리뷰로 발견한 회귀 수정) 정확히 일치하는 예약이 없으면(지금 진행 중인 세그먼트는' +
-       ' 시작 시각이 "지금"으로 잘림) 가장 최근에 체크아웃한 예약으로 폴백한다', () => {
-    assert.match(
-      fnMatch[0],
-      /\?\?\s*\(seg\.cleaningCheckoutAt \? null : lastCheckedOut\)/,
-      '폴백이 없으면 "지금 한창 청소 중"인 숙소가 실제론 배정돼 있어도 항상 미배정으로 잘못 보인다' +
-      ' — 가장 눈에 띄는 케이스라 리뷰에서 지적된 치명적 회귀'
-    );
+       ' 시작 시각이 "지금"으로 잘림) 가장 최근에 체크아웃한 예약으로 폴백한다', t => {
+    t.mock.timers.enable({ apis: ['Date'], now: cleaning.start });
+    const segment = { ...cleaning, cleaningCheckoutAt: undefined };
+    assert.equal(indicator({ reservations: [first, second] }, segment).get(segment)?.cleanerName, '두 번째 담당자');
   });
 
   test('(3차 리뷰로 발견) lastCheckedOut을 따로 구현하지 않고 deriveCurrentState/deriveTimeline과' +
@@ -163,18 +182,8 @@ describe('PropertyDetailView.jsx — cleaningInfoMap이 체크아웃 키 동일�
 
   test('(1차 리뷰로 발견한 회귀 수정) cleaningStatus 필드가 전혀 없는 숙소(목업/데모)는' +
        ' 매칭을 아예 돌리지 않는다 — 전부 "미배정"으로 잘못 보이는 걸 막음', () => {
-    assert.doesNotMatch(
-      fnMatch[0],
-      /if \(!reservations\.length\) return map;/,
-      '예약 개수만 보고 통과시키면, cleaningStatus 필드 자체가 없는 목업 숙소(P001~P020 등)도' +
-      ' 전부 매칭을 돌려서 모든 예약이 가짜 "미배정" 배지를 달게 된다(D-020이 명시적으로' +
-      ' 없앴던 목업 노이즈가 되돌아옴, 실제 PROPERTIES 데이터로 재현 확인됨)'
-    );
-    assert.match(
-      fnMatch[0],
-      /const tracksCleaning = reservations\.some\(r => r\.cleaningStatus != null\);\s*\n\s*if \(!tracksCleaning\) return map;/,
-      '예약 중 cleaningStatus 필드를 하나라도 들고 있는 숙소(=실제 운영 숙소)만 매칭을 돌려야 함'
-    );
+    const property = { reservations: [{ checkOut: first.checkOut }, { checkOut: second.checkOut, cleaningStatus: null }] };
+    assert.equal(indicator(property).size, 0);
   });
 });
 
@@ -192,6 +201,7 @@ describe('calendarSyncService.js — lastPastReservation (체크아웃이 지난
     const reservations = [
       res('2026-10-20T00:00:00Z', '2026-10-22T00:00:00Z', 'A'),
       res('2026-10-25T00:00:00Z', '2026-10-28T00:00:00Z', 'B'),
+      res('2026-10-29T00:00:00Z', '2026-10-31T00:00:00Z', 'C_ongoing'),
     ];
     assert.equal(lastPastReservation(reservations, now).tag, 'B');
   });

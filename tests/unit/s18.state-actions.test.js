@@ -10,6 +10,7 @@ const ALL_STATUSES = ['OCCUPIED', 'CLEANING', 'PRE_STAY_READY', 'VACANT'];
 
 describe('STATE_DEVICE_ACTIONS 구조', () => {
   test('4개 mainStatus 모두 정의되어 있다', () => {
+    assert.deepEqual(Object.keys(STATE_DEVICE_ACTIONS).sort(), [...ALL_STATUSES].sort());
     for (const s of ALL_STATUSES) {
       assert.ok(Array.isArray(STATE_DEVICE_ACTIONS[s]), `${s} 액션 배열 없음`);
       assert.ok(STATE_DEVICE_ACTIONS[s].length > 0, `${s} 액션이 비어있음`);
@@ -55,18 +56,18 @@ describe('OCCUPIED 액션', () => {
     const ac = actions.find(a => a.role === DEVICE_ROLE.AC_MAIN);
     assert.ok(ac, 'AC_MAIN 액션 없음');
     assert.equal(ac.cmd.type, CMD.SET_TEMP);
-    assert.ok(typeof ac.cmd.value === 'number', 'value가 숫자여야 함');
+    assert.equal(ac.cmd.value, 24);
   });
 
   test('AC_MAIN SET_TEMP에 hvacMode가 있다 (꺼진 상태에서도 켜지도록)', () => {
     const ac = actions.find(a => a.role === DEVICE_ROLE.AC_MAIN);
-    assert.ok(ac.cmd.hvacMode, 'hvacMode 없으면 에어컨이 꺼진 상태에서 켜지지 않음');
+    assert.equal(ac.cmd.hvacMode, 'cool');
   });
 
   test('거실 조명 ON 포함', () => {
     const light = actions.find(a => a.role === DEVICE_ROLE.LIGHT_LIVING);
     assert.ok(light);
-    assert.equal(light.cmd.type, CMD.ON);
+    assert.deepEqual(light.cmd, { type: 'ON', brightness: 80 });
   });
 });
 
@@ -108,17 +109,18 @@ describe('PRE_STAY_READY 액션', () => {
     const ac = actions.find(a => a.role === DEVICE_ROLE.AC_MAIN);
     assert.ok(ac);
     assert.equal(ac.cmd.type, CMD.SET_TEMP);
+    assert.equal(ac.cmd.value, 23);
   });
 
   test('AC_MAIN에 hvacMode 있다 (꺼진 상태에서 예냉 시작)', () => {
     const ac = actions.find(a => a.role === DEVICE_ROLE.AC_MAIN);
-    assert.ok(ac.cmd.hvacMode, 'hvacMode 없으면 꺼진 에어컨이 켜지지 않음');
+    assert.equal(ac.cmd.hvacMode, 'cool');
   });
 
   test('PRE_STAY_READY 온도가 OCCUPIED보다 낮거나 같다 (예냉)', () => {
     const preTemp = STATE_DEVICE_ACTIONS.PRE_STAY_READY.find(a => a.role === DEVICE_ROLE.AC_MAIN).cmd.value;
     const occTemp = STATE_DEVICE_ACTIONS.OCCUPIED.find(a => a.role === DEVICE_ROLE.AC_MAIN).cmd.value;
-    assert.ok(preTemp <= occTemp, `PRE(${preTemp}) > OCCUPIED(${occTemp}): 예냉 온도가 더 높으면 무의미`);
+    assert.equal(occTemp - preTemp, 1);
   });
 });
 

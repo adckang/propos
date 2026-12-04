@@ -6,7 +6,9 @@
 // 운영 연결 시험은 tests/live 에서 읽기(RUN_LIVE_CONNECTIVITY=1)와 쓰기(+ LIVE_WRITE_CONFIRM=yes)로 나뉜다.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync, readdirSync } from 'node:fs';
+import { mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
@@ -55,7 +57,9 @@ function assertNothingRan(r, reason) {
   assert.equal(r.fail, 0, r.output);
   assert.deepEqual(r.fetches, [], `허락 없이 네트워크 요청을 시도했다:\n${r.output}`);
   assert.equal(r.status, 0, r.output);
-  assert.match(r.stdout, reason, '건너뛴 이유가 결과에 남아야 한다');
+  const skipped = [...r.stdout.matchAll(/^ok \d+ - .+ # SKIP (.+)$/gm)].map(([, message]) => message);
+  assert.equal(skipped.length, r.tests, r.output);
+  for (const message of skipped) assert.match(message, reason, '건너뛴 이유가 각 시험 결과에 남아야 한다');
 }
 
 test('운영 연결 시험(읽기·쓰기)은 RUN_LIVE_CONNECTIVITY=1 없이는 서비스 환경변수가 다 있어도 아무 확인도·요청도 하지 않고 이유를 남긴다', () => {
@@ -77,9 +81,9 @@ test('읽기 시험은 허락해도 운영에 쓰는 요청을 보내지 않는�
   assert.ok(r.fetches.length > 0, `허락했는데 요청 시도가 없다 — 차단 장치나 실행 방식이 바뀌었는지 확인:\n${r.output}`);
   const writes = r.fetches.filter(line => !line.startsWith('GET ') && line !== 'POST https://oauth2.googleapis.com/token');
   assert.deepEqual(writes, [], `읽기 시험이 쓰는 요청을 보냈다:\n${r.output}`);
-  for (const path of ['/api/auth/me', '/api/cleaning/cleaners', '/api/cleaning/jobs', '/api/d/XXXXXX']) {
-    assert.ok(r.fetches.includes(`GET https://www.proposonline.com${path}`), `${path} 요청이 나가지 않았다:\n${r.fetches.join('\n')}`);
-  }
+  const dashboardCalls = r.fetches.filter(line => line.startsWith('GET https://www.proposonline.com'));
+  assert.deepEqual(dashboardCalls.sort(), ['/api/auth/me', '/api/cleaning/cleaners', '/api/cleaning/jobs', '/api/d/XXXXXX']
+    .map(path => `GET https://www.proposonline.com${path}`).sort());
 });
 
 test('(대조) 둘 다 허락하면 쓰기 시험이 운영 캐시·Slack·운영 웹훅에 요청하고, 남긴 것과 정리 결과를 한 번에 알린다', () => {
@@ -96,9 +100,11 @@ test('(대조) 둘 다 허락하면 쓰기 시험이 운영 캐시·Slack·운�
     'GET http://127.0.0.1:1/kv/del/KEY',
     'GET http://127.0.0.1:1/kv/get/KEY',
   ]);
-  assert.ok(r.fetches.includes('POST http://127.0.0.1:1/slack'), r.fetches.join('\n'));
-  assert.ok(r.fetches.includes('POST https://www.proposonline.com/api/calendar/webhook'), r.fetches.join('\n'));
-  assert.ok(r.fetches.includes('POST https://www.proposonline.com/api/gmail/webhook'), r.fetches.join('\n'));
+  assert.deepEqual(r.fetches.filter(line => line.startsWith('POST ')).sort(), [
+    'POST http://127.0.0.1:1/slack',
+    'POST https://www.proposonline.com/api/calendar/webhook',
+    'POST https://www.proposonline.com/api/gmail/webhook',
+  ]);
 
   const summary = r.stdout.slice(r.stdout.indexOf('이번 실행이 운영에 남긴 것'));
   assert.match(summary, /운영 캐시 키 propos:smoke-test:\d+: .* → 정리: 지움 \(다시 읽어 없음 확인\)/);
@@ -112,8 +118,9 @@ const WRITE_ALLOWED = { ...FAKE_SERVICE_ENV, RUN_LIVE_CONNECTIVITY: '1', LIVE_WR
 test('쓰기 시험의 운영 캐시 키를 지우지 못하면 그 사실과 자동 만료를 남기고 실행을 실패로 만든다', () => {
   const r = runLive(LIVE_WRITE, { ...WRITE_ALLOWED, S128_KV_DEL_FAIL: '1' });
   assert.match(r.stdout, /운영 캐시 키 propos:smoke-test:\d+: .* → 정리: 지우기 확인 실패 \(DEL HTTP 500, 남은 값 "smoke-\d+"\) — 2분 뒤 저절로 사라짐/, r.output);
-  assert.ok(r.fail >= 1, `남은 키가 있는데 실패가 없다 — 통과로 보인다:\n${r.output}`);
-  assert.notEqual(r.status, 0, r.output);
+  assert.equal(r.fail, 1, r.output);
+  assert.equal(r.pass, 5, r.output);
+  assert.equal(r.status, 1, r.output);
 });
 
 test('쓰기 요청을 보낸 뒤 답을 못 받아도 "보냈는지 알 수 없음"으로 남기고, 운영 캐시 키는 그래도 지운다', () => {
@@ -139,14 +146,17 @@ const LIVE_HA = 'tests/live/s30.watcher-ha-live.test.js';
 
 function runFile(file, env, extra = []) {
   const r = spawnSync(process.execPath, ['--import', FAKE_FETCH, '--test-reporter=tap', ...extra, file], {
-    cwd: ROOT, env: { PATH: process.env.PATH, HOME: process.env.HOME, ...env }, encoding: 'utf8', timeout: 30_000,
+    cwd: ROOT, env: {
+      PATH: process.env.PATH, HOME: process.env.HOME, PROPOS_HA_WS_URL: 'ws://127.0.0.1:1/api/websocket', ...env,
+    }, encoding: 'utf8', timeout: 30_000,
   });
-  return { stdout: r.stdout, fetches: r.stderr.match(/^FETCH_ATTEMPT .*$/gm) ?? [], output: `${r.stdout}\n${r.stderr}`.slice(-3000) };
+  return { status: r.status, stdout: r.stdout, fetches: r.stderr.match(/^FETCH_ATTEMPT .*$/gm) ?? [], output: `${r.stdout}\n${r.stderr}`.slice(-3000) };
 }
 
 test('실제 HA 시험: HA 주소가 집 HA 가 아닌 운영 쪽 주소면 허락이 있어도 건너뛰고 아무 요청도 보내지 않는다', () => {
   for (const target of ['https://www.proposonline.com', 'https://watcher.proposonline.com', 'https://propos-project-v2.vercel.app']) {
     const r = runFile(LIVE_HA, { RUN_LIVE_HA: '1', LIVE_WRITE_CONFIRM: 'yes', PROPOS_HA_BASE_URL: target, PROPOS_HA_TOKEN: 's128' });
+    assert.equal(r.status, 0, r.output);
     assert.match(r.stdout, /# SKIP HA 주소가 집 HA 가 아닌 운영 쪽 주소/, r.output);
     assert.doesNotMatch(r.stdout, /^ok \d+ - IT-00\d(?! .*# SKIP)/m, `실제 HA 시험이 돌았다:\n${r.output}`);
     assert.deepEqual(r.fetches, [], r.output);
@@ -158,6 +168,7 @@ test('실제 HA 시험: 시험 스위치를 바꾸는 IT-002 는 RUN_LIVE_HA=1 �
   const env = { RUN_LIVE_HA: '1', PROPOS_HA_BASE_URL: 'http://127.0.0.1:1', PROPOS_HA_TOKEN: 's128' };
   for (const confirm of [undefined, '1', 'true']) {
     const r = runFile(LIVE_HA, { ...env, ...(confirm ? { LIVE_WRITE_CONFIRM: confirm } : {}) }, ['--test-name-pattern=IT-002']);
+    assert.equal(r.status, 0, r.output);
     assert.match(r.stdout, /ok \d+ - IT-002 HA 이벤트 수신 → 처리 # SKIP LIVE_WRITE_CONFIRM=yes 미설정/, r.output);
     assert.deepEqual(r.fetches, [], r.output);
   }
@@ -165,15 +176,22 @@ test('실제 HA 시험: 시험 스위치를 바꾸는 IT-002 는 RUN_LIVE_HA=1 �
 
 function importAndFetch(file, requests) {
   // 시험 파일을 불러오면(허락 값이 없어 시험은 건너뜀) 그 파일이 건 좁히기 장치가 남는다 — 그 상태로 요청을 보내 본다.
-  const script = `await import(${JSON.stringify('./' + file)});
+  const source = new URL(`../../${file}`, import.meta.url).href;
+  const script = `await import(${JSON.stringify(source)});
 for (const [method, url] of ${JSON.stringify(requests)}) {
   try { await fetch(url, { method }); console.log('SENT ' + method + ' ' + url); }
   catch (e) { console.log('REFUSED ' + method + ' ' + url + ' :: ' + e.message); }
 }`;
-  const r = spawnSync(process.execPath, ['--import', FAKE_FETCH, '--input-type=module', '-e', script], {
-    cwd: ROOT, env: { PATH: process.env.PATH, HOME: process.env.HOME, S128_FETCH_MODE: 'answer' }, encoding: 'utf8', timeout: 30_000,
-  });
-  return { sent: r.stdout.match(/^SENT .*$/gm) ?? [], refused: r.stdout.match(/^REFUSED .*$/gm) ?? [], output: `${r.stdout}\n${r.stderr}`.slice(-3000) };
+  const cwd = mkdtempSync(join(tmpdir(), 'propos-live-guard-'));
+  try {
+    const r = spawnSync(process.execPath, ['--import', FAKE_FETCH, '--input-type=module', '-e', script], {
+      cwd, env: { PATH: process.env.PATH, HOME: process.env.HOME, S128_FETCH_MODE: 'answer' }, encoding: 'utf8', timeout: 30_000,
+    });
+    assert.equal(r.status, 0, r.stderr);
+    return { sent: r.stdout.match(/^SENT .*$/gm) ?? [], refused: r.stdout.match(/^REFUSED .*$/gm) ?? [], output: `${r.stdout}\n${r.stderr}`.slice(-3000) };
+  } finally {
+    rmSync(cwd, { recursive: true, force: true });
+  }
 }
 
 test('운영 DB·구글 진단(s85)은 구글 토큰 발급과 캘린더 일정 읽기만 보낼 수 있고, s95 는 요청을 하나도 보내지 못한다', () => {
@@ -189,7 +207,10 @@ test('운영 DB·구글 진단(s85)은 구글 토큰 발급과 캘린더 일정 
 
   const s95 = importAndFetch('tests/live/s95.pre-stay-context.test.js', [['GET', 'https://www.proposonline.com/api/auth/me'], ['GET', 'http://127.0.0.1:1/x']]);
   assert.deepEqual(s95.sent, [], s95.output);
-  assert.equal(s95.refused.length, 2, s95.output);
+  assert.deepEqual(s95.refused, [
+    'REFUSED GET https://www.proposonline.com/api/auth/me :: s95: 이 시험에 허용하지 않은 요청 GET https://www.proposonline.com/api/auth/me',
+    'REFUSED GET http://127.0.0.1:1/x :: s95: 이 시험에 허용하지 않은 요청 GET http://127.0.0.1:1/x',
+  ]);
 });
 
 test('Playwright E2E 설정은 *.spec.js 만 수집하고, 화면 시험 폴더에는 Playwright spec 만 있다', () => {
@@ -224,7 +245,8 @@ test('Playwright E2E 서버는 기본으로 데모 프로필 전용 서버다 �
     assert.equal(webServer.env?.PROPOS_DATA_PROFILE, 'demo', `${JSON.stringify(env)} 에서 데모가 아닌 서버를 띄운다`);
     assert.equal(webServer.reuseExistingServer, false, '이미 떠 있는 (운영 연결) 서버를 재사용하면 안 된다');
     assert.doesNotMatch(webServer.command, /--port 5173\b/, '평소 개발 서버 포트(5173)를 쓰면 안 된다');
-    assert.equal(new URL(baseURL).port, new URL(webServer.url).port);
+    assert.equal(baseURL, 'http://127.0.0.1:5174');
+    assert.equal(webServer.url, baseURL);
   }
   assert.equal(e2eWebServer({ ...liveEnv, LIVE_WRITE_CONFIRM: 'yes' }).webServer.env.PROPOS_DATA_PROFILE, 'real');
 });

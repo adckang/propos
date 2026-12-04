@@ -21,15 +21,17 @@ const opCookie = (sub = 'op-1', ph = PH) => `${COOKIE_NAME}=${createSessionToken
 /** 가짜 DB: 모든 쿼리를 기록하고, 계정 조회는 운영자 목록에서, 나머지는 주어진 응답 함수로 답한다 */
 function fakeDb({ operators = { 'op-1': { active: true, props: ['A', 'B'] } }, answer = () => ({ rows: [] }) } = {}) {
   const log = [];
+  const authQueries = [];
   const query = async (sql, params = []) => {
-    if (sql.includes('FROM operators o LEFT JOIN operator_properties')) {
+    if (sql.includes('FROM operators o LEFT JOIN operator_properties') && sql.includes('WHERE o.id = $1')) {
+      authQueries.push(params);
       const o = operators[params[0]];
       return { rows: o ? [{ active: o.active, password_hash: HASH, property_ids: o.props }] : [] };
     }
     log.push({ sql, params });
     return answer(sql, params) ?? { rows: [] };
   };
-  return { log, query, connect: async () => ({ query, release() {} }) };
+  return { log, authQueries, query, connect: async () => ({ query, release() {} }) };
 }
 
 function call({ method = 'GET', resource, id, query = {}, body, cookie }) {
@@ -51,6 +53,7 @@ describe('숙소 목록: 운영자는 배정된 숙소만, 설정값은 빠진�
     setAuth('enforce');
     const db = fakeDb({ answer: (sql) => sql.includes('FROM property_cleaning_config p') ? { rows: [
       { property_id: 'A', name: 'A', host_phone: '010-1111-2222', ical_url: 'https://secret/ical', google_calendar_id: 'g', google_calendar_booking_url: 'u', ical_configured: true, reservations: [] },
+      { property_id: 'B', name: 'B', ical_configured: false, reservations: [] },
     ] } : null });
     _setDbForTest(db);
     const res = await call({ resource: 'properties', cookie: opCookie() });
@@ -58,22 +61,33 @@ describe('숙소 목록: 운영자는 배정된 숙소만, 설정값은 빠진�
     const q = db.log.find((l) => l.sql.includes('FROM property_cleaning_config p'));
     assert.match(q.sql, /WHERE p\.property_id = ANY\(\$1::text\[\]\)/);
     assert.deepEqual(q.params, [['A', 'B']]);
-    assert.deepEqual(Object.keys(res.body[0]).sort(), ['ical_configured', 'name', 'property_id', 'reservations']);
-    assert.ok(!JSON.stringify(res.body).includes('secret'));
+    assert.deepEqual(res.body, [
+      { property_id: 'A', name: 'A', ical_configured: true, reservations: [] },
+      { property_id: 'B', name: 'B', ical_configured: false, reservations: [] },
+    ]);
   });
   test('관리자는 제한 없이 전부, 설정값도 그대로', async () => {
     setAuth('enforce');
-    const db = fakeDb({ answer: () => ({ rows: [{ property_id: 'A', host_phone: '010', ical_url: 'https://x', reservations: [] }] }) });
+    const rows = [
+      { property_id: 'A', host_phone: '010', ical_url: 'https://a.example.invalid/calendar', reservations: [] },
+      { property_id: 'Z', host_phone: '012', ical_url: 'https://z.example.invalid/calendar', reservations: [] },
+    ];
+    const db = fakeDb({ answer: () => ({ rows }) });
     _setDbForTest(db);
     const res = await call({ resource: 'properties', cookie: adminCookie() });
-    assert.equal(res.body[0].ical_url, 'https://x');
+    assert.equal(res.statusCode, 200);
+    assert.deepEqual(res.body, rows);
+    assert.deepEqual(db.log[0].params, []);
     assert.ok(!/ANY\(\$1/.test(db.log[0].sql));
   });
   test('?view=names: 이름 목록만(예약·캘린더 주소를 싣지 않는다) — 운영자는 여기서도 허용 숙소만', async () => {
     setAuth('enforce');
-    const db = fakeDb();
+    const names = [{ property_id: 'A', name: '숙소 A', data_origin: 'REAL' }];
+    const db = fakeDb({ answer: () => ({ rows: names }) });
     _setDbForTest(db);
-    await call({ resource: 'properties', query: { view: 'names' }, cookie: opCookie() });
+    const res = await call({ resource: 'properties', query: { view: 'names' }, cookie: opCookie() });
+    assert.equal(res.statusCode, 200);
+    assert.deepEqual(res.body, names);
     assert.match(db.log[0].sql, /SELECT property_id, name, data_origin FROM property_cleaning_config WHERE property_id = ANY/);
     assert.ok(!db.log[0].sql.includes('reservations'));
     assert.deepEqual(db.log[0].params, [['A', 'B']]);
@@ -82,7 +96,10 @@ describe('숙소 목록: 운영자는 배정된 숙소만, 설정값은 빠진�
     setAuth('enforce');
     const db = fakeDb({ operators: { 'op-1': { active: true, props: [] } } });
     _setDbForTest(db);
-    await call({ resource: 'properties', cookie: opCookie() });
+    const res = await call({ resource: 'properties', cookie: opCookie() });
+    assert.equal(res.statusCode, 200);
+    assert.deepEqual(res.body, []);
+    assert.match(db.log[0].sql, /WHERE p\.property_id = ANY\(\$1::text\[\]\)/);
     assert.deepEqual(db.log[0].params, [['__no_access__']]);
   });
 });
@@ -109,21 +126,40 @@ describe('일정: 목록·단건·발송·취소', () => {
   });
   test('단건: 허용 밖 숙소의 일정은 없는 것과 똑같이 404, 자기 숙소 일정은 200', async () => {
     setAuth('enforce');
-    const answer = (sql, params) => sql.includes('FROM cleaning_jobs j') ? { rows: [params[0] === 'job-a' ? JOB_A : JOB_Z] } : { rows: [] };
-    _setDbForTest(fakeDb({ answer }));
-    assert.equal((await call({ resource: 'jobs', id: 'job-z', cookie: opCookie() })).statusCode, 404);
-    assert.equal((await call({ resource: 'jobs', id: 'job-a', cookie: opCookie() })).statusCode, 200);
-    assert.equal((await call({ resource: 'jobs', id: 'job-z', cookie: adminCookie() })).statusCode, 200); // 관리자는 전부
+    const answer = (sql, [id]) => ({ rows: sql.includes('FROM cleaning_jobs j')
+      ? [JOB_A, JOB_Z].filter(job => job.id === id) : [] });
+    const db = fakeDb({ answer });
+    _setDbForTest(db);
+    const denied = await call({ resource: 'jobs', id: 'job-z', cookie: opCookie() });
+    const missing = await call({ resource: 'jobs', id: 'job-missing', cookie: opCookie() });
+    assert.equal(denied.statusCode, 404);
+    assert.equal(missing.statusCode, 404);
+    assert.deepEqual(denied.body, { error: '일정 없음' });
+    assert.deepEqual(missing.body, denied.body);
+    assert.deepEqual(db.log.map(({ params }) => params), [['job-z'], ['job-missing']]);
+    const own = await call({ resource: 'jobs', id: 'job-a', cookie: opCookie() });
+    const admin = await call({ resource: 'jobs', id: 'job-z', cookie: adminCookie() });
+    assert.equal(own.statusCode, 200);
+    assert.equal(admin.statusCode, 200);
+    assert.deepEqual(own.body, { ...JOB_A, notifs: [] });
+    assert.deepEqual(admin.body, { ...JOB_Z, notifs: [] });
   });
   test('단건: 운영자에게는 알림의 거절 토큰(token)을 내려주지 않는다 / 관리자에게는 그대로', async () => {
     setAuth('enforce');
-    const db = fakeDb({ answer: (sql) => sql.includes('FROM cleaning_jobs j') ? { rows: [JOB_A] } : { rows: [] } });
+    const notification = { id: 'fixture-notification', job_id: 'job-a', channel: 'FCM' };
+    const db = fakeDb({ answer: (sql) => sql.includes('FROM cleaning_jobs j') ? { rows: [JOB_A] } : {
+      rows: [/\bn\.token\b/.test(sql) ? { ...notification, token: 'FIXT01' } : notification],
+    } });
     _setDbForTest(db);
-    await call({ resource: 'jobs', id: 'job-a', cookie: opCookie() });
+    const operator = await call({ resource: 'jobs', id: 'job-a', cookie: opCookie() });
+    assert.equal(operator.statusCode, 200);
+    assert.deepEqual(operator.body.notifs, [notification]);
     const opSql = db.log.find((l) => l.sql.includes('FROM cleaning_notifs n')).sql;
     assert.ok(!/n\.\*/.test(opSql) && !/\btoken\b/.test(opSql), opSql);
     db.log.length = 0;
-    await call({ resource: 'jobs', id: 'job-a', cookie: adminCookie() });
+    const admin = await call({ resource: 'jobs', id: 'job-a', cookie: adminCookie() });
+    assert.equal(admin.statusCode, 200);
+    assert.deepEqual(admin.body.notifs, [{ ...notification, token: 'FIXT01' }]);
     assert.match(db.log.find((l) => l.sql.includes('FROM cleaning_notifs n')).sql, /n\.\*/);
   });
   test('문자 발송(dispatch): 허용 밖 숙소의 일정은 404 이고 발송 로직에 닿지 않는다', async () => {
@@ -132,7 +168,9 @@ describe('일정: 목록·단건·발송·취소', () => {
     _setDbForTest(db);
     const res = await call({ method: 'POST', resource: 'dispatch', id: 'job-z', cookie: opCookie() });
     assert.equal(res.statusCode, 404);
-    assert.ok(!db.log.some((l) => /UPDATE cleaning_jobs|INSERT INTO cleaning_notifs/.test(l.sql)));
+    assert.deepEqual(res.body, { error: '일정 없음' });
+    assert.equal(db.log.length, 1);
+    assert.deepEqual(db.log[0].params, ['job-z']);
   });
   test('취소: 허용 밖 숙소 404 / 운영자의 수동 배정(ASSIGNED)·초기화·알 수 없는 상태는 403', async () => {
     setAuth('enforce');
@@ -219,11 +257,16 @@ describe('RF-22: 관리자 수동 배정 — 실제 숙소는 활동 중인 담�
 describe('담당자·통계·동기화', () => {
   test('담당자: 운영자는 내 숙소 일정에 연결된 담당자만, 이메일·푸시 토큰·관리자 메모 제외', async () => {
     setAuth('enforce');
-    const db = fakeDb();
+    const rows = [{ id: 'fixture-cleaner', name: '시험 담당자', phone: '010-0000-0000', tier: 'VIP_1', active: true }];
+    const db = fakeDb({ answer: () => ({ rows }) });
     _setDbForTest(db);
-    await call({ resource: 'cleaners', cookie: opCookie() });
+    const res = await call({ resource: 'cleaners', cookie: opCookie() });
+    assert.equal(res.statusCode, 200);
+    assert.deepEqual(res.body, rows);
     const q = db.log[0];
     assert.match(q.sql, /SELECT id, name, phone, tier, active FROM cleaners/);
+    assert.match(q.sql, /SELECT assigned_cleaner_id FROM cleaning_jobs WHERE property_id = ANY\(\$1::text\[\]\)/);
+    assert.match(q.sql, /SELECT n\.cleaner_id FROM cleaning_notifs n JOIN cleaning_jobs j ON j\.id = n\.job_id WHERE j\.property_id = ANY\(\$1::text\[\]\)/);
     for (const forbidden of ['email', 'fcm_token', 'notes']) assert.ok(!q.sql.includes(forbidden), forbidden);
     assert.deepEqual(q.params, [['A', 'B']]);
   });
@@ -236,14 +279,21 @@ describe('담당자·통계·동기화', () => {
   });
   test('통계: 허용 밖 숙소만 요청하면 일치하는 숙소가 없는 id 로 조회된다 (남의 숙소 통계를 못 본다)', async () => {
     setAuth('enforce');
-    const db = fakeDb({ answer: () => ({ rows: [{ total: 0, assigned: 0, requesting: 0, failed: 0, needs_request: 0 }] }) });
+    const db = fakeDb({ answer: (_sql, [, , ids]) => ({ rows: [
+      ids?.includes('A')
+        ? { total: 1, assigned: 1, requesting: 0, failed: 0, needs_request: 0 }
+        : { total: 0, assigned: 0, requesting: 0, failed: 0, needs_request: 0 },
+    ] }) });
     _setDbForTest(db);
-    await call({ resource: 'stats', query: { period: 'next_week', property_ids: 'Z' }, cookie: opCookie() });
-    const q = db.log.find((l) => l.params.some((p) => Array.isArray(p)));
-    assert.deepEqual(q.params.find(Array.isArray), ['__no_access__']);
-    db.log.length = 0;
-    await call({ resource: 'stats', query: { period: 'next_week', property_ids: 'A,Z' }, cookie: opCookie() });
-    assert.deepEqual(db.log.find((l) => l.params.some(Array.isArray)).params.find(Array.isArray), ['A']);
+    for (const [requested, ids, total] of [['Z', ['__no_access__'], 0], ['A,Z', ['A'], 1]]) {
+      db.log.length = 0;
+      const res = await call({ resource: 'stats', query: { period: 'next_week', property_ids: requested }, cookie: opCookie() });
+      assert.equal(res.statusCode, 200);
+      assert.deepEqual(res.body, { total, assigned: total, requesting: 0, failed: 0, needsRequest: 0, unassigned: 0, dataProfile: 'hybrid' });
+      assert.equal(db.log.length, 1);
+      assert.match(db.log[0].sql, /AND property_id = ANY\(\$3::text\[\]\)/);
+      assert.deepEqual(db.log[0].params[2], ids);
+    }
   });
   test('iCal 동기화: 운영자는 숙소를 지정해야 하고 허용 밖 숙소는 404 (전체 동기화는 관리자)', async () => {
     setAuth('enforce');
@@ -258,7 +308,8 @@ describe('담당자·통계·동기화', () => {
 describe('기본 거부와 계정 관리', () => {
   test('운영자에게 열리지 않은 경로는 전부 403 (숙소 설정·담당자 추가·계정 관리·전체 동기화 등)', async () => {
     setAuth('enforce');
-    _setDbForTest(fakeDb());
+    const db = fakeDb();
+    _setDbForTest(db);
     const cases = [
       ['POST', 'properties'], ['POST', 'cleaners'], ['PATCH', 'cleaners', 'x'], ['DELETE', 'cleaners', 'x'], ['POST', 'jobs'],
       ['GET', 'operators'], ['POST', 'operators'], ['PATCH', 'operators', 'x'], ['POST', 'bootstrap'], ['POST', 'gmail-watch'],
@@ -268,12 +319,19 @@ describe('기본 거부와 계정 관리', () => {
     for (const [method, resource, id] of cases) {
       const res = await call({ method, resource, id, body: {}, cookie: opCookie() });
       assert.equal(res.statusCode, 403, `${method} ${resource}`);
+      assert.equal(res.body.code, 'FORBIDDEN', `${method} ${resource}`);
     }
+    assert.deepEqual(db.log, []);
   });
   test('로그인 없으면 401 — enforce', async () => {
     setAuth('enforce');
-    _setDbForTest(fakeDb());
-    assert.equal((await call({ resource: 'properties' })).statusCode, 401);
+    const db = fakeDb();
+    _setDbForTest(db);
+    const res = await call({ resource: 'properties' });
+    assert.equal(res.statusCode, 401);
+    assert.equal(res.body.code, 'AUTH_REQUIRED');
+    assert.deepEqual(db.log, []);
+    assert.deepEqual(db.authQueries, []);
   });
   test('★ 계정 관리는 off·log 모드에서도 익명 401 (로그인을 켜기 전에 누구나 영구 계정을 만드는 일 차단)', async () => {
     for (const mode of ['off', 'log']) {
@@ -283,28 +341,43 @@ describe('기본 거부와 계정 관리', () => {
       for (const [method, id] of [['GET'], ['POST'], ['PATCH', 'op-1']]) {
         const res = await call({ method, resource: 'operators', id, body: { email: 'evil@x.com', password: 'long-enough-pw', property_ids: ['A'] } });
         assert.equal(res.statusCode, 401, `${mode} ${method}`);
+        assert.equal(res.body.code, 'AUTH_REQUIRED');
       }
       assert.equal(db.log.length, 0, `${mode}: DB 에 아무것도 쓰지 않는다`);
     }
   });
   test('관리자는 계정 목록을 본다 / 생성 시 property_ids 가 목록이 아니면 400 (조용히 빈 목록 금지)', async () => {
     setAuth('enforce');
-    const db = fakeDb({ answer: () => ({ rows: [{ id: 'op-1', email: 'a@x.com', property_ids: ['A'] }] }) });
+    const rows = [{ id: 'op-1', email: 'a@x.com', property_ids: ['A'] }];
+    const db = fakeDb({ answer: () => ({ rows }) });
     _setDbForTest(db);
     const list = await call({ resource: 'operators', cookie: adminCookie() });
     assert.equal(list.statusCode, 200);
-    assert.ok(!JSON.stringify(list.body).includes('password_hash'));
+    assert.deepEqual(list.body, rows);
+    db.log.length = 0;
     const bad = await call({ method: 'POST', resource: 'operators', body: { email: 'n@x.com', password: 'long-enough-pw', property_ids: 'A,B' }, cookie: adminCookie() });
     assert.equal(bad.statusCode, 400);
+    assert.deepEqual(bad.body, { error: 'property_ids 는 목록이어야 해요' });
     const badPatch = await call({ method: 'PATCH', resource: 'operators', id: 'op-1', body: { property_ids: 'A,B' }, cookie: adminCookie() });
     assert.equal(badPatch.statusCode, 400);
+    assert.deepEqual(badPatch.body, bad.body);
+    assert.deepEqual(db.log, []);
   });
   test('공개 경로(문자 링크 d)는 신원 확인 없이 지나가고, 신원 조회 쿼리를 실행하지 않는다', async () => {
     setAuth('enforce');
     const db = fakeDb({ answer: () => ({ rows: [] }) });
     _setDbForTest(db);
-    await call({ resource: 'd', query: { token: 'ABCDEF' } });
-    assert.ok(db.log.some((l) => /cleaning_notifs/.test(l.sql)), '거절 토큰 조회까지 도달');
+    for (const cookie of [undefined, opCookie()]) {
+      const res = await call({ resource: 'd', query: { token: 'ABCDEF', format: 'api' }, cookie });
+      assert.equal(res.statusCode, 404);
+      assert.deepEqual(res.body, { ok: false, message: '링크를 찾을 수 없습니다.' });
+    }
+    assert.deepEqual(db.authQueries, []);
+    assert.equal(db.log.length, 2);
+    for (const { sql, params } of db.log) {
+      assert.match(sql, /FROM cleaning_notifs n.*WHERE n\.token=\$1/);
+      assert.deepEqual(params, ['ABCDEF']);
+    }
   });
   test('공개 경로(문자 링크 c — 예약 캘린더로 이동)도 로그인 없이 숙소 설정 조회까지 간다', async () => {
     setAuth('enforce');
@@ -312,6 +385,8 @@ describe('기본 거부와 계정 관리', () => {
     _setDbForTest(db);
     const res = await call({ resource: 'c', id: 'A' });
     assert.equal(res.statusCode, 404, '캘린더 주소가 없는 숙소 — 401 이 아니라 안내 페이지');
+    assert.match(res.body, /해당 숙소의 예약 캘린더가 설정되지 않았습니다\./);
+    assert.deepEqual(db.authQueries, []);
     assert.ok(db.log.some((l) => /google_calendar_booking_url FROM property_cleaning_config/.test(l.sql) && l.params[0] === 'A'));
   });
   test('off 모드: 기존 동작 그대로 — 로그인 없이 숙소·일정이 제한 없이 조회된다', async () => {
@@ -323,9 +398,21 @@ describe('기본 거부와 계정 관리', () => {
   });
   test('정지된 운영자·비밀번호가 바뀐 뒤의 옛 세션은 모든 보호 경로에서 401', async () => {
     setAuth('enforce');
-    _setDbForTest(fakeDb({ operators: { 'op-1': { active: false, props: ['A'] } } }));
-    assert.equal((await call({ resource: 'jobs', cookie: opCookie() })).statusCode, 401);
-    _setDbForTest(fakeDb());
-    assert.equal((await call({ resource: 'jobs', cookie: opCookie('op-1', 'stale-fingerprint') })).statusCode, 401);
+    for (const [db, cookie] of [
+      [fakeDb({ operators: { 'op-1': { active: false, props: ['A'] } } }), opCookie()],
+      [fakeDb(), opCookie('op-1', 'stale-fingerprint')],
+    ]) {
+      _setDbForTest(db);
+      for (const [method, resource] of [
+        ['GET', 'properties'], ['GET', 'jobs'], ['GET', 'cleaners'], ['GET', 'stats'],
+        ['PATCH', 'jobs'], ['POST', 'dispatch'], ['POST', 'ical-sync'],
+      ]) {
+        const res = await call({ method, resource, cookie, id: resource === 'jobs' && method === 'PATCH' ? 'job-a' : undefined });
+        assert.equal(res.statusCode, 401, `${method} ${resource}`);
+        assert.equal(res.body.code, 'AUTH_REQUIRED');
+      }
+      assert.deepEqual(db.log, []);
+      assert.deepEqual(db.authQueries, Array.from({ length: 7 }, () => ['op-1']));
+    }
   });
 });

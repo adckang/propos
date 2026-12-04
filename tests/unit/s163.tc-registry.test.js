@@ -35,14 +35,14 @@ test('같은 sNN 번호를 쓰는 파일들도 서로 다른 id 로 구분된다
 
 test('운영에 닿는 시험은 tests/live 이거나 명시적 허락이 있는 파일뿐이고, 일반 검증(pr·full)에서는 허락 없이 돌지 않는다', () => {
   const live = registry.filter(entry => entry.mode.some(m => m !== 'isolated'));
-  assert.deepEqual(live.map(entry => entry.file).sort(), [
-    'tests/browser/e2e/s40.dashboard.spec.js',
-    'tests/live/s30.watcher-ha-live.test.js',
-    'tests/live/s37.live-read.test.js',
-    'tests/live/s37.live-write.test.js',
-    'tests/live/s85.real-cleaner-assignment.test.js',
-    'tests/live/s95.pre-stay-context.test.js',
-  ]);
+  assert.deepEqual(Object.fromEntries(live.map(({ file, gate, mode, db }) => [file, { gate, mode, db }])), {
+    'tests/browser/e2e/s40.dashboard.spec.js': { gate: 'full', mode: ['isolated', 'live-write'], db: undefined },
+    'tests/live/s30.watcher-ha-live.test.js': { gate: 'live', mode: ['live-write'], db: 'none' },
+    'tests/live/s37.live-read.test.js': { gate: 'live', mode: ['live-read'], db: 'production-read-only' },
+    'tests/live/s37.live-write.test.js': { gate: 'live', mode: ['live-write'], db: 'none' },
+    'tests/live/s85.real-cleaner-assignment.test.js': { gate: 'live', mode: ['live-read'], db: 'production-read-only' },
+    'tests/live/s95.pre-stay-context.test.js': { gate: 'live', mode: ['live-read'], db: 'production-read-only' },
+  });
   for (const entry of registry.filter(e => e.gate === 'live')) assert.ok(entry.file.startsWith('tests/live/'), entry.id);
 });
 
@@ -132,7 +132,9 @@ test('파일 위치가 정하는 값: 실행기와 검증 단계', () => {
   }
   // Playwright 폴더는 하위 폴더도 모은다
   assert.equal(locationOf('tests/browser/e2e/reports/monthly.spec.js').collected, true);
-  assert.equal(locationOf('tests/browser/smoke/sub/x.test.js').runner, 'playwright');
+  assert.deepEqual(locationOf('tests/browser/smoke/sub/x.test.js'), {
+    dir: 'browser/smoke', runner: 'playwright', gate: 'pr', collected: true,
+  });
 });
 
 test('수준 규칙: 폴더에 맞는 수준만, 통합은 T3, 실연동이면 T6 와 live mode 가 함께', () => {
@@ -200,9 +202,11 @@ test('시험 파일 찾기는 하위 폴더까지 보고, 도우미 파일(.js)�
 });
 
 test('요약은 영역·수준·검증·방식별 개수를 센다', () => {
-  const s = summarize(base());
-  assert.equal(s.total, 4);
-  assert.deepEqual(s.gate, { pr: 1, full: 2, live: 1 });
-  assert.equal(s.levels.T6, 2);
-  assert.equal(s.mode['live-write'], 1);
+  assert.deepEqual(summarize(base()), {
+    total: 4,
+    domain: { WRK: 1, SCH: 1, EXT: 1, UI: 1 },
+    levels: { T1: 1, T3: 1, T5: 1, T6: 2 },
+    gate: { pr: 1, full: 2, live: 1 },
+    mode: { isolated: 3, 'live-read': 1, 'live-write': 1 },
+  });
 });

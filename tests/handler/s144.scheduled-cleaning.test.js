@@ -58,12 +58,17 @@ describe('상태는 청소 일정대로', () => {
   test('시작 시각에 청소 중, 끝 시각에 공실 — 각각 한 번, 발생 시각은 일정 시각', () => {
     const t = afterCheckout();
     const [started] = run(t, { now: START });
-    assert.deepEqual([started.type, started.timestamp, started.data.jobId], ['scheduled_cleaning_started', START, 'job-1']);
+    const schedule = {
+      jobId: 'job-1', checkoutAt: '2026-11-24T02:00:00.000Z',
+      startAt: '2026-11-24T02:00:00.000Z', endAt: '2026-11-24T05:00:00.000Z',
+    };
+    assert.deepEqual([started.type, started.timestamp, started.data], ['scheduled_cleaning_started', START, schedule]);
     assert.deepEqual(run(t, { roomState: IN_PROGRESS, now: START + HOUR }), []);
     const finished = run(t, { roomState: IN_PROGRESS, sensorResult: entered, now: END - HOUR }); // 담당자 입장
     assert.deepEqual(finished, []);
     const end = run(t, { roomState: IN_PROGRESS, now: END });
     assert.deepEqual(end.map(e => [e.type, e.timestamp]), [['scheduled_cleaning_finished', END]], '담당자가 들어온 것을 봤으니 미감지 아님');
+    assert.deepEqual(end[0].data, { ...schedule, vacantConfirmed: false });
     assert.deepEqual(run(t, { roomState: VACANT, now: END + MIN }), [], '한 번만');
   });
 
@@ -75,7 +80,9 @@ describe('상태는 청소 일정대로', () => {
 
   test('감시가 늦게 시작해 시작·끝이 다 지났으면 시작·끝을 순서대로 한 번에', () => {
     const t = afterCheckout();
-    assert.deepEqual(types(run(t, { sensorResult: entered, now: END + MIN })).slice(0, 2), ['scheduled_cleaning_started', 'scheduled_cleaning_finished']);
+    assert.deepEqual(run(t, { sensorResult: entered, now: END + MIN }).map(e => [e.type, e.timestamp]), [
+      ['scheduled_cleaning_started', START], ['scheduled_cleaning_finished', END],
+    ]);
   });
 });
 
@@ -83,10 +90,11 @@ describe('실제 청소 시각은 따로 기록 — 상태를 바꾸지 않는�
   test('담당자가 들어와 20분 움직이면 실제 시작, 나가서 10분 조용하면 실제 끝 — 끝 시각에 공실 기기 제어 가능', () => {
     const t = afterCheckout();
     run(t, { now: START });
-    assert.deepEqual(types(cleanerWorks(t, START + 10 * MIN)), ['cleaning_activity_started']);
+    assert.deepEqual(cleanerWorks(t, START + 10 * MIN).map(e => [e.type, e.timestamp, e.data.jobId]),
+      [['cleaning_activity_started', START + 30 * MIN, 'job-1']]);
     run(t, { roomState: IN_PROGRESS, sensorResult: exited, now: START + 2 * HOUR });
     const [done] = run(t, { roomState: IN_PROGRESS, now: START + 2 * HOUR + 10 * MIN });
-    assert.deepEqual([done.type, done.data.jobId], ['cleaning_activity_finished', 'job-1']);
+    assert.deepEqual([done.type, done.timestamp, done.data.jobId], ['cleaning_activity_finished', START + 2 * HOUR + 10 * MIN, 'job-1']);
     const [end] = run(t, { roomState: IN_PROGRESS, now: END });
     assert.deepEqual([end.type, end.data.vacantConfirmed], ['scheduled_cleaning_finished', true]);
   });
@@ -98,7 +106,10 @@ describe('실제 청소 시각은 따로 기록 — 상태를 바꾸지 않는�
     const end = run(t, { roomState: IN_PROGRESS, motionNow: true, now: END });
     assert.deepEqual(end.map(e => [e.type, e.data.vacantConfirmed]), [['scheduled_cleaning_finished', false]]);
     run(t, { roomState: VACANT, sensorResult: exited, now: END + 30 * MIN });
-    assert.deepEqual(types(run(t, { roomState: VACANT, now: END + 40 * MIN })), ['cleaning_activity_finished', 'cleaning_vacant_confirmed']);
+    assert.deepEqual(run(t, { roomState: VACANT, now: END + 40 * MIN }).map(e => [e.type, e.timestamp, e.data.jobId]), [
+      ['cleaning_activity_finished', END + 40 * MIN, 'job-1'],
+      ['cleaning_vacant_confirmed', END + 40 * MIN, 'job-1'],
+    ]);
   });
 });
 
@@ -131,7 +142,8 @@ describe('담당자 미감지 (DEC-17)', () => {
     run(t, { roomState: IN_PROGRESS, now: START + HOUR, sensorsOff: OFF });
     const [, problem] = run(t, { roomState: IN_PROGRESS, now: END });
     assert.deepEqual([problem.type, problem.data.phase, problem.data.cause], ['detection_unconfirmable', 'cleaning', 'sensor_off']);
-    assert.deepEqual(problem.data.sensors.map(s => s.name), ['현관 움직임']);
+    assert.equal(problem.timestamp, END);
+    assert.deepEqual(problem.data.sensors, [{ entityId: 'binary_sensor.motion', roleLabel: '움직임 센서', name: '현관 움직임' }]);
   });
 
   test('워처가 오래 꺼져 있다 켜지면 확인 불가(not_observed)', () => {
@@ -207,6 +219,11 @@ describe('담당자 미감지 (DEC-17)', () => {
     const [checkin] = run(t, { roomState: PENDING, res, motionNow: true, now: START + 30 * MIN });
     assert.deepEqual([checkin.type, checkin.data.entryConfirmed], ['scheduled_checkin_reached', false]);
     assert.equal(t.checkinWatch.needsExitFirst, true);
+    assert.deepEqual(run(t, { roomState: OCCUPIED, res, sensorResult: entered, now: START + 31 * MIN }), []);
+    assert.deepEqual(run(t, { roomState: OCCUPIED, res, sensorResult: exited, now: START + 32 * MIN }), []);
+    const [arrival] = run(t, { roomState: OCCUPIED, res, sensorResult: entered, now: START + 33 * MIN });
+    assert.deepEqual([arrival.type, arrival.timestamp, arrival.data.reservationUid],
+      ['checkin_confirmed', START + 33 * MIN, 'stay-2']);
   });
 });
 
@@ -229,7 +246,7 @@ describe('재시작해도 이어진다', () => {
     cleanerWorks(t, START + 10 * MIN);
     const back = new SuspicionTracker();
     back.restore(JSON.parse(JSON.stringify(t.snapshot())));
-    run(back, { roomState: IN_PROGRESS, motionNow: true, now: START + 31 * MIN });
+    assert.deepEqual(run(back, { roomState: IN_PROGRESS, motionNow: true, now: START + 31 * MIN }), []);
     assert.deepEqual(types(run(back, { roomState: IN_PROGRESS, motionNow: true, now: END })), ['scheduled_cleaning_finished'], '담당자를 봤으니 문제 없음');
   });
   test('깨진 저장값은 버린다', () => {
