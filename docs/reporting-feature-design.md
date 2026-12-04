@@ -1,5 +1,5 @@
 # PROPOS Reporting Feature 설계
-> 버전 v1.2.2 | 작성 2026-08-04 | 업데이트 2026-11-26 · 현재 상태 데이터 소스·Slack 알림 종류·월 단위 구현·자동화 개선율 표시 상태 정정
+> 버전 v1.2.3 | 작성 2026-08-04 | 업데이트 2026-12-04 · 네비게이션·KPI 타일 표 사본을 report-architecture 링크로, 요약 문장 규칙을 지금 코드 문장으로, 12절의 미구현 기준 표시(MD-R20)
 > 구현 기준 문서 — 이 파일과 data-storage-design.md를 축으로 삼아 reporting 코드를 작성·수정한다.
 > 저장소 설계: `data-storage-design.md` / 이벤트 감지: `event-detection-design.md` / 상태 기계: `room-state-machine.md`
 
@@ -121,7 +121,7 @@ Detail View (한눈에 = 하루)
 ("주" | 일)   ←  지난주 | 이번주 | 다음주  →
 ( 주  |"일")  ←  전날  | 오늘  | 내일   →
 ```
-- 토글로 주/일 모드 전환 → 네비게이터와 KPI 타일 동시 교체
+- 토글로 주/일 모드 전환 → 네비게이터와 레포트 패널 동시 교체
 - "주" 기본 선택
 
 **Detail View** — 좌측 상단 (타임라인 위), 바이너리 토글 + 수직 네비게이터
@@ -152,120 +152,43 @@ Detail View (한눈에 = 하루)
 
 ### Navigation-Drives-Content 원칙
 
-**네비게이션 위치가 어떤 Template 섹션을 표시할지 결정한다.**
-중복 없이 맥락에 맞는 콘텐츠만 표시하는 핵심 설계 원칙.
-
-| 네비게이션 위치 | Tense | 펼쳐지는 레포트 | KPI Tiles 역할 |
-|---|---|---|---|
-| 지난주 / 전날 / -1h | PAST | 결과만 (Template-P) | 이벤트 카운트 + 자동화 개선율(보조). 주 지표 안심지수는 Template-P 표 하단 |
-| 이번주 / 오늘 | ACTIVE | 완료 so far + 예정 remaining (Template-A) | **실시간 상태 카운트** |
-| 다음주 / 내일 / +1h | FUTURE | 계획만 (Template-F) | 예정 카운트 |
-| 지금 (DetailView 시 모드) | NOW | Template-C (State Snapshot + IoT 전체) | 도어락·온도·전력 실시간 |
-
-> `[현재]` 섹션을 Template-A 안에 따로 두지 않는다. **이번주/오늘 위치의 KPI Tiles가 이 역할을 담당한다.**
-> 상세 데이터 명세는 `report-architecture.md` 섹션 11 참조.
+**네비게이션 위치가 어떤 레포트 섹션을 보여줄지 정한다.** 위치별로 어떤 Template(P·A·F·C)이 펼쳐지는지는 [report-architecture.md 11절](report-architecture.md#navigation-drives-content)이 정본이다 — 이 문서에 표를 다시 두지 않는다(예전 사본은 "오늘"을 Template-A로 적어 실제 `TodayStatusPanel`과 어긋나 있었다).
 
 ---
 
-## 3. KPI 타일 구성 (확정)
+<a id="kpi-tiles"></a>
 
-**room-state-machine.md 상태 기계 기반. 임의 재정의 금지.**
+## 3. KPI 타일 구성
 
-### 3-1. 현재 (실시간)
+기간 위치별 타일 4개의 구성은 [report-architecture.md 11-3](report-architecture.md#kpi-tiles-spec)이 정본이고, 타일 부품 `src/components/v2/reporting/KpiTiles.jsx`가 그 표를 그대로 따른다. 기간별 데이터 소스는 [report-architecture.md 9절](report-architecture.md#data-source-map).
 
-4개 상태 + 서브 인디케이터. Main Status 기준 집계.
-
-| 타일 | 집계 대상 | 서브 인디케이터 |
-|------|-----------|----------------|
-| 입실 중 | OCCUPIED/* 합산 | ISSUE_COMPLAINT / ISSUE_AND_ENERGY 건수 → "이상 N개" |
-| 입실 준비 중 | PRE_STAY_READY/* 합산 | — |
-| 공실 | VACANT/* 합산 | — |
-| 청소 중 | CLEANING/* 합산 | — |
-
-우선순위 표시 (room-state-machine.md 섹션 4C 기준):
-```
-ISSUE_AND_ENERGY > ISSUE_COMPLAINT > ENERGY_WASTE > GOOD_CONDITION
-```
-
-이상 건수가 있으면 "입실 중" 타일이 강조색으로 전환.
-
-### 3-2. 이번 주 / 이번 달
-
-| 타일 | 데이터 소스 |
-|------|------------|
-| 체크아웃 | events 테이블 `check_out_detected` (완료) + iCal (예정) |
-| 체크인 | events 테이블 `check_in_detected` (완료) + iCal (예정) |
-| 예약률 | iCal 예약 일수 / 전체 일수 |
-| 이상감지 | events 테이블 `complaint_*` + `energy_waste_*` 건수 (상태 표시용 — 자동화 개선율의 분모가 아니다) |
-
-### 3-3. 지난주 / 지난달 (결과)
-
-| 타일 | 데이터 소스 |
-|------|------------|
-| 총 체크인 | events 테이블 (해당 기간) |
-| 총 체크아웃 | events 테이블 (해당 기간) |
-| 이상감지 | events 테이블 complaint + energy_waste 합산 (상태 표시용 — 자동화 개선율의 분모가 아니다) |
-| 에너지 낭비 | events 테이블 `energy_waste_detected` 건수 |
-
-현재는 보존 기간 제한 없이 events 에서 직접 계산한다. (90일 압축 보관은 미구현 — monthly_summaries 는 2026-10-15 폐기, data-storage-design.md §3-2)
-
-### 3-4. 다음 주 / 다음 달 (계획)
-
-| 타일 | 데이터 소스 | 비고 |
-|------|------------|------|
-| 예정 체크아웃 | iCal 데이터 | 기구현 |
-| 예정 체크인 | iCal 데이터 | 기구현 |
-| 예약률 | iCal 데이터 | 기구현 |
-| 청소 할당 | — | **미구현 — Phase 2로 연기** |
-
-청소 할당 타일은 청소 배정 기능 구현 전까지 "예약률" 타일로 대체.
+- 이 부품은 지금 어느 화면에도 연결돼 있지 않다(2026-12-04 확인). 화면 위쪽 숫자는 레포트 패널(Template-P·A·F)과 상태 필터 칩이 보여준다.
+- 타일에 상태 이름을 쓸 때는 [room-state-machine.md](room-state-machine.md#state-list)의 Main Status 4개를 따른다. 임의로 다시 정의하지 않는다.
+- 2026-08 최초 설계의 기간별 타일 표(3-1~3-6)는 11-3과 서로 다른 타일을 적고 있어 지웠다(MD-R20, 2026-12-04). 옛 표는 `git show b40b669:docs/reporting-feature-design.md`의 3절에 있다.
 
 ---
 
-### 3-5. 일 단위 — 어제 / today / 내일 (List 보조 / Detail 기본)
+<a id="summary-sentences"></a>
 
-| 필터 | 성격 | 타일 | 데이터 소스 |
-|------|------|------|------------|
-| 어제 (`yesterday`) | 결과 | 체크인 완료 / 체크아웃 완료 / 이상감지 / 에너지낭비 | events DB |
-| 오늘 (`today`) | 실시간+혼합 | 입실 중 / 공실 / 청소 중 (실시간) + 오늘 남은 예정 체크인/아웃 | events DB(현재 상태 계산) + iCal 동기화 예약 |
-| 내일 (`tomorrow`) | 계획 | 예정 체크인 / 예정 체크아웃 / 청소 예정 건수 | iCal |
+## 4. 요약 문장 생성 규칙 (docs/content-guide.md 준수)
 
-- `today`는 오전에는 남은 예정이 많고, 오후로 갈수록 완료 건수가 늘어나는 혼합 뷰.
-- List View에서 일 단위 선택 시: 주 뷰 목록에서 해당 날짜 행 포커스 + 상단 KPI 전환.
-- Detail View에서 일 단위는 기본 네비게이션 — 단일 숙소의 하루 전체 타임라인.
+순수 함수 `generateSummary(period, stats)` → string (`src/application/reportingService.js`). 요약 문장 규칙의 정본은 이 절이고, [report-architecture 6-3](report-architecture.md#summary-link)은 여기로 링크만 한다. 등급 점수 계산은 [report-architecture 6-1](report-architecture.md#safety-index)이 정본이다.
 
----
+지금 나오는 문장(2026-12-04 코드 기준):
 
-### 3-6. 시간 단위 — 한시간 전 / 지금 / 한시간 후 (Detail 보조)
+| 기간 | 조건 | 문장 |
+|------|------|------|
+| 지난·진행 중 기간(주·월·일·시간) | 운영 지표 중 계산 가능한 것이 있음 | `지난주 양호해요 (실패 3건)` — 등급 5단계 `완벽해요`(실패 0건일 때만) / `양호해요` / `보통이에요` / `조금 불안정해요` / `아주 불안정해요`(D-026, `summarizeOperationalMetrics`) |
+| 〃 | 계산 가능한 지표 0개, 실제 실패 있음 | `지난주 실패 1건이 있었어요.`(진행 중은 `있어요`) — 빨간 배너([0-2](#safety-index-display), RF-26) |
+| 〃 | 둘 다 아님 | 예전 문장: `지난주 체크인 8건 완료, 이상 없었어요.` / `이번 주 이상감지 2건이 있어요.` |
+| 현재(`now`·`today`) | | `현재 이상 징후 2건이 확인됐어요. 바로 확인이 필요해요.` / `현재 20개 숙소 정상 운영 중이에요.` |
+| 미래 | | `다음 주 체크인 6건 예정이에요.` / `다음 주 예약이 없어요.` |
 
-| 필터 | 성격 | 타일 | 데이터 소스 |
-|------|------|------|------------|
-| 한시간 전 (`last_hour`) | 결과 | 직전 1시간 발생 이벤트 목록 + 건수 | events DB |
-| 지금 (`now`) | 실시간 | IoT 센서 상태 (온도/습도/소음/전력/모션) + 룸 상태 | 룸 상태: events DB(현재 상태 계산) · 센서값: HA(화면이 `/api/ha` 경유로 조회) |
-| 한시간 후 (`next_hour`) | 예측 | iCal 기반 다음 1시간 예정 이벤트 | iCal |
-
-- 시간 단위는 Detail View에서만 사용 (List View에는 없음).
-- `지금`이 기본 선택 — Detail View 진입 시 항상 실시간 상태 표시.
-- `한시간 후`는 체크인/체크아웃 예정 시각이 1시간 내인 경우 강조 표시.
-
----
-
-## 4. 요약 문장 생성 규칙 (content-guide.md 준수)
-
-순수 함수 `generateSummary(period, stats)` → string.
-
-규칙:
+말투 규칙:
 - 한 문장에 숫자는 최대 2개.
-- 이상 없을 때: 짧게. "이번 주 정상 운영 중이에요."
-- 주의 항목 있을 때: 명확하게. "청소 미할당 1건이 있어요."
-- 긴급 상황: 즉시성 강조. "소음 이상이 감지됐어요. 바로 확인이 필요해요."
-- 과거: 결과 요약. "지난주 체크인 8건 완료. 이상 없었어요."
-- 미래: 준비 안내. "다음 주 체크아웃 6건 예정이에요."
-
-금지:
-- "양호합니다", "문제없습니다" 등 시스템 용어 단정
-- 한 문장에 수치 3개 이상
-- 내부 상태명 노출 (OCCUPIED, CLEANING_PENDING 등)
+- 이상 없을 때는 짧게, 주의·긴급은 무엇을 확인해야 하는지 바로 보이게.
+- 등급 말(`양호해요` 등)은 위 5단계만 쓴다. 그 밖의 "문제없습니다" 같은 단정은 쓰지 않는다.
+- 내부 상태명(OCCUPIED, CLEANING_PENDING 등)을 노출하지 않는다.
 
 ---
 
@@ -743,10 +666,12 @@ Slack 발송 내용:
 - 반드시 **센서 이상과 동시 확인**된 경우에만 자동 대응으로 연결
 - "동시"의 기준과 이상으로 셀지 여부는 [report-architecture 6-1-1의 정본 기준](report-architecture.md#automation-rate)을 따른다
 
-**체크아웃 제시간 판정 기준**
+**체크아웃 제시간 판정 기준** (최초 설계 — 구현 안 됨)
 - `checkout_at` + **30분** 이내에 `check_out_detected` 이벤트 발생 → 제시간
 - 30분 초과 → 지연으로 집계
 - 이 기준 변경 시 과거 데이터와 비교 불가 — 신중히 결정할 것
+
+> **지금(2026-12-04 코드 기준):** "제시간 비율" 지표는 없다. 지금 쓰는 비슷한 판정은 문제 `퇴실 지연`이다 — 퇴실 시각 + **20분**(`src/config/monitoringThresholds.js`의 `CHECKOUT_GRACE_MIN`)까지 퇴실이 확인되지 않으면 예약당 1건(DEC-08·10). 위 30분 기준을 만들게 되면 이 20분과 맞출지 먼저 정한다.
 
 **청소 미배정 구분**
 | 상태 | 정의 | 처리 |
@@ -756,6 +681,8 @@ Slack 발송 내용:
 | `ASSIGNMENT_ERROR` | 배정 로직 실행됐으나 실패 | ❌ 즉시 알림 + 에러 로그 |
 
 미배정 레포트에는 `PENDING_URGENT`와 `ASSIGNMENT_ERROR`만 포함. `PENDING_SCHEDULED`는 정상으로 분류.
+
+> **지금(2026-12-04 코드 기준):** 위 세 이름은 코드에 없다(최초 설계). 지금 "청소 미배정"은 서로 다른 세 가지다 — ① 미래 레포트의 미배정 건수 = 배정 요청중 + 수동배정 필요 + 청소 계획 없음([report-architecture 13-3](report-architecture.md#future-matrix-panel), D-019·ACT-14) ② 자동화 개선율의 이상 "체크인 12시간 이내 청소 미배정"([report-architecture 6-1-1](report-architecture.md#automation-rate-scope)) ③ 청소 시작 시각에 담당자가 없을 때의 레포트 문제 `청소 미배정`·`청소 배정 실패`(RF-32). 청소 작업 상태 자체는 [cleaning-automation-design.md 4절](cleaning-automation-design.md#cleaning-job-states).
 
 <a id="integration-db-fields"></a>
 

@@ -230,10 +230,10 @@
 | ID | 유형 | 영향 | 상태 |
 | --- | --- | --- | --- |
 | [MD-R16](#md-r16) | dev-tunnel 완전 중복 | 한쪽만 고치면 즉시 드리프트 | 확인 완료 · 두 사본 유지(11-26) |
-| [MD-R17](#md-r17) | 숙소 상태표 복제 | 실제 10/12 상태 불일치 발생 | 확인 완료 |
+| [MD-R17](#md-r17) | 숙소 상태표 복제 | 실제 10/12 상태 불일치 발생 | 종결 · DP-09 |
 | [MD-R18](#md-r18) | 청소 작업 상태 복제 | 상태·채널·cron 설명 분산 | 종결 · DP-09 |
 | [MD-R19](#md-r19) | 구현 일지 중복 | 과거 숫자를 최신처럼 오해 | 확인 완료 · 일부 해소 |
-| [MD-R20](#md-r20) | 레포트 규칙 중복 | 분모와 데이터 소스 분기 | 확인 완료 |
+| [MD-R20](#md-r20) | 레포트 규칙 중복 | 분모와 데이터 소스 분기 | 종결 · DP-09 |
 | [MD-R29](#md-r29) | 통합 문서 내부 역할 중복 | 허브·세부 문서·계획서가 같은 흐름과 검증을 반복 | 종결 |
 
 <a id="md-r16"></a>
@@ -250,6 +250,7 @@
 
 - **확인:** 상태표가 `room-state-machine.md`, `report-architecture.md`, `reporting-feature-design.md`에 반복된다.
 - **정리 제안:** 상태 목록은 정본 링크 또는 테스트로 생성한다.
+- **종결(2026-12-04, DP-09):** `report-architecture.md` 3-1의 상태 트리 사본을 [room-state-machine.md 2절](docs/room-state-machine.md#state-list) 링크로 바꿨다. Template-C 그림은 상태별 행 배치·표시(Flag)를 정하는 표시 규격이라 남기고 “행은 2절 그대로, 상태가 바뀌면 같이 고친다”를 붙였다. `reporting-feature-design.md`의 KPI 타일은 Main Status 4개로 합산하는 표시 규칙이라 사본이 아니다. 시험으로 생성하는 안은 시험 폴더를 다른 작업이 고치고 있어 하지 않았다.
 
 <a id="md-r18"></a>
 
@@ -273,6 +274,7 @@
 
 - **확인:** 안심지수·미배정·현재 상태·요약 규칙이 두 레포트 문서와 결정 문서에 반복된다.
 - **정리 제안:** 계산 규칙은 architecture, 표현은 feature, 승인 이유는 decisions로 단방향 참조한다.
+- **종결(2026-12-04, DP-09):** 남아 있던 사본 셋을 정리했다. ① 네비게이션 위치→Template 표: feature 2절의 사본이 “오늘”을 Template-A로 적어 실제 `TodayStatusPanel`과 달랐다 → [architecture 11절](docs/report-architecture.md#navigation-drives-content) 링크만. ② KPI 타일: feature 3절(“확정”)과 architecture 11-3이 서로 다른 타일을 적었고 코드(`KpiTiles.jsx`)는 11-3을 따른다(이 부품은 어느 화면에도 연결돼 있지 않음) → feature 3절은 링크만. ③ 요약 문장: feature 4절이 정본인데 D-026 등급 문장(“양호해요 (실패 N건)”)이 없고 “양호합니다 금지”만 있어 지금 문장과 반대로 읽혔다 → 지금 코드 문장 표로. 같이 찾은 낡은 줄: architecture 9절 “기간 계산이 UTC라 버그”(이미 KST), feature 12절의 미배정 분류 `PENDING_URGENT` 등과 “체크아웃 30분 제시간”(코드에 없음, 지금 `퇴실 지연`은 20분) → 최초 설계 표시와 지금 규칙 링크. 안심지수는 [MD-R05](#md-r05)에서 이미 정리됐다.
 
 <a id="md-r29"></a>
 

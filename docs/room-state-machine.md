@@ -35,6 +35,8 @@
 
 ---
 
+<a id="state-list"></a>
+
 ## 2. 전체 상태 목록
 
 | Main Status      | Sub-Status              | 한국어           | 비고       |

@@ -1,5 +1,5 @@
 # PROPOS Report Architecture
-> 버전 v1.4.2 | 작성 2026-09-03 | 업데이트 2026-11-14 · 정비·월간 상태 복원 범위 보완
+> 버전 v1.4.3 | 작성 2026-09-03 | 업데이트 2026-12-04 · 상태 트리 사본을 room-state-machine.md 링크로, 9절 KST 메모 정정, 앵커 추가(MD-R17·R20)
 > 구현 기준 문서 — 레포트 데이터 모델, 템플릿 정의, 분석 레이어의 정본.
 
 ---
@@ -88,35 +88,15 @@
 
 ## 3. 데이터 포함관계 (Containment Hierarchy)
 
+<a id="room-state-tree"></a>
+
 ### 3-1. Room State Tree (12개 상태 — room-state-machine.md 2절 정본)
 
-```
-Room State
-│
-├─ VACANT
-│   ├─ CLEANING_FINISHED          초기/정상 공실 (초기 상태)
-│   ├─ ENERGY_WASTE               공실 중 에너지 낭비 (7절)
-│   └─ MAINTENANCE                정비 중 (수동 Pi·현재 상태 복원)
-│
-├─ PRE_STAY_READY
-│   ├─ OPTIMIZING                 체크인 준비 실행 중
-│   ├─ OPTIMIZED                  준비 완료, 체크인 대기
-│   └─ OPTIMIZATION_FAILED        중요 센서·장치 실패·안전 중단
-│
-├─ OCCUPIED
-│   ├─ GOOD_CONDITION             정상 체류 (진입 초기 상태)
-│   ├─ ENERGY_WASTE               에너지낭비 단독 감지
-│   ├─ ISSUE_COMPLAINT            민원 단독 감지
-│   └─ ISSUE_AND_ENERGY           복합 이상 (최우선 — 두 조건 동시 활성)
-│
-└─ CLEANING
-    ├─ CLEANING_PENDING            청소 대기 (check_out 직후)
-    └─ CLEANING_IN_PROGRESS        청소 진행 중
-```
+숙소 상태 12개(Main 4 × Sub)의 목록과 뜻은 [room-state-machine.md 2절](room-state-machine.md#state-list)에만 둔다. 레포트는 상태를 다시 정의하지 않고 다음만 정한다.
 
-**주의:**
+- State Matrix(Template-C)는 그 12개 상태만 집계 대상으로 삼는다. 상태 목록을 바꿀 때는 room-state-machine.md 2절이 먼저이고, 아래 [Template-C 그림](#template-c-state-snapshot)의 행도 같이 고친다.
+- VACANT/ENERGY_WASTE를 레포트에서 어떻게 세는지는 [7절](#vacant-energy-design).
 - `CHECKIN_INQUIRY`는 room-state-machine.md에 없는 Sub-State였다 — 가짜 데이터에서도 제거됐다(아래 표 H-1, 2026-11-19 코드에 없음 확인).
-- State Matrix (Template-C)는 위 12개 상태만 집계 대상으로 삼는다. 상태 목록을 바꿀 때는 room-state-machine.md 2절이 먼저다.
 
 ### 3-2. 이벤트 분류표
 
@@ -160,12 +140,16 @@ LIFECYCLE/OPERATIONS는 발생 사실(fact)이므로 resolution 개념 없음. A
 
 ---
 
+<a id="template-c-state-snapshot"></a>
+
 ### Template-C — State Snapshot
 
 **적용:** H x NOW 전용 (이벤트 기록 기반 실시간)
 **Scope:** All-Properties 또는 Single-Property
 
 #### All-Properties 형식
+
+행은 [room-state-machine.md 2절](room-state-machine.md#state-list)의 12개 상태 그대로다(행 순서·Flag만 이 템플릿이 정한다).
 
 ```
 실시간 상태 스냅샷 — N개 숙소 (이벤트 기록 기준)
@@ -691,10 +675,11 @@ Pi 불만 기록 중 연기·실내 온습도·문 열림은 정본 5가지 어�
 | 입실 미감지(`checkin_not_detected`) 있음 | Template-C 하단 문제 줄 `⚠ N건` (옛 no_show_suspected 대체, DEC-16) |
 | iCal 마지막 동기화 > 2시간 경과 | Template-F 상단 동기화 시각 강조 |
 
+<a id="summary-link"></a>
+
 ### 6-3. 요약 문장 연결
 
-A-Layer 요약 문장은 `reporting-feature-design.md` 섹션 4의 `generateSummary()` 규칙을 따른다.
-이 파일에서 중복 정의하지 않는다.
+A-Layer 요약 문장은 [reporting-feature-design.md 4절](reporting-feature-design.md#summary-sentences)의 `generateSummary()` 규칙을 따른다. 등급 점수는 위 6-1이 정하고, 문장 모양은 4절이 정한다. 이 파일에서 문장을 중복 정의하지 않는다.
 
 ---
 
@@ -730,6 +715,8 @@ Slack 레포트의 텍스트 포맷은 `reporting-feature-design.md` 섹션 11�
 
 ---
 
+<a id="data-source-map"></a>
+
 ## 9. 데이터소스 매핑 요약
 
 | 셀 | Period Key | Tense | 템플릿 | 소스 | KST 날짜 기준 |
@@ -744,8 +731,7 @@ Slack 레포트의 텍스트 포맷은 `reporting-feature-design.md` 섹션 11�
 | D x FUTURE | tomorrow | FUTURE | Template-F | `properties[].reservations` + cleaning_jobs | O |
 | H x FUTURE | next_event | FUTURE | Template-F (단건) | iCal | - |
 
-> **KST 날짜 기준 O 표시:** `getPeriodRange()`에서 UTC가 아닌 KST(UTC+9) 기준 자정으로
-> period_start/period_end를 계산해야 한다. 현재 구현(UTC)은 버그 — `reportingDomain.js` 수정 필요.
+> **KST 날짜 기준 O 표시:** 기간 경계는 KST(UTC+9) 자정이다. `getPeriodRange()`는 `periodDomain.periodToDateRange()`를 그대로 쓰고, 그 함수가 KST 자정으로 계산한다(D-017 이후. 예전 "현재 구현은 UTC라 버그" 메모는 2026-12-04 지움).
 
 ---
 
@@ -767,6 +753,8 @@ Slack 레포트의 텍스트 포맷은 `reporting-feature-design.md` 섹션 11�
 | 12 | iCal 연동 후 Template-F 날짜별 테이블, Template-A [예정] 섹션 | 미구현 (placeholder) | Phase 3 |
 
 ---
+
+<a id="navigation-drives-content"></a>
 
 ## 11. Navigation-Drives-Content 원칙
 
@@ -819,6 +807,8 @@ Slack 레포트의 텍스트 포맷은 `reporting-feature-design.md` 섹션 11�
 > DetailView [지금] 모드에서 IoT 센서 전체(도어락/온도/전력)가 노출된다. 이것이 DetailView 드릴다운의 핵심 가치.
 
 ---
+
+<a id="kpi-tiles-spec"></a>
 
 ### 11-3. KPI Tiles 기간별 데이터 명세
 
@@ -1021,6 +1011,8 @@ DrilldownSheet → EventMatrixPanel(onSelectRoom)
 **드릴다운:** `DrilldownSheet` → `GET /api/stats/drilldown?period=&metric=` (섹션 12 참조)
 
 ---
+
+<a id="future-matrix-panel"></a>
 
 ### 13-3. Template-F 구현체 — FutureMatrixPanel
 
