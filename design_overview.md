@@ -4,9 +4,9 @@
 > 목적: 비개발자가 사람의 사용 시나리오부터 이해하고, 개발자가 UI·인터페이스·데이터·코드·오류 근거까지 내려가는 단일 시작점  
 > 대상 독자: 운영자, 호스트, 청소 담당자, 기획자, 개발자, 테스트·운영 담당자  
 > 권장 읽기 순서: 이 문서 → [액터·UI·시나리오](actor_ui_scenarios.md) → [런타임 인터페이스](runtime_interfaces_and_collaboration.md) → [오류·관측](error_observability.md) → [추적성](documentation_traceability.md)  
-> 마지막 동기화: 2026-12-04 — 분야별 문서의 중복 정본 정리(청소 작업 상태·레포트 규칙)와 완료 3단계 반영(DP-09, [doc_plan.md](doc_plan.md#phases)) · 저장소 구현과 운영 배포 상태는 구분  
+> 마지막 동기화: 2026-12-05 — 시험 폴더 재배치·시험 목록·관리자 도어 관측 조회 반영(DP-10, [doc_plan.md](doc_plan.md#phases)) · 저장소 구현과 운영 배포 상태는 구분  
 > 문서 정합성 문제와 리팩터링 제안: [refactoring_mdfile.md](refactoring_mdfile.md)  
-> 테스트 케이스 리팩터링 계획: [refactoring_TC.md](refactoring_TC.md)  
+> 시험 구조와 판정 검토: [refactoring_TC.md](refactoring_TC.md) · 시험 파일별 목록: [tests/tc-registry.yaml](tests/tc-registry.yaml)  
 > 실제 소스 리팩터링 상태: [docs/refactoring.md](docs/refactoring.md#sec-02)  
 > 정책→문서→코드→데이터→테스트 연결: [documentation_traceability.md](documentation_traceability.md)  
 > 검색 키워드: `[START]` `[ARCH]` `[FOLDER]` `[FLOW]` `[DOCS]` `[SOT]` `[TEST]`
@@ -25,7 +25,7 @@
 | 오류·재시도·로그·Slack 책임 | [오류·관측](error_observability.md) | [현재 구현](error_observability.md#current-error-model), [권장 목표](error_observability.md#target-model) |
 | 프로젝트를 실행하고 검증하는 법 | [9. 실행·검증 명령](#commands) | [README.md](README.md), [package.json](package.json) |
 | 현재 완료·진행·대기 작업 | [docs/refactoring.md](docs/refactoring.md#sec-02) | 커밋 메시지(경위·검증) |
-| 테스트 케이스 구조와 리팩터링 계획 | [refactoring_TC.md](refactoring_TC.md) | [실행 단계](refactoring_TC.md#phases), [완료 기준](refactoring_TC.md#definition-of-done) |
+| 시험 폴더·수준·검증 단계와 판정 검토 | [현재 TC 구조](refactoring_TC.md#current-inventory) | [시험 목록](tests/tc-registry.yaml), [판정 충실도 검토](refactoring_TC.md#tc-verdict-review) |
 | 전체 Markdown 문서 목록 | [7. 전체 Markdown 가이드](#markdown-guide) | [6. 정본과 근거](#source-of-truth) |
 | 전체 파일·폴더 구조 | [3. 저장소 아키텍처](#repository-architecture) | [4. 계층별 파일 가이드](#folder-guide) |
 | 시스템이 어떻게 연결되는가 | [2. 시스템 아키텍처](#system-architecture) | [5. 주요 데이터 흐름](#core-flows) |
@@ -62,12 +62,12 @@ design_overview.md                         ← 모든 독자의 단일 시작점
 ├─ error_observability.md                  실패·예외·재시도·로그·Slack은 어떻게 처리되는가
 ├─ documentation_traceability.md           매니저 지도 — 매니저·하위 기능·인터페이스 키 → 코드·시험
 ├─ refactoring_mdfile.md                   Markdown 중복·충돌·모호성·정리 순서
-├─ refactoring_TC.md                       TC 구조·안전·ID·gate 리팩터링 계획
+├─ refactoring_TC.md                       시험 구조(정리 완료)·판정 충실도 검토·중복·폐기 후보
 ├─ doc_plan.md                             통합 문서 소유권·유지보수 계획
 └─ docs/refactoring.md                     실제 소스 리팩터링의 할 일·완료·정해진 규칙(DEC) 목록
 ```
 
-세 리팩터링 문서의 책임은 다르다. `docs/refactoring.md`는 실제 소스 작업, `refactoring_mdfile.md`는 Markdown 품질, `refactoring_TC.md`는 테스트 구조 계획을 관리한다. 서로의 진행 상태나 상세 내용을 복제하지 않고 링크로만 연결한다.
+세 리팩터링 문서의 책임은 다르다. `docs/refactoring.md`는 실제 소스 작업, `refactoring_mdfile.md`는 Markdown 품질, `refactoring_TC.md`는 시험 구조와 판정 검토를 관리한다(시험 파일별 정보는 `tests/tc-registry.yaml`). 서로의 진행 상태나 상세 내용을 복제하지 않고 링크로만 연결한다.
 
 ### 구조 요약
 
@@ -185,7 +185,7 @@ propos-project-v2/
 │  └─ *Anomalies.js·anomaly*  이상 감지(소음·빈방 에너지·기기 오프라인·게스트 불만)와 이상 기록·안정화 설정
 ├─ data/                   Postgres 스키마와 마이그레이션 SQL
 ├─ scripts/                검증·마이그레이션·seed·ERD·운영 도구, Pi 워처 시작 파일
-├─ tests/                  unit/functional/integration/e2e/smoke
+├─ tests/                  contract·unit·handler·functional·integration·browser(smoke·e2e)·live, 시험 목록 tc-registry.yaml
 ├─ worker-app/             React Native 청소 담당자 앱
 ├─ docs/                   설계·감사·인수인계 문서
 ├─ public/                 정적 이미지·SVG 아이콘
@@ -202,7 +202,7 @@ propos-project-v2/
 ├─ error_observability.md  오류·재시도·로그·운영 알림
 ├─ documentation_traceability.md  매니저 지도 (SCH·DEV·STA·WRK·RPT + REC·AUTH·ALR·CLK)
 ├─ refactoring_mdfile.md   문서 정합성 리뷰와 정리 제안
-├─ refactoring_TC.md       TC 구조·안전·추적성 리팩터링 계획
+├─ refactoring_TC.md       시험 구조·판정 충실도 검토
 └─ doc_plan.md             통합 문서 작업 단계·검증 계획
 ```
 
@@ -308,7 +308,8 @@ flowchart LR
 | `data/migrate-*.sql` | 시점별 스키마 변경 | operator, FK cascade, initial delivery 등 |
 | `scripts/data-simulator.mjs` | fixture/JSON/실DB 관계 검수 | `npm run data:check*` |
 | `scripts/run-verification.mjs` | 검증 체인(빠른 격리·전체 격리) | `npm run verify:pr`, `verify:full`(= `verify:all`) |
-| `scripts/verify-*.mjs` | 시나리오·배포·dist 검사 | CI/로컬 공용 |
+| `scripts/verify-*.mjs` | 시나리오·배포·dist·시험 목록 검사 | CI/로컬 공용, `npm run verify:tc` |
+| `scripts/trace-tests.mjs` | 매니저 지도의 "닿는 시험" 칸 계산·검사 | `npm run trace:tests`, `verify:trace` |
 | `scripts/generate-erd.mjs` | 스키마에서 ERD 생성·검사 | `npm run erd`, `erd:check` |
 | `scripts/seed-simulated-data.mjs` | SIMULATED 데이터를 비파괴 upsert | REAL과 충돌 시 중단 |
 
@@ -331,7 +332,7 @@ worker-app/
 
 ### 4.6 테스트
 
-테스트는 `unit / functional / integration / e2e / smoke`로 나뉜다. 기능별 대표 테스트는 [추적성 표](documentation_traceability.md#trace-matrix), 실행 명령은 [README.md](README.md)와 [package.json](package.json)을 본다. 이 허브에서는 테스트 목록을 다시 복제하지 않는다.
+시험 파일은 그 파일이 하는 가장 무거운 일의 폴더에 있다 — `contract`(소스·설정 글자 검사) · `unit` · `handler` · `functional` · `integration`(연습용 DB) · `browser/smoke` · `browser/e2e` · `live`(운영 연결, 명시적 허락이 있을 때만). 폴더별 수준(T0~T6)과 검증 단계(pr·full·live)는 [현재 TC 구조](refactoring_TC.md#current-inventory), 파일마다의 id·주인 매니저·수준은 [시험 목록](tests/tc-registry.yaml)이 소유한다(`npm run verify:tc`가 실제 파일과 대조). 기능별로 닿는 시험은 [매니저 지도](documentation_traceability.md#trace-matrix)가 계산해 보여주고, 실행 명령은 [README.md](README.md)와 [package.json](package.json)을 본다. 이 허브에서는 테스트 목록을 다시 복제하지 않는다.
 
 <a id="core-flows"></a>
 
@@ -418,7 +419,8 @@ flowchart LR
 | 액터·UI 해설 | [actor_ui_scenarios.md](actor_ui_scenarios.md) | 인증/업무 역할·화면·사용 시나리오의 코드 근거 연결 |
 | 런타임 해설 | [runtime_interfaces_and_collaboration.md](runtime_interfaces_and_collaboration.md) | API·외부 인터페이스·sequence·cron의 코드 근거 연결 |
 | 오류·관측 해설 | [error_observability.md](error_observability.md) | 현재 오류·재시도·로그와 미구현 목표의 분리 |
-| TC 리팩터링 계획 | [refactoring_TC.md](refactoring_TC.md) | TC 안전·식별자·계층·gate·추적성의 단계별 개선 계획 |
+| 시험 구조·판정 검토 | [refactoring_TC.md](refactoring_TC.md) | 시험 폴더·수준·검증 단계(구조 정리는 2026-12-02 완료)와 판정 충실도 검토·중복·폐기 후보 |
+| 시험 목록 | [tests/tc-registry.yaml](tests/tc-registry.yaml) | 시험 파일마다 바뀌지 않는 id·주인 매니저·수준·검증 단계. `npm run verify:tc`가 실제 파일과 대조 |
 | 문서 유지보수 계획 | [doc_plan.md](doc_plan.md) | 통합 문서의 소유권·변경 순서·검증 기준 |
 | 시나리오 연결 | `docs/scenarios.yaml` | 시스템 페이지→시나리오→코드→다이어그램→테스트 |
 | 숙소 상태 | [docs/room-state-machine.md](docs/room-state-machine.md) | Main/Sub 상태와 전환 |
@@ -449,7 +451,7 @@ flowchart LR
 | [docs/runbooks/pi-watcher-rollout.md](docs/runbooks/pi-watcher-rollout.md) | Pi 워처 런타임 파일 교체·확인·되돌리기 절차(사람용) | Git/Vercel 배포로 바뀌지 않는 Pi만 다룸 |
 | [documentation_traceability.md](documentation_traceability.md) | 정책·설계·코드·데이터·테스트 연결 | 작업 상태나 새 제품 정본으로 사용하지 않음 |
 | [refactoring_mdfile.md](refactoring_mdfile.md) | Markdown 충돌·중복·용어·정리 순서 | 실제 구현 작업 상태는 `docs/refactoring.md`에서 확인 |
-| [refactoring_TC.md](refactoring_TC.md) | TC 안전·ID·계층·gate·추적성 리팩터링 계획 | 계획 문서이며 테스트 수정 상태로 해석하지 않음 |
+| [refactoring_TC.md](refactoring_TC.md) | 시험 구조(폴더·수준·검증 단계)와 판정 충실도 검토·중복·폐기 후보 | 구조 정리는 2026-12-02 완료. 시험 파일별 정보는 [시험 목록](tests/tc-registry.yaml)이 정본 |
 | [doc_plan.md](doc_plan.md) | 통합 문서 작업 단계·검증 기준 | 제품 설계 정본이 아니라 작업 계획 |
 | [docs/current-task.md](docs/current-task.md) | 2026-11-04 청소 시각·담당자 작업 기록 | 현재 할 일이 아니라 스냅샷 |
 | `docs/handoff-to-claude.md` (로컬 파일, git에 없음) | 2026-11-10 인수인계 스냅샷 | 배포 ID·로컬 경로가 있어 공개 저장소에 올리지 않는다. 현재 상태는 refactoring 문서 |
@@ -561,11 +563,11 @@ S01~S05는 기존 단계별 제품·데모 시나리오다. 세부 경로·서�
 | `MD-R01`~`MD-R29` | 문서 충돌·중복·형식 검토 항목 |
 | `SCN-01`~`SCN-07` | 현재 액터·UI·시스템 사용 시나리오 |
 | `AC-01`~`AC-05` / `AC-S01`~`AC-S08` | 사람 액터 / 시스템 액터 ([actor_ui_scenarios.md](actor_ui_scenarios.md#actor-catalog)). `ACT-`는 `docs/refactoring.md`의 실행 작업 번호 |
-| `T0`~`T6` | TC 계획의 시험 수준 ([refactoring_TC.md](refactoring_TC.md)). 테스트 파일의 `L0`~`L3`은 기존 뜻 |
+| `T0`~`T6` | 시험 수준 — 폴더와 [시험 목록](tests/tc-registry.yaml)의 `levels` ([refactoring_TC.md](refactoring_TC.md#current-inventory)). 테스트 파일 주석의 `L0`~`L3`은 기존 뜻 |
 | `IF-` | API·외부 인터페이스 계약 |
 | `ERR-` | 현재 오류·업무 실패·관측 패턴 |
 | `TC-R` / `TCR-` | TC 구조 문제 / TC 리팩터링 실행 단계 |
-| `TC-<영역>-<계약>-<번호>` | 목표 TC 식별자 |
+| `TC-<영역>-<계약>` / `…-001` | 시험 파일(묶음) id / 개별 시험 id ([시험 목록](tests/tc-registry.yaml)) |
 | `S01`~`S05` | 제품 시나리오 |
 | `sNN` | 테스트 스위트 |
 | `REAL`, `SIMULATED`, `DEMO`, `HYBRID` | 데이터 프로필 |

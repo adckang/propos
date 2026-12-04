@@ -272,6 +272,7 @@ Pi는 환경파일에 적은 전체 `/api/events/write` 주소로만 보낸다. 
 | `POST /api/ha/template` | 웹·내부 | template 권한 판정 | `{template}` → `{result}` | template 종류에 따라 제한; 500 오류 |
 | `POST /api/monitoring/config` | RoomState | ADMIN | watcher 설정 relay | 같은 설정은 대체로 안정; watcher 오류 502 |
 | `GET /api/monitoring/state` | RoomState polling | ADMIN / OPERATOR 자기 watcher | watcher room state·log·preparation | 읽기; 5초 polling |
+| `GET /api/monitoring/state?doorEntityId=binary_sensor.…` | 실연동 시험 E2E-003 | 서명된 ADMIN 세션만(인증 모드 off·log에서도). Pi에는 유효한 공유키가 있어야 한다 | 위 상태 + `doorObservation{ready,lastProcessed}` — 워처가 그 도어 변경을 실제로 처리했는지 | 읽기; `Cache-Control: private, no-store`; 형식 오류 400. 관측값은 이 요청에만 붙고 일반 조회에서는 빠진다 |
 | `POST·PUT /api/monitoring/state` | 관리자 도구 | ADMIN | watcher state relay | method별 의미는 watcher 계약에 의존 |
 | `POST /api/monitoring/event` | RoomState operation | ADMIN | 청소·정비 전환 event relay | 상태전이 규칙에 의존; 중복 의미 확인 필요 |
 | `GET /api/properties` | RoomState | ADMIN / OPERATOR scope | watcher metadata 목록 | 읽기; OPERATOR는 허용 watcher만 필터 |

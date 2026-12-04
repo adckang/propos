@@ -56,10 +56,13 @@
 - `npm run test:smoke`
 - `npm run verify:pr`
 - `npm run verify:full` (same as `npm run verify:all`)
+- `npm run verify:tc` — 시험 목록(`tests/tc-registry.yaml`, 시험 파일마다 한 줄)을 실제 시험 파일과 대조
+- `npm run verify:trace` / `npm run trace:tests` — `documentation_traceability.md`의 "닿는 시험" 칸 검사 / 다시 계산
 
 ## Verification Results
 
-- `npm run verify:pr` runs the fast isolated checks: unit + functional, scenario, deploy, dist, smoke.
+- 시험 파일은 그 파일이 하는 가장 무거운 일의 폴더에 있다: `tests/contract`·`unit`·`handler`·`functional`·`integration`·`browser/smoke`·`browser/e2e`·`live` ([refactoring_TC.md 3절](refactoring_TC.md#current-inventory)).
+- `npm run verify:pr` runs the fast isolated checks: `npm test` (contract + unit + handler + functional), test registry, traceability, scenario, deploy, dist, smoke.
 - `npm run verify:full` adds the integration tests (PGlite) and the browser E2E. Neither runs the live probes in `tests/live`.
 - A step fails if it exits non-zero, runs zero tests, or skips a test for any reason other than a missing `RUN_LIVE_*` opt-in.
 - Latest results are always written to `artifacts/verification/latest/`.
