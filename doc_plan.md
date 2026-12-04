@@ -1,7 +1,7 @@
 # PROPOS 통합 도큐멘테이션 유지보수 계획
 
-> 상태: DP-00~DP-08 완료  
-> 최초 작성: 2026-11-16 · 중복 제거 갱신: 2026-11-17 · 동기화(DP-08): 2026-11-26 (Asia/Seoul)  
+> 상태: DP-00~DP-09 완료 · MD-R15·R27은 사용자 결정 대기  
+> 최초 작성: 2026-11-16 · 중복 제거 갱신: 2026-11-17 · 동기화(DP-08): 2026-11-26 · 분야별 문서 중복 정리(DP-09): 2026-12-04 (Asia/Seoul)  
 > 목적: 완성 문서의 내용을 복제하지 않고, 문서 소유권·작업 순서·검증 결과만 관리한다.  
 > 단일 시작점: [design_overview.md](design_overview.md)  
 > 문서 충돌·중복 대장: [refactoring_mdfile.md](refactoring_mdfile.md)  
@@ -73,10 +73,10 @@
 
 - 제품 소스·테스트·설정·DB
 - Claude가 작업하는 `docs/refactoring.md`
-- 기존 분야별 Markdown의 구조 변경·중복 정리(MD-R16~20 등) — 확인받고 한다. 작고 사실을 맞추는 정정은 바로 고치고 경위는 커밋 메시지에 남긴다(2026-11-26 사용자 지시 — 예: `ef5d5bf`). 단, git에 없는 파일은 고쳐도 저장소에 올리기 전에 확인받는다
+- 기존 분야별 Markdown의 구조 변경·중복 정리 — 확인받고 한다(MD-R17~20은 2026-12-04 사용자 진행 지시로 DP-09에서 정리). 작고 사실을 맞추는 정정은 바로 고치고 경위는 커밋 메시지에 남긴다(2026-11-26 사용자 지시 — 예: `ef5d5bf`). 단, git에 없는 파일은 고쳐도 저장소에 올리기 전에 확인받는다
 - 제품 동작·정책·UI 문구
 
-기존 분야별 Markdown의 중복은 [MD-R16~20](refactoring_mdfile.md#duplicates)에서 기록만 하고, 별도 승인 전에는 수정하지 않는다.
+기존 분야별 Markdown의 중복은 [refactoring_mdfile.md](refactoring_mdfile.md#duplicates)에 기록하고, 승인된 것만 고친다. MD-R17~20은 DP-09에서 정리했고, MD-R16(dev-tunnel 두 사본)은 둘 다 git에 없어 유지한다.
 
 ---
 
@@ -95,6 +95,7 @@
 | DP-06 | 링크·앵커·Mermaid·범위 검증 | 완료 |
 | DP-07 | 통합 문서 중복 제거·소유권 고정 | 완료 |
 | DP-08 | 2026-11-17 이후 리팩토링 결과와 통합 문서 동기화 | 완료 · 2026-11-26 |
+| DP-09 | 분야별 문서의 구조 중복(MD-R17~20)·수락/배정 표현(MD-R28)·인증 표현 점검(MD-R26) | 완료 · 2026-12-04 |
 
 ### DP-07 · 2026-11-17
 
@@ -124,6 +125,18 @@
 
 문서 범위 밖에서 발견한 것은 `docs/refactoring.md` 2절에 사용자 결정으로 올렸다: RF-56(규칙과 다른 문자 경로), RF-57(앱 연결 Slack 문구), RF-58(자동화 개선율 계산·표시 코드 없음). 처음엔 `operationalMetricsDomain.js`의 "아직 계산하지 않음" 주석을 낡았다고 봤지만, 확인해 보니 주석이 맞고 `reporting-feature-design.md` 0-2의 "지금 표시한다"가 틀려서 그 문장과 이번에 넣은 그림 표시를 고쳤다.
 
+
+### DP-09 · 2026-12-04
+
+사용자 지시("refactoring_mdfile.md 진행")로 [refactoring_mdfile.md](refactoring_mdfile.md#review-findings)의 남은 항목을 처리했다. 판정은 코드를 직접 읽어 맞췄고, 시험 폴더·`docs/refactoring.md`는 다른 작업이 진행 중이라 건드리지 않았다.
+
+| 단계 | 내용 | 커밋 |
+| --- | --- | --- |
+| 1 | 청소 작업 상태 정의를 `cleaning-automation-design.md` 4절 하나로(MD-R18), 앱 "수락" ≠ `ASSIGNED` 확정 표현 정정(MD-R28), 매트릭스 S24 낡은 줄 | `b40b669` |
+| 2 | 레포트 문서의 상태 트리·네비게이션 표·KPI 타일 사본을 링크로, 요약 문장 규칙을 지금 코드 문장으로(MD-R17·R20) | `27b2ae9` |
+| 3 | Codex 인계 문서 스냅샷 표시(MD-R19), 인증 강제 표현 재점검(MD-R26), 이 계획·검토 문서·추적 문서 갱신 | 이 단계의 커밋 |
+
+남은 것: MD-R15(완료를 몇 단계로 부를지)·MD-R27(오류·로그 목표를 코드로 옮길지)은 사용자 결정. MD-R22~24(대형 문서 분리·시점 값·줄 링크)는 [4절 원칙 6](refactoring_mdfile.md#recommended-tree)대로 마지막에 검토한다.
 ---
 
 <a id="maintenance-flow"></a>
@@ -163,11 +176,11 @@
 
 | 항목 | 값 |
 | --- | --- |
-| 대조한 코드 | `f6a5017` · 2026-11-26 (DP-08 — 이 시점 코드와 문서를 대조. 이전 기준 `1f51a45`, 2026-11-17) |
-| 검증일 | 2026-11-26 (Asia/Seoul) |
-| Markdown 인벤토리 | 45개 · `.git`, `node_modules`, 보조 도구 `venv`, 생성·시험 디렉터리 제외 (11-17 이후 `refactoring_TC.md`·`docs/runbooks/pi-watcher-rollout.md` 추가) |
+| 대조한 코드 | `27b2ae9` · 2026-12-04 (DP-09 — 고친 항목의 코드만 대조. 이전 기준 `f6a5017`, 2026-11-26) |
+| 검증일 | 2026-12-04 (Asia/Seoul) |
+| Markdown 인벤토리 | DP-08 값(DP-09에서 다시 세지 않음) 45개 · `.git`, `node_modules`, 보조 도구 `venv`, 생성·시험 디렉터리 제외 (11-17 이후 `refactoring_TC.md`·`docs/runbooks/pi-watcher-rollout.md` 추가) |
 | Mermaid renderer | 저장소에 없음 · 정적 문법 검토만 수행 |
-| 변경 범위 | DP-08: 통합 문서 8개 + `docs/room-state-machine.md` 0절(SM-04 예외) |
+| 변경 범위 | DP-09: 분야별 문서 7개(`cleaning-automation-design`·`cleaning-scenario-matrix`·`worker-app-spec`·`report-architecture`·`reporting-feature-design`·`room-state-machine` 앵커·`handoff-to-codex`) + 이 계획·`refactoring_mdfile.md`·`documentation_traceability.md` 한 줄 |
 
 실제 배포 환경값·외부 계정·실기 수신 상태는 별도 운영 근거 없이는 확정하지 않는다.
 
@@ -177,6 +190,6 @@
 
 ## 7. 다음 작업
 
-통합 문서 내부 중복 제거(DP-07)와 2026-11-26까지의 동기화(DP-08)는 완료됐다. 다음 후보는 기존 분야별 문서의 [MD-R16~20](refactoring_mdfile.md#duplicates)이지만, 현재 수정 금지 범위이므로 승인 전에는 실행하지 않는다.
+통합 문서 내부 중복 제거(DP-07), 2026-11-26까지의 동기화(DP-08), 분야별 문서 중복 정리(DP-09)는 완료됐다. 남은 후보는 사용자 결정 2건([MD-R15](refactoring_mdfile.md#md-r15)·[MD-R27](refactoring_mdfile.md#md-r27))과 형식 항목 [MD-R22~24](refactoring_mdfile.md#format-issues)다.
 
 새 코드·정책 변경이 생기면 [5. 이후 유지보수 순서](#maintenance-flow)에 따라 상세 소유 문서 하나부터 갱신한다.

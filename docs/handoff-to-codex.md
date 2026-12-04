@@ -1,5 +1,7 @@
 # PROPOS — Codex 인수인계 문서
 
+> ⚠️ **인계 시점(2026-09-29, 10-12 보충)의 스냅샷 — 더 이상 갱신하지 않는다.** 아래 "현재 상태"·커밋·시험 수는 그때 값이다. 지금 할 일·완료 여부는 [`docs/refactoring.md`](refactoring.md), 결정은 `.claude/rules/decisions.md`를 본다(2026-12-04 표시, MD-R19).
+
 > 최초 작성: 2026-08-23 / **최종 업데이트: 2026-09-29** (코드와 대조해 검수·개정, 이 시점부터 Codex 가 이어받음)
 > 작성: Claude (Sonnet 5 세션, 여러 세션에 걸쳐 누적). 원격 `main` @ `a4e1ccc` 까지 push 완료(Vercel 자동배포 반영 확인됨).
 > **먼저 읽을 것 (순서대로)**: `CLAUDE.md` → `.claude/rules/decisions.md` (D-004 ~ D-031, 특히 최근 D-020~D-031) → 이 문서

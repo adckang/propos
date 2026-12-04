@@ -1,6 +1,6 @@
 # PROPOS Markdown Refactoring Review
 
-> 작성일: 2026-11-12 · 검토 보강·재검증: 2026-11-17 · 상태 동기화: 2026-11-26 (DP-08, [doc_plan.md](doc_plan.md#phases)) (Asia/Seoul)  
+> 작성일: 2026-11-12 · 검토 보강·재검증: 2026-11-17 · 상태 동기화: 2026-11-26 (DP-08) · 분야별 문서 정리: 2026-12-04 (DP-09, [doc_plan.md](doc_plan.md#phases)) (Asia/Seoul)  
 > 목적: 기존 Markdown의 중복·충돌·모호한 용어·검색성 문제와 정리 순서만 관리  
 > 전체 문서 메뉴와 프로젝트 파일·폴더 아키텍처: [design_overview.md](design_overview.md)  
 > 액터·화면·시나리오: [actor_ui_scenarios.md](actor_ui_scenarios.md)  
@@ -62,7 +62,7 @@
 | [MD-R13](#md-r13) | 중간 | 관리자 수 | 종결 · `6ed5a88` |
 | [MD-R14](#md-r14) | 중간 | 문서 최신 순서 | 종결 · `5f132f3` |
 | [MD-R15](#md-r15) | 중간 | 완료의 의미 | 확인 완료 · 일부 반영 |
-| [MD-R26](#md-r26) | 매우 높음 | 인증 기능과 운영 강제 여부 | 확인 완료 · 운영 관측 있음 |
+| [MD-R26](#md-r26) | 매우 높음 | 인증 기능과 운영 강제 여부 | 종결 · DP-09 |
 | [MD-R27](#md-r27) | 높음 | 현재 오류·로그와 목표 표준 | 결정 필요 |
 | [MD-R28](#md-r28) | 높음 | Worker 수락·Calendar 예약·ASSIGNED 확정 | 종결 · DP-09 |
 
@@ -201,6 +201,7 @@
 - **판정:** 저장소만으로 현재 Production 환경변수와 배포 상태를 확정하지 않는다. `인증 기능 구현 / 배포 코드 포함 / 운영 강제 활성`을 분리한다.
 - **운영 관측:** 2026-11-10·11-12·11-14에 운영(`www.proposonline.com`)에서 로그인 없이 부른 보고서 API·청소 API·이벤트 조회가 401로 거절됐다. `off`·`log`였다면 통과했을 요청이므로 그 시점에 `enforce`가 켜져 있었다. 환경변수 값 자체는 보지 않았다. 근거: `git show ca41eb4:docs/refactoring.md`의 RF-10·RF-17 반영 기록, [event-ingestion-audit 10절](docs/event-ingestion-audit.md#rf-06-current-path-review)
 - **정리 제안:** 구조 문서는 조건부 경계를 설명하고, 실제 활성 여부는 위처럼 날짜가 붙은 운영 관측으로 연결한다. 날짜 없이 “강제된다”고 쓰지 않는다.
+- **종결(2026-12-04, DP-09):** git에 있는 Markdown 전체에서 `enforce`·`강제`를 다시 찾았다. 운영 강제 여부를 말하는 곳(`actor_ui_scenarios.md` 1절·LIMIT-01, `design_overview.md`, `runtime_interfaces_and_collaboration.md` IF-L01)은 모두 2026-11-10~14 관측과 이 항목을 링크한다. 나머지는 모드별 동작 설명이거나 과거 스냅샷(`current-task.md`)이다. 운영 환경변수 값 자체는 이번에도 보지 않았다.
 
 <a id="md-r27"></a>
 
@@ -232,7 +233,7 @@
 | [MD-R16](#md-r16) | dev-tunnel 완전 중복 | 한쪽만 고치면 즉시 드리프트 | 확인 완료 · 두 사본 유지(11-26) |
 | [MD-R17](#md-r17) | 숙소 상태표 복제 | 실제 10/12 상태 불일치 발생 | 종결 · DP-09 |
 | [MD-R18](#md-r18) | 청소 작업 상태 복제 | 상태·채널·cron 설명 분산 | 종결 · DP-09 |
-| [MD-R19](#md-r19) | 구현 일지 중복 | 과거 숫자를 최신처럼 오해 | 확인 완료 · 일부 해소 |
+| [MD-R19](#md-r19) | 구현 일지 중복 | 과거 숫자를 최신처럼 오해 | 종결 · DP-09 |
 | [MD-R20](#md-r20) | 레포트 규칙 중복 | 분모와 데이터 소스 분기 | 종결 · DP-09 |
 | [MD-R29](#md-r29) | 통합 문서 내부 역할 중복 | 허브·세부 문서·계획서가 같은 흐름과 검증을 반복 | 종결 |
 
@@ -267,6 +268,7 @@
 - **확인:** `refactoring.md`, 두 handoff, `current-task.md`, 두 audit가 같은 커밋·테스트 수·배포 결과를 반복한다.
 - **정리 제안:** 상태 정본에는 최신 요약만, 감사에는 불변 증거, handoff에는 링크만 둔다.
 - **일부 해소(2026-11-19):** `docs/refactoring.md`는 할 일·완료·정해진 규칙 목록만 두고, 경위·검증 수치는 커밋 메시지로 보낸다. 그 전 상세 기록은 `git show ca41eb4:docs/refactoring.md`. handoff·audit 쪽 반복은 다시 확인하지 않았다.
+- **종결(2026-12-04, DP-09):** handoff·audit를 다시 봤다. `current-task.md`·`handoff-to-claude.md`는 스냅샷 표시가 이미 있고, 두 감사 문서(`cleaning-notification-reliability-audit.md`·`event-ingestion-audit.md`)는 머리말에 확인일·기준 커밋·상태 정본 링크가 있어 그 시점의 증거로 읽힌다 — 감사 안의 커밋·시험 수는 지우지 않는다(불변 증거). 남은 하나 `handoff-to-codex.md`는 “0. 현재 상태 한눈에”로 시작해 지금 상태처럼 읽혀서 스냅샷 표시를 붙였다. `handoff-to-claude.md`는 git에 없는 파일이라 그대로 둔다.
 
 <a id="md-r20"></a>
 
@@ -337,6 +339,7 @@
 - **확인:** `refactoring.md`, `report-architecture.md`가 천 줄을 넘었고 감사 문서도 시간순으로 누적된다.
 - **정리 제안:** 현재 계약·상태와 변경 이력을 파일 또는 최상위 절로 분리한다.
 - **2026-11-26:** `refactoring.md`는 2026-11-19에 목록만 남기고 이력을 git(`ca41eb4`)으로 보내 해소됐다. `report-architecture.md`는 그 뒤로도 커져 현재 계약과 이력이 섞인 대형 문서로 남아 있다.
+- **2026-12-04:** DP-09에서 사본을 링크로 바꿔 `reporting-feature-design.md`는 790줄에서 717줄로 줄었지만 `report-architecture.md`는 여전히 천 줄이 넘는다(1,276줄). 파일 분리는 [4절 원칙 6](#recommended-tree)대로 링크 전략을 정한 뒤 마지막에 한다.
 
 <a id="md-r23"></a>
 
@@ -351,6 +354,7 @@
 
 - **확인:** 링크 대상 파일은 존재하지만 `#L숫자` 스타일과 의미 앵커가 혼용된다.
 - **정리 제안:** 중요한 계약은 명시적 `<a id>` 앵커를 사용하고 줄 링크는 감사 증거에만 둔다.
+- **2026-12-04 (DP-09):** 이번에 링크를 건 계약에는 의미 앵커를 붙였다 — `room-state-machine.md#state-list`, `cleaning-automation-design.md#cleaning-job-states`, `report-architecture.md`의 `navigation-drives-content`·`kpi-tiles-spec`·`data-source-map`·`summary-link`·`future-matrix-panel`·`room-state-tree`·`template-c-state-snapshot`, `reporting-feature-design.md`의 `kpi-tiles`·`summary-sentences`. 남은 줄 링크를 일괄로 바꾸지는 않았다.
 
 <a id="md-r25"></a>
 
@@ -418,4 +422,5 @@
 - 2026-11-17 작성 시점에는 기존 분야별 Markdown을 수정하지 않았다. 그 뒤 ACT-08 QA-01 1~4차(2026-11-19, `5f132f3` `36a2153` `43497b7` `1390a3e`)가 `docs/refactoring.md` 작업으로 분야별 문서를 정정했다.
 - 2026-11-26 상태 동기화: MD-R05·12·14 종결, MD-R07·26 판정 갱신, 남은 항목의 문장이 분야별 문서에 그대로 있는지 다시 확인했다(`11-26 그대로`). 작업 목록은 `git show 09c582e:sync_md.md`, 단계별 커밋은 [doc_plan.md DP-08](doc_plan.md#phases).
 - 전체 안내는 `design_overview.md`, 사람·화면은 `actor_ui_scenarios.md`, 실행 협업은 `runtime_interfaces_and_collaboration.md`, 오류·관측은 `error_observability.md`, 문서 정합성 문제는 이 파일, 정책부터 테스트까지의 연결은 `documentation_traceability.md`로 분리했다.
+- 2026-12-04 분야별 문서 정리(DP-09): MD-R17~20·R26·R28 종결, MD-R19의 handoff·audit 재확인. 상태 정의·수락/배정·요약 문장·기간 경계·퇴실 지연 기준은 코드(`_dispatch.js`·`_calendarAssign.js`·청소 API·`operationalMetricsDomain.js`·`reportingService.js`·`periodDomain.js`·`monitoringThresholds.js`)를 직접 읽어 맞췄다. git에 있는 Markdown 전체의 로컬 링크·앵커를 다시 검사해 문제 0건. 단계별 커밋은 [doc_plan.md DP-09](doc_plan.md#phases).
 - 외부 서비스의 현재 가격·제한은 인터넷으로 재검증하지 않았다.
