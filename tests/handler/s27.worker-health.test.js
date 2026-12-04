@@ -120,16 +120,18 @@ describe('actual worker-health cron — response and Slack messages', () => {
     ]);
   });
 
-  test('이름이 없으면 phone을 사용하고 경과 일수는 내림한다', async t => {
+  test('이름이 없거나 빈칸이면 전화번호 대신 "이름 없음"을 쓰고 경과 일수는 내림한다 (RF-57·RF-60)', async t => {
     const realNow = Date.now;
     Date.now = () => Date.parse('2026-11-18T00:00:00.000Z');
     t.after(() => { Date.now = realNow; });
     const { fixture } = await runHealth(t, { stale: [
       { name: null, phone: '010-3333-3333', last_seen_at: '2026-11-09T01:00:00.000Z' },
+      { name: '  ', phone: '010-4444-4444', last_seen_at: '2026-11-10T00:00:00.000Z' },
     ] });
     assert.deepEqual(slackMessages(fixture), [
-      '[PROPOS] 🟡 Worker 앱 장기 미접속 (1명)\n  • 010-3333-3333 — 8일 미접속',
+      '[PROPOS] 🟡 Worker 앱 장기 미접속 (2명)\n  • 이름 없음 — 8일 미접속\n  • 이름 없음 — 8일 미접속',
     ]);
+    assert.doesNotMatch(slackMessages(fixture).join('\n'), /010-/, 'Slack에는 전화번호를 싣지 않는다');
   });
 
   test('30일 초과 전환 건수는 별도 Slack과 응답에 반영한다', async t => {

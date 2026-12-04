@@ -15,7 +15,7 @@ const CANCEL_JOB = { id: '33333333-3333-4333-8333-333333333333', property_id: 'f
   status: 'PENDING', data_origin: 'REAL', google_calendar_id: null, google_event_id: null,
   cleaning_start_at: '2026-11-20T02:00:00.000Z', checkout_hour: 11, cleaning_duration_hours: 2.5 };
 const CANCEL_CALENDAR = 'fixture-calendar@group.calendar.google.com';
-const CANCEL_NOTIF = { cleaner_id: '44444444-4444-4444-8444-444444444444', phone: '01000000000',
+const CANCEL_NOTIF = { cleaner_id: '44444444-4444-4444-8444-444444444444', cleaner_name: 'Fixture Cleaner', phone: '01000000000',
   fcm_token: 'fixture-fcm-token', fcm_status: 'active' };
 const CANCEL_OPERATOR = { active: true, password_hash: 'fixture-password-hash', property_ids: [CANCEL_JOB.property_id] };
 function cancellationCookie(role = 'admin') {
@@ -182,8 +182,11 @@ describe('actual job cancellation — delivery boundary', () => {
     assert.deepEqual(f.queries[3].params, [CANCEL_JOB.property_id]);
     assert.match(f.queries[3].sql, /FROM property_cleaning_config WHERE property_id\s*=\s*\$1/);
     const name = config?.name ?? CANCEL_JOB.property_id;
+    // 이름도 읽어 넘긴다 — 앱 삭제 등 Slack이 전화번호가 아니라 이름으로 알리게(RF-60)
+    assert.match(f.queries[2].sql, /FROM cleaning_notifs n/);
+    assert.match(f.queries[2].sql, /c\.name AS cleaner_name/);
     assert.deepEqual(f.notifyCalls, [CANCEL_NOTIF, other].map(n => [f.db, {
-      id: n.cleaner_id, phone: n.phone, fcm_token: n.fcm_token, fcm_status: n.fcm_status,
+      id: n.cleaner_id, name: n.cleaner_name, phone: n.phone, fcm_token: n.fcm_token, fcm_status: n.fcm_status,
     }, {
       title: '[PROPOS] 청소 일정 취소', body: `${name} 2026-11-20 청소가 취소됐습니다`, data: {},
       smsText: `[PROPOS] ${name} 2026-11-20 청소 일정이 취소됐습니다.`,

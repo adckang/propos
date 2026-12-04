@@ -4,6 +4,7 @@
  */
 
 import { notify, canReachInitially } from "./_notify.js";
+import { cleanerLabel } from "./_cleanerLabel.js";
 import { postSlack as sendSlack } from "./_slack.js";
 import { isCheckoutCancelled } from "./_reservationSync.js";
 import { createNotif, prepareInitialDelivery, maySendInitialDelivery,
@@ -36,7 +37,6 @@ function isUnreachableFailure(request) {
   const code = request.errorCode ?? request.initial_delivery_data?.result?.errorCode;
   return state === 'FAILED' && UNREACHABLE_CODES.includes(code);
 }
-const cleanerLabel = cleaner => cleaner?.name?.trim() || '이름 없음'; // 이름만 — 전화번호는 싣지 않는다(RF-57)
 function addPassedOver(list, cleaner) {
   if (cleaner && !list.some(c => c.id === cleaner.id)) list.push(cleaner);
   return list;
@@ -319,14 +319,14 @@ export async function sendCompletionSmsToRest(db, jobId, assignedCleanerId) {
   const smsText = buildSmsComplete(propertyName, date);
 
   const { rows: notifs } = await db.query(
-    `SELECT n.*, c.phone, c.fcm_token, c.fcm_status FROM cleaning_notifs n
+    `SELECT n.*, c.phone, c.name AS cleaner_name, c.fcm_token, c.fcm_status FROM cleaning_notifs n
      JOIN cleaners c ON c.id = n.cleaner_id
      WHERE n.job_id = $1 AND n.cleaner_id != $2 AND n.response IS NULL`,
     [jobId, assignedCleanerId]
   );
 
   for (const n of notifs) {
-    await notify(db, { id: n.cleaner_id, fcm_token: n.fcm_token, fcm_status: n.fcm_status, phone: n.phone }, {
+    await notify(db, { id: n.cleaner_id, name: n.cleaner_name, fcm_token: n.fcm_token, fcm_status: n.fcm_status, phone: n.phone }, {
       title: "[PROPOS] 청소 배정 완료",
       body: `${propertyName} ${date} 건이 배정됐습니다. 감사합니다.`,
       data: {},

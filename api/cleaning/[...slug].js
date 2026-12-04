@@ -1139,7 +1139,7 @@ async function cancelJob(req, res, jobId, scope) {
 
   // 알림 받은 청소자들에게 취소 알림 발송 (GAP-003 fix)
   const { rows: cancelNotifs } = await db.query(
-    `SELECT n.*, c.phone, c.fcm_token, c.fcm_status FROM cleaning_notifs n
+    `SELECT n.*, c.phone, c.name AS cleaner_name, c.fcm_token, c.fcm_status FROM cleaning_notifs n
      JOIN cleaners c ON c.id = n.cleaner_id
      WHERE n.job_id = $1 AND n.response IS NULL`,
     [jobId]
@@ -1149,7 +1149,7 @@ async function cancelJob(req, res, jobId, scope) {
     const propName = cfg?.name ?? job.property_id;
     const date = toKstDateKey(job.cleaning_start_at);
     for (const n of cancelNotifs) {
-      await notify(db, { id: n.cleaner_id, fcm_token: n.fcm_token, fcm_status: n.fcm_status, phone: n.phone }, {
+      await notify(db, { id: n.cleaner_id, name: n.cleaner_name, fcm_token: n.fcm_token, fcm_status: n.fcm_status, phone: n.phone }, {
         title: "[PROPOS] 청소 일정 취소",
         body: `${propName} ${date} 청소가 취소됐습니다`,
         data: {},

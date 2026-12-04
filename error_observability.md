@@ -293,7 +293,7 @@ flowchart LR
 | 지점 | 현재 관측 | 위험 |
 | --- | --- | --- |
 | SMS 오류 로그 | 전화번호를 포함한 `console.error` | 로그에 개인 연락처 노출 |
-| 담당자 앱 첫 연결 Slack | 2026-11-26부터 이름만 싣는다(RF-57). 전에는 전화번호·이메일을 넣었다 | 해소 — 다른 Slack 3곳(앱 삭제 감지·FCM 토큰 오류·장기 미접속)은 이름이 없으면 아직 전화번호를 쓴다. 같은 규칙으로 고칠 일: [docs/refactoring.md](docs/refactoring.md#sec-02) RF-60 |
+| 담당자를 가리키는 Slack | 이름만 싣는다 — 첫 연결은 2026-11-26(RF-57), 앱 삭제 감지·FCM 토큰 오류·장기 미접속은 2026-12-04(RF-60). 이름이 비면 `이름 없음`. 배정 완료·취소 안내를 보낼 때도 담당자 이름을 읽어 넘긴다 | 해소 — 전에는 이름이 없으면 전화번호를 대신 썼다 |
 | FCM token | Worker API body/query/Bearer에 사용 | URL·body dump·오류 detail에 남으면 자격정보 노출 |
 | iCal URL | 환경·DB에 저장, `/api/config`·proxy에서 사용 | URL 자체가 비밀 토큰을 포함할 수 있음 |
 | Google OAuth 오류 | 일부 `JSON.stringify`·provider detail | token·provider 세부정보가 섞일 가능성 |

@@ -18,6 +18,7 @@ import {
   getPropertyConfig,
 } from "../../server/cleaning/_dispatch.js";
 import { notify } from "../../server/cleaning/_notify.js";
+import { cleanerLabel } from "../../server/cleaning/_cleanerLabel.js";
 import { syncAllPropertiesIcal } from "../../server/cleaning/_icalSync.js";
 import { pushCurrentReservationsToWatchers } from "../../server/watcherReservationSync.js";
 import { isCheckoutCancelled, reservationUidOf } from "../../server/cleaning/_reservationSync.js";
@@ -491,7 +492,7 @@ async function handleWorkerHealthCheck(db, res) {
   if (stale.length > 0) {
     const lines = stale.map((w) => {
       const days = Math.floor((Date.now() - new Date(w.last_seen_at)) / 86_400_000);
-      return `  • ${w.name ?? w.phone} — ${days}일 미접속`;
+      return `  • ${cleanerLabel(w)} — ${days}일 미접속`;
     });
     await postSlack(
       `[PROPOS] 🟡 Worker 앱 장기 미접속 (${stale.length}명)\n${lines.join("\n")}`

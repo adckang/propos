@@ -15,6 +15,7 @@
 import { sendPush } from "./_push.js";
 import { sendSms, isSmsConfigured } from "./_sms.js";
 import { postSlack } from "./_slack.js";
+import { cleanerLabel } from "./_cleanerLabel.js";
 
 // 실패한 그 토큰일 때만 표시한다 — 그사이 앱이 토큰을 바꿨으면 새 토큰은 살아 있다. 이 표시는 앱 재등록(DEC-09)이
 // "옛 토큰이 죽었다"는 근거로 쓰므로, 남의 살아 있는 토큰을 죽었다고 적으면 그 번호를 가로챌 수 있게 된다
@@ -25,7 +26,7 @@ async function handleFcmFailure(db, cleaner, errorCode) {
       [cleaner.id, cleaner.fcm_token]
     ).catch(() => {});
     await postSlack(
-      `[PROPOS] ⚠️ ${cleaner.name ?? cleaner.phone ?? cleaner.id} 앱 삭제 감지 — 푸시 전달 실패`
+      `[PROPOS] ⚠️ ${cleanerLabel(cleaner)} 앱 삭제 감지 — 푸시 전달 실패`
     );
   } else if (errorCode === "INVALID_ARGUMENT") {
     await db.query(
@@ -33,7 +34,7 @@ async function handleFcmFailure(db, cleaner, errorCode) {
       [cleaner.id, cleaner.fcm_token]
     ).catch(() => {});
     await postSlack(
-      `[PROPOS] ⚠️ ${cleaner.name ?? cleaner.phone ?? cleaner.id} FCM 토큰 오류 — 재설치 필요`
+      `[PROPOS] ⚠️ ${cleanerLabel(cleaner)} FCM 토큰 오류 — 재설치 필요`
     );
   } else {
     console.error(`[notify] FCM 알 수 없는 오류 (cleaner=${cleaner.id}):`, errorCode);

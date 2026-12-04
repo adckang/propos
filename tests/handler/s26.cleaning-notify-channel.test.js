@@ -103,9 +103,9 @@ describe('actual notify — delivery and channel recording', () => {
     assertQueries(store.queries, [[CHANNEL_SQL, ['SMS', 'notif-sms']]]);
   });
 
-  for (const [sdkCode, status] of [
-    ['messaging/registration-token-not-registered', 'unregistered'],
-    ['messaging/invalid-argument', 'invalid'],
+  for (const [sdkCode, status, warning] of [
+    ['messaging/registration-token-not-registered', 'unregistered', '[PROPOS] ⚠️ Active Worker 앱 삭제 감지 — 푸시 전달 실패'],
+    ['messaging/invalid-argument', 'invalid', '[PROPOS] ⚠️ Active Worker FCM 토큰 오류 — 재설치 필요'],
   ]) test(`${sdkCode} updates the actual FCM state, alerts Slack and records SMS_FALLBACK`, async t => {
     t.mock.method(console, 'error', () => {});
     const store = fakeDb(() => []);
@@ -116,8 +116,22 @@ describe('actual notify — delivery and channel recording', () => {
       { ok: true, channel: 'SMS_FALLBACK' });
     assert.equal(io.calls.push.length, 1);
     assert.deepEqual(io.calls.sms.map(c => c.body.message), [PAYLOAD.smsText]);
-    assert.equal(io.calls.slack.length, 1);
+    assert.deepEqual(io.calls.slack, [[warning]]);
     assertQueries(store.queries, [[stateSql(status), [ACTIVE.id, ACTIVE.fcm_token]], [CHANNEL_SQL, ['SMS_FALLBACK', `notif-${status}`]]]);
+  });
+
+  // RF-57·RF-60: 담당자를 가리키는 Slack에는 이름만 — 이름이 없으면 전화번호 대신 "이름 없음"
+  for (const [sdkCode, label] of [
+    ['messaging/registration-token-not-registered', '앱 삭제 감지 — 푸시 전달 실패'],
+    ['messaging/invalid-argument', 'FCM 토큰 오류 — 재설치 필요'],
+  ]) for (const name of [null, '  ']) test(`${sdkCode} Slack names a cleaner with name ${JSON.stringify(name)} as 이름 없음, never the phone`, async t => {
+    t.mock.method(console, 'error', () => {});
+    const store = fakeDb(() => []);
+    const io = installIo(t, { db: store.db, push: rejectWith(sdkCode) });
+    const { notify } = await actualCleaningModule('server/cleaning/_notify.js');
+
+    await notify(store.db, { ...ACTIVE, name }, { ...PAYLOAD, notifId: 'notif-nameless' });
+    assert.deepEqual(io.calls.slack, [[`[PROPOS] ⚠️ 이름 없음 ${label}`]]);
   });
 
   test('definite invalid token without a phone updates recipient state but returns NONE', async t => {
@@ -262,7 +276,7 @@ describe('actual sendCompletionSmsToRest — remaining recipients', () => {
 
   test('an invalid completion FCM token executes the real status update and SMS fallback', async t => {
     t.mock.method(console, 'error', () => {});
-    const recipient = { cleaner_id: ACTIVE.id, fcm_status: 'active', fcm_token: ACTIVE.fcm_token, phone: ACTIVE.phone };
+    const recipient = { cleaner_id: ACTIVE.id, cleaner_name: ACTIVE.name, fcm_status: 'active', fcm_token: ACTIVE.fcm_token, phone: ACTIVE.phone };
     const store = completionDb([job], [recipient], () => []);
     const io = installIo(t, { db: store.db, push: rejectWith('messaging/registration-token-not-registered') });
     const { sendCompletionSmsToRest } = await actualCleaningModule('server/cleaning/_dispatch.js');
@@ -271,7 +285,9 @@ describe('actual sendCompletionSmsToRest — remaining recipients', () => {
     assert.equal(io.calls.push.length, 1);
     assert.deepEqual(io.calls.sms.map(c => c.body.message),
       ['[PROPOS] Fixture Stay 2026-12-01 청소가 배정 완료됐습니다. 감사합니다.']);
-    assert.equal(io.calls.slack.length, 1);
+    // 남은 담당자의 이름도 읽어 와서 Slack이 전화번호가 아니라 이름으로 알린다(RF-60)
+    assert.match(store.queries[1].sql, /c\.name AS cleaner_name/);
+    assert.deepEqual(io.calls.slack, [['[PROPOS] ⚠️ Active Worker 앱 삭제 감지 — 푸시 전달 실패']]);
     assert.equal(store.queries.length, 3);
     assert.match(store.queries[2].sql, stateSql('unregistered'));
     assert.deepEqual(store.queries[2].params, [ACTIVE.id, ACTIVE.fcm_token]);
