@@ -1,5 +1,5 @@
 # PROPOS Report Architecture
-> 버전 v1.4.3 | 작성 2026-09-03 | 업데이트 2026-12-04 · 상태 트리 사본을 room-state-machine.md 링크로, 9절 KST 메모 정정, 앵커 추가(MD-R17·R20)
+> 버전 v1.4.4 | 작성 2026-09-03 | 업데이트 2026-12-04 · 상태 트리 사본을 room-state-machine.md 링크로, 9절 KST 메모 정정, 앵커 추가(MD-R17·R20), 관련 문서 관계 표를 11절 정본에 맞춤
 > 구현 기준 문서 — 레포트 데이터 모델, 템플릿 정의, 분석 레이어의 정본.
 
 ---
@@ -8,11 +8,11 @@
 
 | 문서 | 역할 |
 |------|------|
-| **이 파일** (`report-architecture.md`) | **"무엇을 보여줄 것인가"** — 데이터 모델, 3-Axis 설계, 템플릿 정의, 분석 레이어, Scope 변형 규칙 |
-| `reporting-feature-design.md` | **"어떻게 보여줄 것인가"** — 타임라인 필터 UX, KPI 타일 레이아웃, 요약 문장 규칙, Slack 알림 포맷, API 구현 가이드 |
+| **이 파일** (`report-architecture.md`) | **"무엇을 보여줄 것인가"** — 데이터 모델, 3-Axis 설계, 템플릿 정의, 분석 레이어, Scope 변형 규칙, 화면 위치별 패널·KPI 타일(11절) |
+| `reporting-feature-design.md` | **"어떻게 보여줄 것인가"** — 타임라인 필터 UX, 요약 문장 규칙, Slack 알림 포맷, API 구현 가이드 |
 
-> 데이터 모델·집계 규칙 변경 → 이 파일 먼저 수정.
-> UI 배치·컴포넌트 변경 → `reporting-feature-design.md` 먼저 수정.
+> 데이터 모델·집계 규칙, 화면 위치별로 펼쳐지는 패널·KPI 타일 변경 → 이 파일 먼저 수정.
+> 타임라인 필터·요약 문장·Slack 포맷·API 변경 → `reporting-feature-design.md` 먼저 수정.
 
 ---
 

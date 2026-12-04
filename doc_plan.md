@@ -1,6 +1,6 @@
 # PROPOS 통합 도큐멘테이션 유지보수 계획
 
-> 상태: DP-00~DP-09 완료 · MD-R15·R27은 사용자 결정 대기  
+> 상태: DP-00~DP-09 완료 · 남은 문서 갭은 MD-R07(코드 쪽 문자 경로)과 형식 항목 MD-R22~24  
 > 최초 작성: 2026-11-16 · 중복 제거 갱신: 2026-11-17 · 동기화(DP-08): 2026-11-26 · 분야별 문서 중복 정리(DP-09): 2026-12-04 (Asia/Seoul)  
 > 목적: 완성 문서의 내용을 복제하지 않고, 문서 소유권·작업 순서·검증 결과만 관리한다.  
 > 단일 시작점: [design_overview.md](design_overview.md)  
@@ -135,9 +135,10 @@
 | 1 | 청소 작업 상태 정의를 `cleaning-automation-design.md` 4절 하나로(MD-R18), 앱 "수락" ≠ `ASSIGNED` 확정 표현 정정(MD-R28), 매트릭스 S24 낡은 줄 | `b40b669` |
 | 2 | 레포트 문서의 상태 트리·네비게이션 표·KPI 타일 사본을 링크로, 요약 문장 규칙을 지금 코드 문장으로(MD-R17·R20) | `27b2ae9` |
 | 3 | Codex 인계 문서 스냅샷 표시(MD-R19), 인증 강제 표현 재점검(MD-R26), 이 계획·검토 문서·추적 문서 갱신 | `2a629d0` |
-| 4 | 자체 리뷰 보정 — 숙소 상세의 "오늘"도 `TodayStatusPanel`, 미래 요약은 화면의 `futureSummaryFor`, 실시간 센서값 출처(MD-R04) 문장 복원 | 이 단계의 커밋 |
+| 4 | 자체 리뷰 보정 — 숙소 상세의 "오늘"도 `TodayStatusPanel`, 미래 요약은 화면의 `futureSummaryFor`, 실시간 센서값 출처(MD-R04) 문장 복원 | `8d91bd3` |
+| 5 | `design_overview.md`와 맞춤(사용자 위임 “overview와 일관된 방향으로”) — 완료 3단계로 정함(MD-R15), 오류·로그는 CURRENT/TARGET 구분 유지 + 남은 Slack 전화번호 3곳은 `docs/refactoring.md` RF-60으로(MD-R27), overview의 문서 역할·검색 링크·깨진 표 줄·동기화 날짜, 두 레포트 문서의 “관련 문서 관계” 표를 11절 이동에 맞춤, `refactoring_mdfile.md` 머리말의 “분야별 문서 정정은 `docs/refactoring.md` 작업” 원칙을 overview 1.2의 문서 책임 분리에 맞춤 | 이 단계의 커밋 |
 
-남은 것: MD-R15(완료를 몇 단계로 부를지)·MD-R27(오류·로그 목표를 코드로 옮길지)은 사용자 결정. MD-R22~24(대형 문서 분리·시점 값·줄 링크)는 [4절 원칙 6](refactoring_mdfile.md#recommended-tree)대로 마지막에 검토한다.
+남은 것: MD-R22~24(대형 문서 분리·시점 값·줄 링크)는 [4절 원칙 6](refactoring_mdfile.md#recommended-tree)대로 마지막에 검토한다. MD-R27에서 넘긴 코드 작업은 [docs/refactoring.md](docs/refactoring.md#sec-02) RF-60이 맡는다.
 ---
 
 <a id="maintenance-flow"></a>
@@ -191,6 +192,6 @@
 
 ## 7. 다음 작업
 
-통합 문서 내부 중복 제거(DP-07), 2026-11-26까지의 동기화(DP-08), 분야별 문서 중복 정리(DP-09)는 완료됐다. 남은 후보는 사용자 결정 2건([MD-R15](refactoring_mdfile.md#md-r15)·[MD-R27](refactoring_mdfile.md#md-r27))과 형식 항목 [MD-R22~24](refactoring_mdfile.md#format-issues)다.
+통합 문서 내부 중복 제거(DP-07), 2026-11-26까지의 동기화(DP-08), 분야별 문서 중복 정리(DP-09)는 완료됐다. 남은 후보는 형식 항목 [MD-R22~24](refactoring_mdfile.md#format-issues)다.
 
 새 코드·정책 변경이 생기면 [5. 이후 유지보수 순서](#maintenance-flow)에 따라 상세 소유 문서 하나부터 갱신한다.

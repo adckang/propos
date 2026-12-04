@@ -4,7 +4,7 @@
 > 목적: 비개발자가 사람의 사용 시나리오부터 이해하고, 개발자가 UI·인터페이스·데이터·코드·오류 근거까지 내려가는 단일 시작점  
 > 대상 독자: 운영자, 호스트, 청소 담당자, 기획자, 개발자, 테스트·운영 담당자  
 > 권장 읽기 순서: 이 문서 → [액터·UI·시나리오](actor_ui_scenarios.md) → [런타임 인터페이스](runtime_interfaces_and_collaboration.md) → [오류·관측](error_observability.md) → [추적성](documentation_traceability.md)  
-> 마지막 동기화: 2026-11-26 — 2026-11-17 이후 리팩토링 결과 반영(DP-08, [doc_plan.md](doc_plan.md#phases)) · 저장소 구현과 운영 배포 상태는 구분  
+> 마지막 동기화: 2026-12-04 — 분야별 문서의 중복 정본 정리(청소 작업 상태·레포트 규칙)와 완료 3단계 반영(DP-09, [doc_plan.md](doc_plan.md#phases)) · 저장소 구현과 운영 배포 상태는 구분  
 > 문서 정합성 문제와 리팩터링 제안: [refactoring_mdfile.md](refactoring_mdfile.md)  
 > 테스트 케이스 리팩터링 계획: [refactoring_TC.md](refactoring_TC.md)  
 > 실제 소스 리팩터링 상태: [docs/refactoring.md](docs/refactoring.md#sec-02)  
@@ -327,7 +327,7 @@ worker-app/
 
 - Worker App은 FCM 알림, 청소 예약 링크, 거절 API, 토큰 갱신을 처리한다.
 - 최초 연결은 관리자가 미리 저장한 전화번호·이메일이 둘 다 맞는 기존 담당자에만 된다. 문자 인증은 없고 앱이 담당자를 새로 만들지 않는다(`4ea6801`).
-- 최종 `ASSIGNED` 확정은 Google Calendar 예약과 서버 webhook 경로를 따른다.
+- 앱의 수락 버튼은 Google Calendar 예약 화면만 연다. `ASSIGNED` 확정은 그 일정을 서버가 Webhook 또는 수동 스캔으로 읽어 담당자를 찾은 뒤다([청소 작업 상태](docs/cleaning-automation-design.md#cleaning-job-states)).
 
 ### 4.6 테스트
 
@@ -427,7 +427,7 @@ flowchart LR
 | 레포트 모델 | [docs/report-architecture.md](docs/report-architecture.md) | 기간·템플릿·지표 계산 |
 | 입실 준비 정책 | [docs/pre-stay-optimization.md](docs/pre-stay-optimization.md)와 코드 `PREPARATION_POLICY` | 센서·목표·완료·실패 계약 |
 
-- 문서의 “구현 완료” 표시는 저장소 구현·테스트·배포·현장 검증 중 어디까지인지 날짜와 함께 대조한다.
+- “완료”는 세 단계로만 나눠 쓴다 — **로컬 완료**(저장소 코드·시험 통과) / **운영 반영**(배포·운영 DB·환경) / **실물 검증**(현장 기기·실제 수신 확인). 어디까지인지 날짜와 함께 적는다([작업 원칙](docs/refactoring.md#sec-13), [MD-R15](refactoring_mdfile.md#md-r15)).
 - 알려진 불일치는 [refactoring_mdfile.md](refactoring_mdfile.md#review-findings)에 정리돼 있다.
 - 정책부터 테스트까지의 연결과 근거 범위는 [documentation_traceability.md](documentation_traceability.md#trace-rules)를 따른다.
 
@@ -446,7 +446,8 @@ flowchart LR
 | [runtime_interfaces_and_collaboration.md](runtime_interfaces_and_collaboration.md) | API·외부 인터페이스·sequence·cron | 저장소 계약과 실제 배포 상태를 구분 |
 | [error_observability.md](error_observability.md) | 예외·업무 실패·HTTP·재시도·로그·Slack | `CURRENT`와 `TARGET · 미구현`을 구분 |
 | [docs/refactoring.md](docs/refactoring.md) | 할 일·사용자 결정·현장 확인·완료·정해진 규칙(DEC) 목록 | 목록만 둔다. 경위는 커밋 메시지, 2026-11-19 이전 상세는 `git show ca41eb4:docs/refactoring.md` |
-| [docs/runbooks/pi-watcher-rollout.md](docs/runbooks/pi-watcher-rollout.md) | Pi 워처 런타임 파일 교체·확인·되돌리기 절차(사람용) | Git/Vercel 배포로 바뀌지 않는 Pi만 다룸 || [documentation_traceability.md](documentation_traceability.md) | 정책·설계·코드·데이터·테스트 연결 | 작업 상태나 새 제품 정본으로 사용하지 않음 |
+| [docs/runbooks/pi-watcher-rollout.md](docs/runbooks/pi-watcher-rollout.md) | Pi 워처 런타임 파일 교체·확인·되돌리기 절차(사람용) | Git/Vercel 배포로 바뀌지 않는 Pi만 다룸 |
+| [documentation_traceability.md](documentation_traceability.md) | 정책·설계·코드·데이터·테스트 연결 | 작업 상태나 새 제품 정본으로 사용하지 않음 |
 | [refactoring_mdfile.md](refactoring_mdfile.md) | Markdown 충돌·중복·용어·정리 순서 | 실제 구현 작업 상태는 `docs/refactoring.md`에서 확인 |
 | [refactoring_TC.md](refactoring_TC.md) | TC 안전·ID·계층·gate·추적성 리팩터링 계획 | 계획 문서이며 테스트 수정 상태로 해석하지 않음 |
 | [doc_plan.md](doc_plan.md) | 통합 문서 작업 단계·검증 기준 | 제품 설계 정본이 아니라 작업 계획 |
@@ -458,7 +459,7 @@ flowchart LR
 
 | 문서 | 역할 |
 | --- | --- |
-| [.claude/rules/decisions.md](.claude/rules/decisions.md) | D-001~D-035 활성·폐기 결정. 그 뒤 결정은 [docs/refactoring.md 6절](docs/refactoring.md#rules)의 DEC-01~24 |
+| [.claude/rules/decisions.md](.claude/rules/decisions.md) | D-001~D-035 활성·폐기 결정. 그 뒤 결정은 [docs/refactoring.md 6절](docs/refactoring.md#rules)의 DEC |
 | [docs/content-guide.md](docs/content-guide.md) | 운영 UI 제목·버튼·상태·오류 문구 |
 | `docs/scenarios.yaml` | Markdown은 아니지만 S01~S05와 코드·테스트의 매핑 정본 |
 
@@ -476,10 +477,10 @@ flowchart LR
 
 | 문서 | 역할 |
 | --- | --- |
-| [docs/cleaning-automation-design.md](docs/cleaning-automation-design.md) | 청소 우선순위·상태·Calendar/Gmail·알림 설계 |
+| [docs/cleaning-automation-design.md](docs/cleaning-automation-design.md) | 청소 우선순위·Calendar/Gmail·알림 설계. 청소 작업 상태의 정본([4절](docs/cleaning-automation-design.md#cleaning-job-states)) |
 | [docs/cleaning-scenario-matrix.md](docs/cleaning-scenario-matrix.md) | 시나리오·위험·구현 갭·복구 SOP |
 | [docs/cleaning-notification-reliability-audit.md](docs/cleaning-notification-reliability-audit.md) | 최초 요청 저장·선점·결과·복구 감사 |
-| [docs/worker-app-spec.md](docs/worker-app-spec.md) | Worker App 등록·FCM·수락/거절·생명주기 |
+| [docs/worker-app-spec.md](docs/worker-app-spec.md) | Worker App 등록·FCM·수락(예약 화면 열기)/거절·생명주기 |
 
 ### 7.5 입실 준비·Home Assistant
 
@@ -494,8 +495,8 @@ flowchart LR
 
 | 문서 | 역할 |
 | --- | --- |
-| [docs/report-architecture.md](docs/report-architecture.md) | 레포트 데이터 모델·3-Axis·템플릿·집계 |
-| [docs/reporting-feature-design.md](docs/reporting-feature-design.md) | 레포트 UI·KPI·Slack·API 설계 |
+| [docs/report-architecture.md](docs/report-architecture.md) | 레포트 데이터 모델·3-Axis·템플릿·집계, 화면 위치별 패널·KPI 타일([11절](docs/report-architecture.md#navigation-drives-content)) |
+| [docs/reporting-feature-design.md](docs/reporting-feature-design.md) | 레포트 원칙·뷰 계층·요약 문장 규칙([4절](docs/reporting-feature-design.md#summary-sentences))·Slack 포맷·API 설계 |
 | [docs/analytics-strategy.md](docs/analytics-strategy.md) | 랜딩페이지 퍼널·행동 분석 전략 |
 
 ### 7.7 UI·에셋·개발 도구
@@ -568,10 +569,10 @@ S01~S05는 기존 단계별 제품·데모 시나리오다. 세부 경로·서�
 | `S01`~`S05` | 제품 시나리오 |
 | `sNN` | 테스트 스위트 |
 | `REAL`, `SIMULATED`, `DEMO`, `HYBRID` | 데이터 프로필 |
-| `VACANT`, `PRE_STAY_READY`, `OCCUPIED`, `CLEANING` | 숙소 상태 |
+| `VACANT`, `PRE_STAY_READY`, `OCCUPIED`, `CLEANING` | 숙소 상태 ([전체 목록](docs/room-state-machine.md#state-list)) |
 | `퇴실 지연`, `입실 미감지`, `확인 불가`, `청소 미감지`, `청소 미배정(취소)` | 일정 안에서 기대한 일이 안 된 문제 ([room-state-machine.md 0절](docs/room-state-machine.md)) |
 | `자동화 개선율`, `automation_anomalies` | 이상 기록(RF-25)과 그 비율(계산·표시는 RF-58로 남음, 안심지수와 별개) |
-| `PENDING`, `ASSIGNED`, `COMPLETED`, `CANCELLED` | 청소 작업 상태 |
+| `PENDING`, `ASSIGNED`, `COMPLETED`, `CANCELLED` | 청소 작업 상태 ([10개 전체·전이](docs/cleaning-automation-design.md#cleaning-job-states)) |
 | `iCal`, `reservation_uid`, `checkout_at` | 숙박 예약·청소 작업 연결 |
 | `FCM`, `SMS`, `NotificationService` | 청소 알림 |
 | `Postgres`, `KV`, `outbox` | 저장·캐시·전송 신뢰성 |

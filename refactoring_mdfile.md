@@ -7,7 +7,7 @@
 > API·외부 협업: [runtime_interfaces_and_collaboration.md](runtime_interfaces_and_collaboration.md)  
 > 오류·재시도·로그: [error_observability.md](error_observability.md)  
 > 정책→문서→코드→데이터→테스트 연결: [documentation_traceability.md](documentation_traceability.md)  
-> 원칙: 이 문서는 정리 제안이지 새 제품 정본이 아니다. 분야별 Markdown의 정정은 `docs/refactoring.md`의 작업으로 한다(예: ACT-08 QA-01 1~4차, 2026-11-19). 여기에는 판정과 상태만 둔다.  
+> 원칙: 이 문서는 정리 제안이지 새 제품 정본이 아니다. 분야별 Markdown의 정정은 [doc_plan.md](doc_plan.md#phases)의 단계(DP)로 하고, 코드를 고쳐야 하는 일은 `docs/refactoring.md`로 넘긴다([design_overview 1.2](design_overview.md) — 세 리팩터링 문서는 서로 복제하지 않는다). 여기에는 판정과 상태만 둔다.  
 > 검색 키워드: `[CONFLICT]` `[DUPLICATE]` `[STALE]` `[TERM]` `[FORMAT]` `[ACTION]`
 
 <a id="review-summary"></a>
@@ -61,9 +61,9 @@
 | [MD-R12](#md-r12) | 중간 | 데이터 저장 구현 상태 | 종결 · `36a2153` |
 | [MD-R13](#md-r13) | 중간 | 관리자 수 | 종결 · `6ed5a88` |
 | [MD-R14](#md-r14) | 중간 | 문서 최신 순서 | 종결 · `5f132f3` |
-| [MD-R15](#md-r15) | 중간 | 완료의 의미 | 확인 완료 · 일부 반영 |
+| [MD-R15](#md-r15) | 중간 | 완료의 의미 | 종결 · DP-09 |
 | [MD-R26](#md-r26) | 매우 높음 | 인증 기능과 운영 강제 여부 | 종결 · DP-09 |
-| [MD-R27](#md-r27) | 높음 | 현재 오류·로그와 목표 표준 | 결정 필요 |
+| [MD-R27](#md-r27) | 높음 | 현재 오류·로그와 목표 표준 | 종결 · DP-09 (Slack 3곳은 RF-60) |
 | [MD-R28](#md-r28) | 높음 | Worker 수락·Calendar 예약·ASSIGNED 확정 | 종결 · DP-09 |
 
 <a id="md-r01"></a>
@@ -191,6 +191,7 @@
 - **확인:** 여러 문서에서 `완료`가 코드 작성, 테스트 통과, 배포, 운영 데이터 반영, 실기 수신을 각각 뜻한다.
 - **정리 제안:** `설계 완료 / 구현 완료 / 검증 완료 / 배포 완료 / 현장 검증 완료` 다섯 상태를 공통 사용한다.
 - **일부 반영:** `docs/refactoring.md` 7절 작업 원칙이 “로컬 완료 ≠ 운영 반영 ≠ 실물 검증 — 셋을 따로 표시한다”를 정했다. 다섯 상태로 넓힐지는 아직 정하지 않았다.
+- **종결(2026-12-04, DP-09, 사용자 위임 — “overview와 일관된 방향으로”):** 세 단계로 정했다. 정본은 `docs/refactoring.md` 7절(로컬 완료 / 운영 반영 / 실물 검증)이고, 허브 문서도 이미 같은 세 갈래로 나눠 쓰고 있었다 — `design_overview.md` 6절의 “저장소 구현 / 배포·운영 관측”, `documentation_traceability.md` 1.3의 “코드가 있다 ≠ 운영에 배포됐다 ≠ 실물에서 확인됐다”, [MD-R26](#md-r26)의 “구현 / 배포 / 운영 강제”. 하나만 어긋나던 `design_overview.md` 6절의 네 단계 문장(저장소 구현·테스트·배포·현장 검증)을 세 단계로 맞췄다. 다섯 단계 안은 버렸다 — “설계 완료”는 완료 상태가 아니라 정본 문서의 몫이고, 시험 통과는 로컬 완료의 조건이다(시험→리뷰→푸시).
 
 <a id="md-r26"></a>
 
@@ -212,6 +213,7 @@
 - **민감정보 관측:** 일부 console·Slack 경로가 전화번호·이메일을 포함할 수 있고 FCM token·iCal URL은 자격정보 성격을 가진다.
 - **판정:** [error_observability.md](error_observability.md)의 `CURRENT`와 `TARGET · 미구현` 구역을 유지하고, 기존 분야 문서가 목표 규칙을 현재 표준이라고 표현하지 않게 한다.
 - **정리 제안:** 먼저 현재 error/status catalog와 민감정보 마스킹 정책을 승인한 뒤, 코드 표준화는 별도 구현 작업으로 다룬다.
+- **종결(2026-12-04, DP-09, 사용자 위임):** 문서 쪽 판정대로 [error_observability.md](error_observability.md)가 `CURRENT`와 `TARGET · 미구현`을 나눠 갖고, 분야별 문서가 목표 규칙(공통 오류 형식·로거·요청 ID·마스킹)을 지금 표준처럼 쓰는 곳은 git의 Markdown 전체에서 찾지 못했다. 민감정보 중 Slack은 이미 정해진 규칙이 있다 — 담당자는 이름만, 이름이 없으면 “이름 없음”(RF-57, `_dispatch.js`의 `cleanerLabel`). 그 규칙을 아직 안 따르는 Slack 3곳(앱 삭제 감지·토큰 오류·장기 미접속이 이름이 없으면 전화번호를 씀)은 코드 작업이라 `docs/refactoring.md` RF-60으로 넘겼다. 공통 오류 형식·로거 표준화는 목표로만 두고 새 작업을 만들지 않는다 — 필요해지면 `docs/refactoring.md`에 올린다.
 
 <a id="md-r28"></a>
 
@@ -422,5 +424,5 @@
 - 2026-11-17 작성 시점에는 기존 분야별 Markdown을 수정하지 않았다. 그 뒤 ACT-08 QA-01 1~4차(2026-11-19, `5f132f3` `36a2153` `43497b7` `1390a3e`)가 `docs/refactoring.md` 작업으로 분야별 문서를 정정했다.
 - 2026-11-26 상태 동기화: MD-R05·12·14 종결, MD-R07·26 판정 갱신, 남은 항목의 문장이 분야별 문서에 그대로 있는지 다시 확인했다(`11-26 그대로`). 작업 목록은 `git show 09c582e:sync_md.md`, 단계별 커밋은 [doc_plan.md DP-08](doc_plan.md#phases).
 - 전체 안내는 `design_overview.md`, 사람·화면은 `actor_ui_scenarios.md`, 실행 협업은 `runtime_interfaces_and_collaboration.md`, 오류·관측은 `error_observability.md`, 문서 정합성 문제는 이 파일, 정책부터 테스트까지의 연결은 `documentation_traceability.md`로 분리했다.
-- 2026-12-04 분야별 문서 정리(DP-09): MD-R17~20·R26·R28 종결, MD-R19의 handoff·audit 재확인. 상태 정의·수락/배정·요약 문장·기간 경계·퇴실 지연 기준은 코드(`_dispatch.js`·`_calendarAssign.js`·청소 API·`operationalMetricsDomain.js`·`reportingService.js`·`periodDomain.js`·`monitoringThresholds.js`)를 직접 읽어 맞췄다. git에 있는 Markdown 전체의 로컬 링크·앵커를 다시 검사해 문제 0건. 단계별 커밋은 [doc_plan.md DP-09](doc_plan.md#phases).
+- 2026-12-04 분야별 문서 정리(DP-09): MD-R15·R17~20·R26~R28 종결(R15·R27은 사용자 위임으로 overview와 맞춰 정함), MD-R19의 handoff·audit 재확인. 상태 정의·수락/배정·요약 문장·기간 경계·퇴실 지연 기준은 코드(`_dispatch.js`·`_calendarAssign.js`·청소 API·`operationalMetricsDomain.js`·`reportingService.js`·`periodDomain.js`·`monitoringThresholds.js`)를 직접 읽어 맞췄다. git에 있는 Markdown 전체의 로컬 링크·앵커를 다시 검사해 문제 0건. 단계별 커밋은 [doc_plan.md DP-09](doc_plan.md#phases).
 - 외부 서비스의 현재 가격·제한은 인터넷으로 재검증하지 않았다.
