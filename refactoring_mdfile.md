@@ -63,7 +63,7 @@
 | [MD-R14](#md-r14) | 중간 | 문서 최신 순서 | 종결 · `5f132f3` |
 | [MD-R15](#md-r15) | 중간 | 완료의 의미 | 종결 · DP-09 |
 | [MD-R26](#md-r26) | 매우 높음 | 인증 기능과 운영 강제 여부 | 종결 · DP-09 |
-| [MD-R27](#md-r27) | 높음 | 현재 오류·로그와 목표 표준 | 종결 · DP-09 (Slack 3곳은 RF-60) |
+| [MD-R27](#md-r27) | 높음 | 현재 오류·로그와 목표 표준 | 종결 · DP-09 (Slack 3곳은 RF-60에서 고침) |
 | [MD-R28](#md-r28) | 높음 | Worker 수락·Calendar 예약·ASSIGNED 확정 | 종결 · DP-09 |
 
 <a id="md-r01"></a>
@@ -214,7 +214,7 @@
 - **민감정보 관측:** 일부 console·Slack 경로가 전화번호·이메일을 포함할 수 있고 FCM token·iCal URL은 자격정보 성격을 가진다.
 - **판정:** [error_observability.md](error_observability.md)의 `CURRENT`와 `TARGET · 미구현` 구역을 유지하고, 기존 분야 문서가 목표 규칙을 현재 표준이라고 표현하지 않게 한다.
 - **정리 제안:** 먼저 현재 error/status catalog와 민감정보 마스킹 정책을 승인한 뒤, 코드 표준화는 별도 구현 작업으로 다룬다.
-- **종결(2026-12-04, DP-09, 사용자 위임):** 문서 쪽 판정대로 [error_observability.md](error_observability.md)가 `CURRENT`와 `TARGET · 미구현`을 나눠 갖고, 분야별 문서가 목표 규칙(공통 오류 형식·로거·요청 ID·마스킹)을 지금 표준처럼 쓰는 곳은 git의 Markdown 전체에서 찾지 못했다. 민감정보 중 Slack은 이미 정해진 규칙이 있다 — 담당자는 이름만, 이름이 없으면 “이름 없음”(RF-57, `_dispatch.js`의 `cleanerLabel`). 그 규칙을 아직 안 따르는 Slack 3곳(앱 삭제 감지·토큰 오류·장기 미접속이 이름이 없으면 전화번호를 씀)은 코드 작업이라 `docs/refactoring.md` RF-60으로 넘겼다. 공통 오류 형식·로거 표준화는 목표로만 두고 새 작업을 만들지 않는다 — 필요해지면 `docs/refactoring.md`에 올린다.
+- **종결(2026-12-04, DP-09, 사용자 위임):** 문서 쪽 판정대로 [error_observability.md](error_observability.md)가 `CURRENT`와 `TARGET · 미구현`을 나눠 갖고, 분야별 문서가 목표 규칙(공통 오류 형식·로거·요청 ID·마스킹)을 지금 표준처럼 쓰는 곳은 git의 Markdown 전체에서 찾지 못했다. 민감정보 중 Slack은 이미 정해진 규칙이 있다 — 담당자는 이름만, 이름이 없으면 “이름 없음”(RF-57, 지금은 `server/cleaning/_cleanerLabel.js`의 `cleanerLabel`). 그 규칙을 아직 안 따르는 Slack 3곳(앱 삭제 감지·토큰 오류·장기 미접속이 이름이 없으면 전화번호를 씀)은 코드 작업이라 `docs/refactoring.md` RF-60으로 넘겼고, 같은 날 `b08edb3`에서 고쳤다. 공통 오류 형식·로거 표준화는 목표로만 두고 새 작업을 만들지 않는다 — 필요해지면 `docs/refactoring.md`에 올린다.
 
 <a id="md-r28"></a>
 

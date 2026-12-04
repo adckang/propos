@@ -138,9 +138,9 @@
 | 4 | 자체 리뷰 보정 — 숙소 상세의 "오늘"도 `TodayStatusPanel`, 미래 요약은 화면의 `futureSummaryFor`, 실시간 센서값 출처(MD-R04) 문장 복원 | `8d91bd3` |
 | 5 | `design_overview.md`와 맞춤(사용자 위임 “overview와 일관된 방향으로”) — 완료 3단계로 정함(MD-R15), 오류·로그는 CURRENT/TARGET 구분 유지 + 남은 Slack 전화번호 3곳은 `docs/refactoring.md` RF-60으로(MD-R27), overview의 문서 역할·검색 링크·깨진 표 줄·동기화 날짜, 두 레포트 문서의 “관련 문서 관계” 표를 11절 이동에 맞춤, `refactoring_mdfile.md` 머리말의 “분야별 문서 정정은 `docs/refactoring.md` 작업” 원칙을 overview 1.2의 문서 책임 분리에 맞춤 | `75e303f` |
 | 6 | 형식 항목 정리(사용자 “계속해”) — 큰 문서는 나누지 않고 이력을 git으로(MD-R22: `report-architecture.md` 10절은 열린 항목만, 14-7·14-8 구현 파일 목록 삭제, Template-F “퇴실 감지 때 청소 작업 생성”·15-3 “배정 요청 필요” 정정), 시점 값은 날짜와 함께만(MD-R23 — 현재 문서에 날짜 없는 값 없음 확인), 링크 규칙을 정하고 적용(MD-R24: 계약 문서의 코드 줄 링크 5개를 함수 이름으로, 감사 문서의 Markdown 줄 링크 4개를 절 앵커로), 아래 5절에 쓰는 규칙 추가 | `cb70794` |
-| 7 | MD-R07 종결 — 코드의 문자 경로는 DP-08에서 올린 사용자 결정 RF-56(c)로 이미 정해졌고 문서들이 같은 말로 적고 있음 | 이 단계의 커밋 |
+| 7 | MD-R07 종결 — 코드의 문자 경로는 DP-08에서 올린 사용자 결정 RF-56(c)로 이미 정해졌고 문서들이 같은 말로 적고 있음 | `0e52afa` |
 
-남은 것: [MD-R24](refactoring_mdfile.md#md-r24)의 추적 문서 코드 줄 링크 74개는 그 파일을 다른 작업(시험 정리)이 고치고 있어 그 커밋 뒤에 바꾼다. MD-R27에서 넘긴 코드 작업은 [docs/refactoring.md](docs/refactoring.md#sec-02) RF-60이 맡는다.
+남은 것: [MD-R24](refactoring_mdfile.md#md-r24)의 추적 문서 코드 줄 링크 74개는 그 파일을 다른 작업(시험 정리)이 고치고 있어 그 커밋 뒤에 바꾼다. MD-R27에서 넘긴 코드 작업 RF-60은 `b08edb3`에서 고쳤다([docs/refactoring.md](docs/refactoring.md#done) 5절).
 ---
 
 <a id="maintenance-flow"></a>
@@ -197,6 +197,6 @@
 
 ## 7. 다음 작업
 
-통합 문서 내부 중복 제거(DP-07), 2026-11-26까지의 동기화(DP-08), 분야별 문서 중복 정리(DP-09)는 완료됐다. 남은 것은 [MD-R24](refactoring_mdfile.md#md-r24)의 추적 문서 코드 줄 링크(시험 정리 작업의 커밋 뒤)이고, 코드 작업 RF-60은 `docs/refactoring.md`가 맡는다.
+통합 문서 내부 중복 제거(DP-07), 2026-11-26까지의 동기화(DP-08), 분야별 문서 중복 정리(DP-09)는 완료됐다. 남은 것은 [MD-R24](refactoring_mdfile.md#md-r24)의 추적 문서 코드 줄 링크(시험 정리 작업의 커밋 뒤)이다. 코드 작업 RF-60은 `docs/refactoring.md`에서 끝났다(`b08edb3`).
 
 새 코드·정책 변경이 생기면 [5. 이후 유지보수 순서](#maintenance-flow)에 따라 상세 소유 문서 하나부터 갱신한다.
