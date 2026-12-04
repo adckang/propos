@@ -104,43 +104,61 @@ T+6h    BULK 발송 후 3시간까지 배정 없음 → 호스트 Slack 알림
 - **슬롯 오픈 타이밍**: 청소 일정이 생기면 그날 블로커를 지워 슬롯을 연다(DEC-26). `dispatch_after`(청소 2주 전)에는 알림만 보낸다(칸이 막혀 있으면 함께 연다).
   ~~`dispatch_after` 도달 시 블로커 삭제 + 알림~~(DEC-07, 2026-11-29 대체).
 - **VIP 창 만료**: 다음 단계 알림 발송 전에 이전 VIP가 슬롯을 예약해도 유효. 단, 다음 단계로 넘어갔을 때 이미 다른 사람이 예약 완료했다면 구글 캘린더 자체에서 예약 불가.
-- **BULK 중복 수락 방지**: 구글 예약 캘린더 슬롯 1개 → 선착순 1명만 예약 가능. Calendar Webhook에서도 조건부 UPDATE로 이중 방어.
-- **수락 확정 시**: ASSIGNED 처리 즉시 나머지 notif 전원에게 "배정 완료됐습니다" 알림 자동 발송.
+- **BULK 중복 예약 방지**: 구글 예약 캘린더 슬롯 1개 → 선착순 1명만 예약 가능. Calendar Webhook에서도 조건부 UPDATE로 이중 방어.
+- **배정 확정(ASSIGNED) 시**: 앱의 "수락"은 예약 페이지를 여는 것뿐이고, 확정은 Calendar Webhook·수동 스캔·관리자 수동 배정이 `ASSIGNED`를 저장할 때다([SEQ-03](../runtime_interfaces_and_collaboration.md#seq-03)). 확정 즉시 나머지 notif 전원에게 "배정 완료됐습니다" 알림을 자동 발송하고, 캘린더 경로는 운영자 Slack에도 알린다.
 
 ---
+
+<a id="cleaning-job-states"></a>
 
 ## 4. 상태 머신
 
 ### cleaning_jobs 상태
 
-```
-PENDING
-  │ dispatch_after 도달 → 블로커 삭제 + 알림 발송 시작
-  ▼
-NOTIFYING_VIP_1
-  │ 1시간 무응답 or 거절
-  ▼
-NOTIFYING_VIP_2
-  │ 1시간 무응답 or 거절
-  ▼
-NOTIFYING_VIP_3
-  │ 1시간 무응답 or 거절
-  ▼
-NOTIFYING_BULK
-  │ 1시간 경과
-  ▼
-BULK_REMINDED        ← 리마인드 알림 1회 발송 완료
-  │ 3시간 경과 or 전원 거절
-  ▼
-ESCALATED            ← 호스트 Slack 알림 발송
+청소 작업 상태의 정의는 이 절 하나에 둔다. 시나리오 매트릭스·담당자 앱 명세는 여기로 링크하고, 감사 문서의 상태 이름은 그 시점의 증거로만 남는다. 코드 기준 상태 목록은 `data/schema-cleaning.sql`의 `cleaning_jobs_status_check` 10개다. 숙소 상태([room-state-machine.md](room-state-machine.md))와는 다른 상태 머신이다 — 청소 작업 상태는 "담당자를 구했는가", 숙소 상태는 "그 시각에 숙소가 어떤 구간인가"를 말한다.
 
-━━━━━━━━━━━━━━━━━━━━━
-어느 상태에서든 구글 예약 완료 webhook 수신 시
-  ▼
-ASSIGNED             ← 청소자 확정
-  ▼
-COMPLETED            ← (향후) 청소 완료 처리
+```mermaid
+stateDiagram-v2
+    [*] --> PENDING : 청소 일정 생성\n(15일 작업·예약 가져오기)
+
+    PENDING --> NOTIFYING_VIP_1 : dispatch_after(청소 2주 전) 도달\n[VIP_1 요청]
+    NOTIFYING_VIP_1 --> NOTIFYING_VIP_2 : 접수 1시간 뒤 무응답·거절\n[VIP_2 요청]
+    NOTIFYING_VIP_2 --> NOTIFYING_VIP_3 : 접수 1시간 뒤 무응답·거절\n[VIP_3 요청]
+    NOTIFYING_VIP_3 --> NOTIFYING_BULK  : 접수 1시간 뒤 무응답·거절\n[BULK 전원 동시 요청]
+    NOTIFYING_VIP_3 --> ESCALATED       : BULK에 받을 사람 없음
+
+    NOTIFYING_BULK  --> BULK_REMINDED   : 1시간 경과\n[미응답자 리마인드]
+    NOTIFYING_BULK  --> ESCALATED       : 전원 거절 즉시\nor 3시간 경과
+    BULK_REMINDED   --> ESCALATED       : 3시간 경과\n[운영자 Slack]
+
+    PENDING         --> ASSIGNED : 구글 캘린더 예약 확인
+    NOTIFYING_VIP_1 --> ASSIGNED : 구글 캘린더 예약 확인
+    NOTIFYING_VIP_2 --> ASSIGNED : 구글 캘린더 예약 확인
+    NOTIFYING_VIP_3 --> ASSIGNED : 구글 캘린더 예약 확인
+    NOTIFYING_BULK  --> ASSIGNED : 구글 캘린더 예약 확인\n(선착순 1명)
+    BULK_REMINDED   --> ASSIGNED : 구글 캘린더 예약 확인
+    ESCALATED       --> ASSIGNED : 구글 캘린더 예약 확인\nor 관리자 수동 배정
+
+    ASSIGNED --> COMPLETED : 청소 완료 처리\n[미구현]
+
+    PENDING         --> CANCELLED : 운영자 취소
+    NOTIFYING_VIP_1 --> CANCELLED : 운영자 취소
+    NOTIFYING_VIP_2 --> CANCELLED : 운영자 취소
+    NOTIFYING_VIP_3 --> CANCELLED : 운영자 취소
+    NOTIFYING_BULK  --> CANCELLED : 운영자 취소
+    BULK_REMINDED   --> CANCELLED : 운영자 취소
+    ESCALATED       --> CANCELLED : 운영자 취소
+    ASSIGNED        --> CANCELLED : 운영자 취소\n[담당자 구글 일정 삭제]
 ```
+
+그림에 다 담지 않은 규칙(코드 기준 — `server/cleaning/_dispatch.js`, `_calendarAssign.js`, `api/cleaning/[...slug].js`):
+
+- **단계 건너뛰기**: 그 단계에 요청을 보낼 담당자가 없으면(등록 없음·그날 다른 청소로 바쁨·앱 연결이 없어 닿을 수 없음) 바로 다음 단계로 넘긴다. 앱 연결이 없어 건너뛴 담당자가 있으면 운영자에게 Slack 한 줄(RF-56). 그래서 `PENDING`에서 `NOTIFYING_VIP_2`·`NOTIFYING_BULK`로 바로 갈 수 있다.
+- **그날 퇴실이 없어지면**(예약 취소·날짜 변경) 요청을 보내지 않고 상태를 그대로 둔다. 취소할지는 운영자가 정한다(RF-16).
+- **`ASSIGNED` 확정 시점**: 앱의 "수락"이 아니라 담당자의 구글 캘린더 예약을 Webhook 또는 수동 스캔이 읽어 담당자를 찾았을 때다([SEQ-03](../runtime_interfaces_and_collaboration.md#seq-03)). 청소 칸은 일정이 생길 때부터 열려 있어(DEC-26) 요청 전이나 배정 실패 상태에서 예약해도 배정된다.
+- **관리자 수동 배정**(`PATCH /api/cleaning/jobs/:id`)은 `ASSIGNED`가 아닌 상태면 저장하고 나머지 요청 대상에게 "배정 완료"를 알린다. 실제 숙소는 활동 중인 담당자가 있어야 한다(RF-22). 화면에서 부르는 곳은 없다(화면의 PATCH는 취소뿐).
+- **`CANCELLED`**는 운영자 취소로만 생긴다(`COMPLETED`·`CANCELLED`에서는 409). 취소하면 아직 응답하지 않은 요청 대상에게 취소 알림을 보내고 그날 칸을 다시 막는다(블로커 재생성). 배정된 청소였으면 담당자 구글 일정도 지우고, 못 지우면 운영자 Slack 한 줄. 레포트 문제 이름은 `청소 미배정(취소)`(DEC-14·15).
+- **`COMPLETED`**는 상태 목록에만 있고 저장하는 코드가 없다. 실제 청소 시작·끝 시각은 Pi 감지로 따로 기록한다(RF-52).
 
 ---
 

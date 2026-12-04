@@ -38,12 +38,10 @@
 - 알림 내용: 숙소명 / 날짜·시간 / 작업 유형
 
 ### 3-2. 수락 / 거절
-- 앱에서 버튼 탭 → PROPOS API 즉시 호출
-- 거절 시 자동으로 다음 순위 직원에게 알림 (기존 상태 머신 유지)
-- **수락 흐름**: 앱 내 WebView로 Google Calendar 예약 URL 직접 오픈
-  - 직원이 시간 선택 → 예약 완료
-  - Google Calendar Webhook → PROPOS 감지 → status: ASSIGNED
-- **거절 흐름**: `GET /api/cleaning/d?token=TOKEN` 호출
+- **수락 흐름**: 수락 버튼은 PROPOS API를 부르지 않는다. 앱 안 WebView로 Google Calendar 예약 페이지를 연다.
+  - 직원이 시간을 골라 예약하면 구글 캘린더에 일정이 생긴다 — 이 순간은 아직 배정 확정이 아니다
+  - Google Calendar Webhook(또는 운영자의 수동 스캔)이 그 일정의 참석자 이메일로 담당자를 찾은 뒤 `status: ASSIGNED`로 확정한다. 단계 구분: [SEQ-03](../runtime_interfaces_and_collaboration.md#seq-03)
+- **거절 흐름**: 거절 버튼만 PROPOS API를 바로 부른다 — `GET /api/cleaning/d?token=TOKEN`. 다음 순위 직원에게 넘어가고, 마지막 단계까지 모두 거절하면 운영자에게 넘어간다(청소 작업 상태 머신)
   - 브라우저 링크로 열면 HTML 페이지, 앱은 `?format=api`를 붙여 JSON(`{ ok, message }`)을 받는다(구현됨, s13 시험)
 
 ### 3-3. 협의 필요
@@ -85,10 +83,9 @@ Firebase FCM
 Worker App 오픈
     ├── [수락] → 앱 내 WebView로 calendarUrl 직접 오픈
     │              (calendarUrl = property_cleaning_config.google_calendar_booking_url)
-    │              → 직원이 예약 완료
-    │              → Google Calendar Webhook → PROPOS → ASSIGNED
-    ├── [거절] → GET /api/cleaning/d?token=TOKEN
-    │              (Worker App 구현 시 JSON 응답 지원 확인 또는 신규 엔드포인트 추가)
+    │              → 직원이 예약 완료 (아직 배정 확정 아님)
+    │              → Google Calendar Webhook 또는 수동 스캔 → PROPOS → ASSIGNED
+    ├── [거절] → GET /api/cleaning/d?token=TOKEN&format=api (JSON 응답)
     └── [협의 필요] → sms:01XXXXXXXXX (hostPhone)
 ```
 
@@ -130,7 +127,7 @@ Worker App 오픈
 
 ## 7. 서버 변경 사항
 
-기존 상태 머신(PENDING → VIP_1 → ... → BULK)은 그대로 유지.
+청소 작업 상태 머신([cleaning-automation-design.md 4절](cleaning-automation-design.md#cleaning-job-states))은 그대로 유지.
 아래 두 함수를 `sendSms()` → `sendPush()` 로 교체:
 
 | 교체 대상 | 위치 | 비고 |

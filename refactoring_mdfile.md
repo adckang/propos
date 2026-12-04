@@ -64,7 +64,7 @@
 | [MD-R15](#md-r15) | 중간 | 완료의 의미 | 확인 완료 · 일부 반영 |
 | [MD-R26](#md-r26) | 매우 높음 | 인증 기능과 운영 강제 여부 | 확인 완료 · 운영 관측 있음 |
 | [MD-R27](#md-r27) | 높음 | 현재 오류·로그와 목표 표준 | 결정 필요 |
-| [MD-R28](#md-r28) | 높음 | Worker 수락·Calendar 예약·ASSIGNED 확정 | 문서 정정 준비 |
+| [MD-R28](#md-r28) | 높음 | Worker 수락·Calendar 예약·ASSIGNED 확정 | 종결 · DP-09 |
 
 <a id="md-r01"></a>
 
@@ -81,8 +81,8 @@
 
 - **레포트 문서:** [report-architecture.md](docs/report-architecture.md)는 “10개 상태”를 복제한다.
 - **상태 정본:** [room-state-machine.md](docs/room-state-machine.md)는 두 상태를 더 포함한 12개 조합이다.
-- **코드 대조:** `src/domain/room-state/roomStateDomain.js`의 전이도 12개 조합을 포함하지만 파일 머리말은 아직 `room-state-machine.md v2.2`를 가리키고 실제 문서는 v2.6이다(2026-11-26).
-- **정리 제안:** 레포트 문서는 상태를 재정의하지 않고 상태 정본을 링크하거나 자동 생성한다. 코드의 버전 표시는 별도 소스 변경 작업에서 정정하되 이 문서 작업에서는 수정하지 않는다.
+- **코드 대조:** `src/domain/room-state/roomStateDomain.js`의 전이도 12개 조합을 포함한다. 파일 머리말은 문서 버전을 적지 않고 정본 문서만 가리킨다(`ef5d5bf`, 예전엔 v2.2로 낡아 있었다).
+- **정리 제안:** 레포트 문서는 상태를 재정의하지 않고 상태 정본을 링크한다 — 남은 복제는 [MD-R17](#md-r17).
 
 <a id="md-r03"></a>
 
@@ -90,7 +90,7 @@
 
 - **확인:** `report-architecture.md`는 VACANT 에너지 낭비가 상태 머신 밖이라고 설명한다. `room-state-machine.md`에는 `VACANT/ENERGY_WASTE`와 `vacant_energy_waste_detected/resolved`가 이미 있다.
 - **정리 제안:** 레포트 문서의 섹션 7을 현재 상태 정본과 다시 대조한다.
-- **2026-11-26:** 이벤트 표(6절)에는 `vacant_energy_waste_detected/resolved`와 `VACANT/CLEANING_FINISHED → ENERGY_WASTE` 전환이 들어갔다. 3-1 상태 트리(“10개 상태”)에만 VACANT 에너지 낭비가 빠져 있다.
+- **2026-11-26:** 이벤트 표(6절)에는 `vacant_energy_waste_detected/resolved`와 `VACANT/CLEANING_FINISHED → ENERGY_WASTE` 전환이 들어갔다. 3-1 상태 트리(“10개 상태”)에만 VACANT 에너지 낭비가 빠져 있었고 `ef5d5bf`에서 12개로 맞췄다.
 
 <a id="md-r04"></a>
 
@@ -221,6 +221,7 @@
 - **문서 위험:** 버튼 클릭을 `청소자 수락`, Google Calendar 일정 생성을 `청소 예약`, DB 상태 전이를 `배정 확정`이라 각각 부르면서 같은 순간처럼 설명할 수 있다.
 - **판정:** `수락 버튼 → 외부 예약 화면 진입 → Calendar 일정 생성 → webhook/scan → ASSIGNED 확정`으로 단계를 구분한다.
 - **정리 제안:** [actor_ui_scenarios.md](actor_ui_scenarios.md)의 SCN-05와 [runtime_interfaces_and_collaboration.md](runtime_interfaces_and_collaboration.md)의 SEQ-03을 링크하고, 기존 문서의 축약 표현은 범위를 명시한다.
+- **종결(2026-12-04, DP-09):** 통합 문서(SCN-05·SEQ-03)는 이미 단계를 나눠 쓰고 있었다. 분야별 문서 3곳을 맞췄다 — `worker-app-spec.md` 3-2(수락 버튼은 PROPOS API를 부르지 않고 예약 페이지만 연다, 확정은 Webhook·수동 스캔), `cleaning-automation-design.md` 3절 “수락 확정 시”→“배정 확정(ASSIGNED) 시”, `cleaning-scenario-matrix.md` 트리거 그림. 함께 찾은 낡은 줄: 매트릭스 S24는 “미등록 이메일로 예약해도 ASSIGNED”라고 했지만 지금 코드는 배정하지 않고 Slack만 보낸다(`_calendarAssign.js`) — 고쳤다.
 
 <a id="duplicates"></a>
 
@@ -230,7 +231,7 @@
 | --- | --- | --- | --- |
 | [MD-R16](#md-r16) | dev-tunnel 완전 중복 | 한쪽만 고치면 즉시 드리프트 | 확인 완료 · 두 사본 유지(11-26) |
 | [MD-R17](#md-r17) | 숙소 상태표 복제 | 실제 10/12 상태 불일치 발생 | 확인 완료 |
-| [MD-R18](#md-r18) | 청소 작업 상태 복제 | 상태·채널·cron 설명 분산 | 확인 완료 |
+| [MD-R18](#md-r18) | 청소 작업 상태 복제 | 상태·채널·cron 설명 분산 | 종결 · DP-09 |
 | [MD-R19](#md-r19) | 구현 일지 중복 | 과거 숫자를 최신처럼 오해 | 확인 완료 · 일부 해소 |
 | [MD-R20](#md-r20) | 레포트 규칙 중복 | 분모와 데이터 소스 분기 | 확인 완료 |
 | [MD-R29](#md-r29) | 통합 문서 내부 역할 중복 | 허브·세부 문서·계획서가 같은 흐름과 검증을 반복 | 종결 |
@@ -256,6 +257,7 @@
 
 - **확인:** 청소 작업 상태가 `cleaning-automation-design.md`, `cleaning-scenario-matrix.md`, Worker App, 감사 문서에 반복된다.
 - **정리 제안:** 도메인 상태 정의, 시나리오, 운영 이력을 분리한다.
+- **종결(2026-12-04, DP-09):** 상태 정의를 [cleaning-automation-design.md 4절](docs/cleaning-automation-design.md#cleaning-job-states) 하나로 모았다. 두 그림이 서로 달랐다 — 설계 문서의 옛 그림은 `CANCELLED`가 없고 “dispatch_after에 블로커 삭제”(DEC-26 전)였고, 매트릭스 그림은 요청 전·배정 실패에서의 캘린더 배정과 단계 건너뛰기(RF-56)가 없었다. 코드(`_dispatch.js`·`_calendarAssign.js`·취소 API)와 대조해 하나로 다시 그리고, 매트릭스 1절과 담당자 앱 명세 7절은 링크만 둔다. 감사 문서의 상태 이름은 그 시점의 증거라 그대로 둔다.
 
 <a id="md-r19"></a>
 

@@ -34,38 +34,7 @@
 
 ## 1. 상태 머신 전체도
 
-```mermaid
-stateDiagram-v2
-    [*] --> PENDING : job 생성\n(월간배치 or 즉시처리)
-
-    PENDING --> NOTIFYING_VIP_1 : dispatch_after 도달\n[VIP_1 알림 (칸이 막혀 있으면 열기)]
-
-    NOTIFYING_VIP_1 --> NOTIFYING_VIP_2 : 1시간 무응답 or 거절\n[VIP_2 알림]
-    NOTIFYING_VIP_2 --> NOTIFYING_VIP_3 : 1시간 무응답 or 거절\n[VIP_3 알림]
-    NOTIFYING_VIP_3 --> NOTIFYING_BULK  : 1시간 무응답 or 거절\n[BULK 전원 동시 알림]
-
-    NOTIFYING_BULK  --> BULK_REMINDED   : 1시간 경과\n[미응답자 리마인드]
-    NOTIFYING_BULK  --> ESCALATED       : 전원 거절 즉시\nor 3시간 경과
-    BULK_REMINDED   --> ESCALATED       : 3시간 경과\n[Slack 알림]
-
-    NOTIFYING_VIP_1 --> ASSIGNED : 구글 캘린더 예약\n(Calendar Webhook)
-    NOTIFYING_VIP_2 --> ASSIGNED : 구글 캘린더 예약
-    NOTIFYING_VIP_3 --> ASSIGNED : 구글 캘린더 예약
-    NOTIFYING_BULK  --> ASSIGNED : 구글 캘린더 예약\n(선착순 1명)
-    BULK_REMINDED   --> ASSIGNED : 구글 캘린더 예약
-    ESCALATED       --> ASSIGNED : 수동 배정
-
-    ASSIGNED --> COMPLETED : 청소 완료 확인\n[미구현]
-
-    PENDING         --> CANCELLED : 수동 취소\n[블로커 재생성]
-    NOTIFYING_VIP_1 --> CANCELLED : 수동 취소
-    NOTIFYING_VIP_2 --> CANCELLED : 수동 취소
-    NOTIFYING_VIP_3 --> CANCELLED : 수동 취소
-    NOTIFYING_BULK  --> CANCELLED : 수동 취소
-    BULK_REMINDED   --> CANCELLED : 수동 취소
-    ESCALATED       --> CANCELLED : 수동 취소
-    ASSIGNED        --> CANCELLED : 수동 취소\n[블로커 재생성 + 청소자 알림 + 캘린더 삭제]
-```
+청소 작업 상태와 전이는 [cleaning-automation-design.md 4절](cleaning-automation-design.md#cleaning-job-states)이 정본이다(코드 기준 목록: `data/schema-cleaning.sql`의 `cleaning_jobs_status_check`). 이 문서는 그 전이가 **어떤 시나리오에서 일어나고 데이터가 어떻게 바뀌는지**만 다룬다. 상태 그림을 여기에 다시 그리지 않는다(MD-R18, 2026-12-04 — 두 그림이 따로 고쳐지며 어긋났다).
 
 ---
 
@@ -87,7 +56,7 @@ flowchart LR
 
     subgraph 청소자["👤 청소자 액션"]
         A1["거절 링크 클릭\n/d/TOKEN"]
-        A2["구글 캘린더 예약\n수락"]
+        A2["앱 수락 → 구글 캘린더 예약\n(배정 확정은 Webhook)"]
     end
 
     subgraph 관리자["🔧 관리자 수동"]
@@ -142,13 +111,13 @@ flowchart LR
 | S21 | 청소 종료 시간 이후 Webhook 도착 | Calendar Webhook | ✅ timeMin 제거 → 이벤트 정상 조회 (BUG-003 수정) | - | ASSIGNED 자동 처리 |
 | S22 | 수동 calendar-scan → ASSIGNED | 관리자 수동 | status=ASSIGNED, google_event_id | - | sendCompletionSmsToRest + Slack ✅ |
 | S23 | 수동 PATCH → ASSIGNED | 관리자 수동 | status=ASSIGNED | - | ✅ 완료 알림 자동 발송 (GAP-004 수정) |
-| S24 | 미등록 이메일로 예약 → ASSIGNED | Calendar Webhook | status=ASSIGNED, assigned_cleaner_id=NULL | - | Slack ⚠️ 수동확인 요청 |
+| S24 | 미등록 이메일로 예약 → 배정하지 않음 | Calendar Webhook·수동 스캔 | 변경 없음 (담당자를 찾지 못하면 ASSIGNED로 바꾸지 않는다 — 실제 숙소 배정에는 담당자가 있어야 함, RF-22) | - | Slack ⚠️ 미등록 담당자 이메일 수동 확인 (같은 예약 일정은 하루 한 번) |
 
 ### 3-4. 취소·변경
 
 | # | 시나리오 | 트리거 | cleaning_jobs | property_calendar_blockers | cleaning_notifs | 기타 |
 |---|---------|--------|--------------|--------------------------|----------------|------|
-| S30 | PENDING~ESCALATED 취소 | 관리자 수동 PATCH | status=CANCELLED | INSERT (블로커 재생성) | - | ✅ 알림 받은 청소자에게 "취소됐습니다" 알림 발송 (GAP-003 수정) |
+| S30 | PENDING~ESCALATED 취소 | 관리자 수동 PATCH | status=CANCELLED | INSERT (블로커 재생성) | - | ✅ 아직 응답하지 않은 요청 대상에게 "취소됐습니다" 알림 발송 (GAP-003 수정) |
 | S31 | ASSIGNED 취소 | 관리자 수동 PATCH | status=CANCELLED | INSERT (블로커 재생성) | - | ✅ 청소자 취소 알림 + 구글 캘린더 예약 이벤트 삭제 (GAP-003 수정) |
 | S32 | 에어비앤비 예약 취소 | 예약 동기화(하루 두 번·Gmail) | ✅ 예약은 연속 두 번 안 보이고 1시간 지나면 CANCELLED(RF-16). 그 퇴실의 청소 작업은 새 요청을 막고 그대로 둔다 | - | - | 운영자 Slack — 작업 취소는 운영자가 한다(SOP-03) |
 | S33 | 에어비앤비 예약 날짜 변경 | 예약 동기화 | ✅ 옛 퇴실의 작업은 "퇴실이 없어진 작업"으로 요청을 막고, 새 퇴실은 새 청소 의무·작업(RF-16, DEC-22) | - | - | 운영자 Slack |
