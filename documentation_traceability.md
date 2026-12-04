@@ -135,7 +135,7 @@ flowchart LR
   3. 그 일을 하는 코드
 - 코드 표기:
   - `이름()`: 함수
-  - `블록`: 함수 안의 코드 덩어리 (표에 줄 번호)
+  - `블록`: 함수 안의 코드 덩어리 (표에 그 함수와 조건, 예: `action === "write"` 블록)
   - `함수 없음`: 정해진 자리 없이 여러 곳에서 직접 한다
   - `코드 밖`: 사람이 바깥 서비스에서 직접 한다
 - 업무 매니저 상자 테두리에 붙은 화살표의 받는·주는 매니저는 키로 본다. 예: `REC>RPT`는 RPT가 받는다. 화살표를 매니저 상자에 바로 이으면 Mermaid가 줄 배치를 무시하고 상자를 흩어 놓는다.
@@ -145,7 +145,7 @@ flowchart LR
   - 빨간 점선 `✗`: 정의 없이 서로의 내부를 직접 쓴다.
   - 회색 점선: 코드 밖.
 - `△`와 `✗`가 문서 기준으로 코드를 고칠 1차 대상이다.
-- 코드 링크는 각 그림 아래 표에 있다. 링크의 줄 번호는 코드가 바뀌면 밀릴 수 있으므로 함수 이름이 기준이다.
+- 코드 링크는 각 그림 아래 표에 있다. 링크는 파일로 걸고 글자에 함수 이름을 적는다 — 줄 번호는 코드가 바뀌면 밀리므로 쓰지 않는다([MD-R24](refactoring_mdfile.md#md-r24)).
 
 <a id="interfaces-inner"></a>
 
@@ -197,19 +197,19 @@ flowchart TB
 
 | 키 | 하는 일 | 코드 (링크) | 판정 |
 | --- | --- | --- | --- |
-| <a id="i-clk"></a>`CLK>SCH·WRK·RPT` | **정해진 시각에 깨운다** — 08:00 morning · 22:00 evening이 하위 작업을 부른다 | [cron `handler()`](api/cron/%5B...slug%5D.js#L478) 안의 블록 두 개: [morning](api/cron/%5B...slug%5D.js#L503) · [evening](api/cron/%5B...slug%5D.js#L636). 시각은 [vercel.json](vercel.json#L5), 작업 목록은 [CRON-02](runtime_interfaces_and_collaboration.md#cron-task-tree) | ✓ |
-| <a id="i-sch-sta"></a>`SCH>STA.1` | **일정을 넘긴다** — 지금 예약(입실·퇴실 시각), 다음 청소 일정(시작·끝·배정 여부) — 서버 → Pi | 보냄: [`pushCurrentReservationsToWatchers()`](server/watcherReservationSync.js#L25). 모양: [`toMonitoringReservation()`](src/domain/monitoringReservationDomain.js#L47) · [`pickCurrentCleaning()`](src/domain/monitoringReservationDomain.js#L70). Pi 받음: [`planMonitoringReservationUpdate()`](src/domain/monitoringReservationDomain.js#L103) ([부르는 곳](server/occupancyWatcher.js#L1006)) | ✓ |
-| <a id="i-sch-wrk"></a>`SCH>WRK.2` | **청소할 일을 넘긴다** — 퇴실마다 생긴 청소 의무 → 청소 작업(요청 대상) | 함수 없음. SQL 블록 세 곳이 `cleaning_jobs`를 직접 만든다. 요청 시각 규칙만 [`planJobDispatch()`](src/domain/cleaningDispatchRule.js#L19) 하나를 같이 쓴다.<br/>① 예약 가져오기: [`syncOneProperty()` 안](server/cleaning/_icalSync.js#L121)<br/>② 15일 월간 작업: [`handleMonthlyClean()` 안](api/cron/%5B...slug%5D.js#L220)<br/>③ `POST /api/cleaning/jobs`: [`syncJobs()` 안](api/cleaning/%5B...slug%5D.js#L449) — 부르는 화면·스크립트를 찾지 못했다 | ✗ |
-| <a id="i-wrk-sch"></a>`WRK>SCH.5` | **배정 결과를 알린다** — 배정 확정 → Pi에 보낼 청소 일정의 배정 여부 | 함수 없음. [`assignFromCalendarEvents()`](server/cleaning/_calendarAssign.js#L17)가 `cleaning_jobs`를 바꾸고, 다음 정기 작업의 [`pushCurrentReservationsToWatchers()`](server/watcherReservationSync.js#L25)가 같은 표를 읽는다 | △ |
-| <a id="i-wrk-sch4"></a>`WRK>SCH.4` | **칸을 열어 달라고 한다** — 요청을 보낼 때 막아 둔 구글 캘린더 칸을 연다 (DEC-07) | 여는 함수는 [`openCleaningSlot()`](server/cleaning/_calendar.js#L128) 하나다. 부르는 곳은 다섯이다.<br/>① [`advanceJob()`](server/cleaning/_dispatch.js#L109)이 받는 콜백 — [`makeBlockerDeleter()`](api/cleaning/%5B...slug%5D.js#L490) · [`makeCronBlockerDeleter()`](api/cron/%5B...slug%5D.js#L64)<br/>② 직접 — [`syncOneProperty()`](server/cleaning/_icalSync.js#L158) · [`syncJobs()`](api/cleaning/%5B...slug%5D.js#L459) · [`handleCleaningFollowup()` 다시 열기](api/cron/%5B...slug%5D.js#L339) | △ |
-| <a id="i-dev-sta"></a>`DEV>STA.2` | **센서 신호를 올린다** — HA 센서 값 → 입장·퇴장 같은 의미 있는 신호 | [`SensorEventGenerator.update()`](src/application/sensorEventGenerator.js#L37) — [`OccupancyMonitor.process()`](src/application/occupancyMonitor.js#L211)가 부른다 | ✓ |
-| <a id="i-sta-dev3"></a>`STA>DEV.3` | **기기를 움직인다** — 상태가 바뀌면 할 기기 동작(청소 모드·체류 모드) | [`executeStateActions()`](server/deviceActionExecutor.js#L73) — 상태별 동작표는 [`STATE_DEVICE_ACTIONS`](src/domain/device-control/stateActions.js#L11), Pi의 [`runStateActions()`](server/occupancyWatcher.js#L421)가 부른다 | ✓ |
-| <a id="i-sta-dev5"></a>`STA>DEV.5` | **입실 준비를 켜고 끈다** — 지금 시작할지·멈출지 | [`PreStayOptimizationController.tick()`](src/application/preStayOptimizationController.js#L165) — 시작할지 판단하는 일과 기기 제어가 이 안에 함께 있다 | △ |
-| <a id="i-sta-rec"></a>`STA>REC.1` | **기록을 남긴다** — Pi 이벤트·문제·이상 신호 → 서버 원장 (`/api/events/write`) | 보냄: Pi의 [`reportEventToVercel()`](server/occupancyWatcher.js#L733) → [`flushPreparationOutbox()`](server/occupancyWatcher.js#L641). 받음: [api/events `write` 블록](api/events/%5B...slug%5D.js#L103) — 형식 검사 [`validateWriteEvent()`](src/domain/eventValidation.js#L51), 종류 [eventTypes.js](src/config/eventTypes.js). **이상 기준값(소음 65dB·3분, 빈방 30분, 기기 꺼짐 30분)은 Pi [src/application/*AnomalyDetector.js](src/application)와 서버 [server/*Anomalies.js](server)에 따로 적혀 있다**(서버가 다르면 거절) | △ |
-| <a id="i-any-rec"></a>`*>REC` | **기록을 남긴다** — 서버 쪽 매니저의 기록(청소 작업·배정 이력·이상·문제) | 함수 없음. 각 매니저가 자기 표에 SQL을 직접 쓴다. 예: [`openAnomaly()`](server/anomalyRepository.js#L207) · [`recordCleaningProblem()`](server/cleaning/_problems.js#L19) | △ |
-| <a id="i-rec-rpt"></a>`REC>RPT` | **레포트에 기록을 내준다** — 기록 조회 | 두 경로다.<br/>① `/api/stats` → [`getStatsForPeriod()`](src/application/reportingService.js#L179) → [`queryEvents()`](src/infrastructure/eventRepository.js#L123) · [`queryCleaningJobCounts()`](src/infrastructure/cleaningJobRepository.js#L18)<br/>② `/api/cleaning/stats` → [`getCleaningStats()`](api/cleaning/%5B...slug%5D.js#L578) 안의 SQL | △ |
-| <a id="i-auth"></a>`AUTH>진입점` | **출입을 확인한다** — 누가 어느 숙소를 볼 수 있나 | [`requireScope()`](server/auth/operatorAuth.js#L150) · [`guardAdmin()`](server/auth/operatorAuth.js#L115) — 모든 `api/` 진입점이 먼저 부른다 | ✓ |
-| <a id="i-alr"></a>`*>ALR` | **운영자에게 알린다** — 사람이 판단할 일을 넘긴다 | 출구가 셋이고 매니저마다 골라 쓴다.<br/>① [`notifyEvent()`](server/slackNotifier.js#L28) · [`notifyPreparationSafety()`](server/slackNotifier.js#L50) ← REC.1 이벤트 기록 · DEV.5 입실 준비<br/>② [`postSlack()`](server/cleaning/_slack.js#L9) ← WRK.2 · WRK.3 · AUTH.5 · CLK 정기 작업<br/>③ Pi의 [`sendOperatorAlert()`](server/occupancyWatcher.js#L349) ← STA.PI (HA 앱 알림) | ✗ |
+| <a id="i-clk"></a>`CLK>SCH·WRK·RPT` | **정해진 시각에 깨운다** — 08:00 morning · 22:00 evening이 하위 작업을 부른다 | [cron `handler()`](api/cron/%5B...slug%5D.js) 안의 `action === "morning"` · `action === "evening"` 블록 두 개. 시각은 [vercel.json](vercel.json)의 `crons`, 작업 목록은 [CRON-02](runtime_interfaces_and_collaboration.md#cron-task-tree) | ✓ |
+| <a id="i-sch-sta"></a>`SCH>STA.1` | **일정을 넘긴다** — 지금 예약(입실·퇴실 시각), 다음 청소 일정(시작·끝·배정 여부) — 서버 → Pi | 보냄: [`pushCurrentReservationsToWatchers()`](server/watcherReservationSync.js). 모양: [`toMonitoringReservation()`](src/domain/monitoringReservationDomain.js) · [`pickCurrentCleaning()`](src/domain/monitoringReservationDomain.js). Pi 받음: [`planMonitoringReservationUpdate()`](src/domain/monitoringReservationDomain.js) (부르는 곳: [`setMonitoringConfig()`](server/occupancyWatcher.js)) | ✓ |
+| <a id="i-sch-wrk"></a>`SCH>WRK.2` | **청소할 일을 넘긴다** — 퇴실마다 생긴 청소 의무 → 청소 작업(요청 대상) | 함수 없음. SQL 블록 세 곳이 `cleaning_jobs`를 직접 만든다. 요청 시각 규칙만 [`planJobDispatch()`](src/domain/cleaningDispatchRule.js) 하나를 같이 쓴다.<br/>① 예약 가져오기: [`syncOneProperty()` 안](server/cleaning/_icalSync.js)<br/>② 15일 월간 작업: [`handleMonthlyClean()` 안](api/cron/%5B...slug%5D.js)<br/>③ `POST /api/cleaning/jobs`: [`syncJobs()` 안](api/cleaning/%5B...slug%5D.js) — 부르는 화면·스크립트를 찾지 못했다 | ✗ |
+| <a id="i-wrk-sch"></a>`WRK>SCH.5` | **배정 결과를 알린다** — 배정 확정 → Pi에 보낼 청소 일정의 배정 여부 | 함수 없음. [`assignFromCalendarEvents()`](server/cleaning/_calendarAssign.js)가 `cleaning_jobs`를 바꾸고, 다음 정기 작업의 [`pushCurrentReservationsToWatchers()`](server/watcherReservationSync.js)가 같은 표를 읽는다 | △ |
+| <a id="i-wrk-sch4"></a>`WRK>SCH.4` | **칸을 열어 달라고 한다** — 요청을 보낼 때 막아 둔 구글 캘린더 칸을 연다 (DEC-07) | 여는 함수는 [`openCleaningSlot()`](server/cleaning/_calendar.js) 하나다. 부르는 곳은 다섯이다.<br/>① [`advanceJob()`](server/cleaning/_dispatch.js)이 받는 콜백 — [`makeBlockerDeleter()`](api/cleaning/%5B...slug%5D.js) · [`makeCronBlockerDeleter()`](api/cron/%5B...slug%5D.js)<br/>② 직접 — [`syncOneProperty()`](server/cleaning/_icalSync.js) · [`syncJobs()`](api/cleaning/%5B...slug%5D.js) · [`handleCleaningFollowup()` 다시 열기](api/cron/%5B...slug%5D.js) | △ |
+| <a id="i-dev-sta"></a>`DEV>STA.2` | **센서 신호를 올린다** — HA 센서 값 → 입장·퇴장 같은 의미 있는 신호 | [`SensorEventGenerator.update()`](src/application/sensorEventGenerator.js) — [`OccupancyMonitor.process()`](src/application/occupancyMonitor.js)가 부른다 | ✓ |
+| <a id="i-sta-dev3"></a>`STA>DEV.3` | **기기를 움직인다** — 상태가 바뀌면 할 기기 동작(청소 모드·체류 모드) | [`executeStateActions()`](server/deviceActionExecutor.js) — 상태별 동작표는 [`STATE_DEVICE_ACTIONS`](src/domain/device-control/stateActions.js), Pi의 [`runStateActions()`](server/occupancyWatcher.js)가 부른다 | ✓ |
+| <a id="i-sta-dev5"></a>`STA>DEV.5` | **입실 준비를 켜고 끈다** — 지금 시작할지·멈출지 | [`PreStayOptimizationController.tick()`](src/application/preStayOptimizationController.js) — 시작할지 판단하는 일과 기기 제어가 이 안에 함께 있다 | △ |
+| <a id="i-sta-rec"></a>`STA>REC.1` | **기록을 남긴다** — Pi 이벤트·문제·이상 신호 → 서버 원장 (`/api/events/write`) | 보냄: Pi의 [`reportEventToVercel()`](server/occupancyWatcher.js) → [`flushPreparationOutbox()`](server/occupancyWatcher.js). 받음: [api/events `handler()`](api/events/%5B...slug%5D.js)의 `action === "write"` 블록 — 형식 검사 [`validateWriteEvent()`](src/domain/eventValidation.js), 종류 [eventTypes.js](src/config/eventTypes.js). **이상 기준값(소음 65dB·3분, 빈방 30분, 기기 꺼짐 30분)은 Pi [src/application/*AnomalyDetector.js](src/application)와 서버 [server/*Anomalies.js](server)에 따로 적혀 있다**(서버가 다르면 거절) | △ |
+| <a id="i-any-rec"></a>`*>REC` | **기록을 남긴다** — 서버 쪽 매니저의 기록(청소 작업·배정 이력·이상·문제) | 함수 없음. 각 매니저가 자기 표에 SQL을 직접 쓴다. 예: [`openAnomaly()`](server/anomalyRepository.js) · [`recordCleaningProblem()`](server/cleaning/_problems.js) | △ |
+| <a id="i-rec-rpt"></a>`REC>RPT` | **레포트에 기록을 내준다** — 기록 조회 | 두 경로다.<br/>① `/api/stats` → [`getStatsForPeriod()`](src/application/reportingService.js) → [`queryEvents()`](src/infrastructure/eventRepository.js) · [`queryCleaningJobCounts()`](src/infrastructure/cleaningJobRepository.js)<br/>② `/api/cleaning/stats` → [`getCleaningStats()`](api/cleaning/%5B...slug%5D.js) 안의 SQL | △ |
+| <a id="i-auth"></a>`AUTH>진입점` | **출입을 확인한다** — 누가 어느 숙소를 볼 수 있나 | [`requireScope()`](server/auth/operatorAuth.js) · [`guardAdmin()`](server/auth/operatorAuth.js) — 모든 `api/` 진입점이 먼저 부른다 | ✓ |
+| <a id="i-alr"></a>`*>ALR` | **운영자에게 알린다** — 사람이 판단할 일을 넘긴다 | 출구가 셋이고 매니저마다 골라 쓴다.<br/>① [`notifyEvent()`](server/slackNotifier.js) · [`notifyPreparationSafety()`](server/slackNotifier.js) ← REC.1 이벤트 기록 · DEV.5 입실 준비<br/>② [`postSlack()`](server/cleaning/_slack.js) ← WRK.2 · WRK.3 · AUTH.5 · CLK 정기 작업<br/>③ Pi의 [`sendOperatorAlert()`](server/occupancyWatcher.js) ← STA.PI (HA 앱 알림) | ✗ |
 
 <a id="interfaces-outer"></a>
 
@@ -298,23 +298,23 @@ flowchart TB
 
 | 키 | 하는 일 | 코드 (링크) | 판정 |
 | --- | --- | --- | --- |
-| <a id="i-ac-rpt"></a>`AC-01·02>RPT.1` | **레포트를 본다** — 기간별 운영 지표 | `/api/stats` [`handler()`](api/stats.js#L63) → [`getStatsForPeriod()`](src/application/reportingService.js#L179) | ✓ |
-| <a id="i-ac-dev"></a>`AC-01·02>DEV.1` | **기기를 보고 켠다** — 자기 숙소 기기만 (D-035) | `/api/ha/*` [`handler()`](api/ha/%5B...slug%5D.js#L71) → 보기 [`handleVercelStates()`](server/haApiHandlers.js#L115) · 켜기 [`handleVercelService()`](server/haApiHandlers.js#L99) | ✓ |
-| <a id="i-ac-wrk"></a>`AC-01·02>WRK.2` | **청소 요청을 보낸다** — 화면에서 바로 요청 | `/api/cleaning/*` [`dispatchJob()`](api/cleaning/%5B...slug%5D.js#L469) → [`advanceJob()`](server/cleaning/_dispatch.js#L109) | ✓ |
-| <a id="i-ac-auth"></a>`AC-01·02>AUTH.1` | **로그인한다** | `/api/auth/*` → [api/config.js](api/config.js#L20) → [`handleAuthRoute()`](server/auth/operatorAuth.js#L187) | ✓ |
-| <a id="i-cln-wrk"></a>`AC-04>WRK.4` | **요청을 보고 거절한다** | 앱 `/api/workers/requests`: [`handleRequests()`](api/workers/%5B...slug%5D.js#L268) → [`listWorkerRequests()`](server/cleaning/_workerRequests.js#L15). 문자 링크 `/d/:token`: [`handleDecline()`](api/cleaning/%5B...slug%5D.js#L509) | ✓ |
+| <a id="i-ac-rpt"></a>`AC-01·02>RPT.1` | **레포트를 본다** — 기간별 운영 지표 | `/api/stats` [`handler()`](api/stats.js) → [`getStatsForPeriod()`](src/application/reportingService.js) | ✓ |
+| <a id="i-ac-dev"></a>`AC-01·02>DEV.1` | **기기를 보고 켠다** — 자기 숙소 기기만 (D-035) | `/api/ha/*` [`handler()`](api/ha/%5B...slug%5D.js) → 보기 [`handleVercelStates()`](server/haApiHandlers.js) · 켜기 [`handleVercelService()`](server/haApiHandlers.js) | ✓ |
+| <a id="i-ac-wrk"></a>`AC-01·02>WRK.2` | **청소 요청을 보낸다** — 화면에서 바로 요청 | `/api/cleaning/*` [`dispatchJob()`](api/cleaning/%5B...slug%5D.js) → [`advanceJob()`](server/cleaning/_dispatch.js) | ✓ |
+| <a id="i-ac-auth"></a>`AC-01·02>AUTH.1` | **로그인한다** | `/api/auth/*` → [api/config.js `handler()`](api/config.js) → [`handleAuthRoute()`](server/auth/operatorAuth.js) | ✓ |
+| <a id="i-cln-wrk"></a>`AC-04>WRK.4` | **요청을 보고 거절한다** | 앱 `/api/workers/requests`: [`handleRequests()`](api/workers/%5B...slug%5D.js) → [`listWorkerRequests()`](server/cleaning/_workerRequests.js). 문자 링크 `/d/:token`: [`handleDecline()`](api/cleaning/%5B...slug%5D.js) | ✓ |
 | <a id="i-cln-gcal"></a>`AC-04>IF-EXT02` | **빈 칸을 예약한다** — 수락은 이것으로 한다 | 코드 밖. 담당자가 구글 캘린더 예약 화면에서 직접 잡는다. 결과는 `IF-EXT02>WRK.4`로 들어온다 | — |
 | <a id="i-gst-air"></a>`AC-05>IF-EXT01` | **예약한다** | 코드 밖. Airbnb에서 예약한다. 결과는 `IF-EXT01>SCH.1`로 들어온다 | — |
 | <a id="i-gst-ha"></a>`AC-05>IF-EXT04` | **드나든다** | 코드 밖. 숙소 센서가 감지한다. 결과는 `IF-EXT04>DEV.1`로 들어온다 | — |
-| <a id="i-ext01"></a>`IF-EXT01>SCH.1` | **예약을 내준다** | [`syncAllPropertiesIcal()`](server/cleaning/_icalSync.js#L20) → 해석 [`parseVEvents()`](src/domain/room-state/icalParser.js#L13) · [`airbnbEventsToReservations()`](src/domain/room-state/icalParser.js#L99) | ✓ |
-| <a id="i-ext03"></a>`IF-EXT03>SCH.1` | **예약 메일을 알린다** — 메일이 오면 예약을 다시 가져온다 | [`handleGmailWebhook()`](api/cleaning/%5B...slug%5D.js#L710) → [`handleGmailNotification()`](server/cleaning/_gmailHistory.js#L58) → `syncAllPropertiesIcal()` | ✓ |
-| <a id="i-sch-ext02"></a>`SCH>IF-EXT02` | **청소 칸을 연다** — 막아 둔 칸을 지워 담당자가 예약할 수 있게 한다 | [`openCleaningSlot()`](server/cleaning/_calendar.js#L128) → [`deleteBlockerEvent()`](server/cleaning/_calendar.js#L107). 부르는 쪽은 `WRK>SCH.4` | ✓ |
-| <a id="i-ext02-wrk"></a>`IF-EXT02>WRK.4` | **잡힌 칸을 알린다** — 담당자가 칸을 잡으면 배정이 확정된다 | [`handleCalendarWebhook()`](api/cleaning/%5B...slug%5D.js#L679) → [`assignFromCalendarEvents()`](server/cleaning/_calendarAssign.js#L17) | ✓ |
-| <a id="i-ext04-dev"></a>`IF-EXT04>DEV.1` | **센서 값을 준다** | [`getHaStates()`](server/haProxy.js#L116) — 웹 화면과 Pi가 같이 쓴다 | ✓ |
-| <a id="i-dev-ext04"></a>`DEV>IF-EXT04` | **기기를 켜고 끈다** | [`callHaService()`](server/haProxy.js#L34) | ✓ |
-| <a id="i-wrk-ext06"></a>`WRK>IF-EXT06` | **청소 요청을 보낸다** — 담당자 앱 푸시 (WRK.3) | [`notify()`](server/cleaning/_notify.js#L95) → [`sendPush()`](server/cleaning/_push.js#L22). SMS [`sendSms()`](server/cleaning/_sms.js#L47)는 정책상 쓰지 않는다 | ✓ |
-| <a id="i-alr-ext08"></a>`ALR>IF-EXT08` | **메시지를 보낸다** — Slack | 모듈이 둘이다: [`postSlack()`](server/cleaning/_slack.js#L9) · [`notifyEvent()`](server/slackNotifier.js#L28). `*>ALR`과 같은 문제다 | △ |
-| <a id="i-ext09"></a>`IF-EXT09>CLK.1` | **정해진 시각에 부른다** | [vercel.json](vercel.json#L5) → [cron `handler()`](api/cron/%5B...slug%5D.js#L478) | ✓ |
+| <a id="i-ext01"></a>`IF-EXT01>SCH.1` | **예약을 내준다** | [`syncAllPropertiesIcal()`](server/cleaning/_icalSync.js) → 해석 [`parseVEvents()`](src/domain/room-state/icalParser.js) · [`airbnbEventsToReservations()`](src/domain/room-state/icalParser.js) | ✓ |
+| <a id="i-ext03"></a>`IF-EXT03>SCH.1` | **예약 메일을 알린다** — 메일이 오면 예약을 다시 가져온다 | [`handleGmailWebhook()`](api/cleaning/%5B...slug%5D.js) → [`handleGmailNotification()`](server/cleaning/_gmailHistory.js) → `syncAllPropertiesIcal()` | ✓ |
+| <a id="i-sch-ext02"></a>`SCH>IF-EXT02` | **청소 칸을 연다** — 막아 둔 칸을 지워 담당자가 예약할 수 있게 한다 | [`openCleaningSlot()`](server/cleaning/_calendar.js) → [`deleteBlockerEvent()`](server/cleaning/_calendar.js). 부르는 쪽은 `WRK>SCH.4` | ✓ |
+| <a id="i-ext02-wrk"></a>`IF-EXT02>WRK.4` | **잡힌 칸을 알린다** — 담당자가 칸을 잡으면 배정이 확정된다 | [`handleCalendarWebhook()`](api/cleaning/%5B...slug%5D.js) → [`assignFromCalendarEvents()`](server/cleaning/_calendarAssign.js) | ✓ |
+| <a id="i-ext04-dev"></a>`IF-EXT04>DEV.1` | **센서 값을 준다** | [`getHaStates()`](server/haProxy.js) — 웹 화면과 Pi가 같이 쓴다 | ✓ |
+| <a id="i-dev-ext04"></a>`DEV>IF-EXT04` | **기기를 켜고 끈다** | [`callHaService()`](server/haProxy.js) | ✓ |
+| <a id="i-wrk-ext06"></a>`WRK>IF-EXT06` | **청소 요청을 보낸다** — 담당자 앱 푸시 (WRK.3) | [`notify()`](server/cleaning/_notify.js) → [`sendPush()`](server/cleaning/_push.js). SMS [`sendSms()`](server/cleaning/_sms.js)는 정책상 쓰지 않는다 | ✓ |
+| <a id="i-alr-ext08"></a>`ALR>IF-EXT08` | **메시지를 보낸다** — Slack | 모듈이 둘이다: [`postSlack()`](server/cleaning/_slack.js) · [`notifyEvent()`](server/slackNotifier.js). `*>ALR`과 같은 문제다 | △ |
+| <a id="i-ext09"></a>`IF-EXT09>CLK.1` | **정해진 시각에 부른다** | [vercel.json](vercel.json) `crons` → [cron `handler()`](api/cron/%5B...slug%5D.js) | ✓ |
 
 외부 시스템과의 약속(`IF-EXT01~09`)과 API 요청별 계약은 [런타임 문서 3·4절](runtime_interfaces_and_collaboration.md#api-contracts)이 소유한다. 순서도는 [SEQ-01~07](runtime_interfaces_and_collaboration.md#collaboration-sequences).
 
@@ -532,7 +532,7 @@ Vercel 함수 12개 한도 때문에 주소 묶음과 매니저가 일치하지 
 | TR-12 | 오류·재시도·로그·운영 알림 | `ALR.1` · `*>ALR` · [오류·관측 문서](error_observability.md) |
 | TR-13 | 이상 감지와 자동화 개선율 | `STA.4` · RPT 계획(RF-58) |
 
-열린 문서 갭은 [refactoring_mdfile.md](refactoring_mdfile.md#review-findings)의 MD-R24(이 문서의 코드 줄 링크를 함수 이름으로)이다. MD-R07·R15·R22·R23·R26~R28은 2026-12-04 종결(DP-09) — R27에서 넘긴 코드 작업 RF-60은 같은 날 고쳤다(`docs/refactoring.md` 5절).
+열린 문서 갭은 없다. [refactoring_mdfile.md](refactoring_mdfile.md#review-findings)의 MD-R07·R15·R22~R24·R26~R28은 2026-12-04 종결(DP-09) — 이 문서의 코드 링크도 줄 번호 대신 함수 이름으로 건다(R24). R27에서 넘긴 코드 작업 RF-60은 같은 날 고쳤다(`docs/refactoring.md` 5절).
 
 <a id="maintenance"></a>
 
