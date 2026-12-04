@@ -1,7 +1,7 @@
 # PROPOS 통합 도큐멘테이션 유지보수 계획
 
-> 상태: DP-00~DP-09 완료 · 열린 문서 갭 없음  
-> 최초 작성: 2026-11-16 · 중복 제거 갱신: 2026-11-17 · 동기화(DP-08): 2026-11-26 · 분야별 문서 중복 정리(DP-09): 2026-12-04 (Asia/Seoul)  
+> 상태: DP-00~DP-10 완료 · 열린 문서 갭 없음  
+> 최초 작성: 2026-11-16 · 중복 제거 갱신: 2026-11-17 · 동기화(DP-08): 2026-11-26 · 분야별 문서 중복 정리(DP-09): 2026-12-04 · 시험 구조 반영(DP-10): 2026-12-05 (Asia/Seoul)  
 > 목적: 완성 문서의 내용을 복제하지 않고, 문서 소유권·작업 순서·검증 결과만 관리한다.  
 > 단일 시작점: [design_overview.md](design_overview.md)  
 > 문서 충돌·중복 대장: [refactoring_mdfile.md](refactoring_mdfile.md)  
@@ -36,6 +36,8 @@
 | 예외·재시도·로그·Slack·마스킹 | [error_observability.md](error_observability.md) | 오류 계약 링크만 제공 |
 | 매니저 → 하위 기능 → 코드·테스트, 인터페이스 | [documentation_traceability.md](documentation_traceability.md) | 매니저·인터페이스 키와 링크만 제공 |
 | 문서 충돌·중복·모호성 | [refactoring_mdfile.md](refactoring_mdfile.md) | MD-R ID와 링크만 제공 |
+| 시험 구조(폴더·수준·검증 단계)·판정 충실도 검토 | [refactoring_TC.md](refactoring_TC.md) | TC-R·TCR ID와 링크만 제공 |
+| 시험 파일별 id·주인 매니저·수준·검증 단계 | [tests/tc-registry.yaml](tests/tc-registry.yaml) | 시험 id와 링크만 제공 |
 | 문서 작업 단계·검증 이력 | [doc_plan.md](doc_plan.md) | 진행 상태를 다른 문서에 복제하지 않음 |
 | 소스 리팩터링 작업 상태 | `docs/refactoring.md` | 통합 문서는 링크만 제공 |
 
@@ -96,6 +98,7 @@
 | DP-07 | 통합 문서 중복 제거·소유권 고정 | 완료 |
 | DP-08 | 2026-11-17 이후 리팩토링 결과와 통합 문서 동기화 | 완료 · 2026-11-26 |
 | DP-09 | 분야별 문서의 구조 중복(MD-R17~20)·수락/배정 표현(MD-R28)·인증 표현 점검(MD-R26) | 완료 · 2026-12-04 |
+| DP-10 | 시험 구조 정리(TCR-03·02·07)·관리자 도어 관측 조회를 통합 문서에 반영 | 완료 · 2026-12-05 |
 
 ### DP-07 · 2026-11-17
 
@@ -142,6 +145,18 @@
 | 8 | 추적 문서의 코드 줄 링크 74개를 파일 링크와 함수 이름으로(MD-R24 종결) — 시험 정리 작업이 같은 파일을 고치는 중이라 그쪽 수정은 그대로 두고 이 변경만 커밋 | `f79db07` |
 
 남은 것 없음. MD-R27에서 넘긴 코드 작업 RF-60은 `b08edb3`에서 고쳤다([docs/refactoring.md](docs/refactoring.md#done) 5절).
+
+### DP-10 · 2026-12-05
+
+사용자 지시("design_overview부터 관련 문서 점검 → 제안 순서대로 진행"). DP-09 이후 바뀐 것은 시험 구조(11-30 TCR-03 폴더 재배치, 시험 목록 `tests/tc-registry.yaml`, 매니저 지도의 계산된 "닿는 시험")와 API 하나(12-03 관리자 도어 관측 조회)였다. 링크 검사는 고치기 전에도 깨진 곳이 없었다.
+
+| 단계 | 내용 | 커밋 |
+| --- | --- | --- |
+| 1 | 작업 트리에만 있던 시험 판정 검토(`refactoring_TC.md` 12.22~12.79·13절, 시험 166개 파일, s06·s07 삭제)를 먼저 커밋 — 리뷰에서 찾은 s02의 시간대 의존 단언(한국 시각에서만 `02:00`)은 형식만 보게 고침 | `c2b6acb` |
+| 2 | `design_overview.md` — 시험 폴더, `refactoring_TC.md` 역할("계획 문서"가 아니라 구조·판정 검토), 시험 목록 정본, 검색 인덱스의 실제 TC id, 검사 스크립트. 런타임 3.6 — 도어 관측 조회 계약. README — `verify:pr` 범위와 `verify:tc`·`verify:trace`·`trace:tests` | `0cf7b3a` |
+| 3 | 범위 밖 — `docs/refactoring.md` 3절 5번(Pi 감지기 반영)에 12-03 워처 반영과 12-05 운영 DB 읽기 결과를 반영(열린 채 유지), 리뷰에서 찾은 v1 데모 메시지 시각 결함을 RF-61로 기록 | `ffcd4af` |
+
+이 계획의 소유권 표에 시험 구조·시험 목록 두 줄을 더하고, 5절의 시험 목록 소유를 지금 구조로 바꿨다. 커밋하지 않은 `package.json`의 `trace` 명령과 `scripts/trace-diagram.mjs`는 별도 작업이라 손대지 않았다 — 리뷰에서 지금 문서(3절 표 4칸, 줄 번호 링크 없음)와 맞지 않아 실패한다는 지적이 있었다.
 ---
 
 <a id="maintenance-flow"></a>
@@ -158,7 +173,7 @@
 
 - 같은 내용을 다른 문서에 붙여 넣지 않는다.
 - 요약이 필요하면 한 문장과 링크만 둔다.
-- 테스트 목록은 추적성 문서가, 실행 명령은 README/package.json이 소유한다.
+- 시험 파일 목록·id는 `tests/tc-registry.yaml`, 기능별로 닿는 시험은 추적성 문서(`npm run trace:tests`로 계산), 실행 명령은 README/package.json이 소유한다.
 - 완료 체크리스트는 이 계획의 단계 기록에만 둔다.
 - 구현·배포·운영 관측·제안을 서로 다른 근거로 표시한다. “완료”는 로컬 완료 / 운영 반영 / 실물 검증 세 단계로만 쓴다([MD-R15](refactoring_mdfile.md#md-r15)).
 - 링크: 문서→문서는 절 제목 앵커나 `<a id>`로 걸고 줄 번호(`#L12`)를 쓰지 않는다. 설계·계약 문서→코드는 파일 링크와 함수·상수 이름으로 건다. 줄 번호 링크는 날짜가 붙은 감사 문서의 그 시점 근거에만 쓴다([MD-R24](refactoring_mdfile.md#md-r24)).
@@ -184,11 +199,11 @@
 
 | 항목 | 값 |
 | --- | --- |
-| 대조한 코드 | `75e303f` · 2026-12-04 (DP-09 — 고친 항목의 코드만 대조. 이전 기준 `f6a5017`, 2026-11-26) |
-| 검증일 | 2026-12-04 (Asia/Seoul) |
+| 대조한 코드 | `c2b6acb` · 2026-12-05 (DP-10 — 시험 구조·`api/monitoring` 도어 관측만 대조. 이전 기준 `75e303f`, 2026-12-04) |
+| 검증일 | 2026-12-05 (Asia/Seoul) — 통합 문서·README·`docs/*.md` 링크·앵커 0건 깨짐, `verify:trace`·`verify:deploy` 통과 |
 | Markdown 인벤토리 | DP-08 값(DP-09에서 다시 세지 않음) 45개 · `.git`, `node_modules`, 보조 도구 `venv`, 생성·시험 디렉터리 제외 (11-17 이후 `refactoring_TC.md`·`docs/runbooks/pi-watcher-rollout.md` 추가) |
 | Mermaid renderer | 저장소에 없음 · 정적 문법 검토만 수행 |
-| 변경 범위 | DP-09: 분야별 문서 8개(`cleaning-automation-design`·`cleaning-scenario-matrix`·`worker-app-spec`·`report-architecture`·`reporting-feature-design`·`room-state-machine` 앵커·`handoff-to-codex`·`event-ingestion-audit` 링크) + `design_overview.md`·`error_observability.md` 한 줄·`docs/refactoring.md` RF-60 + 이 계획·`refactoring_mdfile.md`·`documentation_traceability.md` 코드 링크 74개(MD-R24) |
+| 변경 범위 | DP-10: `design_overview.md`·`runtime_interfaces_and_collaboration.md` 3.6 한 줄·`README.md` 명령 + 이 계획. 앞서 커밋한 시험 판정 검토(`refactoring_TC.md`·`documentation_traceability.md`·시험 파일)와 `docs/refactoring.md` 3절 5번·RF-61. DP-09 범위는 `git show 537d9f5:doc_plan.md` |
 
 실제 배포 환경값·외부 계정·실기 수신 상태는 별도 운영 근거 없이는 확정하지 않는다.
 
@@ -198,6 +213,6 @@
 
 ## 7. 다음 작업
 
-통합 문서 내부 중복 제거(DP-07), 2026-11-26까지의 동기화(DP-08), 분야별 문서 중복 정리(DP-09)는 완료됐다. 열린 문서 갭은 없다. 코드 작업 RF-60은 `docs/refactoring.md`에서 끝났다(`b08edb3`).
+통합 문서 내부 중복 제거(DP-07), 2026-11-26까지의 동기화(DP-08), 분야별 문서 중복 정리(DP-09), 시험 구조 반영(DP-10)은 완료됐다. 열린 문서 갭은 없다. 문서 밖에 남은 일은 `docs/refactoring.md`에 있다 — Pi 감지기 반영 확인(3절 5번, 사람 몫), v1 데모 메시지 시각(RF-61, v1 유지가 정해질 때).
 
 새 코드·정책 변경이 생기면 [5. 이후 유지보수 순서](#maintenance-flow)에 따라 상세 소유 문서 하나부터 갱신한다.
