@@ -532,7 +532,7 @@ Vercel 함수 12개 한도 때문에 주소 묶음과 매니저가 일치하지 
 | TR-12 | 오류·재시도·로그·운영 알림 | `ALR.1` · `*>ALR` · [오류·관측 문서](error_observability.md) |
 | TR-13 | 이상 감지와 자동화 개선율 | `STA.4` · RPT 계획(RF-58) |
 
-열린 문서 갭은 [refactoring_mdfile.md](refactoring_mdfile.md#review-findings)의 MD-R07(알림 채널 — 문자 코드 경로 남음)이다. MD-R15·R26~R28은 2026-12-04 종결(DP-09) — R27에서 넘긴 코드 작업은 `docs/refactoring.md` RF-60.
+열린 문서 갭은 [refactoring_mdfile.md](refactoring_mdfile.md#review-findings)의 MD-R07(알림 채널 — 문자 코드 경로 남음)과 MD-R24(이 문서의 코드 줄 링크를 함수 이름으로)이다. MD-R15·R22·R23·R26~R28은 2026-12-04 종결(DP-09) — R27에서 넘긴 코드 작업은 `docs/refactoring.md` RF-60.
 
 <a id="maintenance"></a>
 

@@ -8,7 +8,7 @@
 
 **운영자가 기대하는 동작:** 파주201에서 실제 입실·청소·입실 준비가 발생하면, 로컬·운영 화면이 같은 저장 기록을 사용하고, 중복 전송으로 이벤트나 알림이 늘어나지 않아야 한다. 전송 실패와 준비 실패는 구분돼야 한다.
 
-현재 Pi의 일반 이벤트와 센서 기반 준비 이벤트는 모두 **`/api/events/write`**로 전송한다. 두 종류 모두 상태 파일의 outbox에 보관한 뒤 성공 응답까지 재전송한다. 전체 수신 주소는 Pi 비공개 환경파일의 `PROPOS_EVENT_API_URL`에서만 읽고 코드 기본값은 없다. 워처 종료 시 진행 중 전송을 중단하며 큐는 다음 시작까지 보존한다. [발행 구현](../server/occupancyWatcher.js), [준비 이벤트 전송 계약](pre-stay-optimization.md#L89)
+현재 Pi의 일반 이벤트와 센서 기반 준비 이벤트는 모두 **`/api/events/write`**로 전송한다. 두 종류 모두 상태 파일의 outbox에 보관한 뒤 성공 응답까지 재전송한다. 전체 수신 주소는 Pi 비공개 환경파일의 `PROPOS_EVENT_API_URL`에서만 읽고 코드 기본값은 없다. 워처 종료 시 진행 중 전송을 중단하며 큐는 다음 시작까지 보존한다. [발행 구현](../server/occupancyWatcher.js), [준비 이벤트 전송 계약](pre-stay-optimization.md#prep-04)
 
 같은 서버 파일에는 별도로 **기본 수신 분기 `/api/events`**가 남아 있다. 두 분기는 같은 INSERT 함수를 사용하지만 같은 처리 파이프라인은 아니다. [수신 구현](../api/events/%5B...slug%5D.js#L54)
 
@@ -39,7 +39,7 @@
 | RF-06.2 | 높음 · DB 호출 전 검증 누락 확정, 실제 DB 오염 미확인 | `/write`에 알려지지 않은 타입이나 잘못된 시각이 들어오면 저장소까지 전달된다. invalid Date는 실제 드라이버에서 오류가 날 수 있어 가짜 DB의 200을 실제 저장 성공으로 해석할 수 없음 | D04~07, [검증 범위](../api/events/%5B...slug%5D.js#L88). UUID 없는 기존 payload와 밀리초 시각을 보존하는 검증·정규화부터 회귀로 고정할 것을 권장 |
 | RF-06.3 | 높음 · 일반 발행자의 재전송 공백 확정, 과거 손실 건수 미확인 | Pi 화면의 상태가 바뀌어도 일반 이벤트의 서버 전송이 401·500이면 재전송 없이 끝날 수 있다. 센서 준비 outbox는 별도로 재전송한다 | D16, [일반 전송](../server/occupancyWatcher.js#L430), [준비 재전송](../server/occupancyWatcher.js#L412). 일반 이벤트도 최초 시각·추적 정보를 보존하는 내구성 큐를 쓸지 별도 변경안으로 검토. 이번에 적용하지 않음 |
 | RF-06.4 | 중간 · 후처리 실패의 재시도 공백 재현, 운영 발생 미확인 | 기본 분기에서 INSERT 이후 최종 UPDATE가 실패하면 500을 반환한다. 이후 같은 이벤트가 중복으로 판정되면 상태 갱신을 재개하지 않는다 | D13, [중복 조기 반환](../src/application/eventService.js#L25), [최종 UPDATE](../src/application/eventService.js#L53). 트랜잭션·후처리 재개·알림 중복 방지를 함께 설계해야 하므로 단순 서비스 통합으로 해결하지 않음 |
-| RF-06.5 | 중간 · 문서와 코드 차이 확정 | 저장 문서는 검증→DB→KV→Blob→Slack→complete→200과 범용 outbox를 설명하지만 현재 Pi의 일반 발행과 두 수신 분기는 이를 모두 구현하지 않는다 | [기존 명세](data-storage-design.md#L128), [Pi outbox 명세](data-storage-design.md#L183), [현재 발행](../server/occupancyWatcher.js#L411). 이 감사 결과를 요구·현재 구현 비교 근거로 연결. 이 경로에서 확인되지 않은 Blob·deadLetter를 이미 제공되는 기능으로 문서화하지 않음 |
+| RF-06.5 | 중간 · 문서와 코드 차이 확정 | 저장 문서는 검증→DB→KV→Blob→Slack→complete→200과 범용 outbox를 설명하지만 현재 Pi의 일반 발행과 두 수신 분기는 이를 모두 구현하지 않는다 | [기존 명세](data-storage-design.md#5-쓰기-파이프라인), [Pi outbox 명세](data-storage-design.md#6-pi-outbox-ndjson), [현재 발행](../server/occupancyWatcher.js#L411). 이 감사 결과를 요구·현재 구현 비교 근거로 연결. 이 경로에서 확인되지 않은 Blob·deadLetter를 이미 제공되는 기능으로 문서화하지 않음 |
 
 RF-06.4의 진단은 실제 함수에 INSERT 성공·UPDATE 실패·다음 호출 중복이라는 DB 응답을 주입했다. 실제 PostgreSQL 장애·트랜잭션 검증을 수행한 것은 아니다. 쿼리를 복사해 별도 업무 파이프라인을 만들지는 않았다.
 
@@ -62,7 +62,7 @@ RF-06.4의 진단은 실제 함수에 INSERT 성공·UPDATE 실패·다음 호�
 - `/write`의 UUID 자동 생성·밀리초 시각·중복 200은 현재 Pi와 outbox가 사용하는 계약이다. [발행](../server/occupancyWatcher.js#L418), [기존 API 회귀](../tests/handler/s93.event-provenance.test.js#L125)
 - 두 경로의 공통 INSERT와 중복 키는 이미 공유된다. 경로를 합쳐야만 중복 저장이 방지되는 구조가 아니다. source 참조도 두 경로에서 보존된다. [저장소](../src/infrastructure/eventRepository.js#L21)
 - `/write`에 `processEvent`를 연결하면 캐시·Slack·상태 종결이 새로 발생한다. 특히 `UNIMPLEMENTED_EVENT_TYPES`에는 준비 시작·완료도 남아 있으므로 이를 센서 기능 자체의 미구현 판정으로 사용하지 않는다. [분류](../src/config/eventTypes.js#L43)
-- 보고서는 DB 이벤트를 읽으며 `events.status=complete`만 고르는 구조가 아니다. `/write`의 pending을 이유로 준비 실패나 화면 데이터 누락을 단정하지 않는다. 실제 준비 결과는 버전·회차·업무 이벤트로 판정한다. [쿼리](../src/infrastructure/eventRepository.js#L121), [준비 상태 구분](pre-stay-optimization.md#L86)
+- 보고서는 DB 이벤트를 읽으며 `events.status=complete`만 고르는 구조가 아니다. `/write`의 pending을 이유로 준비 실패나 화면 데이터 누락을 단정하지 않는다. 실제 준비 결과는 버전·회차·업무 이벤트로 판정한다. [쿼리](../src/infrastructure/eventRepository.js#L121), [준비 상태 구분](pre-stay-optimization.md#prep-04)
 - 두 수신 분기는 예약·청소 작업·Google 블로커의 완료 처리나 Blob 업로드를 호출하지 않는다. 이벤트 수신 감사의 ‘종결’은 `events.status` 갱신을 뜻한다. 청소나 블로커 생명주기를 여기에 임의로 통합하지 않는다.
 
 ## 5. 실행한 검사

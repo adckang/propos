@@ -1,5 +1,5 @@
 # PROPOS Report Architecture
-> 버전 v1.4.4 | 작성 2026-09-03 | 업데이트 2026-12-04 · 상태 트리 사본을 room-state-machine.md 링크로, 9절 KST 메모 정정, 앵커 추가(MD-R17·R20), 관련 문서 관계 표를 11절 정본에 맞춤
+> 버전 v1.5.0 | 작성 2026-09-03 | 업데이트 2026-12-04 · 상태 트리 사본을 room-state-machine.md 링크로, 9절 KST 메모 정정, 앵커 추가(MD-R17·R20), 관련 문서 관계 표를 11절 정본에 맞춤, 10절은 열린 항목만·14절 구현 일지 삭제·Template-F 최초 설계 표시·코드 줄 링크를 함수 이름으로(MD-R22·R24)
 > 구현 기준 문서 — 레포트 데이터 모델, 템플릿 정의, 분석 레이어의 정본.
 
 ---
@@ -359,8 +359,10 @@ Template-A는 **[완료]** + **[예정]** 두 섹션으로만 구성한다.
 
 #### 청소 배정 연결 규칙
 
-청소 job은 `check_out_detected` → `CLEANING/CLEANING_PENDING` 전환에서 발생.
+청소 작업은 예약 동기화가 퇴실마다 하나씩 만든다(센서 감지가 만들지 않는다 — 퇴실 하나에 일정 하나, DEC-28).
 따라서 청소 배정 상태는 **체크아웃 행에 표시**한다. 체크인 행에 표시하지 않는다.
+
+> 아래 날짜별 표와 H x FUTURE "다음 이벤트" 형식은 **최초 설계**다. 지금 화면은 모든 미래 기간에 [13-3 FutureMatrixPanel](#13-3-template-f-구현체--futurematrixpanel)의 5줄 헤드라인을 쓴다.
 
 ```
 다음 주 일정 — {M월 D일(월)} ~ {M월 D일(일)}
@@ -464,7 +466,7 @@ iCal 마지막 동기화: N분 전 ✅ / ⚠ N시간 전 (오래된 경우 강�
 | 빈방 절전 유지 | 청소 완료 수 − `vacant_energy_waste_detected` 수 | 〃 |
 | 빈방 보안 유지 | 청소 완료 수 − `post_cleaning_security_breach_detected` 수 | 〃 |
 
-- 근거: [계산](../src/domain/operationalMetricsDomain.js#L27), 실패 이벤트 생성은 [DEMO](../src/application/demoReportingService.js#L40)에만 있다. 운영 DB(읽기 전용, 2026-11-17 13:05 KST 조회, `events` 전체 기간, 실제 숙소 = 파주201): 실제 숙소 이벤트는 2건(2026-08-06 입실·퇴실)뿐이고 실패 이벤트는 0건.
+- 근거: 계산은 [`operationalMetricsDomain.js`](../src/domain/operationalMetricsDomain.js)의 `computeOperationalMetrics`, 실패 이벤트 생성은 [DEMO](../src/application/demoReportingService.js)의 문제 예시 목록에만 있다. 운영 DB(읽기 전용, 2026-11-17 13:05 KST 조회, `events` 전체 기간, 실제 숙소 = 파주201): 실제 숙소 이벤트는 2건(2026-08-06 입실·퇴실)뿐이고 실패 이벤트는 0건.
 
 **지표마다 두 값을 나눈다**
 
@@ -485,8 +487,8 @@ iCal 마지막 동기화: N분 전 ✅ / ⚠ N시간 전 (오래된 경우 강�
 | `operationalMetricsDomain` `computeOperationalMetrics` | 지표마다 분자·분모 | `rateEligibility`·`observedFailCount`를 붙인다. 측정 제외 목록(4개)은 이 파일 한 곳 |
 | `operationalMetricsDomain` `computeMeasurableMetrics` | 비율과 실패를 한 목록으로 | 둘로 나눈다 — 비율 대상(`eligible`) 목록, 실패 건수 목록(`observedFailCount`가 있는 모든 지표) |
 | `computeSafetyIndex`·`describeSafetyIndexBasis`·`summarizeOperationalMetrics` | 측정 가능 목록 하나 | 점수는 비율 대상, 실패 합계는 `observedFailCount`, 빠진 이유 3가지 |
-| `reportingService` `computeAggregateMetricsForRange` ([L216](../src/application/reportingService.js#L216)) | `computeMeasurableMetrics` 결과 하나를 돌려준다 | 비율 대상 목록과 실패 건수 목록을 따로 돌려준다 |
-| `reportingService` `buildInsightDetectorInputs` ([L264](../src/application/reportingService.js#L264)) | 전월 대비(`currentAgg`·`previousAgg`)·연속(`periodHistory`)·반복·쏠림(`propertyMetricRows`)이 같은 목록을 쓴다 | 전월 대비는 비율 대상만, 연속·반복·쏠림은 `observedFailCount`(모든 지표) |
+| [`reportingService`](../src/application/reportingService.js) `computeAggregateMetricsForRange` | `computeMeasurableMetrics` 결과 하나를 돌려준다 | 비율 대상 목록과 실패 건수 목록을 따로 돌려준다 |
+| [`reportingService`](../src/application/reportingService.js) `buildInsightDetectorInputs` | 전월 대비(`currentAgg`·`previousAgg`)·연속(`periodHistory`)·반복·쏠림(`propertyMetricRows`)이 같은 목록을 쓴다 | 전월 대비는 비율 대상만, 연속·반복·쏠림은 `observedFailCount`(모든 지표) |
 | `EventMatrixPanel`·`SharedMetricRow`·`metricRowDomain` | 성공률과 실패 배지 | 4개 행은 대상 건수와 실패 배지를 그대로 두고 성공률 칸만 "측정 제외". 값을 못 불러온 행은 "데이터 없음" |
 | `reportSummaryDomain` `isUrgentSummary`·`SummaryBanner` | 배너 안에 경고 패턴 | 경고 판정을 도메인 한 곳으로 옮기고, "실패 N건이 있(었)어요" 문장에만 경고색을 더함 |
 | `vite.config.mjs`(개발 스텁)·DEMO | 같은 도메인 함수 사용 | 같은 규칙(DEMO 포함) |
@@ -653,7 +655,7 @@ Pi 불만 기록 중 연기·실내 온습도·문 열림은 정본 5가지 어�
 
 - 예(완료 기간 보고): 일요일 23시에 생겨 월요일 1시에 해결된 이상은 월요일 00:00 KST 이후에 계산하는 지난주 [직전 월요일 00:00, 이번 월요일 00:00) KST 보고에서 "진행 중"이다 — 기간 끝(이번 월요일 00:00 KST)에는 해결되지 않았기 때문.
 - 예(진행 중 스냅샷): 같은 이상은 일요일 22시 스냅샷에는 아직 없다(23시에 생김).
-- 주 범위는 [월요일 00:00, 다음 월요일 00:00) KST다([`periodDomain`](../src/domain/periodDomain.js#L109)). 지금 있는 정기 작업은 아침 8시·밤 10시 두 개뿐이고, 밤 10시 결산은 끝나지 않은 "오늘"을 계산하므로 진행 중 스냅샷이다. 주간·월간 결산은 정기 작업이 없다(아래 [8절](#slack-report-mapping)).
+- 주 범위는 [월요일 00:00, 다음 월요일 00:00) KST다([`periodDomain`](../src/domain/periodDomain.js) `rangeForOffset`). 지금 있는 정기 작업은 아침 8시·밤 10시 두 개뿐이고, 밤 10시 결산은 끝나지 않은 "오늘"을 계산하므로 진행 중 스냅샷이다. 주간·월간 결산은 정기 작업이 없다(아래 [8절](#slack-report-mapping)).
 
 중복 감지·재발·동시 생성 규칙은 [상태와 중복 방지](#automation-rate-lifecycle)의 확정 계약을 따른다([RF-25](refactoring.md#rf25-contract), DEC-23).
 
@@ -739,20 +741,16 @@ Slack 레포트의 텍스트 포맷은 `reporting-feature-design.md` 섹션 11�
 
 ## 10. 미결 사항 (구현 전 확정 필요)
 
-| # | 항목 | 현황 | 우선순위 |
-|---|------|------|---------|
-| ~~1~~ | ~~`reportingDomain.js` KST 날짜 경계 수정~~ | ✅ 완료 (C-2) | ~~즉시~~ |
-| ~~2~~ | ~~`api/stats.js` VALID_PERIODS에 today/yesterday/tomorrow 추가~~ | ✅ 완료 (C-1) | ~~즉시~~ |
-| 3 | `countCurrentStats` anomalyCount에 ENERGY_WASTE 포함 여부 통일 | 보류 (H-2 rollback — 기존 테스트 명세 유지) | Phase 3 |
-| ~~4~~ | ~~`roomStateMockData.js`에서 CHECKIN_INQUIRY 제거~~ | ✅ 완료 (H-1) | ~~Phase 2~~ |
-| ~~5~~ | ~~빈방 에너지 낭비 감지기 구현 (기존 `vacant_energy_waste_detected` 재사용 — [7절](#vacant-energy-design))~~ | ✅ 완료 (`fb3a845`) | ~~Phase 2~~ |
-| ~~6~~ | ~~Template-A 컴포넌트 신규 작성~~ | ✅ 완료 (`ActiveHybridPanel.jsx`) | ~~Phase 3~~ |
-| ~~7~~ | ~~KPI Tiles 기간별 변형 구현 (섹션 11 기준)~~ | ✅ 완료 (ACTIVE/PAST/FUTURE 4타일) | ~~Phase 3~~ |
-| 8 | Single-Property Template-A 타임라인 컴포넌트 | 설계 완료, 미구현 | Phase 3 |
-| 9 | SOFT 이벤트 countPeriodEvents 집계 | ✅ 완료 (noShowSuspected 등 3개 필드) | ~~Phase 2~~ |
-| 10 | 이상 발생·해결 기록([6-1-1 계약](#automation-rate)) → 자동화 개선율 계산 | 미구현 (현재 "—" 표시) · 측정 범위·이력 계약 보완 대기 | Phase 3 |
-| 11 | EventMatrixPanel: SOFT 이벤트 섹션 | ✅ 완료 | ~~Phase 2~~ |
-| 12 | iCal 연동 후 Template-F 날짜별 테이블, Template-A [예정] 섹션 | 미구현 (placeholder) | Phase 3 |
+2026-12-04 코드 기준으로 아직 열린 것만 둔다. 끝난 항목(KST 날짜 경계, 기간 키 추가, 빈방 에너지 낭비 감지기, Template-A 패널, SOFT 이벤트 집계·섹션 등)과 정리 경위는 `git show 75e303f:docs/report-architecture.md`의 10절에 있다.
+
+| 항목 | 지금 상태 |
+|------|------|
+| Single-Property Template-A 타임라인 | 최초 설계만 있고 화면은 없다 — 숙소 상세의 "오늘"은 `TodayStatusPanel`(11-2) |
+| KPI 타일을 화면에 붙일지 | 부품(`KpiTiles.jsx`, 11-3 명세)은 있지만 어느 화면에도 연결돼 있지 않다 |
+| 이상 발생·해결 기록([6-1-1 계약](#automation-rate)) → 자동화 개선율 계산 | 미구현 — 운영 DB에 이상 기록이 쌓인 뒤 만든다(`docs/refactoring.md` RF-58) |
+| Template-F 날짜별 표·H x FUTURE "다음 이벤트" 형식([4절](#template-f--schedule)) | 미구현 — 미래 기간은 모두 `FutureMatrixPanel` 5줄 헤드라인(13-3) |
+
+- 예전 3번 "`countCurrentStats` anomalyCount에 ENERGY_WASTE 포함 여부"는 코드가 정했다: 체류중 `ENERGY_WASTE`는 이상(`OCCUPIED_ISSUE_SUB_STATUSES`), 공실 `ENERGY_WASTE`는 `vacantEnergyWaste`로 따로 센다(`reportingDomain.js`, 시험 s20).
 
 ---
 
@@ -1231,22 +1229,7 @@ useReportingStats(period, propertyIds: string[]|null)
 - 이미 알던 숙소를 사용자가 해제한 경우, 숙소 목록이 갱신돼도 되살리지 않음 (처음 보는 숙소만 자동 선택)
 - 서버 값은 0이어도 그대로 표시한다. 데모 수치로 대체하지 않으며, API 실패 시 "데이터를 불러올 수 없어요" (`useReportingStats`)
 
-### 14-7. 새 파일
-
-```
-src/application/statsQueryParser.js   parsePropertyIds(query) — 순수 함수
-```
-
-### 14-8. 수정된 파일
-
-```
-src/infrastructure/eventRepository.js   queryEvents: propertyId(string) → propertyIds(string[]|null)
-src/application/reportingService.js     getStatsForPeriod: { propertyId } → { propertyIds }
-src/hooks/useReportingStats.js          propertyId → propertyIds, idsKey stable dependency
-src/components/v2/PropertyListView.jsx  체크박스 UI, selectedRooms state
-src/components/v2/PropertyDetailView.jsx  useReportingStats 호출부 → [property.id]
-api/stats.js                           parsePropertyIds 사용
-```
+구현할 때 만든·고친 파일 목록(옛 14-7·14-8)은 구현 일지라 지웠다 — `git show 75e303f:docs/report-architecture.md`의 14절.
 
 ---
 
@@ -1274,5 +1257,5 @@ ListView 타임라인을 이동한 만큼 레포트 기간이 따라간다. 이�
 
 ### 15-3. 청소 취소 규칙
 
-청소가 취소(CANCELLED)되면 다시 배정을 요청해야 하므로 미래 레포트의 "배정 요청 필요"로 집계하고, 상세 목록에도 나온다. "배정 요청중"·"배정 실패"와 섞지 않는다.
+청소가 취소(CANCELLED)되면 다시 사람을 구해야 하므로 미래 레포트의 **미배정 → 수동배정 필요**로 센다(배정 실패와 함께, D-019). 상세 목록의 줄은 `청소 미배정(취소)`로 나온다(DEC-14·15). "배정 요청중"과는 섞지 않는다.
 
