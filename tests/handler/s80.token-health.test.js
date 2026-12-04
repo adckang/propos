@@ -15,6 +15,7 @@
  *   2. markRenewed("calendar_watch")가 "캘린더 전부 성공"일 때만 돌아서, 숙소가 늘어 캘린더가
  *      여러 개면 하나만 영구히 깨져도 markRenewed가 다시는 안 되고 staleness 경고가 매일 영구
  *      오탐으로 남음 → 갱신 메커니즘 자체가 살았는지만 추적하도록 무조건 markRenewed.
+ *      (2026-12-04 RF-59: 하나도 성공하지 못한 날은 기록하지 않는다 — 모두 거절돼도 경고가 가게)
  *   3. Gmail Watch 성공 응답에 expiration이 없으면 Slack 메시지 포맷팅(new Date(NaN))이 throw해서
  *      catch가 "실패"로 잘못 보고(이미 markRenewed는 됐는데 모순되는 알림) → expiration 없으면
  *      "알 수 없음"으로 안전하게 표시.
@@ -421,10 +422,10 @@ describe('아침 정기 작업 — Calendar Watch 자동 갱신 (실제 핸들�
     assert.ok(res.body.ran.includes('calendar-watch-renewed'));
   });
 
-  // 지금 동작을 고정한다 — 바꿀지는 사용자 결정 대기(docs/refactoring.md RF-59)
-  test('모든 캘린더가 실패해도 갱신 기록은 남기되, 복구는 알리지 않는다', async (t) => {
-    const { named } = await morning(t, { reply: () => ({ status: 500, body: {} }) });
-    assert.deepEqual(named('markRenewed').map(a => a[1]), ['calendar_watch']);
+  // RF-59(2026-12-04 사용자 결정 A): 하나도 갱신하지 못한 날은 갱신으로 기록하지 않는다 — 그래야 6일째부터 지연 경고가 간다
+  test('모든 캘린더가 실패하면 갱신 기록을 남기지 않고, 복구도 알리지 않는다', async (t) => {
+    const { named, requests } = await morning(t, { reply: () => ({ status: 500, body: {} }) });
+    assert.deepEqual(named('markRenewed'), [], '0개 성공을 갱신으로 기록하면 7일 만료 전 경고가 영영 안 나간다');
     assert.deepEqual(named('reportTokenSuccess'), []);
     assert.ok(named('postSlack').some(a => a[0] === '[PROPOS] 📅 Calendar Watch 자동 갱신 완료 (0/2개 캘린더)'));
   });

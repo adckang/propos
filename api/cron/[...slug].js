@@ -644,12 +644,11 @@ export default async function handler(req, res) {
                 await saveCalendarWatchExpiration(kv, calId, watched?.expiration);
               }
             }
-            // 전부 성공해야만 markRenewed 하면, 숙소가 늘어 캘린더가 여러 개일 때 하나만 계속
-            // 깨져있어도 markRenewed가 영원히 안 돼서 staleness 경고가 매일 영구 오탐으로 남는다.
-            // 여기선 "갱신 메커니즘(토큰·API) 자체가 살아있었는지"만 추적하고, 캘린더별 성공률은
-            // 바로 아래 Slack 메시지(비율 표시)로 이미 드러난다.
-            await markRenewed(kv, "calendar_watch");
+            // 하나라도 성공한 날만 갱신으로 기록한다(RF-59). 전부 성공을 요구하면 캘린더 하나만 계속
+            // 깨져도 지연 경고가 매일 오탐으로 남고, 0개 성공까지 기록하면 구글이 모두 거절해도
+            // 경고 없이 7일 뒤 알림이 끊긴다. 캘린더별 성공률은 아래 Slack 비율로 드러난다.
             if (calWatchCount > 0) {
+              await markRenewed(kv, "calendar_watch");
               await reportTokenSuccess(kv, "calendar_watch", "Calendar Watch 갱신");
             }
             await postSlack(`[PROPOS] 📅 Calendar Watch 자동 갱신 완료 (${calWatchCount}/${calProps.length}개 캘린더)`);
