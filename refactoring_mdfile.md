@@ -53,7 +53,7 @@
 | [MD-R04](#md-r04) | 높음 | 현재 상태 데이터 소스 | 종결 · `ef5d5bf` |
 | [MD-R05](#md-r05) | 높음 | 안심지수의 구현과 제품 의미 | 종결 · DEC-02 |
 | [MD-R06](#md-r06) | 높음 | Worker App 현재 상태 | 종결 · `ef5d5bf` |
-| [MD-R07](#md-r07) | 매우 높음 | 알림 정책·채널 선택·운영 상태 | 확인 완료 · 문자 경로 남음(운영 설정 없어 쓰이지 않음, RF-56) |
+| [MD-R07](#md-r07) | 매우 높음 | 알림 정책·채널 선택·운영 상태 | 종결 · DP-09 (코드 경로 유지는 RF-56 결정 c) |
 | [MD-R08](#md-r08) | 높음 | Google 인증 방식 | 종결 · `ef5d5bf` |
 | [MD-R09](#md-r09) | 높음 | 등록 cron과 하위 작업 | 종결 · `6ed5a88` |
 | [MD-R10](#md-r10) | 중간 | 월간 레포트 범위 | 종결 · `ef5d5bf` |
@@ -128,6 +128,7 @@
 - **저장소 구현:** `server/cleaning/_notify.js`는 아직 활성 FCM 토큰이 없고 전화번호가 있으면 SMS를 선택하며, 확정된 일부 FCM 실패에서는 `SMS_FALLBACK`을 선택할 수 있다. 실제 발송은 문자 게이트웨이 환경변수가 있을 때만 된다.
 - **운영 관측:** 2026-11-09 감사의 활성 토큰·SMS 설정 집계와 2026-11-10 이후 지정폰 수신 확인은 관측 시점과 범위가 다르다. 어느 하나를 영구적인 현재 상태로 일반화하지 않는다.
 - **판정:** 정책은 확정됐고 코드에 문자 경로가 남은 `정책-구현 불일치`다. 사람 간 `sms:` 딥링크(Worker App의 host 협의)는 이 정책과 별개다. RF-56(2026-11-26, `e05947d`)으로 청소 요청은 닿을 수 있는 담당자에게만 보내고, 앱 연결이 없으면 건너뛰고 운영자에게 알린다. 문자 코드 경로는 남아 있지만 운영에 설정이 없어 쓰이지 않는다 — 설정을 넣지 않는 것이 규칙이다. 이 문서 정리만으로 SMS를 활성화하거나 코드를 제거하지 않는다.
+- **종결(2026-12-04, DP-09):** 이 불일치는 DP-08에서 `docs/refactoring.md`에 사용자 결정(RF-56 “규칙과 다른 문자 경로”)으로 올렸고, 사용자가 (c)를 골랐다 — 닿을 수 있는 담당자에게만 보내고, 문자 코드 경로는 두되(설정이 있을 때만 동작) 운영에는 설정을 넣지 않는다(ACT-11). 문서들은 이 상태를 같은 말로 적는다(`design_overview.md` 핵심 경계, 런타임 IF-EXT07, `error_observability.md` FCM 줄, 추적 문서 WRK.3). 문서 항목으로 남길 일이 없어 닫는다. 코드를 지울지는 다시 묻지 않는다 — 새 이유가 생기면 `docs/refactoring.md`에 올린다.
 
 <a id="md-r08"></a>
 
@@ -427,5 +428,5 @@
 - 2026-11-17 작성 시점에는 기존 분야별 Markdown을 수정하지 않았다. 그 뒤 ACT-08 QA-01 1~4차(2026-11-19, `5f132f3` `36a2153` `43497b7` `1390a3e`)가 `docs/refactoring.md` 작업으로 분야별 문서를 정정했다.
 - 2026-11-26 상태 동기화: MD-R05·12·14 종결, MD-R07·26 판정 갱신, 남은 항목의 문장이 분야별 문서에 그대로 있는지 다시 확인했다(`11-26 그대로`). 작업 목록은 `git show 09c582e:sync_md.md`, 단계별 커밋은 [doc_plan.md DP-08](doc_plan.md#phases).
 - 전체 안내는 `design_overview.md`, 사람·화면은 `actor_ui_scenarios.md`, 실행 협업은 `runtime_interfaces_and_collaboration.md`, 오류·관측은 `error_observability.md`, 문서 정합성 문제는 이 파일, 정책부터 테스트까지의 연결은 `documentation_traceability.md`로 분리했다.
-- 2026-12-04 분야별 문서 정리(DP-09): MD-R15·R17~20·R22·R23·R26~R28 종결(R15·R27은 사용자 위임으로 overview와 맞춰 정함), R24는 규칙을 정하고 추적 문서만 남김, MD-R19의 handoff·audit 재확인. 상태 정의·수락/배정·요약 문장·기간 경계·퇴실 지연 기준은 코드(`_dispatch.js`·`_calendarAssign.js`·청소 API·`operationalMetricsDomain.js`·`reportingService.js`·`periodDomain.js`·`monitoringThresholds.js`)를 직접 읽어 맞췄다. git에 있는 Markdown 전체의 로컬 링크·앵커를 다시 검사해 문제 0건. 단계별 커밋은 [doc_plan.md DP-09](doc_plan.md#phases).
+- 2026-12-04 분야별 문서 정리(DP-09): MD-R15·R17~20·R22·R23·R26~R28 종결(R15·R27은 사용자 위임으로 overview와 맞춰 정함), R24는 규칙을 정하고 추적 문서만 남김, MD-R07은 RF-56 결정으로 이미 정해져 닫음, MD-R19의 handoff·audit 재확인. 상태 정의·수락/배정·요약 문장·기간 경계·퇴실 지연 기준은 코드(`_dispatch.js`·`_calendarAssign.js`·청소 API·`operationalMetricsDomain.js`·`reportingService.js`·`periodDomain.js`·`monitoringThresholds.js`)를 직접 읽어 맞췄다. git에 있는 Markdown 전체의 로컬 링크·앵커를 다시 검사해 문제 0건. 단계별 커밋은 [doc_plan.md DP-09](doc_plan.md#phases).
 - 외부 서비스의 현재 가격·제한은 인터넷으로 재검증하지 않았다.
