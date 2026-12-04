@@ -291,7 +291,7 @@ Template-A는 **[완료]** + **[예정]** 두 섹션으로만 구성한다.
 | [완료] | period_start(KST 00:00) ~ now | Postgres events (device_time 기준) |
 | [예정] | now ~ period_end(KST 23:59 또는 일요일 23:59) | iCal + cleaning_jobs |
 
-> **[현재] 섹션 없음:** 기존 설계에 있던 `[현재]` 섹션은 **KPI Tiles가 담당**한다. (섹션 11 참조)
+> **[현재] 섹션 없음:** 기존 설계에 있던 `[현재]` 섹션은 **KPI Tiles가 담당**한다. (섹션 11 참조 — 타일 부품은 지금 화면에 연결돼 있지 않다)
 > Template-A에서 중복 표시하지 않는다.
 >
 > **KST 기준 필수:** period_start/end는 KST(UTC+9) 자정 기준. UTC로 계산하면 한국 호스트의 "오늘"과 9시간 불일치 발생.
@@ -331,7 +331,7 @@ Template-A는 **[완료]** + **[예정]** 두 섹션으로만 구성한다.
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 ```
 
-#### Single-Property 형식 (타임라인)
+#### Single-Property 형식 (타임라인 — D x ACTIVE, 최초 설계·현재 미구현: 오늘은 `TodayStatusPanel`)
 
 단일 숙소는 숫자 집계보다 시간 순서 표현이 더 유용.
 
@@ -731,6 +731,8 @@ Slack 레포트의 텍스트 포맷은 `reporting-feature-design.md` 섹션 11�
 | D x FUTURE | tomorrow | FUTURE | Template-F | `properties[].reservations` + cleaning_jobs | O |
 | H x FUTURE | next_event | FUTURE | Template-F (단건) | iCal | - |
 
+> **실시간 센서값은 이 표의 소스가 아니다:** H x NOW·오늘의 숙소 상태는 Postgres 이벤트로 계산하고, 온도·습도·전력 같은 센서값은 화면이 `/api/ha`를 거쳐 HA에서 직접 읽는 실시간 관측이다. KV는 레포트 상태 소스로 쓰지 않는다([MD-R04](../refactoring_mdfile.md#md-r04)).
+>
 > **KST 날짜 기준 O 표시:** 기간 경계는 KST(UTC+9) 자정이다. `getPeriodRange()`는 `periodDomain.periodToDateRange()`를 그대로 쓰고, 그 함수가 KST 자정으로 계산한다(D-017 이후. 예전 "현재 구현은 UTC라 버그" 메모는 2026-12-04 지움).
 
 ---
@@ -781,7 +783,7 @@ Slack 레포트의 텍스트 포맷은 `reporting-feature-design.md` 섹션 11�
 | 오늘 | ACTIVE | **실시간 상태 카운트** | `TodayStatusPanel`: 현재 상태 분포(완료·예정 분할 없음) |
 | 내일 | FUTURE | 내일 예정 카운트 | Template-F: [계획] only |
 
-> **이번주/오늘 KPI Tiles = [현재] 역할 대체.** Template 안에 [현재] 섹션을 따로 두지 않는다.
+> **이번주/오늘 KPI Tiles = [현재] 역할 대체.** Template 안에 [현재] 섹션을 따로 두지 않는다. (타일 부품은 지금 어느 화면에도 연결돼 있지 않다 — [11-3](#kpi-tiles-spec))
 
 ---
 
@@ -792,7 +794,7 @@ Slack 레포트의 텍스트 포맷은 `reporting-feature-design.md` 섹션 11�
 | 네비게이션 | Tense | KPI Tiles 역할 | 펼쳐지는 Template 섹션 |
 |---|---|---|---|
 | 전날 | PAST | 이 숙소 어제 이벤트 카운트 | Template-P: [결과] only (해당 숙소) |
-| 오늘 | ACTIVE | **이 숙소 현재 상태** + IoT 센서 요약 | Template-A: [완료 so far] + [예정 remaining] (타임라인 형식) |
+| 오늘 | ACTIVE | **이 숙소 현재 상태** + IoT 센서 요약 | `TodayStatusPanel`: 이 숙소의 현재 상태(목록 화면 "오늘"과 같은 패널 — 공통 `PeriodReport` → `ReportPanel`) |
 | 내일 | FUTURE | 이 숙소 내일 일정 카운트 | Template-F: [계획] only (해당 숙소) |
 
 #### 시 모드 (H) — -1h / 지금 / +1h

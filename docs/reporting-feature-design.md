@@ -152,7 +152,7 @@ Detail View (한눈에 = 하루)
 
 ### Navigation-Drives-Content 원칙
 
-**네비게이션 위치가 어떤 레포트 섹션을 보여줄지 정한다.** 위치별로 어떤 Template(P·A·F·C)이 펼쳐지는지는 [report-architecture.md 11절](report-architecture.md#navigation-drives-content)이 정본이다 — 이 문서에 표를 다시 두지 않는다(예전 사본은 "오늘"을 Template-A로 적어 실제 `TodayStatusPanel`과 어긋나 있었다).
+**네비게이션 위치가 어떤 레포트 섹션을 보여줄지 정한다.** 위치별로 어떤 Template(P·A·F·C)이 펼쳐지는지는 [report-architecture.md 11절](report-architecture.md#navigation-drives-content)이 정본이다 — 이 문서에 표를 다시 두지 않는다(예전 사본은 "이번주/오늘"을 한 줄로 묶어 오늘도 Template-A로 적었지만, 오늘은 목록·상세 화면 모두 `TodayStatusPanel`이다).
 
 ---
 
@@ -172,22 +172,22 @@ Detail View (한눈에 = 하루)
 
 ## 4. 요약 문장 생성 규칙 (docs/content-guide.md 준수)
 
-순수 함수 `generateSummary(period, stats)` → string (`src/application/reportingService.js`). 요약 문장 규칙의 정본은 이 절이고, [report-architecture 6-3](report-architecture.md#summary-link)은 여기로 링크만 한다. 등급 점수 계산은 [report-architecture 6-1](report-architecture.md#safety-index)이 정본이다.
+서버 순수 함수 `generateSummary(period, stats)` → string (`src/application/reportingService.js`). 화면은 `PeriodReport`가 화면 고유 문장(`summaryOverride`) → 미래 예약 문장(`futureSummaryFor`) → 서버 요약 순으로 하나를 고른다. 요약 문장 규칙의 정본은 이 절이고, [report-architecture 6-3](report-architecture.md#summary-link)은 여기로 링크만 한다. 등급 점수 계산은 [report-architecture 6-1](report-architecture.md#safety-index)이 정본이다.
 
 지금 나오는 문장(2026-12-04 코드 기준):
 
 | 기간 | 조건 | 문장 |
 |------|------|------|
-| 지난·진행 중 기간(주·월·일·시간) | 운영 지표 중 계산 가능한 것이 있음 | `지난주 양호해요 (실패 3건)` — 등급 5단계 `완벽해요`(실패 0건일 때만) / `양호해요` / `보통이에요` / `조금 불안정해요` / `아주 불안정해요`(D-026, `summarizeOperationalMetrics`) |
+| 지난 기간(지난주·지난달·어제·한 시간 전·N주/N일 전)과 진행 중인 이번 주·이번 달 | 운영 지표 중 계산 가능한 것이 있음 | `지난주 양호해요 (실패 3건)` — 등급 5단계 `완벽해요`(실패 0건일 때만) / `양호해요` / `보통이에요` / `조금 불안정해요` / `아주 불안정해요`(D-026, `summarizeOperationalMetrics`) |
 | 〃 | 계산 가능한 지표 0개, 실제 실패 있음 | `지난주 실패 1건이 있었어요.`(진행 중은 `있어요`) — 빨간 배너([0-2](#safety-index-display), RF-26) |
 | 〃 | 둘 다 아님 | 예전 문장: `지난주 체크인 8건 완료, 이상 없었어요.` / `이번 주 이상감지 2건이 있어요.` |
-| 현재(`now`·`today`) | | `현재 이상 징후 2건이 확인됐어요. 바로 확인이 필요해요.` / `현재 20개 숙소 정상 운영 중이에요.` |
-| 미래 | | `다음 주 체크인 6건 예정이에요.` / `다음 주 예약이 없어요.` |
+| 현재(`now`·`today`) | | `현재 이상 징후 2건이 확인됐어요. 바로 확인이 필요해요.` / `현재 20개 숙소 정상 운영 중이에요.` — 숙소 상세의 "오늘"은 화면 고유 문장이 대신한다(`PeriodReport`의 `summaryOverride`) |
+| 미래 | 화면 | 서버 문장 대신 예약 기준 `futureSummaryFor`(`src/domain/futureWeekDomain.js`)가 보인다 — 주·월은 `다음 주 바빠요 (체크인 5건 · 체크아웃 4건)`(바쁨 4단계 `한산해요`/`보통이에요`/`바빠요`/`아주 바빠요`), 일·시간은 `내일 체크인 2건, 체크아웃 1건 예정이에요.`, 둘 다 0건이면 `다음 주 예정된 체크인·체크아웃이 없어요.` 서버 `generateSummary`의 미래 문장(`다음 주 체크인 6건 예정이에요.`)은 화면에 나오지 않는다 |
 
 말투 규칙:
 - 한 문장에 숫자는 최대 2개.
 - 이상 없을 때는 짧게, 주의·긴급은 무엇을 확인해야 하는지 바로 보이게.
-- 등급 말(`양호해요` 등)은 위 5단계만 쓴다. 그 밖의 "문제없습니다" 같은 단정은 쓰지 않는다.
+- 등급 말은 위 두 가지(지난·진행 중 5단계, 미래 바쁨 4단계)만 쓴다. 그 밖의 "문제없습니다" 같은 단정은 쓰지 않는다.
 - 내부 상태명(OCCUPIED, CLEANING_PENDING 등)을 노출하지 않는다.
 
 ---
