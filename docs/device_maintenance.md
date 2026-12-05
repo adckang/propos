@@ -564,7 +564,7 @@ Pi 워처가 같은 규칙 함수로 실제 기기를 점검한다. 점검 한 �
 | 날짜 | 한 일 | 커밋 |
 | --- | --- | --- |
 | 2026-12-05 | 설계 문서 작성(0~17절) | `0e73325` |
-| 2026-12-05 | **1단계 규칙 — 로컬 완료.** 점검 목록 DM-01~22·기기 대장 형식(`deviceHealthDomain.js`), 배터리 규칙 B1~B6(`deviceBatteryDomain.js`), 원인표 DMC-01~11·알림 문장 틀(`deviceCauseDomain.js`), `assessDeviceReadiness`가 실제 배터리 센서를 읽음. 코드 시험 4개(실제 사고 재현 포함), 변형 15개 모두 잡힘, UTC·KST 통과. 아직 아무 데서도 부르지 않는다(2단계부터) | 커밋 메시지 `device maintenance phase 1` |
+| 2026-12-05 | **1단계 규칙 — 로컬 완료.** 점검 목록 DM-01~22·기기 대장 형식(`deviceHealthDomain.js`), 배터리 규칙 B1~B6(`deviceBatteryDomain.js`), 원인표 DMC-01~11·알림 문장 틀(`deviceCauseDomain.js`), `assessDeviceReadiness`가 실제 배터리 센서를 읽음. 코드 시험 4개(실제 사고 재현 포함), 변형 15개 모두 잡힘, UTC·KST 통과. 아직 아무 데서도 부르지 않는다(2단계부터) | `d46f420` |
 
 ---
 
