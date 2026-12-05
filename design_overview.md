@@ -428,6 +428,7 @@ flowchart LR
 | 데이터 관계 | [docs/data-architecture-and-simulator.md](docs/data-architecture-and-simulator.md) | REAL/SIMULATED/DEMO와 저장 책임 |
 | 레포트 모델 | [docs/report-architecture.md](docs/report-architecture.md) | 기간·템플릿·지표 계산 |
 | 입실 준비 정책 | [docs/pre-stay-optimization.md](docs/pre-stay-optimization.md)와 코드 `PREPARATION_POLICY` | 센서·목표·완료·실패 계약 |
+| 기기 유지보수 | [docs/device_maintenance.md](docs/device_maintenance.md) | 기기 대장·건강 점검 목록(DM-)·원인 추정(DMC-)·배터리 규칙·정비 목록·기기 레포트(DEC-29, 설계 — 코드 없음) |
 
 - “완료”는 세 단계로만 나눠 쓴다 — **로컬 완료**(저장소 코드·시험 통과) / **운영 반영**(배포·운영 DB·환경) / **실물 검증**(현장 기기·실제 수신 확인). 어디까지인지 날짜와 함께 적는다([작업 원칙](docs/refactoring.md#sec-13), [MD-R15](refactoring_mdfile.md#md-r15)).
 - 알려진 불일치는 [refactoring_mdfile.md](refactoring_mdfile.md#review-findings)에 정리돼 있다.
@@ -492,6 +493,7 @@ flowchart LR
 | [docs/pre-stay-field-review.md](docs/pre-stay-field-review.md) | 실제 센서·IR·날씨·인증·기초 시험 조사 |
 | [docs/ha-websocket-migration.md](docs/ha-websocket-migration.md) | HA 폴링→WebSocket 전환 설계 |
 | [docs/ha-integration-test-setup.md](docs/ha-integration-test-setup.md) | HA 통합/E2E 시험 환경 설정 |
+| [docs/device_maintenance.md](docs/device_maintenance.md) | 기기 건강 점검·원인 추정·배터리 예측·정비 목록·감시의 감시·기기 레포트 설계 정본(DEC-29). 진행은 docs/refactoring.md ACT-23~26 |
 
 ### 7.6 레포트·분석
 
@@ -565,6 +567,7 @@ S01~S05는 기존 단계별 제품·데모 시나리오다. 세부 경로·서�
 | `AC-01`~`AC-05` / `AC-S01`~`AC-S08` | 사람 액터 / 시스템 액터 ([actor_ui_scenarios.md](actor_ui_scenarios.md#actor-catalog)). `ACT-`는 `docs/refactoring.md`의 실행 작업 번호 |
 | `T0`~`T6` | 시험 수준 — 폴더와 [시험 목록](tests/tc-registry.yaml)의 `levels` ([refactoring_TC.md](refactoring_TC.md#current-inventory)). 테스트 파일 주석의 `L0`~`L3`은 기존 뜻 |
 | `IF-` | API·외부 인터페이스 계약 |
+| `DM-01`~`DM-22` / `DMC-01`~`DMC-11` | 기기 점검 항목 / 기기 원인 추정 규칙 ([device_maintenance.md](docs/device_maintenance.md#checks)) |
 | `ERR-` | 현재 오류·업무 실패·관측 패턴 |
 | `TC-R` / `TCR-` | TC 구조 문제 / TC 리팩터링 실행 단계 |
 | `TC-<영역>-<계약>` / `…-001` | 시험 파일(묶음) id / 개별 시험 id ([시험 목록](tests/tc-registry.yaml)) |
