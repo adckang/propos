@@ -84,7 +84,7 @@ describe('POST /api/events/device-health', () => {
     t.mock.method(Pool.prototype, 'connect', async () => fake.client);
     const res = await call({ action: 'device-health', body: PAYLOAD() });
     assert.equal(res.code, 201);
-    assert.deepEqual(res.body, { status: 'stored', runId: 'run-1', applied: true, items: { opened: 1, updated: 0, closed: 0 } });
+    assert.deepEqual(res.body, { status: 'stored', runId: 'run-1', applied: true, items: { opened: 1, updated: 0, closed: 0 }, alerts: [] });
     const order = ['BEGIN', 'pg_advisory_xact_lock', 'INSERT INTO device_check_runs', 'SELECT 1 FROM device_check_runs', 'FROM device_maintenance_items WHERE property_id=$1 AND status', 'INSERT INTO device_maintenance_items', 'UPDATE device_check_runs SET applied=true', 'COMMIT'];
     let at = -1;
     for (const step of order) {
@@ -99,7 +99,7 @@ describe('POST /api/events/device-health', () => {
     const fake = fakeClient({ insertedRun: false });
     t.mock.method(Pool.prototype, 'connect', async () => fake.client);
     const res = await call({ action: 'device-health', body: PAYLOAD() });
-    assert.deepEqual([res.code, res.body], [200, { status: 'duplicate' }]);
+    assert.deepEqual([res.code, res.body], [200, { status: 'duplicate', alerts: [] }]);
     assert.ok(!fake.sql.some(s => s.includes('device_maintenance_items')));
   });
 

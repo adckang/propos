@@ -57,3 +57,17 @@ export async function notifyPreparationSafety({ propertyId, message }) {
     return { sent: response.ok };
   } catch { return { sent: false }; }
 }
+
+/**
+ * 기기 넘기기(docs/device_maintenance.md 10.1) — 지금 바로 1회 알림 한 줄(감시 멈춤·안전 기기 이상·감시 다시 정상).
+ * 기기 이름·증상·할 일만 담는다(손님 정보 없음). 5초 제한 — Pi 요청 제한(10초) 안에 응답한다. 실패는 부른 쪽이 로그로 남긴다.
+ * 웹훅이 설정돼 있지 않으면 { sent:false, skipped:true } — 부른 쪽이 "실패"와 구분해 다시 보내지 않는다.
+ */
+export async function notifyDeviceAlert(text, { signal } = {}) {
+  if (!hasOperatorAlertWebhook()) return { sent: false, skipped: true };
+  const response = await fetch(process.env.PROPOS_SLACK_WEBHOOK, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ text }), signal: signal ?? AbortSignal.timeout(5_000),
+  });
+  return { sent: response.ok };
+}

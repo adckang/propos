@@ -451,3 +451,43 @@ for f in scripts/occupancy-watcher-standalone.mjs server/deviceActionExecutor.js
   - `outboxPending: 0` — 0이 아니면 서버로 못 보내고 있다. 로그의 `[DeviceHealth]` 줄을 본다
 - **서버 쪽 확인**: 운영 DB의 `device_check_runs`에 파주201 실행 기록이 매시 한 줄씩 쌓인다. 일부러 워처를 2시간 넘게 멈추면 다음 아침·저녁 정기 작업이 DM-18 항목을 연다.
 - **되돌리기**: 9절 그대로. 서버에 쌓인 기록은 지우지 않아도 된다 — Pi가 멈추면 DM-18 항목이 열릴 뿐이다.
+
+## 기기 점검 3단계 반영 (넘기기)
+
+[기기 유지보수 12.1](../device_maintenance.md#todo-now)의 "3 넘기기"를 Pi에 올린다. 위 1~9절 절차를 그대로 쓰고, 이 절은 이번 반영에서 정할 값만 적는다. **2단계를 아직 올리지 않았으면 두 단계를 한 번에 올린다** — 아래 "보낼 파일"에 2단계 6개를 더하고(겹치는 `occupancyWatcher.js`·`deviceHealthRunner.js`는 이번 판 하나만), 2단계의 확인도 함께 한다.
+
+- **보낼 파일 7개**: 바뀌는 4개 `server/occupancyWatcher.js`, `server/deviceHealthRunner.js`, `src/domain/sensorHealthDomain.js`, `src/config/eventTypes.js`(알림 이름 문구만) + Pi에 처음 가는 3개 `server/heartbeat.js`, `src/domain/deviceHandoffDomain.js`, `src/domain/deviceCauseDomain.js`(1단계 원인표 파일). `server/slackNotifier.js`도 이번에 바뀌었지만 서버만 쓰는 함수를 더한 것이라 Pi에는 보내지 않아도 된다.
+- **새 환경변수 1개(선택)**: `PROPOS_HEARTBEAT_URL` — 외부 하트비트 서비스가 준 신호 주소(`https://`만 받는다). 비워 두면 하트비트만 꺼지고 나머지는 그대로 돈다. Pi 비공개 환경파일(`.env.watcher`)에만 넣고, 주소를 채팅·문서·로그에 남기지 않는다(주소를 아는 사람은 누구나 "살아 있음" 신호를 보낼 수 있다). 워처도 이 주소를 로그에 찍지 않는다.
+- **하트비트 서비스 설정(사람)**: healthchecks.io 같은 "신호가 끊기면 알려 주는" 서비스에 점검 하나를 만든다.
+  - 주기 5분, 유예 10분 안팎 — 워처는 HA에 연결돼 있을 때만 5분마다 신호를 보낸다. Pi가 꺼지거나, 집 인터넷이 끊기거나, 워처가 죽거나, HA 연결이 끊기면 신호가 멈춘다.
+  - 알림 받을 곳(이메일·Slack·문자 등)은 사람이 고른다. PROPOS는 알림 내용을 보내지 않는다 — 내용 없는 접속 한 번뿐이다.
+- **순서**: Vercel(서버)이 먼저여도, Pi가 먼저여도 된다.
+  - 서버가 먼저면: Pi 반영 전까지 아침 브리핑에 `🔧 기기 점검이 아직 시작되지 않았어요` 한 줄이 나온다. 점검 기록을 한 번도 받지 않은 숙소에는 "감시 멈춤" 알림을 보내지 않는다.
+  - Pi가 먼저면: 옛 서버는 응답에 알림 목록(`alerts`)이 없으므로 Pi가 전할 알림이 없다. 대장 응답에 `openItems`가 없으면 사전 점검 합류가 비어 있을 뿐이다.
+- **[Pi] 불러오는 파일이 모두 있는지 먼저 확인**: 워처는 이제 36개 파일을 불러온다. 이미 Pi에 있어야 할 33개가 아래 목록이다(2단계 목록 29개 + 2단계에서 보낸 4개). 2단계를 함께 올리는 중이면 2단계의 처음 보내는 4개(`deviceHealthRunner.js`·`deviceCheckRunDomain.js`·`deviceHealthDomain.js`·`deviceBatteryDomain.js`)가 "없음"으로 나와도 정상이다 — 이번에 같이 보낸다.
+
+```bash
+cd /config/propos
+for f in scripts/occupancy-watcher-standalone.mjs server/deviceActionExecutor.js server/logTimestamps.js \
+  server/monitoringEventHandler.js server/occupancyWatcher.js server/preparationAdapters.js server/propertiesStore.js \
+  server/slackNotifier.js server/watcherAuth.js server/weatherService.js server/haProxy.js server/deviceHealthRunner.js \
+  src/application/deviceOfflineAnomalyDetector.js src/application/environmentSensorAnomalyDetector.js \
+  src/application/noiseAnomalyDetector.js src/application/occupancyMonitor.js src/application/preStayOptimizationController.js \
+  src/application/sensorEventGenerator.js src/application/suspicionTracker.js src/application/vacantEnergyAnomalyDetector.js \
+  src/config/eventTypes.js src/config/monitoringThresholds.js src/config/privateConfig.js \
+  src/domain/device-control/deviceRoles.js src/domain/device-control/stateActions.js src/domain/deviceMaintenanceDomain.js \
+  src/domain/monitoringReservationDomain.js src/domain/preStayOptimizationDomain.js src/domain/room-state/roomStateDomain.js \
+  src/domain/sensorHealthDomain.js src/domain/deviceCheckRunDomain.js src/domain/deviceHealthDomain.js \
+  src/domain/deviceBatteryDomain.js; do [ -f "$f" ] || echo "없음: $f"; done; echo "확인 끝"
+```
+
+(처음 보내는 3개는 목록에서 뺐다. 바뀌는 4개는 이미 있어야 하므로 목록에 있다.)
+
+- **재시작 뒤 확인(7절과 2단계 확인에 더해)**:
+  - `/api/monitoring/state`의 `deviceHealth.precheckItems` — 대장을 읽은 뒤(1~2분) 파주201의 A급 할 일 항목 수. 0이어도 정상이다(할 일이 없다는 뜻).
+  - 하트비트를 켰으면: 워처가 HA 인증을 마치는 순간 첫 신호가 가므로, 재시작 뒤 1분 안에 하트비트 서비스 화면에 신호가 보인다. 워처 로그에 `[Heartbeat]` 실패 줄이 없어야 한다(실패는 연속 실패의 처음 한 번만 찍힌다). `PROPOS_HEARTBEAT_URL 이 https 주소가 아니라 하트비트를 껐어요` 줄이 있으면 주소를 고쳐 다시 시작한다.
+  - 하트비트 알림이 실제로 오는지 보려면 워처만 15분 멈췄다가 다시 켠다(6절의 재시작 방법). **이 시험은 손님이 없는 날에 한다** — 워처가 멈춘 동안 입실·퇴실 감지와 사전 점검도 멈춘다.
+- **이 반영으로 생기는 알림(모두 알림이지 기기 제어가 아니다)**:
+  - Slack + HA 앱 "지금 바로 1회": 감시 멈춤(DM-17·18) 항목이 열릴 때 한 번, 복구될 때 "다시 정상" 한 번. 안전 기기(연기감지기) 끊김·위험 배터리·떼어짐이 체류 중이거나 24시간 안에 입실이 있을 때 한 번. HA 앱 알림은 Pi가 서버 응답을 받아 HA 알림(`persistent_notification`·`notify.*`)으로 전한다. Slack이 실패하면 다음 매시 점검 때 다시 간다.
+  - 하루 전·2시간 전 사전 점검 알림에 "기기 정비 N건" 줄이 붙는다(A급 기기의 할 일 항목, 추정 원인 포함). 그 순간 HA 상태로 이미 돌아온 기기의 끊김·떼어짐 줄은 빠진다.
+- **되돌리기**: 9절 그대로. 하트비트를 껐다 켜려면 `PROPOS_HEARTBEAT_URL`을 비우고 워처만 재시작한다. 서버에 쌓인 기록과 정비 항목의 알림 표시(이력)는 지우지 않아도 된다 — 같은 항목에 알림을 다시 보내지 않게 하는 기록이다.

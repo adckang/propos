@@ -120,7 +120,7 @@ export const OPERATOR_ALERT_LABELS = Object.freeze({
   checkin_not_detected: "입실 미감지 — 입실 시각이 지나도 입실이 확인되지 않았어요. 기기 상태를 직접 확인해 주세요",
   detection_unconfirmable: "확인 불가 — 감지 센서가 꺼져 있거나 감시가 멈춰 있어 퇴실·입실·청소를 확인할 수 없어요. 직접 확인하고 처리해 주세요",
   cleaning_not_detected: "청소 미감지 — 청소 시간 동안 담당자가 들어온 것이 보이지 않았어요. 청소가 됐는지 직접 확인해 주세요",
-  sensor_precheck_failed: "센서 점검 — 퇴실·입실 전에 감지 센서가 꺼져 있어요. 그 전에 확인해 주세요",
+  sensor_precheck_failed: "사전 점검 — 퇴실·입실 전에 감지 센서가 꺼져 있거나 기기 정비가 남아 있어요. 그 전에 확인해 주세요",
 });
 export const OPERATOR_ALERT_EVENT_TYPES = new Set(Object.keys(OPERATOR_ALERT_LABELS));
 

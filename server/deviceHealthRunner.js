@@ -8,7 +8,9 @@
  * - 기기 대장은 서버에서 읽고 파일에 남긴다. 서버를 못 읽으면 남긴 대장으로 점검한다.
  * - 판정은 src/domain 의 규칙 함수가 한다. 이 파일은 읽고·보내는 일만 한다.
  * - 보내지 못한 실행은 파일 대기열에 남아 다음 1분마다 다시 보낸다. 서버가 형식 오류(400·422)로 거절한 실행은 버린다.
- * - 장치를 제어하지 않는다. HA 는 읽기만 한다.
+ * - 넘기기(3단계, 10절): 서버가 돌려준 지금 바로 1회 알림을 HA 앱으로 전한다(notify). 대장과 함께 받은 할 일 항목과
+ *   점검 중 본 배터리 값을 남겨, 하루 전·2시간 전 사전 점검에 기기 줄(원인·할 일)을 만든다(precheckLines).
+ * - 장치를 제어하지 않는다. HA 는 읽기만 한다(알림 보내기는 워처의 알림 함수가 한다).
  */
 import { readFileSync, writeFileSync, renameSync, mkdirSync } from 'node:fs';
 import { statfs } from 'node:fs/promises';
@@ -17,6 +19,8 @@ import {
   DEVICE_HEALTH_LIMITS, batteryEntityIds, buildDailyRecords, buildDeviceCheckResults, describeHealthChange, entityIdsToRead,
   managedDeviceCount, nextNeedFromReservations, usableRegistry,
 } from '../src/domain/deviceCheckRunDomain.js';
+import { batteryDeclining } from '../src/domain/deviceBatteryDomain.js';
+import { precheckDeviceLines } from '../src/domain/deviceHandoffDomain.js';
 
 const MIN = 60_000;
 const HOUR = 60 * MIN;
@@ -101,16 +105,17 @@ async function defaultDiskUsage(dir) {
  * @param {() => object[]} deps.getReservations            지금·다음 예약 [{ checkIn, checkOut }]
  * @param {() => object} deps.getMaintenanceUntil         { HA ID: 정비 끝 시각 }
  * @param {object} deps.ha                                 { getStates(ids), getHistory(ids, startIso), getStatistics(ids, { startTime }) }
+ * @param {(alert: { title, message, notificationId }) => Promise} [deps.notify]  서버가 돌려준 지금 바로 1회 알림을 HA 앱으로
  */
 export function createDeviceHealthRunner(deps) {
   const {
     getPropertyId, getAreaEntityIds = () => null, getWatcherStatus = () => null, getReservations = () => [],
     getMaintenanceUntil = () => ({}), ha, fetchImpl = (...args) => fetch(...args), eventApiUrl = null, secret = null,
-    dataDir, diskUsage = defaultDiskUsage, clock = () => Date.now(), log = console,
+    dataDir, diskUsage = defaultDiskUsage, clock = () => Date.now(), log = console, notify = null,
   } = deps;
   const urls = resolveDeviceHealthUrls(eventApiUrl);
   const stateFile = join(dataDir, 'device-health-state.json');
-  let state = { lastHourlySlot: null, lastDailyDay: null, outbox: [], pendingChanges: [], registry: null, pendingTrack: null, lastRun: null };
+  let state = { lastHourlySlot: null, lastDailyDay: null, outbox: [], pendingChanges: [], registry: null, pendingTrack: null, lastRun: null, batteryHints: {} };
   let timer = null;
   let running = false;
   let flushing = false;
@@ -158,7 +163,10 @@ export function createDeviceHealthRunner(deps) {
         if (response.ok) {
           const body = await response.json();
           if (Array.isArray(body?.entries)) {
-            state.registry = { propertyId, entries: body.entries, humanCheckDates: body.humanCheckDates ?? {}, fetchedAt: new Date(clock()).toISOString() };
+            state.registry = {
+              propertyId, entries: body.entries, humanCheckDates: body.humanCheckDates ?? {},
+              openItems: Array.isArray(body.openItems) ? body.openItems : [], fetchedAt: new Date(clock()).toISOString(),
+            };
             persist();
           }
         } else log.warn(`[DeviceHealth] 기기 대장을 못 읽었어요(${response.status}) — 남긴 대장으로 점검해요`);
@@ -200,6 +208,43 @@ export function createDeviceHealthRunner(deps) {
     } catch (err) { log.warn('[DeviceHealth] HA 배터리 통계를 못 읽었어요:', err.message); return {}; }
   }
 
+  /**
+   * 원인 추정(사전 점검 기기 줄)에 쓸 배터리 힌트 — 마지막으로 본 배터리 값(끊기기 전 배터리)과, 매일 점검 때 본 감소 추세.
+   * 기기가 끊기면 배터리 값도 끊기므로 값이 있을 때 남겨 둔다.
+   */
+  function updateBatteryHints(entries, states, batteryHistory, daily, nowMs) {
+    const hints = { ...(state.batteryHints ?? {}) };
+    const live = new Set();
+    for (const e of entries) {
+      if (!e.batteryEntityId || e.lifecycle === 'retired') continue;
+      live.add(e.entityId);
+      const raw = states?.[e.batteryEntityId]?.state;
+      const value = Number(raw);
+      const hint = { ...(hints[e.entityId] ?? {}) };
+      if (raw != null && String(raw).trim() !== '' && Number.isFinite(value) && value >= 0 && value <= 100) {
+        hint.batteryLast = value;
+        hint.batteryLastAt = new Date(nowMs).toISOString();
+      }
+      if (daily && Array.isArray(batteryHistory?.[e.batteryEntityId])) {
+        hint.batteryDeclining = batteryDeclining({ samples: batteryHistory[e.batteryEntityId], now: nowMs });
+      }
+      hints[e.entityId] = hint;
+    }
+    state.batteryHints = Object.fromEntries(Object.entries(hints).filter(([id]) => live.has(id)));
+  }
+
+  /** 서버가 돌려준 지금 바로 1회 알림을 HA 앱으로 — 실패해도 보내기는 멈추지 않는다(Slack 은 서버가 이미 보냈다). */
+  async function relayAlerts(response) {
+    if (typeof notify !== 'function') return;
+    let body;
+    try { body = await response.json(); } catch { return; }
+    for (const alert of Array.isArray(body?.alerts) ? body.alerts : []) {
+      if (typeof alert?.title !== 'string' || typeof alert?.message !== 'string') continue;
+      try { await notify({ title: alert.title, message: alert.message, notificationId: alert.notificationId ?? null }); }
+      catch (err) { log.warn('[DeviceHealth] 기기 알림을 HA 앱으로 보내지 못했어요:', err.message); }
+    }
+  }
+
   /** 실행 한 번 — 결과를 대기열에 넣고 보낸다. */
   async function run(kind, slot, hourSlot) {
     const propertyId = getPropertyId();
@@ -213,6 +258,7 @@ export function createDeviceHealthRunner(deps) {
     const [batteryHistory, disconnectCounts] = daily
       ? await Promise.all([readBatteryHistory(entries, nowMs), readDisconnects(entries, nowMs)])
       : [{}, {}];
+    updateBatteryHints(entries, states, batteryHistory, daily, nowMs);
     const status = getWatcherStatus() ?? {};
     const pendingGrowingSince = trackPending(status.eventDeliveryPending, nowMs);
     let diskUsedPct = null;
@@ -273,6 +319,8 @@ export function createDeviceHealthRunner(deps) {
         } else if (!response.ok) {
           log.warn(`[DeviceHealth] 점검 결과를 못 보냈어요(${response.status}) — 다음에 다시`);
           return;
+        } else {
+          await relayAlerts(response);
         }
         state.outbox.shift();
         persist();
@@ -322,6 +370,23 @@ export function createDeviceHealthRunner(deps) {
       if (state.pendingChanges.length > DEVICE_HEALTH_POLICY.maxPendingChanges) state.pendingChanges.splice(0, state.pendingChanges.length - DEVICE_HEALTH_POLICY.maxPendingChanges);
       persist();
     },
+    /**
+     * 하루 전·2시간 전 사전 점검에 합류할 기기 줄(10.1). 워처가 가진 지금 HA 상태로 다시 보아 이미 돌아온 끊김·떼어짐은 뺀다.
+     * 대장·할 일 항목이 아직 없거나 다른 숙소 것이면 빈 목록. 실패해도 사전 점검을 막지 않는다(빈 목록).
+     */
+    precheckLines({ states = {}, haConnected = null } = {}) {
+      try {
+        const propertyId = getPropertyId();
+        const index = indexRegistry();
+        if (!propertyId || index?.propertyId !== propertyId) return [];
+        return precheckDeviceLines({
+          items: state.registry?.openItems ?? [], entries: index.entries, states, propertyId, haConnected, hints: state.batteryHints ?? {},
+        });
+      } catch (err) {
+        log.warn('[DeviceHealth] 사전 점검 기기 줄을 만들지 못했어요:', err.message);
+        return [];
+      }
+    },
     snapshot: () => ({
       configured: canSend(),
       lastRun: state.lastRun,
@@ -329,6 +394,7 @@ export function createDeviceHealthRunner(deps) {
       outboxPending: state.outbox.length,
       pendingChanges: state.pendingChanges.length,
       registryEntries: state.registry?.entries?.length ?? 0,
+      precheckItems: state.registry?.openItems?.length ?? 0,
       registryFetchedAt: state.registry?.fetchedAt ?? null,
     }),
   };

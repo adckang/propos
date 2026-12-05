@@ -19,7 +19,7 @@ before(async () => {
   const stubs = {
     pg: 'export class Pool { constructor() { return globalThis.__eventsHistoryIO.db; } } export default { Pool };',
     '@vercel/kv': "export const kv = new Proxy({}, { get: () => () => { throw new Error('Unexpected KV'); } });",
-    '../../server/slackNotifier.js': "export const notifyEvent = () => { throw new Error('Unexpected Slack'); };",
+    '../../server/slackNotifier.js': "export const notifyEvent = () => { throw new Error('Unexpected Slack'); }; export const notifyDeviceAlert = notifyEvent;",
   };
   const bundle = await build({ entryPoints: [resolve(root, 'api/events/[...slug].js')], bundle: true, write: false,
     platform: 'node', format: 'esm', logLevel: 'silent', plugins: [{ name: 'events-history-io', setup(b) {

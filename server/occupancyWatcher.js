@@ -26,6 +26,7 @@ import {
   getHaToken,
 } from './haProxy.js';
 import { createDeviceHealthRunner } from './deviceHealthRunner.js';
+import { createHeartbeat, resolveHeartbeatUrl } from './heartbeat.js';
 import { executeStateActions } from './deviceActionExecutor.js';
 import { PreStayOptimizationController } from '../src/application/preStayOptimizationController.js';
 import { PREPARATION_POLICY } from '../src/domain/preStayOptimizationDomain.js';
@@ -187,6 +188,16 @@ const deviceHealth = createDeviceHealthRunner({
   eventApiUrl: EVENT_API_URL,
   secret: PI_SECRET,
   dataDir: DATA_DIR,
+  // 3단계 넘기기: 서버가 돌려준 지금 바로 1회 알림(감시 멈춤·안전 기기 이상)을 HA 앱으로 — Slack 은 서버가 보낸다.
+  // 지난 기록을 다시 읽는 중이어도 보낸다: 서버는 이미 "알림"을 남겼으므로 여기서 버리면 HA 앱 알림이 사라진다.
+  notify: alert => deliverOperatorAlert(alert),
+});
+
+// 외부 하트비트(device_maintenance.md 13절 9번) — 5분마다 내용 없는 접속 한 번. HA 에 붙어 있을 때만 보낸다.
+// PROPOS_HEARTBEAT_URL 이 비어 있으면 꺼진다.
+const heartbeat = createHeartbeat({
+  url: resolveHeartbeatUrl(process.env, console),
+  isHealthy: () => ws?.readyState === WebSocket.OPEN && haAuthenticated,
 });
 
 function ensureDataDir() {
@@ -384,8 +395,13 @@ async function sendHaNotification(event, newState) {
 // Slack은 Vercel이 이 기록을 처음 저장할 때 보낸다(Pi에는 Slack 주소가 없다). 놓친 기록을 다시 처리하는 중엔 보내지 않는다 —
 // 그 기록의 Slack은 서버가 처음 저장할 때 한 번 간다. 실패해도 감시를 멈추지 않는다.
 const haOptions = () => ({ signal: AbortSignal.timeout(PREPARATION_POLICY.requestTimeoutMs) });
-async function sendOperatorAlert({ title, message, notificationId }) {
-  if (isReplaying) return;
+async function sendOperatorAlert(alert) {
+  if (isReplaying) return; // 지난 기록을 다시 읽는 중에 생긴 판단은 지금 일이 아니다
+  await deliverOperatorAlert(alert);
+}
+
+/** HA 앱으로 운영자 알림을 바로 보낸다 — 기록 다시 읽기와 무관한 알림(서버가 고른 기기 알림)도 이 길을 쓴다. 알림일 뿐 기기 제어가 아니다. */
+async function deliverOperatorAlert({ title, message, notificationId }) {
   const service = config?.optimization?.operatorNotifyService;
   await Promise.allSettled([
     callHaService('persistent_notification', 'create', { title, message, notification_id: notificationId }, haOptions()),
@@ -495,6 +511,7 @@ function promotePendingReservation() {
 }
 
 // DEC-12: 퇴실·입실 하루 전·2시간 전에 감지 센서를 미리 점검한다 — 꺼져 있으면 운영자에게 알린다(Slack + HA 앱).
+// A급 기기의 정비 항목(열림·예정)도 원인·할 일과 함께 이 알림에 합류한다(device_maintenance.md 10.1).
 // 문제가 아니라 미리 알림이라 상태도 문제 건수도 바꾸지 않는다. 같은 점검은 한 번만(저장한다).
 function runSensorPrechecks(now) {
   if (isReplaying || Object.keys(entityStateMap).length === 0) return;
@@ -508,15 +525,22 @@ function runSensorPrechecks(now) {
     const off = check.phase === 'checkin'
       ? offEntryDetectionSensors(entityStateMap)
       : offDetectionSensors(entityStateMap);
-    if (!off.length) continue;
-    const reason = `${check.phase === 'checkout' ? '퇴실' : '입실'} ${check.offsetLabel} 감지 센서 점검 — 꺼짐: ${off.map(s => s.name).join(', ')}`;
+    const devices = deviceHealth.precheckLines({ states: entityStateMap, haConnected: ws?.readyState === WebSocket.OPEN && haAuthenticated });
+    if (!off.length && !devices.length) continue;
+    const parts = [
+      off.length ? `꺼짐: ${off.map(s => s.name).join(', ')}` : null,
+      devices.length ? `기기 정비 ${devices.length}건` : null,
+    ].filter(Boolean);
+    const kind = off.length ? '감지 센서 점검' : '기기 사전 점검'; // 센서는 다 켜져 있고 기기 정비만 남았으면 센서 문제처럼 보이지 않게
+    const reason = `${check.phase === 'checkout' ? '퇴실' : '입실'} ${check.offsetLabel} ${kind} — ${parts.join(' · ')}`;
     const data = { phase: check.phase, at: new Date(check.at).toISOString(), offset: check.key.split('|').pop(),
-      sensors: off.map(s => ({ entityId: s.entityId, roleLabel: s.roleLabel, name: s.name })) };
+      sensors: off.map(s => ({ entityId: s.entityId, roleLabel: s.roleLabel, name: s.name })),
+      devices: devices.map(d => ({ entityId: d.targetRef, checkId: d.checkId })) };
     softEventLog.push({ type: 'sensor_precheck_failed', subType: null, reason, recipients: [], ts: now, roomState: { ...roomState } });
     if (softEventLog.length > 50) softEventLog.shift();
     reportEventToVercel('sensor_precheck_failed', true, { ...data, reason }, precheckEventTime(check)).catch(() => {});
     console.warn(`[SensorPrecheck] ${reason}`);
-    sendOperatorAlert({ ...precheckAlertMessage(config?.areaName, check, off), notificationId: `propos_sensor_precheck_${check.key}` }).catch(() => {});
+    sendOperatorAlert({ ...precheckAlertMessage(config?.areaName, check, off, devices.map(d => d.line)), notificationId: `propos_sensor_precheck_${check.key}` }).catch(() => {});
   }
 }
 
@@ -979,6 +1003,7 @@ function connectWebSocket() {
       haDisconnectedSince = null;
       console.log('[Watcher] HA 인증 완료. state_changed 구독 시작');
       reconnectDelay = 1_000; // 성공 시 backoff 리셋
+      heartbeat.beat().catch(() => {}); // 붙자마자 한 번 — 재시작 뒤 첫 신호를 5분 기다리지 않게
       ws.send(JSON.stringify({ id: ++msgId, type: 'subscribe_events', event_type: 'state_changed' }));
       return;
     }
@@ -1154,6 +1179,7 @@ export function startWatcher() {
   haAuthenticated = false;
   haDisconnectedSince = Date.now(); // 아직 HA 에 붙기 전 — 10분 안에 못 붙으면 DM-17
   deviceHealth.start();
+  heartbeat.start();
 
   // 스냅샷 정리: 시작 즉시 + 매 시간
   cleanupOldSnapshots();
@@ -1180,6 +1206,7 @@ export function startWatcher() {
 export function stopWatcher() {
   watcherStopped = true;
   deviceHealth.stop();
+  heartbeat.stop();
   watcherGeneration++;
   entityMapAreaName = null;
   pendingDoorStates.clear();

@@ -4,12 +4,17 @@
  * - Pi 가 보낸 점검 실행을 한 트랜잭션으로 저장한다: 실행 기록 → 건강 기록 → 정비 항목.
  *   같은 실행이 다시 오면(재전송) 아무것도 바꾸지 않는다. 늦게 도착한 옛 실행은 기록만 남기고 항목을 바꾸지 않는다.
  * - 서버 아침·저녁 정기 작업의 감시의 감시(DM-18): Pi 점검 실행을 마지막으로 받은 시각이 2시간보다 오래됐으면 조치 필요.
- * - Pi 가 점검에 쓸 기기 대장과 사람 점검(DM-21·22)을 마지막으로 한 날을 읽는다.
- * 알림(Slack 등)은 보내지 않는다 — 넘기기는 3단계(12절).
+ * - Pi 가 점검에 쓸 기기 대장, 사람 점검(DM-21·22)을 마지막으로 한 날, 사전 점검에 합류할 할 일 항목을 읽는다.
+ * - 넘기기(3단계, 10절): 지금 바로 1회 알림을 고르고 항목 이력에 "알림"을 남긴다(같은 항목은 한 번). 보내는 일은 부른 쪽이
+ *   트랜잭션이 끝난 뒤에 한다(Postgres → Slack, D-014). 아침 브리핑 한 줄에 쓸 값을 읽는다.
  */
 import { runDeviceCheck } from '../src/domain/deviceHealthDomain.js';
 import { LIVE_ITEM_STATUSES, countVerdicts, planItemUpdate } from '../src/domain/deviceMaintenanceItemDomain.js';
 import { HUB_TARGETS, PROPERTY_TARGET, REGISTRY_TARGET } from '../src/domain/deviceCheckRunDomain.js';
+import {
+  HANDOFF_RULES, NOTIFY_EVENTS, PRECHECK_CHECK_IDS, TO_DO_STATUSES, WATCH_STOP_CHECK_IDS,
+  guestWindow, immediateAlertKind, immediateAlertMessage, needsRecoveryNotice,
+} from '../src/domain/deviceHandoffDomain.js';
 
 const KST_OFFSET_MS = 9 * 3_600_000;
 const kstDateKey = value => new Date(new Date(value).getTime() + KST_OFFSET_MS).toISOString().slice(0, 10);
@@ -171,6 +176,83 @@ async function closeRemovedTargets(client, propertyId, observedAt) {
   return rowCount ?? 0;
 }
 
+const isoOrNull = value => (value == null ? null : new Date(value).toISOString());
+
+/**
+ * 지금 바로 1회(10.1) — 이 숙소에서 지금 알릴 항목을 고르고, 그 항목 이력에 "알림"을 남긴다(같은 트랜잭션).
+ * 실제 숙소(REAL)만 알린다 — 가상 숙소는 실제 Slack·HA 앱 알림을 보내지 않는다(16절).
+ * watchStopOnly: 서버 정기 작업은 감시 멈춤(DM-17·18)만 고른다. 안전 기기 이상은 Pi 실행 수신 경로가 맡는다 —
+ *   그 경로만 HA 앱으로도 전하므로, 정기 작업이 먼저 "알림"을 남기면 HA 앱 알림이 빠진다.
+ * @returns {object[]} immediateAlertMessage 결과 + release(보내기 실패 때 되돌릴 표시) — 부른 쪽이 커밋 뒤에 보낸다
+ */
+async function collectImmediateAlerts(client, propertyId, { now, everReceived = true, watchStopOnly = false }) {
+  const { rows: [property] } = await client.query(
+    'SELECT data_origin FROM property_cleaning_config WHERE property_id=$1', [propertyId]);
+  if (property?.data_origin !== 'REAL') return [];
+  const { rows } = await client.query(
+    `SELECT i.id, i.check_id, i.target_ref, i.verdict, i.status, i.reason, i.todo, i.opened_at, i.history,
+            r.name AS target_name, COALESCE(r.safety, false) AS safety
+       FROM device_maintenance_items i
+       LEFT JOIN device_registry r ON r.property_id=i.property_id AND r.entity_id=i.target_ref
+      WHERE i.property_id=$1
+        AND ((i.status='open' AND i.verdict='action' AND NOT i.history @> $2::jsonb)
+          OR (i.check_id = ANY($3::text[]) AND i.closed_at IS NOT NULL AND i.history @> $2::jsonb AND NOT i.history @> $4::jsonb))
+        AND ($5::boolean IS NOT TRUE OR i.check_id = ANY($3::text[]))
+      ORDER BY i.opened_at, i.id
+      FOR UPDATE OF i`,
+    [propertyId, JSON.stringify([{ event: NOTIFY_EVENTS.notified }]), WATCH_STOP_CHECK_IDS,
+      JSON.stringify([{ event: NOTIFY_EVENTS.recoveryNotified }]), watchStopOnly],
+  );
+  if (!rows.length) return [];
+  let guest;
+  if (rows.some(row => row.safety)) {
+    const { rows: stays } = await client.query(
+      `SELECT check_in, check_out FROM property_reservations
+        WHERE property_id=$1 AND status='ACTIVE' AND data_origin='REAL'
+          AND check_out > $2::timestamptz AND check_in <= $2::timestamptz + make_interval(hours => $3)`,
+      [propertyId, now, HANDOFF_RULES.SAFETY_LOOKAHEAD_HOURS],
+    );
+    guest = guestWindow(stays.map(r => ({ checkIn: r.check_in, checkOut: r.check_out })), now);
+  }
+  const markedAt = new Date(now).toISOString();
+  const alerts = [];
+  for (const row of rows) {
+    const item = {
+      id: row.id, checkId: row.check_id, targetRef: row.target_ref, verdict: row.verdict, status: row.status,
+      reason: row.reason, todo: row.todo, openedAt: isoOrNull(row.opened_at), history: row.history,
+    };
+    const kind = needsRecoveryNotice(item) ? 'watch_recovered' : immediateAlertKind(item, { safety: row.safety, guest, everReceived });
+    if (!kind) continue;
+    const event = kind === 'watch_recovered' ? NOTIFY_EVENTS.recoveryNotified : NOTIFY_EVENTS.notified;
+    await client.query(
+      'UPDATE device_maintenance_items SET history=history || $2::jsonb, updated_at=NOW() WHERE id=$1',
+      [row.id, JSON.stringify([{ at: markedAt, event, kind }])],
+    );
+    alerts.push({ ...immediateAlertMessage(kind, { propertyId, item, targetName: row.target_name, guest }),
+      release: { itemId: row.id, event, at: markedAt } });
+  }
+  return alerts;
+}
+
+/**
+ * Slack 보내기가 실패한 알림의 "알림" 표시를 지운다 — 다음 점검(매시 Pi 실행·정기 작업)이 다시 보낸다.
+ * 알림이 아예 사라지지 않게 하려는 것이다. 웹훅이 설정돼 있지 않아 보내지 않은 것은 되돌리지 않는다(매번 다시 고르게 되므로).
+ * 되돌리지 못해도 알림을 막지 않는다 — 실패를 로그로 남기고 넘어간다.
+ */
+export async function releaseImmediateAlert(db, alert) {
+  const mark = alert?.release;
+  if (!mark?.itemId || !mark.event || !mark.at) return false;
+  const { rowCount } = await db.query(
+    `UPDATE device_maintenance_items
+        SET history = COALESCE((SELECT jsonb_agg(e ORDER BY n) FROM jsonb_array_elements(history) WITH ORDINALITY AS t(e, n)
+                                 WHERE NOT (e->>'event' = $2 AND e->>'at' = $3)), '[]'::jsonb),
+            updated_at = NOW()
+      WHERE id = $1`,
+    [mark.itemId, mark.event, mark.at],
+  );
+  return (rowCount ?? 0) > 0;
+}
+
 async function insertRun(client, { propertyId, kind, startedAt, deviceCount, sourceRef, results, applied = false }) {
   const c = countVerdicts(results);
   const { rows: [run] } = await client.query(
@@ -186,10 +268,13 @@ async function insertRun(client, { propertyId, kind, startedAt, deviceCount, sou
 
 /**
  * Pi 점검 실행 저장(parseDeviceHealthPayload 를 거친 값).
- * @returns {{ status: 'stored'|'duplicate', runId?, applied?, items? }}
+ * 실행을 받았다는 것 자체가 감시의 감시(DM-18) 정상이다 — 멈춤 항목이 열려 있으면 받은 시각에 닫는다(다음 정기 작업까지 기다리지 않게).
+ * @param {{ now?: Date }} [options]  받은 시각(서버 시계)
+ * @returns {{ status: 'stored'|'duplicate', runId?, applied?, items?, alerts? }}  alerts: 커밋 뒤 보낼 지금 바로 1회 알림
  */
-export async function recordDeviceCheckRun(pool, payload) {
+export async function recordDeviceCheckRun(pool, payload, { now = new Date() } = {}) {
   const { propertyId, run, results, records } = payload;
+  const receivedAt = new Date(now).toISOString();
   return transaction(pool, async client => {
     await lockProperty(client, propertyId);
     const stored = await insertRun(client, { propertyId, ...run, results });
@@ -207,11 +292,17 @@ export async function recordDeviceCheckRun(pool, payload) {
         WHERE property_id=$1 AND kind IN ('hourly','daily') AND applied AND started_at > $2 LIMIT 1`,
       [propertyId, run.startedAt],
     );
-    if (newer.length) return { status: 'stored', runId: stored.id, applied: false, items: { opened: 0, updated: 0, closed: 0 } };
+    if (newer.length) return { status: 'stored', runId: stored.id, applied: false, items: { opened: 0, updated: 0, closed: 0 }, alerts: [] };
     const items = await applyCheckResults(client, propertyId, results, run.startedAt);
     items.closed += await closeRemovedTargets(client, propertyId, run.startedAt);
+    const received = runDeviceCheck('DM-18', { lastRunReceivedAt: receivedAt, now: receivedAt });
+    const watchdog = await applyCheckResults(client, propertyId, [{
+      checkId: 'DM-18', targetRef: HUB_TARGETS.watcher, verdict: received.verdict, reason: received.reason, todo: null, dueAt: null,
+    }], receivedAt);
+    items.closed += watchdog.closed;
     await client.query('UPDATE device_check_runs SET applied=true WHERE id=$1', [stored.id]);
-    return { status: 'stored', runId: stored.id, applied: true, items };
+    const alerts = await collectImmediateAlerts(client, propertyId, { now: receivedAt, everReceived: true });
+    return { status: 'stored', runId: stored.id, applied: true, items, alerts };
   });
 }
 
@@ -227,7 +318,8 @@ export async function watchedProperties(db) {
 /**
  * 감시의 감시(DM-18) — 서버 아침·저녁 정기 작업에서 부른다. 숙소마다 판정을 정비 항목에 반영하고 실행 기록을 남긴다.
  * 숙소마다 따로 저장한다 — 한 숙소가 실패해도(verdict 'error') 나머지 숙소는 판정한다.
- * @returns {{ propertyId, verdict, reason, lastRunReceivedAt }[]}
+ * 지금 바로 1회 알림(감시 멈춤 등)은 alerts 로 돌려준다 — 부른 쪽이 커밋 뒤에 보낸다. Pi 반영 전(기록이 한 번도 없음)은 알리지 않는다.
+ * @returns {{ propertyId, verdict, reason, lastRunReceivedAt, items, alerts }[]}
  */
 export async function runDeviceWatchdog(pool, { now = new Date() } = {}) {
   const nowIso = new Date(now).toISOString();
@@ -248,9 +340,69 @@ export async function runDeviceWatchdog(pool, { now = new Date() } = {}) {
         sourceRef: `server:DM-18:${propertyId}:${nowIso}`, results: [result], applied: true,
       });
       const items = stored ? await applyCheckResults(client, propertyId, [result], nowIso) : { opened: 0, updated: 0, closed: 0 };
-      return { propertyId, verdict: check.verdict, reason: check.reason, lastRunReceivedAt, items };
-    }).catch(error => ({ propertyId, verdict: 'error', reason: `저장 실패: ${error.message}`, lastRunReceivedAt: null, items: null }));
+      const alerts = stored
+        ? await collectImmediateAlerts(client, propertyId, { now: nowIso, everReceived: lastRunReceivedAt != null, watchStopOnly: true })
+        : [];
+      return { propertyId, verdict: check.verdict, reason: check.reason, lastRunReceivedAt, items, alerts };
+    }).catch(error => ({ propertyId, verdict: 'error', reason: `저장 실패: ${error.message}`, lastRunReceivedAt: null, items: null, alerts: [] }));
     outcomes.push(outcome);
   }
   return outcomes;
+}
+
+/**
+ * 사전 점검에 합류할 할 일 항목(10.1) — A급 기기(폐기 제외)의 열림·예정 항목 중 사전 점검 길이 있는 점검. Pi 가 대장과 함께 읽는다.
+ */
+export async function listPrecheckItems(db, propertyId) {
+  const { rows } = await db.query(
+    `SELECT i.check_id, i.target_ref, i.verdict, i.status, i.reason, i.todo, i.due_at, i.opened_at
+       FROM device_maintenance_items i
+       JOIN device_registry r ON r.property_id=i.property_id AND r.entity_id=i.target_ref
+      WHERE i.property_id=$1 AND i.status = ANY($2::text[]) AND r.grade='A' AND r.lifecycle <> 'retired'
+        AND i.check_id = ANY($3::text[])
+      ORDER BY i.opened_at, i.target_ref, i.check_id`,
+    [propertyId, TO_DO_STATUSES, PRECHECK_CHECK_IDS],
+  );
+  return rows.map(row => ({
+    checkId: row.check_id, targetRef: row.target_ref, verdict: row.verdict, status: row.status,
+    reason: row.reason, todo: row.todo, dueAt: isoOrNull(row.due_at), openedAt: isoOrNull(row.opened_at),
+  }));
+}
+
+/**
+ * 아침 브리핑 한 줄에 쓸 값(10.5 ①) — 점검받는 실제 숙소마다 Pi 의 마지막 점검 실행과 할 일 항목. 읽기만 한다.
+ * @returns {{ propertyId, lastRun: { receivedAt, deviceCount, unmeasurableCount } | null, items: object[] }[]}
+ */
+export async function deviceBriefingInputs(db) {
+  const { rows: properties } = await db.query(
+    `SELECT DISTINCT r.property_id FROM device_registry r
+       JOIN property_cleaning_config c ON c.property_id=r.property_id AND c.data_origin='REAL'
+      WHERE r.lifecycle <> 'retired' AND r.grade IN ('A','B','C','HUB') ORDER BY r.property_id`,
+  );
+  const out = [];
+  for (const { property_id: propertyId } of properties) {
+    const [{ rows: [run] }, { rows: items }] = await Promise.all([
+      db.query(
+        `SELECT received_at, device_count, unmeasurable_count FROM device_check_runs
+          WHERE property_id=$1 AND kind IN ('hourly','daily') ORDER BY received_at DESC LIMIT 1`,
+        [propertyId],
+      ),
+      db.query(
+        `SELECT i.check_id, i.target_ref, r.name AS target_name, i.verdict, i.status, i.reason, i.opened_at, i.due_at
+           FROM device_maintenance_items i
+           LEFT JOIN device_registry r ON r.property_id=i.property_id AND r.entity_id=i.target_ref
+          WHERE i.property_id=$1 AND i.status = ANY($2::text[])`,
+        [propertyId, TO_DO_STATUSES],
+      ),
+    ]);
+    out.push({
+      propertyId,
+      lastRun: run ? { receivedAt: isoOrNull(run.received_at), deviceCount: Number(run.device_count), unmeasurableCount: Number(run.unmeasurable_count) } : null,
+      items: items.map(row => ({
+        checkId: row.check_id, targetRef: row.target_ref, targetName: row.target_name, verdict: row.verdict, status: row.status,
+        reason: row.reason, openedAt: isoOrNull(row.opened_at), dueAt: isoOrNull(row.due_at),
+      })),
+    });
+  }
+  return out;
 }

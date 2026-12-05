@@ -1566,6 +1566,36 @@
   mode: [isolated]
   legacy_ids: [s168]
 
+- id: TC-DEV-HEALTH-ALERT-TIMING
+  file: tests/unit/s169.device-health-alert-timing.test.js
+  title: "같은 정비 항목이 언제 어느 길로 — 지금 바로는 감시 멈춤·안전 기기(손님 체류 중·24시간 안 입실)만 항목당 한 번, 하루 전·2시간 전 점검에 A급 기기 줄·원인 합류 (device_maintenance 10.1절)"
+  domain: DEV
+  levels: [T1]
+  runner: node-test
+  gate: pr
+  mode: [isolated]
+  legacy_ids: [s169]
+
+- id: TC-DEV-DEVICE-HEALTH-REPORT
+  file: tests/unit/s169.device-health-report.test.js
+  title: "아침 브리핑 기기 한 줄 — 정상·할 일 있음·멈춤·시작 전, 측정 불가 수, 오래된 항목 7일, 가장 급한 것 (device_maintenance 10.4·10.5절)"
+  domain: DEV
+  levels: [T1]
+  runner: node-test
+  gate: pr
+  mode: [isolated]
+  legacy_ids: [s169]
+
+- id: TC-DEV-HANDOFF-WIRING
+  file: tests/handler/s169.device-handoff-wiring.test.js
+  title: "넘기기 연결 — 저장 뒤 Slack·응답은 HA 앱용 제목·본문, 아침 브리핑 기기 줄(못 읽으면 못 읽었다고), Pi 가 알림을 HA 앱으로 전달, 외부 하트비트"
+  domain: DEV
+  levels: [T2]
+  runner: node-test
+  gate: pr
+  mode: [isolated]
+  legacy_ids: [s169]
+
 - id: TC-RPT-SCREEN-WORDING
   file: tests/contract/s143.dec17-screen-wording.test.js
   title: "화면 문구 (DEC-17)"
@@ -2151,6 +2181,17 @@
   mode: [isolated]
   db: pglite-or-temp-schema
   legacy_ids: [s168]
+
+- id: TC-DEV-HANDOFF-SQL
+  file: tests/integration/s169.device-handoff-sql.test.js
+  title: "지금 바로 1회 실제 SQL — 항목당 한 번(이력 표시), 손님이 생기면 그때 한 번, Pi 반영 전 DM-18 은 알리지 않음, 실행을 받으면 즉시 닫고 다시 정상 한 번, 가상 숙소 제외"
+  domain: DEV
+  levels: [T3]
+  runner: node-test
+  gate: full
+  mode: [isolated]
+  db: pglite-or-temp-schema
+  legacy_ids: [s169]
 
 - id: TC-STA-GUEST-COMPLAINT-SENSOR-SQL
   file: tests/integration/s156.rf25-guest-complaint-sensor-sql.test.js

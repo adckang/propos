@@ -6,7 +6,7 @@
  * GET  /api/events/history   기간별 이벤트 조회
  * GET  /api/events/:uuid     단일 이벤트 상세
  * POST /api/events/device-health    Pi watcher → 기기 점검 실행 저장 (docs/device_maintenance.md 11.3)
- * GET  /api/events/device-registry  Pi watcher → 기기 대장·사람 점검 날짜 읽기
+ * GET  /api/events/device-registry  Pi watcher → 기기 대장·사람 점검 날짜·사전 점검에 합류할 할 일 항목 읽기
  */
 
 import { Pool } from "pg";
@@ -17,7 +17,7 @@ import { periodCapabilities } from "../../src/domain/periodDomain.js";
 import { queryEvents, insertEvent } from "../../src/infrastructure/eventRepository.js";
 import { validateEvent, validateWriteEvent } from "../../src/domain/eventValidation.js";
 import { processEvent } from "../../src/application/eventService.js";
-import { notifyEvent } from "../../server/slackNotifier.js";
+import { notifyDeviceAlert, notifyEvent } from "../../server/slackNotifier.js";
 import { hasWatcherSecret } from "../../server/watcherAuth.js";
 import { DATA_PROFILE, resolveServerDataProfile } from "../../src/config/dataProfile.js";
 import {
@@ -32,11 +32,33 @@ import { reconcileVacantEnergySignal } from "../../server/vacantEnergyAnomalies.
 import { reconcileDeviceOfflineSignal } from "../../server/deviceOfflineAnomalies.js";
 import { reconcileGuestComplaintSensorSignal } from "../../server/guestComplaintAnomalies.js";
 import { parseDeviceHealthPayload } from "../../src/domain/deviceCheckRunDomain.js";
-import { lastHumanCheckDates, listDeviceRegistry, recordDeviceCheckRun } from "../../server/deviceHealthStore.js";
+import { lastHumanCheckDates, listDeviceRegistry, listPrecheckItems, recordDeviceCheckRun, releaseImmediateAlert } from "../../server/deviceHealthStore.js";
 
 import { requireScope } from "../../server/auth/operatorAuth.js";
 import { canAccessProperty, scopeQueryIds } from "../../server/auth/operatorAccounts.js";
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+// 기기 넘기기 — 저장(커밋)이 끝난 뒤 지금 바로 1회 알림을 Slack 으로 보낸다(D-014 순서). 항목 이력에 이미 "알림"이 남아
+// 다시 보내지 않으므로 한 번만 시도하고, 실패는 로그로 남긴다. 응답에는 Pi 가 HA 앱으로 보낼 제목·본문만 싣는다.
+async function sendDeviceAlerts(db, alerts = []) {
+  await Promise.all(alerts.map(async alert => {
+    let failed = false;
+    try {
+      const { sent, skipped } = await notifyDeviceAlert(alert.text);
+      failed = !sent && !skipped;
+      if (!sent) console.error("[events/device-health] 기기 Slack 알림이 전달되지 않음:", alert.kind, alert.notificationId);
+    } catch (err) {
+      failed = true;
+      console.error("[events/device-health] 기기 Slack 알림 실패:", alert.kind, alert.notificationId, err?.message ?? err);
+    }
+    // 보내기 실패는 "알림" 표시를 지워 다음 점검이 다시 보낸다(알림이 사라지지 않게)
+    if (failed) {
+      await releaseImmediateAlert(db, alert)
+        .catch(err => console.error("[events/device-health] 알림 표시 되돌리기 실패:", alert.notificationId, err?.message ?? err));
+    }
+  }));
+  return alerts.map(({ kind, title, message, notificationId }) => ({ kind, title, message, notificationId }));
+}
 
 function sendJson(res, status, body) {
   res.status(status).json(body);
@@ -90,29 +112,31 @@ export default async function handler(req, res) {
       }
     }
 
-    // POST /api/events/device-health — Pi 기기 점검 실행(결과·건강 기록) 저장 → 정비 항목 갱신. 알림은 보내지 않는다(3단계).
+    // POST /api/events/device-health — Pi 기기 점검 실행(결과·건강 기록) 저장 → 정비 항목 갱신 → 지금 바로 1회 알림(10.1).
     // 형식이 틀리면 400 — Pi 는 400·422 를 버리고 다음 실행을 보낸다(같은 실행을 영원히 다시 보내지 않게).
     if (action === "device-health" && req.method === "POST") {
       const parsed = parseDeviceHealthPayload(await readBody(req), Date.now());
       if (!parsed.ok) return sendJson(res, 400, { error: "Invalid device health run", issues: parsed.errors.slice(0, 20) });
       try {
         const stored = await recordDeviceCheckRun(db, parsed.value);
-        return sendJson(res, stored.status === "duplicate" ? 200 : 201, stored);
+        const alerts = await sendDeviceAlerts(db, stored.alerts ?? []);
+        return sendJson(res, stored.status === "duplicate" ? 200 : 201, { ...stored, alerts });
       } catch (err) {
         if (err?.code === "23503") return sendJson(res, 422, { error: "Unknown property" });
         throw err;
       }
     }
 
-    // GET /api/events/device-registry?property_id= — Pi 가 점검에 쓸 기기 대장과 사람 점검을 마지막으로 한 날
+    // GET /api/events/device-registry?property_id= — Pi 가 점검에 쓸 기기 대장, 사람 점검을 마지막으로 한 날, 사전 점검에 합류할 할 일 항목
     if (action === "device-registry" && req.method === "GET") {
       const propertyId = typeof req.query?.property_id === "string" ? req.query.property_id.trim() : "";
       if (!propertyId || propertyId.length > 60) return sendJson(res, 400, { error: "property_id required" });
-      const [entries, humanCheckDates] = await Promise.all([
+      const [entries, humanCheckDates, openItems] = await Promise.all([
         listDeviceRegistry(db, propertyId),
         lastHumanCheckDates(db, propertyId),
+        listPrecheckItems(db, propertyId),
       ]);
-      return sendJson(res, 200, { propertyId, entries, humanCheckDates });
+      return sendJson(res, 200, { propertyId, entries, humanCheckDates, openItems });
     }
 
     // POST /api/events — Pi watcher 이벤트 수신 (구 index.js)

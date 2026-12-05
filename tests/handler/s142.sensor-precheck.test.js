@@ -8,7 +8,7 @@
 import { TEST_DATA_DIR } from '../helpers/isolateDataDir.js';
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { detectionSensors, duePrechecks, handoffAlertMessage, latestPresenceEvidence, offDetectionSensors, offEntryDetectionSensors,
@@ -289,13 +289,29 @@ async function until(predicate) {
   for (let n = 0; n < 100; n++) { if (predicate()) return; await new Promise(resolve => setTimeout(resolve, 5)); }
   assert.ok(predicate(), 'Expected watcher condition within 500ms');
 }
+/** 가짜 HA WebSocket — 워처가 붙인 듣기 함수를 모아 두고, 시험이 HA 메시지를 흉내 내 보낼 수 있게 한다. */
+class FakeWs {
+  static OPEN = 1;
+  static last = null;
+  readyState = 1;
+  listeners = {};
+  sent = [];
+  constructor() { FakeWs.last = this; }
+  addEventListener(type, fn) { (this.listeners[type] ??= []).push(fn); }
+  send(text) { this.sent.push(JSON.parse(text)); }
+  close() {}
+  emit(message) { for (const fn of this.listeners.message ?? []) fn({ data: JSON.stringify(message) }); }
+}
+const HEARTBEAT = 'https://heartbeat.fixture.invalid/ping/fixture-token';
 async function watcherFixture(haStates, folder = mkdtempSync(join(TEST_DATA_DIR, 'precheck-')), { writesOk = false } = {}) {
   const previousFetch = global.fetch, previousWs = global.WebSocket, previousDir = process.env.PROPOS_DATA_DIR;
   process.env.PROPOS_DATA_DIR = folder;
   const services = [];
-  global.WebSocket = class { static OPEN = 1; readyState = 1; addEventListener() {} close() {} };
+  global.WebSocket = FakeWs;
+  const heartbeats = [];
   global.fetch = async (url, options = {}) => {
     const href = String(url);
+    if (href === HEARTBEAT) { heartbeats.push({ method: options.method, body: options.body }); return { ok: true, status: 200 }; }
     if (href.endsWith('/api/events/write')) {
       return writesOk ? { ok: true, status: 200, json: async () => ({ inserted: true, id: 'fixture' }) } : { ok: false, status: 503, json: async () => ({}) };
     }
@@ -310,7 +326,7 @@ async function watcherFixture(haStates, folder = mkdtempSync(join(TEST_DATA_DIR,
   };
   const watcher = await import(`../../server/occupancyWatcher.js?precheck=${++sequence}`);
   return {
-    watcher, services, folder,
+    watcher, services, folder, heartbeats,
     outbox: () => JSON.parse(readFileSync(join(folder, 'monitoring-state.json'), 'utf8')).preparationOutbox ?? [],
     cleanup() { watcher.stopWatcher(); global.fetch = previousFetch; global.WebSocket = previousWs; process.env.PROPOS_DATA_DIR = previousDir; },
   };
@@ -380,6 +396,44 @@ describe('워처 — 사전 점검', () => {
       await until(() => f.watcher.getMonitoringState().lastEventAt === polledAt);
       assert.equal(ofType(f.outbox(), 'sensor_precheck_failed').length, 0);
       assert.deepEqual(f.services, []);
+    } finally { f.cleanup(); }
+  });
+});
+
+describe('워처 — 사전 점검에 기기 정비 합류 (device_maintenance.md 10.1)', () => {
+  test('감지 센서가 모두 켜져 있어도 A급 기기의 할 일 항목이 있으면 "기기 사전 점검" 1건 — 원인·할 일 줄, 기기 제어 없음', async t => {
+    t.mock.method(Date, 'now', () => Date.parse('2026-12-03T01:00:00.000Z'));
+    const folder = mkdtempSync(join(TEST_DATA_DIR, 'precheck-device-'));
+    // Pi 점검 실행기가 서버에서 받아 남겨 둔 대장·할 일 항목(재시작해도 남는 파일)
+    writeFileSync(join(folder, 'device-health-state.json'), JSON.stringify({
+      lastHourlySlot: '2026-12-03T10', lastDailyDay: '2026-12-03', outbox: [], pendingChanges: [],
+      registry: { propertyId: 'fixture-precheck', fetchedAt: '2026-12-03T00:30:00.000Z', humanCheckDates: {},
+        entries: [{ propertyId: 'fixture-precheck', entityId: 'binary_sensor.fixture_smoke', name: '거실 연기감지기', grade: 'A', safety: true,
+          powerType: 'battery', connectionPath: 'tuya_cloud' }],
+        openItems: [{ checkId: 'DM-01', targetRef: 'binary_sensor.fixture_smoke', verdict: 'action', status: 'open',
+          reason: '3시간째 끊김', todo: '기기 전원·배터리·연결을 확인하세요' }] },
+    }));
+    const f = await watcherFixture({
+      'binary_sensor.entrance_motion': sensor('off'),
+      'binary_sensor.entrance_door': sensor('off', { dc: 'door', name: '현관문' }),
+      'binary_sensor.fixture_smoke': { state: 'unavailable', last_changed: '2026-12-02T22:00:00.000Z', attributes: { device_class: 'smoke', friendly_name: '거실 연기감지기' } },
+    }, folder);
+    try {
+      f.watcher.startWatcher();
+      await until(() => f.watcher.getMonitoringState().wsConnected);
+      f.watcher.setRoomState(OCCUPIED);
+      f.watcher.setMonitoringConfig({ areaName: 'fixture-precheck', reservation: stay('stay-1', Date.now() - 20 * HOUR, Date.now() + HOUR),
+        optimization: { operatorNotifyService: 'notify.mobile_app_operator' } });
+      await until(() => ofType(f.outbox(), 'sensor_precheck_failed').length === 1);
+      const [event] = ofType(f.outbox(), 'sensor_precheck_failed');
+      assert.deepEqual(event.data.sensors, []);
+      assert.deepEqual(event.data.devices, [{ entityId: 'binary_sensor.fixture_smoke', checkId: 'DM-01' }]);
+      assert.equal(event.data.reason, '퇴실 2시간 전 기기 사전 점검 — 기기 정비 1건', '센서는 다 켜져 있으므로 센서 점검이라 부르지 않는다');
+      await until(() => f.services.length === 2);
+      const notice = f.services.find(call => call.service === 'persistent_notification/create');
+      assert.equal(notice.body.title, '[PROPOS] fixture-precheck 기기 사전 점검');
+      assert.match(notice.body.message, /^12\/03 11:00 퇴실 2시간 전 점검 — 기기 정비가 남아 있어요\. 퇴실 전에 확인해 주세요\.\n기기 정비 1건:\n· 거실 연기감지기 3시간째 끊김 — .+ · 할 일: .+$/);
+      assert.deepEqual(deviceCalls(f.services), [], '알림만 — 기기는 건드리지 않는다');
     } finally { f.cleanup(); }
   });
 });
@@ -511,5 +565,33 @@ describe('워처 — 확인되지 않으면 기기 제어를 하지 않고 넘�
       const confirmations = saved.eventLog.filter(event => event.type === 'checkin_confirmed');
       assert.deepEqual(confirmations.map(event => [event.timestamp, event.data.reservationUid]), [[base + 3 * MIN, 'stay-1']]);
     } finally { Date.now = previousNow; f.cleanup(); }
+  });
+});
+
+describe('워처 — 외부 하트비트(device_maintenance.md 13절 9번)', () => {
+  test('시작만으로는 보내지 않고, HA 인증이 끝나는 순간 내용 없는 GET 한 번 — 재시작 뒤 첫 신호를 5분 기다리지 않는다', async t => {
+    process.env.PROPOS_HEARTBEAT_URL = HEARTBEAT;
+    t.after(() => { delete process.env.PROPOS_HEARTBEAT_URL; });
+    const f = await watcherFixture({ 'binary_sensor.entrance_motion': sensor('off'), 'binary_sensor.entrance_door': sensor('off', { dc: 'door', name: '현관문' }) });
+    try {
+      f.watcher.startWatcher();
+      await until(() => f.watcher.getMonitoringState().wsConnected && FakeWs.last?.listeners.message?.length);
+      assert.deepEqual(f.heartbeats, [], 'HA 에 붙기 전에는 보내지 않는다');
+      FakeWs.last.emit({ type: 'auth_ok' });
+      await until(() => f.heartbeats.length === 1);
+      assert.deepEqual(f.heartbeats, [{ method: 'GET', body: undefined }]);
+      assert.deepEqual(deviceCalls(f.services), [], '하트비트는 기기를 건드리지 않는다');
+    } finally { f.cleanup(); }
+  });
+});
+
+describe('워처 — 서버가 고른 기기 알림 전달(device_maintenance.md 10.1)', () => {
+  test('지난 기록을 다시 읽는 중에도 HA 앱으로 전한다 — 서버가 이미 "알림"을 남겼으므로 여기서 버리면 사라진다', () => {
+    const source = readFileSync(new URL('../../server/occupancyWatcher.js', import.meta.url), 'utf8');
+    assert.match(source, /notify: alert => deliverOperatorAlert\(alert\)/, '다시 읽기 중이면 버리는 sendOperatorAlert 가 아니라 바로 보내는 길');
+    const deliver = source.slice(source.indexOf('async function deliverOperatorAlert'), source.indexOf('// ── Soft 이벤트'));
+    assert.ok(deliver.length > 0 && !deliver.includes('isReplaying'));
+    assert.match(deliver, /persistent_notification/);
+    assert.doesNotMatch(deliver, /callHaService\('(light|switch|fan|climate|lock|scene|script)'/, '알림만 — 기기 제어 없음');
   });
 });

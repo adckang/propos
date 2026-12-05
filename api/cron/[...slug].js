@@ -45,7 +45,8 @@ import { countPeriodEvents } from "../../src/domain/reportingDomain.js";
 import { queryEvents } from "../../src/infrastructure/eventRepository.js";
 import { reportTokenFailure, reportTokenSuccess, markRenewed, checkStaleness, isRenewalDue } from "../../server/cleaning/_tokenHealth.js";
 import { secretMatches } from "../../server/auth/secretMatch.js";
-import { runDeviceWatchdog } from "../../server/deviceHealthStore.js";
+import { deviceBriefingInputs, releaseImmediateAlert, runDeviceWatchdog } from "../../server/deviceHealthStore.js";
+import { DEVICE_BRIEFING_UNREADABLE, deviceBriefingLines } from "../../src/domain/deviceHandoffDomain.js";
 
 // RF-27 결과를 로그에 남긴다 — 워처 주소는 남기지 않고 숙소·결과·HTTP 상태만
 function logWatcherReservationPush(label, results) {
@@ -75,13 +76,23 @@ function makeCronBlockerDeleter(db) {
 }
 
 // 기기 유지보수 감시의 감시(DM-18, docs/device_maintenance.md 11.4) — Pi 점검 실행을 2시간 넘게 못 받았으면 정비 항목(조치 필요).
-// 알림은 3단계에서 붙인다. 실패해도 나머지 정기 작업은 그대로 돈다.
+// 지금 바로 1회 알림(감시 멈춤 등, 10.1)은 저장이 끝난 뒤 Slack 으로 한 번 — 항목 이력에 "알림"이 남아 다음 정기 작업은 다시 보내지 않는다.
+// 실패해도 나머지 정기 작업은 그대로 돈다.
 async function checkDeviceWatchdog(db, label) {
   try {
     const outcomes = await runDeviceWatchdog(db);
     for (const o of outcomes) {
       if (o.verdict === "error") console.error(`[${label}] device-watchdog ${o.propertyId} 실패: ${o.reason}`);
       else if (o.verdict !== "ok") console.warn(`[${label}] 기기 점검 감시: ${o.propertyId} ${o.reason}`);
+      for (const alert of o.alerts ?? []) {
+        if (await postSlack(alert.text)) continue;
+        console.error(`[${label}] 기기 알림이 전달되지 않음: ${alert.kind} ${alert.notificationId}`);
+        // 웹훅이 있는데 실패했으면 "알림" 표시를 지워 다음 점검이 다시 보낸다(감시 멈춤 알림이 사라지지 않게)
+        if (process.env.PROPOS_SLACK_WEBHOOK) {
+          await releaseImmediateAlert(db, alert)
+            .catch(err => console.error(`[${label}] 알림 표시 되돌리기 실패: ${alert.notificationId} ${err?.message ?? err}`));
+        }
+      }
     }
     return outcomes.every(o => o.verdict !== "error");
   } catch (e) {
@@ -121,10 +132,19 @@ async function handleDailyPlan(db, res) {
   const anomalyAlert = s.anomalyCount > 0 ? ` ⚠ 이상 ${s.anomalyCount}건` : "";
   const weekAnomaly  = w.anomalies  > 0 ? ` · 이상감지 ${w.anomalies}건` : "";
 
+  // 기기 점검 한 줄(docs/device_maintenance.md 10.5 ①) — 정상이어도 한 줄. 못 읽으면 줄을 빼지 않고 못 읽었다고 적는다(11.4)
+  let deviceLines;
+  try { deviceLines = deviceBriefingLines(await deviceBriefingInputs(db), Date.now()); }
+  catch (e) {
+    console.error("[daily-plan] 기기 점검 줄 실패:", e.message);
+    deviceLines = [DEVICE_BRIEFING_UNREADABLE];
+  }
+
   const text = [
     `🌅 *PROPOS 일일 브리핑 — ${date} (${weekday})*`,
     `입실 중 *${s.occupied}* | 입실 준비 *${s.preStayReady}* | 공실 *${s.vacant}* | 청소 중 *${s.cleaning}*${anomalyAlert}`,
     `이번 주 체크인 ${w.checkIns}건 · 체크아웃 ${w.checkOuts}건${weekAnomaly}`,
+    ...deviceLines,
     `→ ${DASHBOARD_URL}`,
   ].join("\n");
 

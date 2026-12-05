@@ -156,11 +156,21 @@ const kstLabel = at => {
 const sensorList = sensors => sensors.map(s => (s.entityId && s.roleLabel ? `${s.roleLabel}(${s.name})` : s.name)).join(', ');
 
 /** 사전 점검에서 꺼진 센서를 찾았을 때 운영자 알림 */
-export function precheckAlertMessage(areaName, check, sensors) {
+// 기기 정비가 남아 있으면(device_maintenance.md 10.1 — A급 기기의 할 일 항목) 원인·할 일 줄을 덧붙인다.
+// 꺼진 센서 없이 기기 정비만 남았으면 "기기 사전 점검"으로 알린다.
+export function precheckAlertMessage(areaName, check, sensors = [], deviceLines = []) {
+  const when = `${kstLabel(check.at)} ${PHASE_LABEL[check.phase]} ${check.offsetLabel} 점검`;
+  const devices = deviceLines.length ? `\n기기 정비 ${deviceLines.length}건:\n${deviceLines.map(line => `· ${line}`).join('\n')}` : '';
+  if (!sensors.length) {
+    return {
+      title: `[PROPOS] ${areaName ?? '숙소'} 기기 사전 점검`,
+      message: `${when} — 기기 정비가 남아 있어요. ${PHASE_LABEL[check.phase]} 전에 확인해 주세요.${devices}`,
+    };
+  }
   return {
     title: `[PROPOS] ${areaName ?? '숙소'} 감지 센서 점검`,
-    message: `${kstLabel(check.at)} ${PHASE_LABEL[check.phase]} ${check.offsetLabel} 점검 — 꺼져 있는 센서: ${sensorList(sensors)}. `
-      + `그대로면 ${PHASE_LABEL[check.phase]}을 확인할 수 없어요. 그 전에 확인해 주세요.`,
+    message: `${when} — 꺼져 있는 센서: ${sensorList(sensors)}. `
+      + `그대로면 ${PHASE_LABEL[check.phase]}을 확인할 수 없어요. 그 전에 확인해 주세요.${devices}`,
   };
 }
 
