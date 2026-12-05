@@ -20,9 +20,12 @@ import {
   getHaStates,
   renderHaTemplate,
   getHaHistoryFull,
+  getHaHistoryMinimal,
+  getHaStatistics,
   getHaWsUrl,
   getHaToken,
 } from './haProxy.js';
+import { createDeviceHealthRunner } from './deviceHealthRunner.js';
 import { executeStateActions } from './deviceActionExecutor.js';
 import { PreStayOptimizationController } from '../src/application/preStayOptimizationController.js';
 import { PREPARATION_POLICY } from '../src/domain/preStayOptimizationDomain.js';
@@ -105,6 +108,8 @@ const SNAPSHOT_INPUT_ENTITY = loadSnapshotEntity();
 
 // ── WebSocket 상태 ────────────────────────────────────────────────────────────
 let ws             = null;
+let haAuthenticated = false;       // HA 인증까지 끝난 연결인가(DM-17)
+let haDisconnectedSince = null;    // HA 연결이 끊긴 시각 — 연결돼 있으면 null(DM-17: 10분 넘으면 조치 필요)
 let reconnectTimer = null;
 let reconnectDelay = 1_000; // 재연결 backoff: 1s → 2s → ... → 60s
 let msgId          = 0;     // HA WebSocket 메시지 ID (요청마다 증가)
@@ -162,6 +167,28 @@ const preparation = new PreStayOptimizationController({
 });
 
 // ── 퍼시스트 ─────────────────────────────────────────────────────────────────
+// 기기 유지보수 2단계 — 매시·매일 07:30 기기 점검을 서버로 보낸다(docs/device_maintenance.md 11.3). 판정은 src/domain 규칙 함수.
+const deviceHealth = createDeviceHealthRunner({
+  getPropertyId: () => config?.areaName ?? null,
+  getAreaEntityIds: () => (entityMapAreaName === config?.areaName ? [...areaEntityIds] : null),
+  getWatcherStatus: () => ({
+    haConnected: ws?.readyState === WebSocket.OPEN && haAuthenticated,
+    haDisconnectedSince,
+    statePersistenceFailed,
+    eventDeliveryPending: preparationOutbox.length,
+  }),
+  getReservations: () => [config?.reservation, config?.pendingReservation].filter(Boolean),
+  getMaintenanceUntil: () => config?.deviceMaintenanceUntil ?? {},
+  ha: {
+    getStates: ids => getHaStates(ids, { signal: AbortSignal.timeout(10_000) }),
+    getHistory: (ids, startIso) => getHaHistoryMinimal(ids, startIso, { signal: AbortSignal.timeout(15_000) }),
+    getStatistics: (ids, options) => getHaStatistics(ids, options),
+  },
+  eventApiUrl: EVENT_API_URL,
+  secret: PI_SECRET,
+  dataDir: DATA_DIR,
+});
+
 function ensureDataDir() {
   try { mkdirSync(DATA_DIR, { recursive: true }); } catch { /* ok */ }
 }
@@ -948,6 +975,8 @@ function connectWebSocket() {
 
     // 인증 성공 → state_changed 구독
     if (msg.type === 'auth_ok') {
+      haAuthenticated = true;
+      haDisconnectedSince = null;
       console.log('[Watcher] HA 인증 완료. state_changed 구독 시작');
       reconnectDelay = 1_000; // 성공 시 backoff 리셋
       ws.send(JSON.stringify({ id: ++msgId, type: 'subscribe_events', event_type: 'state_changed' }));
@@ -956,6 +985,8 @@ function connectWebSocket() {
 
     // 인증 실패
     if (msg.type === 'auth_invalid') {
+      haAuthenticated = false;
+      haDisconnectedSince ??= Date.now();
       console.error('[Watcher] HA 토큰 인증 실패. 토큰을 확인하세요.');
       lastError = 'HA 토큰 인증 실패';
       return;
@@ -963,8 +994,9 @@ function connectWebSocket() {
 
     // 센서 상태 변경 이벤트
     if (msg.type === 'event' && msg.event?.event_type === 'state_changed') {
-      const { entity_id, new_state } = msg.event.data ?? {};
+      const { entity_id, new_state, old_state } = msg.event.data ?? {};
       if (entity_id && new_state) handleStateChanged(entity_id, new_state);
+      if (entity_id && new_state) deviceHealth.noteStateChange(entity_id, old_state ?? null, new_state);
     }
   });
 
@@ -975,6 +1007,8 @@ function connectWebSocket() {
 
   ws.addEventListener('close', (event) => {
     if (watcherStopped || ws !== connection) return;
+    haAuthenticated = false;
+    haDisconnectedSince ??= Date.now();
     ws = null;
     console.warn(`[Watcher] WebSocket 끊김 (code: ${event.code}). ${reconnectDelay / 1000}초 후 재연결`);
     scheduleReconnect();
@@ -1032,6 +1066,7 @@ export function getMonitoringState(doorEntityId) {
     eventDeliveryRejectedCount: eventDeliveryRejected.length,
     eventDeliveryConfigured: Boolean(EVENT_API_URL && PI_SECRET),
     statePersistenceFailed,
+    deviceHealth: deviceHealth.snapshot(),
   };
   if (doorEntityId) {
     const ready = !isReplaying && entityMapAreaName === config?.areaName && areaEntityIds.has(doorEntityId)
@@ -1116,6 +1151,9 @@ export function startWatcher() {
   config    = loadPersistedConfig();
   loadSnapshotLog();
   console.log('[Watcher] 시작');
+  haAuthenticated = false;
+  haDisconnectedSince = Date.now(); // 아직 HA 에 붙기 전 — 10분 안에 못 붙으면 DM-17
+  deviceHealth.start();
 
   // 스냅샷 정리: 시작 즉시 + 매 시간
   cleanupOldSnapshots();
@@ -1141,6 +1179,7 @@ export function startWatcher() {
 
 export function stopWatcher() {
   watcherStopped = true;
+  deviceHealth.stop();
   watcherGeneration++;
   entityMapAreaName = null;
   pendingDoorStates.clear();

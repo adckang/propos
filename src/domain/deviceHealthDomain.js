@@ -29,6 +29,10 @@ export const CONNECTION_PATHS = Object.freeze({
   wifi_direct: '와이파이 직접', pi_local: 'Pi 로컬', other: '기타',
 });
 export const DEVICE_LIFECYCLE = Object.freeze({ active: '사용 중', maintenance: '정비 중', retired: '폐기' });
+/** 허브 점검이 대장의 어느 기기 값을 쓰는지(HUB 등급만) — Pi 저전압(DM-12)·Pi 온도(DM-13)·HA 백업(DM-16)·게이트웨이 문제(DM-15). */
+export const HUB_SIGNALS = Object.freeze({
+  pi_power: 'Pi 저전압', pi_temperature: 'Pi 온도', ha_backup: 'HA 자동 백업', gateway_problem: '게이트웨이 문제 신호',
+});
 
 /** 알림 길(10.1). 점검 목록에는 "이 점검의 결과가 갈 수 있는 길"을 적는다 — 실제로 어느 길로 보낼지는 3단계가 정한다. */
 export const HANDOFF_ROUTES = Object.freeze({
@@ -248,9 +252,13 @@ export function checkGateway({ problem = null } = {}) {
   return on ? result('DM-15', VERDICT.ACTION, '게이트웨이 문제 신호 켜짐') : result('DM-15', VERDICT.OK, '게이트웨이 정상');
 }
 
-/** DM-16 HA 백업 — 마지막 성공 백업이 며칠 전인가. */
-export function checkBackup({ lastBackupAt = null, now = Date.now() } = {}) {
+/**
+ * DM-16 HA 백업 — 마지막 성공 백업이 며칠 전인가.
+ * neverSucceeded: HA 백업 센서는 있는데 성공한 자동 백업이 한 번도 없다(센서 값 unknown) — 14일 초과보다 나쁘므로 조치 필요.
+ */
+export function checkBackup({ lastBackupAt = null, neverSucceeded = false, now = Date.now() } = {}) {
   const age = elapsed(lastBackupAt, now);
+  if (age == null && neverSucceeded) return result('DM-16', VERDICT.ACTION, '성공한 자동 백업 기록이 없어요');
   if (age == null) return result('DM-16', VERDICT.UNMEASURABLE, 'HA 백업 기록을 못 읽었어요');
   if (age > 14 * DAY) return result('DM-16', VERDICT.ACTION, `마지막 백업 ${fmtDuration(age)} 전`);
   if (age > 7 * DAY) return result('DM-16', VERDICT.WARN, `마지막 백업 ${fmtDuration(age)} 전`);
@@ -302,6 +310,7 @@ export function normalizeDeviceRegistryEntry(raw = {}) {
     role: text(raw.role),
     grade: raw.grade,
     safety: raw.safety === true,
+    hubSignal: raw.hubSignal ?? null,
     powerType: raw.powerType,
     batterySpec: text(raw.batterySpec),
     batteryEntityId: text(raw.batteryEntityId),
@@ -311,6 +320,7 @@ export function normalizeDeviceRegistryEntry(raw = {}) {
     powerSwitchEntityId: text(raw.powerSwitchEntityId),
     installedOn: text(raw.installedOn),
     batteryReplacedOn: text(raw.batteryReplacedOn),
+    lastBatteryLifeDays: raw.lastBatteryLifeDays ?? null,
     expectedReportIntervalHours: raw.expectedReportIntervalHours ?? null,
     lifecycle: raw.lifecycle ?? 'active',
   };
@@ -329,7 +339,10 @@ export function normalizeDeviceRegistryEntry(raw = {}) {
     if (entry[key] && !DATE_KEY.test(entry[key])) errors.push(`${key} 는 YYYY-MM-DD 예요`);
   }
   if (entry.expectedReportIntervalHours != null && !(entry.expectedReportIntervalHours > 0)) errors.push('기대 보고 간격은 0보다 커야 해요');
+  if (entry.lastBatteryLifeDays != null && !(Number.isInteger(entry.lastBatteryLifeDays) && entry.lastBatteryLifeDays > 0)) errors.push('지난 배터리 수명은 1 이상의 날 수예요');
   if (entry.safety && entry.grade !== 'A') errors.push('안전 기기는 A급이에요');
+  if (entry.hubSignal != null && !Object.hasOwn(HUB_SIGNALS, entry.hubSignal)) errors.push('허브 신호가 올바르지 않아요');
+  if (entry.hubSignal != null && entry.grade !== 'HUB') errors.push('허브 신호는 HUB 등급에만 있어요');
   return { entry: errors.length ? null : Object.freeze(entry), errors };
 }
 

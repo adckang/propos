@@ -112,7 +112,7 @@ entity "events\n<size:11>IoT 이벤트 로그</size>" as events #ecfccb {
 entity "property_reservations\n<size:11>예약 원본 (iCal)</size>" as property_reservations #ecfccb {
   * id : uuid  ● PK
   --
-  property_id : text  ◆ FK → property_cleaning_config  ◇ UQ(복합)
+  property_id : text  ◆ FK → property_cleaning_config  ◆ FK → property_stays  ◇ UQ(복합)
   reservation_uid : text  ◇ UQ(복합)
   guest_name : text (null)
   platform : text
@@ -127,6 +127,7 @@ entity "property_reservations\n<size:11>예약 원본 (iCal)</size>" as property
   last_seen_at : timestamp with time zone
   created_at : timestamp with time zone
   updated_at : timestamp with time zone
+  stay_id : uuid (null)  ◆ FK → property_stays
   ..
   ◇ UQ (property_id, reservation_uid)
   CHECK ((check_out > check_in))
@@ -141,10 +142,80 @@ entity "operator_properties\n<size:11>운영자 ↔ 숙소 배정 · 연결 테�
   created_at : timestamp with time zone
 }
 
+entity "device_registry\n<size:11>기기 대장 (관리 기기)</size>" as device_registry #ccfbf1 {
+  * property_id : text  ● PK  ◆ FK → property_cleaning_config
+  * entity_id : text  ● PK
+  --
+  name : text
+  role : text (null)
+  grade : text
+  safety : boolean
+  hub_signal : text (null)
+  power_type : text
+  battery_spec : text (null)
+  battery_entity_id : text (null)
+  tamper_entity_id : text (null)
+  related_entity_ids : text[]
+  connection_path : text
+  power_switch_entity_id : text (null)
+  installed_on : date (null)
+  battery_replaced_on : date (null)
+  last_battery_life_days : integer (null)
+  expected_report_interval_hours : numeric (null)
+  lifecycle : text
+  note : text (null)
+  created_at : timestamp with time zone
+  updated_at : timestamp with time zone
+  ..
+  CHECK ((battery_entity_id ~ '^[a-z_]+\.[a-z0-9_]+$'::text))
+  CHECK (((NOT safety) OR (grade = 'A'::text)))
+  CHECK (((hub_signal IS NULL) OR (grade = 'HUB'::text)))
+  CHECK ((connection_path = ANY (ARRAY['tuya_cloud'::text, 'smartthings_cloud'::text, 'zigbe
+  CHECK ((entity_id ~ '^[a-z_]+\.[a-z0-9_]+$'::text))
+  CHECK ((expected_report_interval_hours > (0)::numeric))
+  CHECK ((grade = ANY (ARRAY['A'::text, 'B'::text, 'C'::text, 'HUB'::text, 'REFERENCE'::text
+  CHECK ((hub_signal = ANY (ARRAY['pi_power'::text, 'pi_temperature'::text, 'ha_backup'::tex
+  CHECK ((last_battery_life_days > 0))
+  CHECK ((lifecycle = ANY (ARRAY['active'::text, 'maintenance'::text, 'retired'::text])))
+  CHECK ((btrim(name) <> ''::text))
+  CHECK ((power_switch_entity_id ~ '^[a-z_]+\.[a-z0-9_]+$'::text))
+  CHECK ((power_type = ANY (ARRAY['battery'::text, 'mains'::text, 'adapter'::text])))
+  CHECK ((tamper_entity_id ~ '^[a-z_]+\.[a-z0-9_]+$'::text))
+}
+
+entity "device_check_runs\n<size:11>기기 점검 실행 기록</size>" as device_check_runs #ccfbf1 {
+  * id : uuid  ● PK
+  --
+  property_id : text  ◆ FK → property_cleaning_config
+  kind : text
+  started_at : timestamp with time zone
+  received_at : timestamp with time zone
+  checks_total : integer
+  ok_count : integer
+  warn_count : integer
+  action_count : integer
+  unmeasurable_count : integer
+  excluded_count : integer
+  device_count : integer
+  applied : boolean
+  source_ref : text  ◇ UQ
+  ..
+  CHECK ((action_count >= 0))
+  CHECK ((checks_total = ((((ok_count + warn_count) + action_count) + unmeasurable_count) + 
+  CHECK ((checks_total >= 0))
+  CHECK ((device_count >= 0))
+  CHECK ((excluded_count >= 0))
+  CHECK ((kind = ANY (ARRAY['hourly'::text, 'daily'::text, 'server'::text])))
+  CHECK ((ok_count >= 0))
+  CHECK ((btrim(source_ref) <> ''::text))
+  CHECK ((unmeasurable_count >= 0))
+  CHECK ((warn_count >= 0))
+}
+
 entity "cleaning_jobs\n<size:11>청소 일정 (상태머신)</size>" as cleaning_jobs #fef3c7 {
   * id : uuid  ● PK
   --
-  property_id : text  ◆ FK → property_cleaning_config  ◆ FK → property_reservations  ◇ UQ(복합)
+  property_id : text  ◆ FK → cleaning_obligations  ◆ FK → property_cleaning_config  ◆ FK → property_reservations  ◇ UQ(복합)
   reservation_uid : text (null)  ◆ FK → property_reservations
   checkout_at : timestamp with time zone  ◇ UQ(복합)
   cleaning_start_at : timestamp with time zone
@@ -159,11 +230,66 @@ entity "cleaning_jobs\n<size:11>청소 일정 (상태머신)</size>" as cleaning
   google_blocker_event_id : text (null)
   data_origin : text
   source_ref : text (null)
+  cleaning_obligation_id : uuid (null)  ◆ FK → cleaning_obligations  ◇ UQ
   ..
   ◇ UQ (property_id, checkout_at)
   CHECK ((data_origin = ANY (ARRAY['REAL'::text, 'SIMULATED'::text])))
   CHECK ((source = ANY (ARRAY['MONTHLY_BATCH'::text, 'SHORT_NOTICE'::text])))
   CHECK ((status = ANY (ARRAY['PENDING'::text, 'NOTIFYING_VIP_1'::text, 'NOTIFYING_VIP_2'::t
+}
+
+entity "device_maintenance_items\n<size:11>기기 정비 항목</size>" as device_maintenance_items #ccfbf1 {
+  * id : uuid  ● PK
+  --
+  property_id : text  ◆ FK → property_cleaning_config
+  target_ref : text
+  check_id : text
+  status : text
+  verdict : text
+  reason : text
+  todo : text (null)
+  opened_at : timestamp with time zone
+  last_seen_at : timestamp with time zone
+  due_at : timestamp with time zone (null)
+  scheduled_for : timestamp with time zone (null)
+  deferred_until : timestamp with time zone (null)
+  defer_reason : text (null)
+  acted_at : timestamp with time zone (null)
+  close_cause : text (null)
+  note : text (null)
+  closed_at : timestamp with time zone (null)
+  recurrence_of : uuid (null)  ◆ FK → device_maintenance_items
+  history : jsonb
+  created_at : timestamp with time zone
+  updated_at : timestamp with time zone
+  ..
+  CHECK (((status = ANY (ARRAY['confirmed'::text, 'auto_recovered'::text])) = (closed_at IS 
+  CHECK (((status <> 'deferred'::text) OR ((deferred_until IS NOT NULL) AND (defer_reason IS
+  CHECK (((status <> ALL (ARRAY['acted'::text, 'confirmed'::text])) OR ((acted_at IS NOT NUL
+  CHECK ((check_id ~ '^DM-[0-9]{2}$'::text))
+  CHECK ((close_cause = ANY (ARRAY['battery_replaced'::text, 'reconnected'::text, 'relocated
+  CHECK ((jsonb_typeof(history) = 'array'::text))
+  CHECK ((btrim(reason) <> ''::text))
+  CHECK ((status = ANY (ARRAY['open'::text, 'scheduled'::text, 'acted'::text, 'deferred'::te
+  CHECK ((btrim(target_ref) <> ''::text))
+  CHECK ((verdict = ANY (ARRAY['warn'::text, 'action'::text])))
+}
+
+entity "device_health_records\n<size:11>기기 건강 기록</size>" as device_health_records #ccfbf1 {
+  * id : uuid  ● PK
+  --
+  property_id : text  ◆ FK → property_cleaning_config
+  target_ref : text
+  kind : text
+  observed_at : timestamp with time zone
+  data : jsonb
+  source_ref : text  ◇ UQ
+  received_at : timestamp with time zone
+  ..
+  CHECK ((jsonb_typeof(data) = 'object'::text))
+  CHECK ((kind = ANY (ARRAY['change'::text, 'daily'::text])))
+  CHECK ((btrim(source_ref) <> ''::text))
+  CHECK ((btrim(target_ref) <> ''::text))
 }
 
 entity "cleaning_notifs\n<size:11>알림 발송 내역 · 연결 테이블</size>" as cleaning_notifs #fce7f3 {
@@ -190,16 +316,180 @@ entity "cleaning_notifs\n<size:11>알림 발송 내역 · 연결 테이블</size
   CHECK (((response IS NULL) OR (response = ANY (ARRAY['DECLINED'::text, 'DECLINED_AFTER_ASS
 }
 
+entity "automation_anomalies" as automation_anomalies #ffffff {
+  * id : uuid  ● PK
+  --
+  property_id : text  ◆ FK → cleaning_obligations  ◆ FK → property_cleaning_config  ◆ FK → property_stays
+  anomaly_type : text
+  incident_key : text
+  previous_anomaly_id : uuid (null)  ◆ FK → automation_anomalies
+  stay_id : uuid (null)  ◆ FK → property_stays
+  cleaning_obligation_id : uuid (null)  ◆ FK → cleaning_obligations
+  target_ref : text (null)
+  source_type : text
+  source_ref : text
+  master_policy_version_id : uuid  ◆ FK → automation_policy_versions
+  property_policy_version_id : uuid (null)  ◆ FK → automation_policy_versions
+  stabilization_minutes : integer
+  occurred_at : timestamp with time zone
+  recorded_at : timestamp with time zone
+  ..
+  CHECK ((anomaly_type = ANY (ARRAY['noise'::text, 'vacant_energy_waste'::text, 'guest_compl
+  CHECK ((((anomaly_type = 'noise'::text) AND (stay_id IS NOT NULL)) OR ((anomaly_type = 'gu
+  CHECK ((stabilization_minutes >= 0))
+}
+
+entity "automation_anomaly_history" as automation_anomaly_history #ffffff {
+  * id : uuid  ● PK
+  --
+  anomaly_id : uuid  ◆ FK → automation_anomalies  ◇ UQ(복합)
+  history_type : text  ◇ UQ(복합)
+  state : text (null)
+  actor_type : text (null)
+  source_event_key : text  ◇ UQ(복합)
+  occurred_at : timestamp with time zone
+  recorded_at : timestamp with time zone
+  details : jsonb
+  ..
+  ◇ UQ (anomaly_id, history_type, source_event_key)
+  CHECK (((actor_type IS NULL) OR (actor_type = ANY (ARRAY['SYSTEM'::text, 'ADMIN'::text, 'O
+  CHECK ((((history_type = ANY (ARRAY['STATE_CHANGE'::text, 'RESOLUTION'::text])) AND (state
+  CHECK ((history_type = ANY (ARRAY['STATE_CHANGE'::text, 'INTERVENTION'::text, 'RESOLUTION'
+  CHECK (((state IS NULL) OR (state = ANY (ARRAY['IN_PROGRESS'::text, 'STABILIZING'::text, '
+}
+
+entity "automation_open_incidents" as automation_open_incidents #ffffff {
+  * incident_key : text  ● PK
+  --
+  anomaly_id : uuid  ◆ FK → automation_anomalies  ◇ UQ
+  opened_at : timestamp with time zone
+}
+
+entity "automation_policy_values" as automation_policy_values #ffffff {
+  * policy_version_id : uuid  ● PK  ◆ FK → automation_policy_versions
+  * anomaly_type : text  ● PK
+  --
+  stabilization_minutes : integer
+  ..
+  CHECK ((anomaly_type = ANY (ARRAY['noise'::text, 'vacant_energy_waste'::text, 'guest_compl
+  CHECK ((stabilization_minutes >= 0))
+}
+
+entity "automation_policy_versions" as automation_policy_versions #ffffff {
+  * id : uuid  ● PK
+  --
+  scope : text
+  property_id : text (null)  ◆ FK → property_cleaning_config
+  effective_from : timestamp with time zone
+  created_at : timestamp with time zone
+  ..
+  CHECK ((((scope = 'MASTER'::text) AND (property_id IS NULL)) OR ((scope = 'PROPERTY'::text
+  CHECK ((scope = ANY (ARRAY['MASTER'::text, 'PROPERTY'::text])))
+}
+
+entity "cleaning_assignment_history" as cleaning_assignment_history #ffffff {
+  * id : uuid  ● PK
+  --
+  property_id : text  ◆ FK → cleaning_obligations  ◆ FK → property_cleaning_config
+  cleaning_obligation_id : uuid  ◆ FK → cleaning_obligations
+  cleaning_job_id : uuid (null)  ◆ FK → cleaning_jobs
+  assignment_state : text
+  assigned_cleaner_id : uuid (null)  ◆ FK → cleaners
+  actor_type : text
+  change_reason : text
+  source_event_key : text  ◇ UQ
+  occurred_at : timestamp with time zone
+  recorded_at : timestamp with time zone
+  details : jsonb
+  ..
+  CHECK ((actor_type = ANY (ARRAY['SYSTEM'::text, 'ADMIN'::text, 'OPERATOR'::text, 'CLEANER'
+  CHECK ((assignment_state = ANY (ARRAY['UNASSIGNED'::text, 'ASSIGNED'::text, 'TARGET_REMOVE
+  CHECK ((((assignment_state = 'ASSIGNED'::text) AND (assigned_cleaner_id IS NOT NULL)) OR (
+}
+
+entity "cleaning_obligations" as cleaning_obligations #ffffff {
+  * id : uuid  ● PK  ◇ UQ(복합)
+  --
+  property_id : text  ◆ FK → property_cleaning_config  ◆ FK → property_stays  ◇ UQ(복합)
+  stay_id : uuid  ◆ FK → property_stays
+  checkout_at : timestamp with time zone
+  status : text
+  ended_at : timestamp with time zone (null)
+  end_reason : text (null)
+  data_origin : text
+  created_at : timestamp with time zone
+  ..
+  ◇ UQ (property_id, id)
+  CHECK ((((status = 'ACTIVE'::text) AND (ended_at IS NULL) AND (end_reason IS NULL)) OR ((s
+  CHECK ((data_origin = ANY (ARRAY['REAL'::text, 'SIMULATED'::text])))
+  CHECK ((status = ANY (ARRAY['ACTIVE'::text, 'TARGET_REMOVED'::text])))
+}
+
+entity "guest_complaint_signals" as guest_complaint_signals #ffffff {
+  * gmail_message_id : text  ● PK
+  * topic : text  ● PK
+  --
+  property_id : text  ◆ FK → property_cleaning_config  ◆ FK → property_stays
+  stay_id : uuid (null)  ◆ FK → property_stays
+  airbnb_room_id : text
+  airbnb_thread_id : text
+  occurred_at : timestamp with time zone
+  recorded_at : timestamp with time zone
+  ..
+  CHECK ((topic = ANY (ARRAY['temperature'::text, 'humidity'::text])))
+}
+
+entity "property_stays" as property_stays #ffffff {
+  * id : uuid  ● PK  ◇ UQ(복합)
+  --
+  property_id : text  ◆ FK → property_cleaning_config  ◇ UQ(복합)
+  initial_check_in : timestamp with time zone  ◇ UQ(복합)
+  initial_check_out : timestamp with time zone  ◇ UQ(복합)
+  data_origin : text
+  created_at : timestamp with time zone
+  ..
+  ◇ UQ (property_id, id)
+  ◇ UQ (property_id, initial_check_in, initial_check_out)
+  CHECK ((initial_check_out > initial_check_in))
+  CHECK ((data_origin = ANY (ARRAY['REAL'::text, 'SIMULATED'::text])))
+}
+
 property_cleaning_config ||-down-o{ property_calendar_blockers : "property_id\n1 : N\nON UPDATE CASCADE"
 property_cleaning_config ||-down-o{ events : "property_id\n1 : N\nON UPDATE CASCADE"
 property_cleaning_config ||-down-o{ property_reservations : "property_id\n1 : N\nON UPDATE CASCADE"
+property_stays |o-up-o{ property_reservations : "복합 FK (property_id, stay_id)\n0..1 : N\nON UPDATE CASCADE"
 operators ||-down-o{ operator_properties : "operator_id\n1 : N\nON UPDATE NO ACTION · ON DELETE CASCADE"
 property_cleaning_config ||-down-o{ operator_properties : "property_id\n1 : N\nON UPDATE CASCADE · ON DELETE CASCADE"
+property_cleaning_config ||-down-o{ device_registry : "property_id\n1 : N\nON UPDATE CASCADE · ON DELETE CASCADE"
+property_cleaning_config ||-down-o{ device_check_runs : "property_id\n1 : N\nON UPDATE CASCADE"
 cleaners |o-down-o{ cleaning_jobs : "assigned_cleaner_id\n0..1 : N\nON UPDATE NO ACTION"
+cleaning_obligations |o-up-o{ cleaning_jobs : "복합 FK (property_id, cleaning_obligation_id)\n0..1 : N\nON UPDATE CASCADE"
 property_cleaning_config ||-down-o{ cleaning_jobs : "property_id\n1 : N\nON UPDATE CASCADE"
 property_reservations |o-down-o{ cleaning_jobs : "복합 FK (property_id, reservation_uid)\n0..1 : N\nON UPDATE CASCADE · DEFERRABLE"
+property_cleaning_config ||-down-o{ device_maintenance_items : "property_id\n1 : N\nON UPDATE CASCADE"
+device_maintenance_items |o-right-o{ device_maintenance_items : "recurrence_of\n0..1 : N\nON UPDATE NO ACTION · ON DELETE SET NULL"
+property_cleaning_config ||-down-o{ device_health_records : "property_id\n1 : N\nON UPDATE CASCADE"
 cleaners ||-down-o{ cleaning_notifs : "cleaner_id\n1 : N\nON UPDATE NO ACTION"
 cleaning_jobs ||-down-o{ cleaning_notifs : "job_id\n1 : N\nON UPDATE NO ACTION · ON DELETE CASCADE"
+automation_policy_versions ||-left-o{ automation_anomalies : "master_policy_version_id\n1 : N\nON UPDATE NO ACTION"
+cleaning_obligations |o-left-o{ automation_anomalies : "복합 FK (property_id, cleaning_obligation_id)\n0..1 : N\nON UPDATE CASCADE"
+automation_anomalies |o-right-o{ automation_anomalies : "previous_anomaly_id\n0..1 : N\nON UPDATE NO ACTION"
+property_cleaning_config ||-down-o{ automation_anomalies : "property_id\n1 : N\nON UPDATE CASCADE"
+automation_policy_versions |o-left-o{ automation_anomalies : "property_policy_version_id\n0..1 : N\nON UPDATE NO ACTION"
+property_stays |o-left-o{ automation_anomalies : "복합 FK (property_id, stay_id)\n0..1 : N\nON UPDATE CASCADE"
+automation_anomalies ||-right-o{ automation_anomaly_history : "anomaly_id\n1 : N\nON UPDATE NO ACTION · ON DELETE CASCADE"
+automation_anomalies ||-right-o| automation_open_incidents : "anomaly_id\n1 : 1\nON UPDATE NO ACTION · ON DELETE CASCADE"
+automation_policy_versions ||-left-o{ automation_policy_values : "policy_version_id\n1 : N\nON UPDATE NO ACTION · ON DELETE CASCADE"
+property_cleaning_config |o-down-o{ automation_policy_versions : "property_id\n0..1 : N\nON UPDATE CASCADE · ON DELETE CASCADE"
+cleaners |o-down-o{ cleaning_assignment_history : "assigned_cleaner_id\n0..1 : N\nON UPDATE NO ACTION"
+cleaning_jobs |o-down-o{ cleaning_assignment_history : "cleaning_job_id\n0..1 : N\nON UPDATE NO ACTION"
+cleaning_obligations ||-left-o{ cleaning_assignment_history : "복합 FK (property_id, cleaning_obligation_id)\n1 : N\nON UPDATE CASCADE"
+property_cleaning_config ||-down-o{ cleaning_assignment_history : "property_id\n1 : N\nON UPDATE CASCADE"
+property_cleaning_config ||-down-o{ cleaning_obligations : "property_id\n1 : N\nON UPDATE CASCADE"
+property_stays ||-left-o{ cleaning_obligations : "복합 FK (property_id, stay_id)\n1 : N\nON UPDATE CASCADE"
+property_cleaning_config ||-down-o{ guest_complaint_signals : "property_id\n1 : N\nON UPDATE CASCADE"
+property_stays |o-left-o{ guest_complaint_signals : "복합 FK (property_id, stay_id)\n0..1 : N\nON UPDATE CASCADE"
+property_cleaning_config ||-down-o{ property_stays : "property_id\n1 : N\nON UPDATE CASCADE"
 
 note right of operator_properties
   **연결 테이블 (N:M 해소)**

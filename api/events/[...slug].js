@@ -5,6 +5,8 @@
  * POST /api/events/write     Pi watcher → 상태전환 이벤트 저장 (구 write.js)
  * GET  /api/events/history   기간별 이벤트 조회
  * GET  /api/events/:uuid     단일 이벤트 상세
+ * POST /api/events/device-health    Pi watcher → 기기 점검 실행 저장 (docs/device_maintenance.md 11.3)
+ * GET  /api/events/device-registry  Pi watcher → 기기 대장·사람 점검 날짜 읽기
  */
 
 import { Pool } from "pg";
@@ -29,6 +31,8 @@ import { reconcileNoiseSignal } from "../../server/noiseAnomalies.js";
 import { reconcileVacantEnergySignal } from "../../server/vacantEnergyAnomalies.js";
 import { reconcileDeviceOfflineSignal } from "../../server/deviceOfflineAnomalies.js";
 import { reconcileGuestComplaintSensorSignal } from "../../server/guestComplaintAnomalies.js";
+import { parseDeviceHealthPayload } from "../../src/domain/deviceCheckRunDomain.js";
+import { lastHumanCheckDates, listDeviceRegistry, recordDeviceCheckRun } from "../../server/deviceHealthStore.js";
 
 import { requireScope } from "../../server/auth/operatorAuth.js";
 import { canAccessProperty, scopeQueryIds } from "../../server/auth/operatorAccounts.js";
@@ -77,11 +81,38 @@ export default async function handler(req, res) {
   try {
     // Both machine-ingestion branches use the same credential; GET keeps its
     // existing operator/session scope below. Do not expose a new root route.
-    if (req.method === "POST" && (!action || action === "write")) {
+    const machineRoute = (req.method === "POST" && (!action || action === "write" || action === "device-health"))
+      || (req.method === "GET" && action === "device-registry");
+    if (machineRoute) {
       // 워처와 같은 확인(RF-21) — 서버 값이 비면 거절, 비교 시간으로 키가 새지 않게 해시 비교
       if (!hasWatcherSecret(req.headers, process.env)) {
         return sendJson(res, 401, { error: "Unauthorized" });
       }
+    }
+
+    // POST /api/events/device-health — Pi 기기 점검 실행(결과·건강 기록) 저장 → 정비 항목 갱신. 알림은 보내지 않는다(3단계).
+    // 형식이 틀리면 400 — Pi 는 400·422 를 버리고 다음 실행을 보낸다(같은 실행을 영원히 다시 보내지 않게).
+    if (action === "device-health" && req.method === "POST") {
+      const parsed = parseDeviceHealthPayload(await readBody(req), Date.now());
+      if (!parsed.ok) return sendJson(res, 400, { error: "Invalid device health run", issues: parsed.errors.slice(0, 20) });
+      try {
+        const stored = await recordDeviceCheckRun(db, parsed.value);
+        return sendJson(res, stored.status === "duplicate" ? 200 : 201, stored);
+      } catch (err) {
+        if (err?.code === "23503") return sendJson(res, 422, { error: "Unknown property" });
+        throw err;
+      }
+    }
+
+    // GET /api/events/device-registry?property_id= — Pi 가 점검에 쓸 기기 대장과 사람 점검을 마지막으로 한 날
+    if (action === "device-registry" && req.method === "GET") {
+      const propertyId = typeof req.query?.property_id === "string" ? req.query.property_id.trim() : "";
+      if (!propertyId || propertyId.length > 60) return sendJson(res, 400, { error: "property_id required" });
+      const [entries, humanCheckDates] = await Promise.all([
+        listDeviceRegistry(db, propertyId),
+        lastHumanCheckDates(db, propertyId),
+      ]);
+      return sendJson(res, 200, { propertyId, entries, humanCheckDates });
     }
 
     // POST /api/events — Pi watcher 이벤트 수신 (구 index.js)

@@ -125,3 +125,52 @@ export async function getHaStates(entityIds, options = {}) {
 
   return Object.fromEntries(entries);
 }
+
+// 기기 점검(docs/device_maintenance.md 11.3) — 여러 기기의 최근 상태 변화(값·시각만). 실패하면 예외를 던져 "측정 불가"로 남긴다.
+export async function getHaHistoryMinimal(entityIds, startIso, options = {}) {
+  const ids = [...new Set((entityIds ?? []).filter(Boolean))];
+  if (!ids.length) return {};
+  const path = `/api/history/period/${encodeURIComponent(startIso)}?filter_entity_id=${encodeURIComponent(ids.join(','))}&minimal_response=true&no_attributes=true`;
+  const response = await fetch(`${HA_BASE}${path}`, { headers: getHeaders(), ...(options.signal ? { signal: options.signal } : {}) });
+  if (!response.ok) throw new Error(`HA history ${response.status}`);
+  const data = await parseJsonSafe(response);
+  if (!Array.isArray(data)) throw new Error('HA history 형식 오류');
+  const byEntity = {};
+  for (const series of data) {
+    const entityId = Array.isArray(series) ? series[0]?.entity_id : null; // minimal_response: 첫 줄에만 entity_id 가 있다
+    if (entityId) byEntity[entityId] = series.map(s => ({ state: s.state, last_changed: s.last_changed }));
+  }
+  return byEntity;
+}
+
+// 기기 점검 — HA 장기 통계(숫자 센서). 배터리 % 의 하루값처럼 10일이 지나도 남는 값. WebSocket 한 번 열고 닫는다.
+export function getHaStatistics(statisticIds, { startTime, period = 'day', types = ['mean'], timeoutMs = 15_000 } = {}) {
+  const ids = [...new Set((statisticIds ?? []).filter(Boolean))];
+  if (!ids.length) return Promise.resolve({});
+  return new Promise((resolve, reject) => {
+    const ws = new WebSocket(getHaWsUrl());
+    let settled = false;
+    const finish = (error, value) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      try { ws.close(); } catch {}
+      if (error) reject(error); else resolve(value);
+    };
+    const timer = setTimeout(() => finish(new Error('HA 통계 응답 시간 초과')), timeoutMs);
+    ws.addEventListener('message', event => {
+      let msg;
+      try { msg = JSON.parse(event.data); } catch { return; }
+      if (msg.type === 'auth_required') ws.send(JSON.stringify({ type: 'auth', access_token: HA_TOKEN }));
+      else if (msg.type === 'auth_invalid') finish(new Error('HA 토큰 인증 실패'));
+      else if (msg.type === 'auth_ok') {
+        ws.send(JSON.stringify({ id: 1, type: 'recorder/statistics_during_period', start_time: startTime, statistic_ids: ids, period, types }));
+      } else if (msg.type === 'result' && msg.id === 1) {
+        if (msg.success && msg.result && typeof msg.result === 'object') finish(null, msg.result);
+        else finish(new Error('HA 통계 요청 실패'));
+      }
+    });
+    ws.addEventListener('error', () => finish(new Error('HA 통계 연결 오류')));
+    ws.addEventListener('close', () => finish(new Error('HA 통계 연결이 닫혔어요')));
+  });
+}

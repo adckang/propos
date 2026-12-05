@@ -45,6 +45,7 @@ import { countPeriodEvents } from "../../src/domain/reportingDomain.js";
 import { queryEvents } from "../../src/infrastructure/eventRepository.js";
 import { reportTokenFailure, reportTokenSuccess, markRenewed, checkStaleness, isRenewalDue } from "../../server/cleaning/_tokenHealth.js";
 import { secretMatches } from "../../server/auth/secretMatch.js";
+import { runDeviceWatchdog } from "../../server/deviceHealthStore.js";
 
 // RF-27 결과를 로그에 남긴다 — 워처 주소는 남기지 않고 숙소·결과·HTTP 상태만
 function logWatcherReservationPush(label, results) {
@@ -71,6 +72,22 @@ function makeCronBlockerDeleter(db) {
   return async (job) => {
     await openCleaningSlot(db, { propertyId: job.property_id, date: toKstDateKey(job.checkout_at), kv }); // 칸 날짜는 한국 날짜
   };
+}
+
+// 기기 유지보수 감시의 감시(DM-18, docs/device_maintenance.md 11.4) — Pi 점검 실행을 2시간 넘게 못 받았으면 정비 항목(조치 필요).
+// 알림은 3단계에서 붙인다. 실패해도 나머지 정기 작업은 그대로 돈다.
+async function checkDeviceWatchdog(db, label) {
+  try {
+    const outcomes = await runDeviceWatchdog(db);
+    for (const o of outcomes) {
+      if (o.verdict === "error") console.error(`[${label}] device-watchdog ${o.propertyId} 실패: ${o.reason}`);
+      else if (o.verdict !== "ok") console.warn(`[${label}] 기기 점검 감시: ${o.propertyId} ${o.reason}`);
+    }
+    return outcomes.every(o => o.verdict !== "error");
+  } catch (e) {
+    console.error(`[${label}] device-watchdog 실패:`, e.message);
+    return false;
+  }
 }
 
 function kstDateString() {
@@ -574,6 +591,8 @@ export default async function handler(req, res) {
       try { await handleCleaningFollowup(db, nullRes); ran.push("cleaning-followup"); }
       catch (e) { console.error("[morning] cleaning-followup 실패:", e.message); }
 
+      if (await checkDeviceWatchdog(db, "morning")) ran.push("device-watchdog");
+
       // Gmail Watch 7일 만료 → 마지막 성공 갱신으로부터 WATCH_STALE_MS 이상 지났으면 매일 재시도.
       // (예전엔 "매주 월요일에만" 시도했는데, 그 월요일 시도가 하필 OAuth 리프레시 토큰 장애와
       //  겹쳐 실패하면 다음 시도가 꼬박 일주일 뒤라 그 사이 채널이 완전히 만료되고도 아무도
@@ -677,6 +696,7 @@ export default async function handler(req, res) {
       // RF-27: 밤에도 가져온 예약을 Pi 워처에 보낸다(실패해도 결산은 그대로)
       try { logWatcherReservationPush("evening", await pushCurrentReservationsToWatchers(db)); }
       catch (e) { console.error("[evening] watcher-reservation 실패:", e.message); }
+      await checkDeviceWatchdog(db, "evening");
       await handleCleaningFollowup(db, nullRes);
       // ACT-18 (DEC-13): 내일 배정된 청소를 담당자에게 하루 전 알림 — 실패해도 결산은 그대로, 운영자에게 알린다
       try { await remindTomorrowCleanings(db, { kv }); }

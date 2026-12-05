@@ -419,3 +419,35 @@ mv .propos-release.json.rollback .propos-release.json
 | Pi 릴리스 | `.propos-release.json`이 커밋 `052aed6`과 두 파일 해시를 기록 |
 
 이 표는 당시 결과 기록이다. 다음 배포에서는 현재 상태와 새 값을 다시 확인한다.
+
+## 기기 점검 2단계 반영 (DEV.4)
+
+[기기 유지보수 12.1](../device_maintenance.md#todo-now)의 "2 기록"을 Pi에 올린다. 위 1~9절 절차를 그대로 쓰고, 이 절은 이번 반영에서 정할 값만 적는다.
+
+- **보낼 파일 6개**: 바뀌는 2개 `server/occupancyWatcher.js`, `server/haProxy.js` + Pi에 처음 가는 4개 `server/deviceHealthRunner.js`, `src/domain/deviceCheckRunDomain.js`, `src/domain/deviceHealthDomain.js`, `src/domain/deviceBatteryDomain.js`(뒤의 둘은 1단계 규칙 파일). 각자 저장소와 같은 상대 경로(`/config/propos/server/…`, `/config/propos/src/domain/…`)에 설치한다. 1~5절 예시는 두 파일이지만 같은 방식으로 6개를 나열한다.
+- **새 환경변수 없음**: 이미 쓰는 `PROPOS_EVENT_API_URL`(`…/api/events/write`)과 `PROPOS_PI_SECRET`로 같은 서버의 `/api/events/device-health`·`/api/events/device-registry`를 부른다.
+- **순서**: 서버 코드가 운영에 먼저 배포돼 있어도, Pi가 먼저여도 된다. 서버 경로가 아직 없으면 Pi는 실행 결과를 파일 대기열(최대 48개)에 남겨 두고 1분마다 다시 보낸다. 서버가 먼저면 Pi 반영 전까지 아침·저녁 정기 작업이 "점검 기록이 한 번도 오지 않았어요"(DM-18) 항목을 열어 둔다 — 2단계에는 알림이 없다.
+- **[Pi] 불러오는 파일이 모두 있는지 먼저 확인**: 워처는 33개 파일을 불러온다. 그중 이미 Pi에 있어야 할 29개가 아래 목록이다. 하나라도 없으면 재시작 뒤 워처가 뜨지 않는다. 없는 파일이 나오면(예: 소음·빈방·기기 오프라인 감지기 — [refactoring.md 3절 4번](../refactoring.md)) 이번 반영에 함께 넣는다.
+
+```bash
+cd /config/propos
+for f in scripts/occupancy-watcher-standalone.mjs server/deviceActionExecutor.js server/logTimestamps.js \
+  server/monitoringEventHandler.js server/occupancyWatcher.js server/preparationAdapters.js server/propertiesStore.js \
+  server/slackNotifier.js server/watcherAuth.js server/weatherService.js server/haProxy.js \
+  src/application/deviceOfflineAnomalyDetector.js src/application/environmentSensorAnomalyDetector.js \
+  src/application/noiseAnomalyDetector.js src/application/occupancyMonitor.js src/application/preStayOptimizationController.js \
+  src/application/sensorEventGenerator.js src/application/suspicionTracker.js src/application/vacantEnergyAnomalyDetector.js \
+  src/config/eventTypes.js src/config/monitoringThresholds.js src/config/privateConfig.js \
+  src/domain/device-control/deviceRoles.js src/domain/device-control/stateActions.js src/domain/deviceMaintenanceDomain.js \
+  src/domain/monitoringReservationDomain.js src/domain/preStayOptimizationDomain.js src/domain/room-state/roomStateDomain.js \
+  src/domain/sensorHealthDomain.js; do [ -f "$f" ] || echo "없음: $f"; done; echo "확인 끝"
+```
+
+(처음 보내는 4개는 목록에서 뺐다. 바뀌는 2개는 이미 있어야 하므로 목록에 있다.)
+
+- **재시작 뒤 확인(7절에 더해)**: `/api/monitoring/state`의 `deviceHealth`에서
+  - `configured: true`
+  - 1~2분 뒤 `lastRun`이 생기고(`kind`는 `hourly`, 그날 07:30이 지났고 아직 안 돌았으면 `daily`), `registryEntries: 17`
+  - `outboxPending: 0` — 0이 아니면 서버로 못 보내고 있다. 로그의 `[DeviceHealth]` 줄을 본다
+- **서버 쪽 확인**: 운영 DB의 `device_check_runs`에 파주201 실행 기록이 매시 한 줄씩 쌓인다. 일부러 워처를 2시간 넘게 멈추면 다음 아침·저녁 정기 작업이 DM-18 항목을 연다.
+- **되돌리기**: 9절 그대로. 서버에 쌓인 기록은 지우지 않아도 된다 — Pi가 멈추면 DM-18 항목이 열릴 뿐이다.

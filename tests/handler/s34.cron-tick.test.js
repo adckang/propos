@@ -68,7 +68,7 @@ describe('actual cron handler — routing and guards', () => {
     assert.equal(res.code, 200);
     assert.deepEqual(res.body, {
       ok: true,
-      ran: ['ical-sync', 'watcher-reservation', 'daily-plan', 'worker-health-check', 'cleaning-followup'],
+      ran: ['ical-sync', 'watcher-reservation', 'daily-plan', 'worker-health-check', 'cleaning-followup', 'device-watchdog'],
     });
   });
 
@@ -86,8 +86,9 @@ describe('actual cron handler — morning branch', () => {
     assert.equal(res.code, 200);
     assert.deepEqual(res.body, {
       ok: true,
-      ran: ['ical-sync', 'watcher-reservation', 'daily-plan', 'worker-health-check', 'cleaning-followup'],
+      ran: ['ical-sync', 'watcher-reservation', 'daily-plan', 'worker-health-check', 'cleaning-followup', 'device-watchdog'],
     });
+    assert.equal(fixture.calls.filter(call => call.name === 'runDeviceWatchdog').length, 1);
     assert.deepEqual(fixture.calls.filter(call => call.name === 'checkStaleness').map(call => call.args.slice(1, 3)),
       [['gmail_watch', 'Gmail Watch'], ['calendar_watch', 'Calendar Watch']]);
     assert.ok(!fixture.names().includes('getNextMonthDates'));
@@ -97,7 +98,7 @@ describe('actual cron handler — morning branch', () => {
   test('runs monthly cleaning on the KST 15th before cleaning follow-up', async t => {
     const { fixture, res } = await runCron(t, '/api/cron/morning', { now: '2026-11-14T23:00:00.000Z' });
     assert.deepEqual(res.body.ran, [
-      'ical-sync', 'watcher-reservation', 'daily-plan', 'worker-health-check', 'monthly-cleaning', 'cleaning-followup',
+      'ical-sync', 'watcher-reservation', 'daily-plan', 'worker-health-check', 'monthly-cleaning', 'cleaning-followup', 'device-watchdog',
     ]);
     const names = fixture.names();
     assert.ok(names.includes('getNextMonthDates'));
@@ -119,7 +120,7 @@ describe('actual cron handler — morning branch', () => {
     };
     const { fixture, res } = await runCron(t, '/api/cron/morning', { behavior });
     assert.equal(res.code, 200);
-    assert.deepEqual(res.body.ran, ['daily-plan', 'worker-health-check', 'cleaning-followup']);
+    assert.deepEqual(res.body.ran, ['daily-plan', 'worker-health-check', 'cleaning-followup', 'device-watchdog']);
     assert.equal(fixture.names().filter(name => name === 'checkStaleness').length, 2);
   });
 
@@ -130,8 +131,25 @@ describe('actual cron handler — morning branch', () => {
     };
     const { fixture, res } = await runCron(t, '/api/cron/morning', { behavior });
     assert.equal(res.code, 200);
-    assert.deepEqual(res.body.ran, ['ical-sync', 'watcher-reservation', 'worker-health-check']);
+    assert.deepEqual(res.body.ran, ['ical-sync', 'watcher-reservation', 'worker-health-check', 'device-watchdog']);
     assert.equal(fixture.names().filter(name => name === 'checkStaleness').length, 2);
+  });
+
+  test('기기 점검 감시(DM-18)가 실패해도 아침 작업은 그대로 끝나고 "했음"으로 적지 않는다', async t => {
+    const { fixture, res } = await runCron(t, '/api/cron/morning', { behavior: { runDeviceWatchdog: new Error('fixture watchdog failure') } });
+    assert.equal(res.code, 200);
+    assert.ok(!res.body.ran.includes('device-watchdog'));
+    assert.ok(res.body.ran.includes('cleaning-followup'));
+    assert.equal(fixture.names().filter(name => name === 'checkStaleness').length, 2);
+  });
+
+  test('기기 점검 감시가 숙소 하나만 저장하지 못해도 "했음"으로 적지 않는다(나머지 숙소는 감시가 판정함)', async t => {
+    const { res } = await runCron(t, '/api/cron/morning', { behavior: { runDeviceWatchdog: async () => [
+      { propertyId: 'fixture-a', verdict: 'error', reason: '저장 실패: fixture' },
+      { propertyId: 'fixture-b', verdict: 'ok', reason: '마지막 점검 10분 전' },
+    ] } });
+    assert.equal(res.code, 200);
+    assert.ok(!res.body.ran.includes('device-watchdog'));
   });
 });
 

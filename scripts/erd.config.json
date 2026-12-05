@@ -55,6 +55,30 @@
       "color": "#ede9fe",
       "row": 1,
       "col": 5
+    },
+    "device_registry": {
+      "label": "기기 대장 (관리 기기)",
+      "color": "#ccfbf1",
+      "row": 2,
+      "col": 0
+    },
+    "device_check_runs": {
+      "label": "기기 점검 실행 기록",
+      "color": "#ccfbf1",
+      "row": 2,
+      "col": 1
+    },
+    "device_maintenance_items": {
+      "label": "기기 정비 항목",
+      "color": "#ccfbf1",
+      "row": 3,
+      "col": 0
+    },
+    "device_health_records": {
+      "label": "기기 건강 기록",
+      "color": "#ccfbf1",
+      "row": 3,
+      "col": 1
     }
   },
   "logicalRelations": []

@@ -1526,6 +1526,46 @@
   mode: [isolated]
   legacy_ids: [s167]
 
+- id: TC-DEV-MAINTENANCE-ITEMS
+  file: tests/unit/s168.device-maintenance-items.test.js
+  title: "정비 항목의 일생 — 같은 문제는 한 항목·30일 재발 연결·보류 만료 뒤 다시 열림·조치함은 다음 점검이 정상이어야 확인됨 (device_maintenance 10.2절)"
+  domain: DEV
+  levels: [T1]
+  runner: node-test
+  gate: pr
+  mode: [isolated]
+  legacy_ids: [s168]
+
+- id: TC-DEV-CHECK-RUN
+  file: tests/unit/s168.device-check-run.test.js
+  title: "현장 점검 실행 한 번 — 매시·매일 점검 범위, HA 상태 → DM 판정, 상태 변화·하루 요약 기록, Pi ↔ 서버 형식 검사 (device_maintenance 11.3절)"
+  domain: DEV
+  levels: [T1]
+  runner: node-test
+  gate: pr
+  mode: [isolated]
+  legacy_ids: [s168]
+
+- id: TC-DEV-HEALTH-RUNNER
+  file: tests/handler/s168.device-health-runner.test.js
+  title: "Pi 점검 실행기 — 매시·07:30 칸, 재시작 뒤 놓친 칸, 보내지 못한 실행 대기열, 형식 오류 거절, 대장 캐시, 상태 변화 기록"
+  domain: DEV
+  levels: [T2, T1]
+  runner: node-test
+  gate: pr
+  mode: [isolated]
+  legacy_ids: [s168]
+
+- id: TC-DEV-HEALTH-API
+  file: tests/handler/s168.device-health-api.test.js
+  title: "기기 점검 수신 경로 — Pi 키 없으면 DB 전에 401, 형식 오류 400, 모르는 숙소 422, 한 트랜잭션 저장"
+  domain: DEV
+  levels: [T2]
+  runner: node-test
+  gate: pr
+  mode: [isolated]
+  legacy_ids: [s168]
+
 - id: TC-RPT-SCREEN-WORDING
   file: tests/contract/s143.dec17-screen-wording.test.js
   title: "화면 문구 (DEC-17)"
@@ -2089,6 +2129,28 @@
   mode: [isolated]
   db: pglite-or-temp-schema
   legacy_ids: [s155, RF-25]
+
+- id: TC-DEV-MAINTENANCE-ITEMS-SQL
+  file: tests/integration/s168.device-maintenance-items-sql.test.js
+  title: "기기 점검 실행 저장과 정비 항목의 일생 — 실제 SQL(재전송·옛 실행·DB 제약·숙소 이름 변경)"
+  domain: DEV
+  levels: [T3]
+  runner: node-test
+  gate: full
+  mode: [isolated]
+  db: pglite-or-temp-schema
+  legacy_ids: [s168]
+
+- id: TC-DEV-HEALTH-WATCHDOG
+  file: tests/integration/s168.device-health-watchdog-sql.test.js
+  title: "감시의 감시(DM-18) — Pi 점검 기록이 2시간보다 오래되면 조치 필요, 받은 시각 기준이라 Pi 시계가 어긋나도 정확"
+  domain: DEV
+  levels: [T3]
+  runner: node-test
+  gate: full
+  mode: [isolated]
+  db: pglite-or-temp-schema
+  legacy_ids: [s168]
 
 - id: TC-STA-GUEST-COMPLAINT-SENSOR-SQL
   file: tests/integration/s156.rf25-guest-complaint-sensor-sql.test.js

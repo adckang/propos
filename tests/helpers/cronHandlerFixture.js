@@ -44,6 +44,7 @@ export async function actualCronModule() {
       '../../src/application/reportingService.js': `export const getStatsForPeriod = (...args) => globalThis.__cronHandlerIO.invoke('getStatsForPeriod', args);`,
       '../../src/domain/reportingDomain.js': `export const countPeriodEvents = (...args) => globalThis.__cronHandlerIO.invoke('countPeriodEvents', args);`,
       '../../src/infrastructure/eventRepository.js': `export const queryEvents = (...args) => globalThis.__cronHandlerIO.invoke('queryEvents', args);`,
+      '../../server/deviceHealthStore.js': `export const runDeviceWatchdog = (...args) => globalThis.__cronHandlerIO.invoke('runDeviceWatchdog', args);`,
       '../../server/cleaning/_tokenHealth.js': `
         const call = (name, args) => globalThis.__cronHandlerIO.invoke(name, args);
         export const reportTokenFailure = (...args) => call('reportTokenFailure', args);
@@ -104,6 +105,7 @@ export function installCronIO({ behavior = {}, profile = 'hybrid', silent = true
     isRenewalDue: async () => false,
     checkStaleness: async () => {},
     queryEvents: async () => [],
+    runDeviceWatchdog: async () => [],
     countPeriodEvents: () => ({ checkIns: 0, checkOuts: 0, anomalies: 0, energyWaste: 0 }),
     isCheckoutCancelled: async () => false,
     recordUnassignedAtStart: async () => 0,
