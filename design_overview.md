@@ -24,7 +24,7 @@
 | API·외부 시스템 계약과 cron 구조 | [API 계약](runtime_interfaces_and_collaboration.md#api-contracts) | [cron 하이어라키](runtime_interfaces_and_collaboration.md#cron-hierarchy) |
 | 오류·재시도·로그·Slack 책임 | [오류·관측](error_observability.md) | [현재 구현](error_observability.md#current-error-model), [권장 목표](error_observability.md#target-model) |
 | 프로젝트를 실행하고 검증하는 법 | [9. 실행·검증 명령](#commands) | [README.md](README.md), [package.json](package.json) |
-| 현재 완료·진행·대기 작업 | [docs/refactoring.md](docs/refactoring.md#sec-02) | 커밋 메시지(경위·검증) |
+| 현재 완료·진행·대기 작업 | [docs/refactoring.md](docs/refactoring.md#sec-02). 기기 유지보수는 [docs/device_maintenance.md 12절](docs/device_maintenance.md#todo) | 커밋 메시지(경위·검증) |
 | 시험 폴더·수준·검증 단계와 판정 검토 | [현재 TC 구조](refactoring_TC.md#current-inventory) | [시험 목록](tests/tc-registry.yaml), [판정 충실도 검토](refactoring_TC.md#tc-verdict-review) |
 | 전체 Markdown 문서 목록 | [7. 전체 Markdown 가이드](#markdown-guide) | [6. 정본과 근거](#source-of-truth) |
 | 전체 파일·폴더 구조 | [3. 저장소 아키텍처](#repository-architecture) | [4. 계층별 파일 가이드](#folder-guide) |
@@ -409,12 +409,12 @@ flowchart LR
 
 | 종류 | 기준 | 의미 |
 | --- | --- | --- |
-| 제품 정책·결정 | `CLAUDE.md` 운영 원칙, [.claude/rules/decisions.md](.claude/rules/decisions.md), `docs/refactoring.md`의 후속 DEC | 승인된 의도·선택·폐기안 |
+| 제품 정책·결정 | `CLAUDE.md` 운영 원칙, [.claude/rules/decisions.md](.claude/rules/decisions.md), `docs/refactoring.md`의 후속 DEC, 기기 유지보수는 [docs/device_maintenance.md 13절](docs/device_maintenance.md#decisions) | 승인된 의도·선택·폐기안 |
 | 저장소 구현 | `src/`, `api/`, `server/`, 스키마·`vercel.json` | 현재 작업 트리가 구현한 동작과 설정. 배포·활성 상태를 자동으로 뜻하지 않음 |
 | 배포·운영 관측 | 날짜가 붙은 audit, 배포·DB·환경·실기 확인 | 특정 시점과 범위에서 관측한 상태. 이후 현재 상태로 일반화하지 않음 |
 | 외부 원천 | Airbnb iCal, Google Calendar/Gmail, Home Assistant | 예약·청소 확정·물리 센서 관측의 외부 입력 |
 | 내부 운영 원장 | Postgres의 숙소·예약·청소·이벤트 테이블 | 화면·레포트가 재구성하는 내부 업무 기록 |
-| 현재 작업 상태 | [docs/refactoring.md](docs/refactoring.md#sec-02) | 완료·진행·대기·다음 실행 |
+| 현재 작업 상태 | [docs/refactoring.md](docs/refactoring.md#sec-02). 기기 유지보수는 [docs/device_maintenance.md 12절](docs/device_maintenance.md#todo) | 완료·진행·대기·다음 실행 |
 | 통합 탐색 | [design_overview.md](design_overview.md) | 전체 문서의 단일 메뉴·읽기 순서 |
 | 액터·UI 해설 | [actor_ui_scenarios.md](actor_ui_scenarios.md) | 인증/업무 역할·화면·사용 시나리오의 코드 근거 연결 |
 | 런타임 해설 | [runtime_interfaces_and_collaboration.md](runtime_interfaces_and_collaboration.md) | API·외부 인터페이스·sequence·cron의 코드 근거 연결 |
@@ -428,7 +428,7 @@ flowchart LR
 | 데이터 관계 | [docs/data-architecture-and-simulator.md](docs/data-architecture-and-simulator.md) | REAL/SIMULATED/DEMO와 저장 책임 |
 | 레포트 모델 | [docs/report-architecture.md](docs/report-architecture.md) | 기간·템플릿·지표 계산 |
 | 입실 준비 정책 | [docs/pre-stay-optimization.md](docs/pre-stay-optimization.md)와 코드 `PREPARATION_POLICY` | 센서·목표·완료·실패 계약 |
-| 기기 유지보수 | [docs/device_maintenance.md](docs/device_maintenance.md) | 기기 대장·건강 점검 목록(DM-)·원인 추정(DMC-)·배터리 규칙·정비 목록·기기 레포트(DEC-29, 설계 — 코드 없음) |
+| 기기 유지보수 | [docs/device_maintenance.md](docs/device_maintenance.md) | 기기 대장·건강 점검 목록(DM-)·원인 추정(DMC-)·배터리 규칙·정비 목록·기기 레포트(설계 — 코드 없음). 기기 관련 할 일·정할 것·끝난 일도 이 문서 12절에만 둔다 |
 
 - “완료”는 세 단계로만 나눠 쓴다 — **로컬 완료**(저장소 코드·시험 통과) / **운영 반영**(배포·운영 DB·환경) / **실물 검증**(현장 기기·실제 수신 확인). 어디까지인지 날짜와 함께 적는다([작업 원칙](docs/refactoring.md#sec-13), [MD-R15](refactoring_mdfile.md#md-r15)).
 - 알려진 불일치는 [refactoring_mdfile.md](refactoring_mdfile.md#review-findings)에 정리돼 있다.
@@ -448,7 +448,7 @@ flowchart LR
 | [actor_ui_scenarios.md](actor_ui_scenarios.md) | 액터·권한·웹/Worker UI·사용 시나리오 | 인증 역할과 업무 역할을 구분 |
 | [runtime_interfaces_and_collaboration.md](runtime_interfaces_and_collaboration.md) | API·외부 인터페이스·sequence·cron | 저장소 계약과 실제 배포 상태를 구분 |
 | [error_observability.md](error_observability.md) | 예외·업무 실패·HTTP·재시도·로그·Slack | `CURRENT`와 `TARGET · 미구현`을 구분 |
-| [docs/refactoring.md](docs/refactoring.md) | 할 일·사용자 결정·현장 확인·완료·정해진 규칙(DEC) 목록 | 목록만 둔다. 경위는 커밋 메시지, 2026-11-19 이전 상세는 `git show ca41eb4:docs/refactoring.md` |
+| [docs/refactoring.md](docs/refactoring.md) | 할 일·사용자 결정·현장 확인·완료·정해진 규칙(DEC) 목록. 기기 유지보수 일은 올리지 않는다(device_maintenance.md 12절) | 목록만 둔다. 경위는 커밋 메시지, 2026-11-19 이전 상세는 `git show ca41eb4:docs/refactoring.md` |
 | [docs/runbooks/pi-watcher-rollout.md](docs/runbooks/pi-watcher-rollout.md) | Pi 워처 런타임 파일 교체·확인·되돌리기 절차(사람용) | Git/Vercel 배포로 바뀌지 않는 Pi만 다룸 |
 | [documentation_traceability.md](documentation_traceability.md) | 정책·설계·코드·데이터·테스트 연결 | 작업 상태나 새 제품 정본으로 사용하지 않음 |
 | [refactoring_mdfile.md](refactoring_mdfile.md) | Markdown 충돌·중복·용어·정리 순서 | 실제 구현 작업 상태는 `docs/refactoring.md`에서 확인 |
@@ -493,7 +493,7 @@ flowchart LR
 | [docs/pre-stay-field-review.md](docs/pre-stay-field-review.md) | 실제 센서·IR·날씨·인증·기초 시험 조사 |
 | [docs/ha-websocket-migration.md](docs/ha-websocket-migration.md) | HA 폴링→WebSocket 전환 설계 |
 | [docs/ha-integration-test-setup.md](docs/ha-integration-test-setup.md) | HA 통합/E2E 시험 환경 설정 |
-| [docs/device_maintenance.md](docs/device_maintenance.md) | 기기 건강 점검·원인 추정·배터리 예측·정비 목록·감시의 감시·기기 레포트 설계 정본(DEC-29). 진행은 docs/refactoring.md ACT-23~26 |
+| [docs/device_maintenance.md](docs/device_maintenance.md) | 기기 건강 점검·원인 추정·배터리 예측·정비 목록·감시의 감시·기기 레포트 설계 정본. 기기 관련 할 일·정할 것·끝난 일도 12절에만 둔다 |
 
 ### 7.6 레포트·분석
 
