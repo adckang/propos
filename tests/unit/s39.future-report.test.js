@@ -131,19 +131,36 @@ describe('assessDeviceReadiness — offline 판정', () => {
 
 describe('assessDeviceReadiness — battery_low 판정', () => {
 
-  test('battery_level 19 → problem: battery_low (경계값 미만)', () => {
+  test('battery_level 20 → problem: battery_low (위험선 B2 = 20% 이하, docs/device_maintenance.md 9절)', () => {
     const r = assessDeviceReadiness(
-      [makeHaState('binary_sensor.door', 'off', { battery_level: 19 })],
+      [makeHaState('binary_sensor.door', 'off', { battery_level: 20 })],
       NOW,
     );
     assert.equal(r.issues[0].problem, 'battery_low');
   });
 
-  test('battery_level 20 → 정상 (경계값 이상)', () => {
+  test('battery_level 20.1 → 정상 (위험선 초과)', () => {
     const r = assessDeviceReadiness(
-      [makeHaState('binary_sensor.door', 'off', { battery_level: 20 })],
+      [makeHaState('binary_sensor.door', 'off', { battery_level: 20.1 })],
       NOW,
     );
+    assert.equal(r.issues.length, 0);
+  });
+
+  test('실제 HA 모양 ① 별도 배터리 센서(device_class battery, 상태가 %) — 18%면 battery_low, 57%면 정상', () => {
+    const battery = value => makeHaState('sensor.door_battery', value, { device_class: 'battery', unit_of_measurement: '%' });
+    const r = assessDeviceReadiness([battery('18.0'), { ...battery('57.0'), entity_id: 'sensor.smoke_battery' }], NOW);
+    assert.deepEqual(r.issues.map(i => [i.entity_id, i.problem, i.detail]), [['sensor.door_battery', 'battery_low', '배터리 18%']]);
+  });
+
+  test('실제 HA 모양 ② 단계 센서(…battery_state, high/middle/low) — low 만 battery_low', () => {
+    const stage = (id, value) => makeHaState(id, value, {});
+    const r = assessDeviceReadiness([stage('sensor.th_battery_state', 'low'), stage('sensor.th2_battery_state', 'middle'), stage('sensor.th3_battery_state', 'high')], NOW);
+    assert.deepEqual(r.issues.map(i => [i.entity_id, i.detail]), [['sensor.th_battery_state', '배터리 단계 낮음']]);
+  });
+
+  test('배터리 센서가 아닌 숫자 상태(온도 등)는 배터리로 읽지 않는다', () => {
+    const r = assessDeviceReadiness([makeHaState('sensor.temp', '12.5', { device_class: 'temperature' })], NOW);
     assert.equal(r.issues.length, 0);
   });
 

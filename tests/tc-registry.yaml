@@ -1486,6 +1486,46 @@
   mode: [isolated]
   legacy_ids: [s142]
 
+- id: TC-DEV-DEVICE-HEALTH-CHECKS
+  file: tests/unit/s167.device-health-checks.test.js
+  title: "기기 건강 점검 DM-01~22 판정 경계값 · 측정 불가 · 정비 중 제외 · 기기 대장 형식 (device_maintenance 6·7절)"
+  domain: DEV
+  levels: [T1]
+  runner: node-test
+  gate: pr
+  mode: [isolated]
+  legacy_ids: [s167]
+
+- id: TC-DEV-DEVICE-CAUSE-RULES
+  file: tests/unit/s167.device-cause-rules.test.js
+  title: "기기 원인 추정 DMC-01~11 — 넓은 원인 먼저·한 건으로 묶기·근거 없으면 원인 미상·알림 문장 틀 (device_maintenance 8절)"
+  domain: DEV
+  levels: [T1]
+  runner: node-test
+  gate: pr
+  mode: [isolated]
+  legacy_ids: [s167]
+
+- id: TC-DEV-BATTERY-FORECAST
+  file: tests/unit/s167.battery-forecast.test.js
+  title: "배터리 규칙 B1~B6과 실제 사고 재현 — 문 센서 바닥 12일 전·움직임 센서 값 끊김 4개월 전·연기감지기 흔들림 무시 (device_maintenance 9절)"
+  domain: DEV
+  levels: [T1]
+  runner: node-test
+  gate: pr
+  mode: [isolated]
+  legacy_ids: [s167]
+
+- id: TC-DEV-CHECK-CATALOG
+  file: tests/unit/s167.device-check-catalog.test.js
+  title: "기기 점검 목록 자체 — 할 일 없는 점검 금지·번호 중복 없음·알림 길·문서 7·8절과 같은 목록"
+  domain: DEV
+  levels: [T1, T0]
+  runner: node-test
+  gate: pr
+  mode: [isolated]
+  legacy_ids: [s167]
+
 - id: TC-RPT-SCREEN-WORDING
   file: tests/contract/s143.dec17-screen-wording.test.js
   title: "화면 문구 (DEC-17)"

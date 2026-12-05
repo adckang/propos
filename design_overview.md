@@ -428,7 +428,7 @@ flowchart LR
 | 데이터 관계 | [docs/data-architecture-and-simulator.md](docs/data-architecture-and-simulator.md) | REAL/SIMULATED/DEMO와 저장 책임 |
 | 레포트 모델 | [docs/report-architecture.md](docs/report-architecture.md) | 기간·템플릿·지표 계산 |
 | 입실 준비 정책 | [docs/pre-stay-optimization.md](docs/pre-stay-optimization.md)와 코드 `PREPARATION_POLICY` | 센서·목표·완료·실패 계약 |
-| 기기 유지보수 | [docs/device_maintenance.md](docs/device_maintenance.md) | 기기 대장·건강 점검 목록(DM-)·원인 추정(DMC-)·배터리 규칙·정비 목록·기기 레포트(설계 — 코드 없음). 기기 관련 할 일·정할 것·끝난 일도 이 문서 12절에만 둔다 |
+| 기기 유지보수 | [docs/device_maintenance.md](docs/device_maintenance.md) | 기기 대장·건강 점검 목록(DM-)·원인 추정(DMC-)·배터리 규칙·정비 목록·기기 레포트(1단계 규칙 코드 로컬 완료, 2단계부터 미구현). 기기 관련 할 일·정할 것·끝난 일도 이 문서 12절에만 둔다 |
 
 - “완료”는 세 단계로만 나눠 쓴다 — **로컬 완료**(저장소 코드·시험 통과) / **운영 반영**(배포·운영 DB·환경) / **실물 검증**(현장 기기·실제 수신 확인). 어디까지인지 날짜와 함께 적는다([작업 원칙](docs/refactoring.md#sec-13), [MD-R15](refactoring_mdfile.md#md-r15)).
 - 알려진 불일치는 [refactoring_mdfile.md](refactoring_mdfile.md#review-findings)에 정리돼 있다.
