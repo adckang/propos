@@ -2254,6 +2254,17 @@
   db: pglite-or-temp-schema
   legacy_ids: [s170]
 
+- id: TC-SCH-RESERVATION-SOURCE-LABEL-SQL
+  file: tests/integration/s172.reservation-source-ref-label.test.js
+  title: "예약 행 출처에 복사된 캘린더 주소를 이름표로 바꾸는 한 번 정리 SQL — 다른 칸·다른 행·숙소 설정 그대로, 다시 실행해도 같음"
+  domain: SCH
+  levels: [T3]
+  runner: node-test
+  gate: full
+  mode: [isolated]
+  db: pglite
+  legacy_ids: [s172, RF-63]
+
 - id: TC-STA-GUEST-COMPLAINT-SENSOR-SQL
   file: tests/integration/s156.rf25-guest-complaint-sensor-sql.test.js
   title: "게스트 불만(온도·습도) 메일 감지 — 실제 SQL"

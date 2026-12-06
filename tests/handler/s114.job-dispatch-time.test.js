@@ -243,6 +243,32 @@ describe('iCal 동기화 — 실제 핸들러 실행(같은 규칙을 쓰는지)
     assert.ok(errors.some(e => e.includes('A숙소')), 'A숙소 실패는 기록');
   });
 
+  test('예약 행의 출처는 이름표(ical:<숙소>)만 — 비밀 토큰이 든 캘린더 주소는 숙소 설정 밖에 복사하지 않는다', async () => {
+    const saved = [];
+    const date = kstDay(40);
+    const icalUrl = 'https://www.airbnb.example/calendar/ical/123.ics?s=fixture-secret-token';
+    const db = { query: async (sql) => {
+      if (sql.includes('FROM property_cleaning_config')) {
+        return { rows: [{ property_id: '파주201', name: '파주201', ical_url: icalUrl, checkout_hour: 11, cleaning_duration_hours: 2.5 }] };
+      }
+      if (sql.includes('SELECT NOW()')) return { rows: [{ now: new Date() }] };
+      return { rowCount: 1, rows: [] };
+    } };
+    const deps = {
+      openCleaningSlot: async () => true, fetch: async () => ({ ok: true, text: async () => 'BEGIN:VCALENDAR\nEND:VCALENDAR' }),
+      parseVEvents: () => [], airbnbEventsToReservations: () => [{ uid: 'uid-0', guestName: null, platform: 'Airbnb',
+        checkIn: new Date(new Date(`${date}T15:00:00+09:00`).getTime() - 2 * DAY), checkOut: new Date(`${date}T11:00:00+09:00`) }],
+      saveReservationIdentity: async (_db, input) => { saved.push(input); return { stayId: 'stay-fixture', cleaningObligationId: 'obligation-fixture' }; },
+      reservationUidOf, retireAfterSync: async () => ({}), isCompleteCalendar: () => true, alertGoneCheckouts: async () => {},
+      toKstDateKey, calcCleaningTimes, planJobDispatch, sameDayJobAtOtherTime: async () => null, advanceJob: async () => {}, postSlack: async () => true,
+      console: { error() {} },
+    };
+    await loadSync(deps)(db, { kv: {} });
+    assert.equal(saved.length, 1);
+    assert.equal(saved[0].sourceRef, 'ical:파주201');
+    assert.ok(!JSON.stringify(saved).includes('fixture-secret-token'), '저장하는 값 어디에도 캘린더 주소가 없다');
+  });
+
   test('먼 퇴실은 시작 14일 전, 가까운 퇴실은 바로 — planJobDispatch 와 같은 값', async () => {
     const far = kstDay(90);
     const near = kstDay(2);

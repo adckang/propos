@@ -75,7 +75,8 @@ async function syncOneProperty(db, { prop, kv, now, syncStartedAt, goneAlertDeps
         platform: reservation.platform,
         checkIn: reservation.checkIn,
         checkOut: reservation.checkOut,
-        sourceRef: prop.ical_url,
+        // 출처 이름표만 — 캘린더 주소는 비밀 토큰이 든 URL 이라 숙소 설정(ical_url) 한 곳에만 둔다(CLAUDE.md, 백필과 같은 `ical:<숙소>`)
+        sourceRef: `ical:${prop.property_id}`,
         rawData: reservation,
         dataOrigin: 'REAL',
       });

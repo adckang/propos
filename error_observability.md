@@ -3,7 +3,7 @@
 > 목적: 현재 코드가 실패를 어떻게 표현·전파·응답·재시도·기록하는지 설명하고, 앞으로의 권장 규칙은 별도 구역에서 명확히 분리한다.  
 > 대상 독자: 개발자, 운영 담당자, 보안·개인정보 검토자, 테스트 담당자  
 > 읽는 순서: [1. 실패 분류](#failure-taxonomy) → [2. 현재 구현](#current-error-model) → [4. 재시도·개입](#retry-intervention) → [5. 현재 로그](#current-observability) → [7. 권장 목표](#target-model)  
-> 마지막 동기화: 2026-12-06 (Asia/Seoul) — DP-11(기기 유지보수 1~4단계 `d46f420`~`5178805`, RF-59 반영), DP-12(8절 1~5번 구현: API 오류 경계·응답 code 목록·요청 번호·구조화 로그·가리기·공통 오류 타입 — 운영 반영, 관리자 화면의 남은 원문 3곳 RF-62), 검증 기준은 [doc_plan.md](doc_plan.md#validation)  
+> 마지막 동기화: 2026-12-06 (Asia/Seoul) — DP-11(기기 유지보수 1~4단계 `d46f420`~`5178805`, RF-59 반영), DP-12(8절 1~5번 구현: API 오류 경계·응답 code 목록·요청 번호·구조화 로그·가리기·공통 오류 타입 — 운영 반영, 관리자 화면의 남은 원문 3곳 RF-62, 예약 행에 복사된 캘린더 주소 RF-63), 검증 기준은 [doc_plan.md](doc_plan.md#validation)  
 > 사실 범위: `현재 구현`과 `권장 목표·미구현`을 절대 섞지 않는다. 이 문서는 코드 변경을 수행하지 않는다.  
 > 선행 문서: [runtime_interfaces_and_collaboration.md](runtime_interfaces_and_collaboration.md) · 상위 문서: [design_overview.md](design_overview.md)  
 > 검색 키워드: `[ERR-]` `[CURRENT]` `[TARGET]` `[RETRY]` `[LOG]` `[PII]` `[SLACK]`
@@ -322,7 +322,7 @@ flowchart LR
 | SMS 오류 로그 | 전화번호는 끝 4자리만(`***-5678`), 게이트웨이 응답 본문은 싣지 않고 상태만, 오류 문장은 가린 뒤(2026-12-06) | 해소 — 전에는 전화번호와 응답 본문을 그대로 남겼다 |
 | 담당자를 가리키는 Slack | 이름만 싣는다 — 첫 연결은 2026-11-26(RF-57), 앱 삭제 감지·FCM 토큰 오류·장기 미접속은 2026-12-04(RF-60). 이름이 비면 `이름 없음`. 배정 완료·취소 안내를 보낼 때도 담당자 이름을 읽어 넘긴다 | 해소 — 전에는 이름이 없으면 전화번호를 대신 썼다 |
 | FCM token | Worker API body/query/Bearer에 사용 | URL·body dump·오류 detail에 남으면 자격정보 노출 |
-| iCal URL | 환경·DB에 저장, `/api/config`·proxy에서 사용 | URL 자체가 비밀 토큰을 포함할 수 있음 |
+| iCal URL | 숙소 설정(`property_cleaning_config.ical_url`)과 브라우저 저장소에 저장, `/api/config`·proxy에서 사용. 서버 예약 동기화가 예약 행 출처(`property_reservations.source_ref`)에 주소를 복사하던 것은 이름표 `ical:<숙소>`로 고쳤다(RF-63, 2026-12-06) — 이미 저장된 행은 한 번 정리 SQL을 운영 DB에 실행해야 한다(사용자 확인 대기) | URL 자체가 비밀 토큰을 포함할 수 있음. 예약 행 출처는 어느 API 응답에도 실리지 않아 밖으로 나가지는 않았다 |
 | Google OAuth 오류 | 토큰 실패 사유는 구글 응답의 `error`·`error_description` 두 칸만(각 200자, `googleOAuthReason`). OAuth 실패 응답은 안내 문장 + 요청 번호(`GOOGLE_AUTH_FAILED`), 사유는 구조화 로그에만(2026-12-06) | 해소 — 전에는 응답 원문 전체를 오류 문장에 넣었다. Watch 등록 거절·청소 칸(블로커) 생성 실패도 구글 응답의 `error.status`·`reason`만(`googleApiReason`, RF-62) |
 | DB 상세 오류 | 초기 delivery는 PostgreSQL DETAIL을 safe error로 치환. API 5xx 구조화 로그는 오류 요약에 SQLSTATE·제약 이름만 싣고 DETAIL·WHERE는 버린다. 청소 API 상위 catch는 전에 거절 토큰이 든 경로를 로그에 남겼다 — 지금은 `operation`만 | 보호 있음 |
 | API 5xx 응답·로그 | 응답에는 고정 문장 + 요청 번호, 로그의 오류 문장·호출 위치는 URL 출처만·전화 끝 4자리·이메일 첫 글자·`Bearer` 값 제거, 비밀 이름 칸(`token`·`cookie`·`password`·`webhook` 등)은 `[REDACTED]` | 보호 있음 — 그 밖의 `console.*` 로그는 아직 이 함수를 거치지 않는다 |
