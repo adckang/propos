@@ -10,6 +10,7 @@ import { cleaningDeclineFixture } from '../helpers/cleaningDeclineFixture.js';
 import { advanceJob } from '../../server/cleaning/_dispatch.js';
 import { createSessionToken } from '../../server/auth/operatorAuth.js';
 import { passwordFingerprint } from '../../server/auth/operatorAccounts.js';
+import { internalErrorBody } from '../helpers/errorEnvelope.js';
 
 const CANCEL_JOB = { id: '33333333-3333-4333-8333-333333333333', property_id: 'fixture-cancel-property',
   status: 'PENDING', data_origin: 'REAL', google_calendar_id: null, google_event_id: null,
@@ -89,31 +90,31 @@ describe('actual job cancellation — request and access contract', () => {
   });
   for (const method of ['POST', 'PUT', 'DELETE']) test(`${method} with job ID cannot cancel`, async t => {
     const f = await actualCancellation(t); const r = await f.send({ method });
-    assert.equal(r.code, 404); assert.deepEqual(r.body, { error: 'Not found' });
+    assert.equal(r.code, 404); assert.deepEqual(r.body, { error: 'Not found', code: 'NOT_FOUND' });
     assert.deepEqual(f.queries, []); assert.deepEqual(f.notifyCalls, []); assert.deepEqual(f.tokenCalls, []);
   });
   for (const request of [{ url: '/api/cleaning/jobs' }, { body: {} }, { rawBody: '{bad json' }]) {
     test(`missing cancellation route/body does not write (${JSON.stringify(request)})`, async t => {
       const f = await actualCancellation(t); const r = await f.send(request);
-      assert.equal(r.code, 404); assert.deepEqual(r.body, { error: 'Not found' });
+      assert.equal(r.code, 404); assert.deepEqual(r.body, { error: 'Not found', code: 'NOT_FOUND' });
       assert.deepEqual(f.queries, []);
     });
   }
   test('DEMO blocks cancellation before login/DB/delivery/Google', async t => {
     const f = await actualCancellation(t, { profile: 'demo' }); const r = await f.send();
-    assert.equal(r.code, 403); assert.deepEqual(r.body, { error: 'demo profile is read-only', dataProfile: 'demo' });
+    assert.equal(r.code, 403); assert.deepEqual(r.body, { error: 'demo profile is read-only', dataProfile: 'demo', code: 'FORBIDDEN' });
     assert.deepEqual(f.queries, []); assert.deepEqual(f.notifyCalls, []); assert.deepEqual(f.tokenCalls, []);
   });
   test('missing job returns 404 without update or external work', async t => {
     const f = await actualCancellation(t, { responses: [[]] }); const r = await f.send();
-    assert.equal(r.code, 404); assert.deepEqual(r.body, { error: '일정 없음' });
+    assert.equal(r.code, 404); assert.deepEqual(r.body, { error: '일정 없음', code: 'NOT_FOUND' });
     assert.deepEqual(f.queries[0].params, [CANCEL_JOB.id]);
     assert.match(f.queries[0].sql, /LEFT JOIN property_cleaning_config p ON p.property_id = j.property_id/);
   });
   test('SIMULATED job is rejected without external cancellation', async t => {
     const f = await actualCancellation(t, { responses: [[{ ...CANCEL_JOB, data_origin: 'SIMULATED', google_calendar_id: CANCEL_CALENDAR }]] });
     const r = await f.send(); assert.equal(r.code, 409);
-    assert.deepEqual(r.body, { error: '시뮬레이션 일정은 외부 취소 처리를 하지 않습니다.', data_origin: 'SIMULATED' });
+    assert.deepEqual(r.body, { error: '시뮬레이션 일정은 외부 취소 처리를 하지 않습니다.', data_origin: 'SIMULATED', code: 'CONFLICT' });
     assert.deepEqual(f.notifyCalls, []); assert.deepEqual(f.tokenCalls, []);
   });
   for (const [url, id] of [
@@ -132,7 +133,7 @@ describe('actual job cancellation — request and access contract', () => {
   });
   for (const property_ids of [[], ['fixture-other-property']]) test(`operator cannot cancel an out-of-scope property (${property_ids})`, async t => {
     const f = await actualCancellation(t, { responses: [[{ ...CANCEL_OPERATOR, property_ids }], [CANCEL_JOB]] });
-    const r = await f.send({ role: 'operator' }); assert.equal(r.code, 404); assert.deepEqual(r.body, { error: '일정 없음' });
+    const r = await f.send({ role: 'operator' }); assert.equal(r.code, 404); assert.deepEqual(r.body, { error: '일정 없음', code: 'NOT_FOUND' });
     assert.deepEqual(f.notifyCalls, []); assert.deepEqual(f.tokenCalls, []);
   });
   test('inactive operator is rejected before job lookup', async t => {
@@ -155,12 +156,12 @@ describe('actual job cancellation — state and retry results', () => {
   }
   for (const status of ['COMPLETED', 'CANCELLED']) test(`${status} returns 409 without writes or external work`, async t => {
     const f = await actualCancellation(t, { responses: [[{ ...CANCEL_JOB, status }]] }); const r = await f.send();
-    assert.equal(r.code, 409); assert.deepEqual(r.body, { error: `이미 ${status} 상태` });
+    assert.equal(r.code, 409); assert.deepEqual(r.body, { error: `이미 ${status} 상태`, code: 'CONFLICT' });
     assert.equal(f.queries.length, 1); assert.deepEqual(f.notifyCalls, []); assert.deepEqual(f.tokenCalls, []);
   });
   test('zero-row UPDATE returns 409 before notifications and Google', async t => {
     const f = await actualCancellation(t, { responses: [[CANCEL_JOB], []] }); const r = await f.send();
-    assert.equal(r.code, 409); assert.deepEqual(r.body, { error: '업데이트 실패' });
+    assert.equal(r.code, 409); assert.deepEqual(r.body, { error: '업데이트 실패', code: 'CONFLICT' });
     assert.deepEqual(f.notifyCalls, []); assert.deepEqual(f.tokenCalls, []);
   });
   test('the cancel write only applies to the status that was read (a concurrent assignment loses the cancel, not the calendar)', async t => {
@@ -175,7 +176,7 @@ describe('actual job cancellation — state and retry results', () => {
     assertCancelReply(await f.send());
     const retry = await f.send();
     assert.equal(retry.code, 409);
-    assert.deepEqual(retry.body, { error: '이미 CANCELLED 상태' });
+    assert.deepEqual(retry.body, { error: '이미 CANCELLED 상태', code: 'CONFLICT' });
     assert.equal(f.queries.filter(q => /UPDATE cleaning_jobs/.test(q.sql)).length, 1);
     assertCancelWrite(f); assert.deepEqual(f.notifyCalls, []); assert.deepEqual(f.tokenCalls, []);
   });
@@ -345,14 +346,14 @@ describe('actual job cancellation — DB failures stop subsequent work', () => {
     if (stage === 'recipient-read') responses.push([{ id: CANCEL_JOB.id }]);
     responses.push(new Error(`fixture ${stage} unavailable`));
     const f = await actualCancellation(t, { responses, expectedErrors: 1 }); const r = await f.send();
-    assert.equal(r.code, 500); assert.deepEqual(r.body, { error: `fixture ${stage} unavailable` });
+    assert.equal(r.code, 500); assert.deepEqual(r.body, internalErrorBody());
     assert.deepEqual(f.notifyCalls, []); assert.deepEqual(f.tokenCalls, []); assert.deepEqual(f.calendarRequests, []);
   });
   test('property config lookup failure returns 500 after cancellation was already accepted', async t => {
     const f = await actualCancellation(t, { responses: [[CANCEL_JOB], [{ id: CANCEL_JOB.id }], [CANCEL_NOTIF],
       new Error('fixture property lookup unavailable')], expectedErrors: 1 });
     const r = await f.send();
-    assert.equal(r.code, 500); assert.deepEqual(r.body, { error: 'fixture property lookup unavailable' });
+    assert.equal(r.code, 500); assert.deepEqual(r.body, internalErrorBody());
     assertCancelWrite(f); assert.deepEqual(f.notifyCalls, []); assert.deepEqual(f.tokenCalls, []);
   });
 });

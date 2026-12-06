@@ -4,6 +4,7 @@ import { build } from 'esbuild';
 import { randomUUID } from 'node:crypto';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { takeRequestId } from './errorEnvelope.js';
 
 const root = new URL('../../', import.meta.url).pathname;
 
@@ -144,6 +145,7 @@ export async function cleaningDeclineFixture({ responses = [], advance, slack, n
       const previousError = console.error;
       console.error = (...args) => errors.push(args);
       try { await handler(req, res); } finally { console.error = previousError; }
+      res.body = takeRequestId(res.body, res.headers);
       return res;
     }
     return { invoke, db, queries, advances, slackCalls, blocked, errors, unexpectedQueries,

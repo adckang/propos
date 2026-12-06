@@ -55,7 +55,7 @@ function apiProxyPlugin(dataProfile) {
         (req.url?.startsWith("/api/cleaning/") && req.method !== "GET")
       );
       if (demoBlocksExternalSideEffect) {
-        sendJson(res, 403, { error: "demo profile is read-only", dataProfile: "demo" });
+        sendJson(res, 403, { error: "demo profile is read-only", dataProfile: "demo", code: "FORBIDDEN" });
         return;
       }
       if (await handleDemoReportApi(req, res)) return;

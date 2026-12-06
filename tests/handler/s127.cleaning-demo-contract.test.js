@@ -14,6 +14,7 @@ import { readFileSync } from 'node:fs';
 import makeConfig from '../../vite.config.mjs';
 import { cleaningDeclineFixture } from '../helpers/cleaningDeclineFixture.js';
 import { createSessionToken } from '../../server/auth/operatorAuth.js';
+import { takeRequestId } from '../helpers/errorEnvelope.js';
 
 async function api(t, profile, url, responses = []) {
   const f = await cleaningDeclineFixture({ profile, responses });
@@ -37,7 +38,7 @@ async function viteDemo(url) {
     let middleware;
     makeConfig({ mode: 'development' }).plugins.find(p => p.name === 'api-proxy-middleware')
       .configureServer({ middlewares: { use: fn => { middleware = fn; } } });
-    const res = { statusCode: 200, setHeader() {}, end(body) { this.body = JSON.parse(body); } };
+    const res = { statusCode: 200, headers: {}, setHeader(k, v) { this.headers[k] = v; }, end(body) { this.body = takeRequestId(JSON.parse(body), this.headers); } };
     await middleware({ url, method: 'GET' }, res, () => { throw new Error('fell through to the network'); });
     return { code: res.statusCode, body: res.body };
   } finally {
@@ -55,10 +56,10 @@ describe('cleaning stats: DEMO checks the period exactly like production', () =>
       const demo = await api(t, 'demo', url);
       const local = await viteDemo(url);
       assert.equal(prod.code, 400); assert.equal(prod.queries, 0);
-      assert.deepEqual(prod.body, { error });
+      assert.deepEqual(prod.body, { error, code: 'VALIDATION_FAILED' });
       for (const other of [demo, local]) {
         assert.equal(other.code, 400);
-        assert.deepEqual(other.body, { error, dataProfile: 'demo' });
+        assert.deepEqual(other.body, { error, dataProfile: 'demo', code: 'VALIDATION_FAILED' });
       }
     });
   }

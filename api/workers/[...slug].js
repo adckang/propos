@@ -12,6 +12,11 @@ import { postSlack } from "../../server/cleaning/_dispatch.js";
 import { probeToken } from "../../server/cleaning/_push.js";
 import { listWorkerRequests } from "../../server/cleaning/_workerRequests.js";
 import { DATA_PROFILE, resolveServerDataProfile } from "../../src/config/dataProfile.js";
+import { sendInternalError, withErrorBoundary } from "../../server/observability/httpBoundary.js";
+import { PersistenceError, dbErrorDetails } from "../../src/domain/appError.js";
+
+// 담당자 앱 토큰 저장 실패(ERR-C04) — SQLSTATE·제약 이름만 남기고 DB DETAIL(행 값)은 버린다(7.4). 응답은 고정 문장 + 요청 번호
+const tokenStorageError = error => new PersistenceError('FCM_TOKEN_STORAGE_FAILED', undefined, { details: dbErrorDetails(error) });
 
 const db = new Pool({ connectionString: process.env.POSTGRES_URL });
 
@@ -170,7 +175,7 @@ async function handleTokenUpdate(req, res) {
     if (!token) return sendJson(res, 401, { error: 'token required' });
     let rows;
     try { ({ rows } = await db.query('SELECT id FROM cleaners WHERE fcm_token=$1 LIMIT 2', [token])); }
-    catch (error) { throw Object.assign(new Error('FCM_TOKEN_STORAGE_FAILED'), { code: error.code }); }
+    catch (error) { throw tokenStorageError(error); }
     if (rows.length > 1) return sendJson(res, 409, { error: 'token owner ambiguous' });
     if (!rows.length) return sendJson(res, 404, { error: '등록되지 않은 토큰' });
     return sendJson(res, 200, { ok: true, worker_id: rows[0].id });
@@ -218,7 +223,7 @@ async function handleTokenUpdate(req, res) {
   } catch (error) {
     // ROLLBACK 까지 실패한 연결은 트랜잭션이 남아 있을 수 있어 풀에 돌려주지 않고 폐기한다
     try { await client?.query('ROLLBACK'); } catch (rollbackError) { discardConnection = rollbackError; }
-    throw Object.assign(new Error('FCM_TOKEN_STORAGE_FAILED'), { code: error.code });
+    throw tokenStorageError(error);
   } finally { client?.release(discardConnection); }
 }
 
@@ -274,12 +279,14 @@ async function handleRequests(req, res) {
     const { status, requests, error } = await listWorkerRequests(db, token);
     return sendJson(res, status, status === 200 ? { ok: true, requests } : { error });
   } catch (err) {
-    console.error('[workers/requests] 조회 실패:', err?.code ?? err?.name);
-    return sendJson(res, 500, { error: '청소 요청 조회 실패' });
+    // 담당자 토큰으로 조회한 실패라 오류 원문은 남기지 않는다 — 이름·SQLSTATE·제약 이름만(예전과 같은 범위)
+    return sendInternalError(res, new PersistenceError('INTERNAL_ERROR', `청소 요청 조회 실패 (${err?.name ?? 'Error'})`, {
+      publicMessage: '청소 요청 조회 실패', details: dbErrorDetails(err),
+    }));
   }
 }
 
-export default async function handler(req, res) {
+async function handler(req, res) {
   if (resolveServerDataProfile(process.env) === DATA_PROFILE.DEMO) {
     return sendJson(res, 403, { error: "demo profile is read-only", dataProfile: "demo" });
   }
@@ -295,7 +302,8 @@ export default async function handler(req, res) {
 
     return sendJson(res, 404, { error: "Not found" });
   } catch (err) {
-    console.error(`[workers/${slug.join("/")}]`, err);
-    return sendJson(res, 500, { error: err.message });
+    return sendInternalError(res, err);
   }
 }
+
+export default withErrorBoundary("workers", handler);

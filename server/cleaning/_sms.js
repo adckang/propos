@@ -1,6 +1,8 @@
 // SMS 발송 유틸 (android-sms-gateway, server 전용 모듈)
 // 환경변수: PROPOS_SMS_GW_ID, PROPOS_SMS_GW_PWD
 
+import { maskPhone, maskText } from "../observability/redact.js";
+
 const GW_BASE = "https://api.sms-gate.app/3rdparty/v1";
 
 /** 문자 게이트웨이 설정이 다 있는가 — 운영에는 없다(ACT-11 "문자는 쓰지 않는다"). 청소 요청 대상 고르기가 이 값을 본다(RF-56) */
@@ -67,12 +69,12 @@ export async function sendSms(phone, message, options = {}) {
       });
       if (r.ok) return true;
       if (attempt === 3) {
-        const text = await r.text().catch(() => "");
-        console.error(`SMS 발송 실패 (${phone}): ${r.status} ${text}`);
+        // 전화번호는 끝 4자리만, 게이트웨이 응답 본문은 남기지 않는다(error_observability.md 7.4)
+        console.error(`SMS 발송 실패 (${maskPhone(phone)}): ${r.status}`);
         return false;
       }
     } catch (err) {
-      if (attempt === 3) { console.error(`SMS 오류 (${phone}):`, err.message); return false; }
+      if (attempt === 3) { console.error(`SMS 오류 (${maskPhone(phone)}):`, maskText(err.message)); return false; }
     }
     await new Promise((r) => setTimeout(r, 2_000));
   }

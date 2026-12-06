@@ -14,6 +14,15 @@ const CALENDAR_API = "https://www.googleapis.com/calendar/v3";
 let _gToken = null, _gExpiry = 0;
 let _gmailToken = null, _gmailExpiry = 0;
 
+/** 구글 토큰 오류 응답에서 error·error_description 만 꺼낸다(짧게). 둘 다 없으면 "알 수 없는 응답" */
+export function googleOAuthReason(body) {
+  const pick = value => (typeof value === "string" ? value.replace(/\s+/g, " ").trim().slice(0, 200) : "");
+  const error = pick(body?.error);
+  const description = pick(body?.error_description);
+  if (error && description) return `${error} — ${description}`;
+  return error || description || "알 수 없는 응답";
+}
+
 async function fetchGoogleToken(refreshToken) {
   const r = await fetch(GOOGLE_TOKEN_URL, {
     method: "POST",
@@ -26,7 +35,9 @@ async function fetchGoogleToken(refreshToken) {
     }),
   });
   const d = await r.json();
-  if (!d.access_token) throw new Error(`Google OAuth 실패: ${JSON.stringify(d)}`);
+  // 구글 응답 원문을 통째로 싣지 않는다 — 정해진 두 칸(error·error_description)만(error_observability.md 7.4).
+  // 이 문장은 토큰 상태 Slack(_tokenHealth "사유:")과 서버 로그에 쓰인다.
+  if (!d.access_token) throw new Error(`Google OAuth 실패: ${googleOAuthReason(d)}`);
   return { token: d.access_token, expiry: Date.now() + (d.expires_in ?? 3600) * 1000 };
 }
 

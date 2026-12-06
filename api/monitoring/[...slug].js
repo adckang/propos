@@ -12,6 +12,7 @@ import { requireAdminSession, requireScope } from "../../server/auth/operatorAut
 import { ADMIN_SCOPE, isAdminScope } from "../../server/auth/operatorAccounts.js";
 import { createWatcherPropertyLookup, operatorMayUseWatcher, resolveWatcherUrl, watcherRequestHeaders, watcherRejectedServer, WATCHER_AUTH_REJECTED } from "../../server/auth/watcherScope.js";
 import { _setAuthDbForTest, getAuthDb } from "../../server/auth/authDb.js";
+import { withErrorBoundary } from "../../server/observability/httpBoundary.js";
 
 let watcherLookup = createWatcherPropertyLookup();
 /** 테스트 전용 주입 */
@@ -35,7 +36,7 @@ async function readBody(req) {
   catch { return {}; }
 }
 
-export default async function handler(req, res) {
+async function handler(req, res) {
   if (resolveServerDataProfile(process.env) === DATA_PROFILE.DEMO) {
     return sendJson(res, 403, { error: "demo profile cannot access the Pi watcher", dataProfile: "demo" });
   }
@@ -115,3 +116,5 @@ export default async function handler(req, res) {
     sendJson(res, 502, { error: !isAdminScope(scope) ? "워처에 연결할 수 없어요" : err.message });
   }
 }
+
+export default withErrorBoundary("monitoring", handler);

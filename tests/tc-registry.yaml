@@ -1616,6 +1616,36 @@
   mode: [isolated]
   legacy_ids: [s170]
 
+- id: TC-RUNTIME-REDACT
+  file: tests/unit/s171.observability-redact.test.js
+  title: "로그에 남기기 전 가리기(전화 끝 4자리·이메일·URL 출처·비밀 칸·DB 오류 DETAIL 버림), 날짜·ID 는 그대로 — 구조화 로그 한 줄·공통 오류 타입"
+  domain: RUNTIME
+  levels: [T1]
+  runner: node-test
+  gate: pr
+  mode: [isolated]
+  legacy_ids: [s171]
+
+- id: TC-RUNTIME-ERROR-CATALOG
+  file: tests/unit/s171.error-catalog.test.js
+  title: "API 오류 응답 code 목록 — 서버가 응답에 싣는 code 는 전부 목록에, 목록엔 쓰는 code 만, 5xx 응답에 오류 원문 없음"
+  domain: RUNTIME
+  levels: [T1, T0]
+  runner: node-test
+  gate: pr
+  mode: [isolated]
+  legacy_ids: [s171]
+
+- id: TC-RUNTIME-ERROR-BOUNDARY
+  file: tests/handler/s171.observability-error-boundary.test.js
+  title: "API 오류 경계 — 진입 파일 12개 모두, 오류 응답에 code·요청 번호 덧붙이기(error 문자열 그대로), 5xx 는 고정 문장 + 요청 번호, 원인은 가린 로그 한 줄"
+  domain: RUNTIME
+  levels: [T2]
+  runner: node-test
+  gate: pr
+  mode: [isolated]
+  legacy_ids: [s171]
+
 - id: TC-RPT-SCREEN-WORDING
   file: tests/contract/s143.dec17-screen-wording.test.js
   title: "화면 문구 (DEC-17)"

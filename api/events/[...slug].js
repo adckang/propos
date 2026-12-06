@@ -43,6 +43,7 @@ import { kstMonthOf, kstMonthRange, previousKstMonth } from "../../src/domain/de
 
 import { requireScope } from "../../server/auth/operatorAuth.js";
 import { canAccessProperty, scopeQueryIds } from "../../server/auth/operatorAccounts.js";
+import { sendInternalError, withErrorBoundary } from "../../server/observability/httpBoundary.js";
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 // 기기 넘기기 — 저장(커밋)이 끝난 뒤 지금 바로 1회 알림을 Slack 으로 보낸다(D-014 순서). 항목 이력에 이미 "알림"이 남아
@@ -96,7 +97,7 @@ async function ensureTable(db) {
   `);
 }
 
-export default async function handler(req, res) {
+async function handler(req, res) {
   const action = (req.query?.slug
     ? (Array.isArray(req.query.slug) ? req.query.slug[0] : req.query.slug)
     : (req.url || "").split("?")[0].split("/").filter(Boolean)[2]) || "";
@@ -296,9 +297,10 @@ export default async function handler(req, res) {
 
     return sendJson(res, 404, { error: "Not found" });
   } catch (err) {
-    console.error("[api/events] error:", err);
-    return sendJson(res, 500, { error: "Internal server error" });
+    return sendInternalError(res, err);
   } finally {
     await db.end();
   }
 }
+
+export default withErrorBoundary("events", handler);

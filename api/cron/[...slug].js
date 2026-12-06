@@ -47,6 +47,7 @@ import { reportTokenFailure, reportTokenSuccess, markRenewed, checkStaleness, is
 import { secretMatches } from "../../server/auth/secretMatch.js";
 import { deviceBriefingInputs, releaseImmediateAlert, runDeviceWatchdog } from "../../server/deviceHealthStore.js";
 import { DEVICE_BRIEFING_UNREADABLE, deviceBriefingLines } from "../../src/domain/deviceHandoffDomain.js";
+import { sendInternalError, withErrorBoundary } from "../../server/observability/httpBoundary.js";
 
 // RF-27 결과를 로그에 남긴다 — 워처 주소는 남기지 않고 숙소·결과·HTTP 상태만
 function logWatcherReservationPush(label, results) {
@@ -547,7 +548,7 @@ async function handleWorkerHealthCheck(db, res) {
 
 // ── 라우터 ──────────────────────────────────────────────────
 
-export default async function handler(req, res) {
+async function handler(req, res) {
   if (req.method !== "GET") return res.status(405).end();
 
   if (resolveServerDataProfile(process.env) === DATA_PROFILE.DEMO) {
@@ -729,9 +730,10 @@ export default async function handler(req, res) {
 
     return res.status(404).json({ error: "Not found" });
   } catch (err) {
-    console.error(`[cron/${action}] error:`, err);
-    return res.status(500).json({ error: err.message });
+    return sendInternalError(res, err);
   } finally {
     await db.end();
   }
 }
+
+export default withErrorBoundary("cron", handler);

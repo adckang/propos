@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { createSessionToken, COOKIE_NAME } from '../../server/auth/operatorAuth.js';
 import { passwordFingerprint } from '../../server/auth/operatorAccounts.js';
 import handler, { _setDbForTest } from '../../api/cleaning/[...slug].js';
+import { takeRequestId } from '../helpers/errorEnvelope.js';
 
 const SECRET = 's'.repeat(32);
 const HASH = `scrypt$${'a'.repeat(32)}$${'b'.repeat(64)}`;
@@ -40,7 +41,7 @@ function call({ method = 'GET', resource, id, query = {}, body, cookie }) {
     headers: cookie ? { cookie } : {},
     async *[Symbol.asyncIterator]() { if (body !== undefined) yield Buffer.from(JSON.stringify(body)); },
   };
-  const res = { statusCode: 200, body: null, headers: {}, status(c) { this.statusCode = c; return this; }, json(o) { this.body = o; return this; }, send(b) { this.body = b; return this; }, setHeader(k, v) { this.headers[k] = v; }, end(b) { if (b) this.body = JSON.parse(b); }, };
+  const res = { statusCode: 200, body: null, headers: {}, status(c) { this.statusCode = c; return this; }, json(o) { this.body = takeRequestId(o, this.headers); return this; }, send(b) { this.body = b; return this; }, setHeader(k, v) { this.headers[k] = v; }, end(b) { if (b) this.body = takeRequestId(JSON.parse(b), this.headers); }, };
   return handler(req, res).then(() => res);
 }
 
@@ -134,7 +135,7 @@ describe('일정: 목록·단건·발송·취소', () => {
     const missing = await call({ resource: 'jobs', id: 'job-missing', cookie: opCookie() });
     assert.equal(denied.statusCode, 404);
     assert.equal(missing.statusCode, 404);
-    assert.deepEqual(denied.body, { error: '일정 없음' });
+    assert.deepEqual(denied.body, { error: '일정 없음', code: 'NOT_FOUND' });
     assert.deepEqual(missing.body, denied.body);
     assert.deepEqual(db.log.map(({ params }) => params), [['job-z'], ['job-missing']]);
     const own = await call({ resource: 'jobs', id: 'job-a', cookie: opCookie() });
@@ -168,7 +169,7 @@ describe('일정: 목록·단건·발송·취소', () => {
     _setDbForTest(db);
     const res = await call({ method: 'POST', resource: 'dispatch', id: 'job-z', cookie: opCookie() });
     assert.equal(res.statusCode, 404);
-    assert.deepEqual(res.body, { error: '일정 없음' });
+    assert.deepEqual(res.body, { error: '일정 없음', code: 'NOT_FOUND' });
     assert.equal(db.log.length, 1);
     assert.deepEqual(db.log[0].params, ['job-z']);
   });
@@ -357,7 +358,7 @@ describe('기본 거부와 계정 관리', () => {
     db.log.length = 0;
     const bad = await call({ method: 'POST', resource: 'operators', body: { email: 'n@x.com', password: 'long-enough-pw', property_ids: 'A,B' }, cookie: adminCookie() });
     assert.equal(bad.statusCode, 400);
-    assert.deepEqual(bad.body, { error: 'property_ids 는 목록이어야 해요' });
+    assert.deepEqual(bad.body, { error: 'property_ids 는 목록이어야 해요', code: 'VALIDATION_FAILED' });
     const badPatch = await call({ method: 'PATCH', resource: 'operators', id: 'op-1', body: { property_ids: 'A,B' }, cookie: adminCookie() });
     assert.equal(badPatch.statusCode, 400);
     assert.deepEqual(badPatch.body, bad.body);

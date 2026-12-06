@@ -5,6 +5,7 @@ import { Pool } from 'pg';
 import eventsHandler from '../../api/events/[...slug].js';
 import { event, request } from '../helpers/eventApiFixture.js';
 import { useEnv } from '../helpers/sandbox.js';
+import { takeRequestId } from '../helpers/errorEnvelope.js';
 
 function assertNoEffects(result) {
   for (const effect of ['calls', 'notices', 'cache', 'noiseSignals', 'vacantEnergySignals', 'deviceOfflineSignals', 'guestComplaintSignals']) {
@@ -25,15 +26,15 @@ async function assertVercelWriteAuth(t) {
   const query = t.mock.method(Pool.prototype, 'query', async () => assert.fail('invalid requests must not reach SQL'));
   t.mock.method(Pool.prototype, 'end', async () => {});
   for (const [headers, code, body] of [
-    [{}, 401, { error: 'Unauthorized' }],
-    [{ 'x-pi-secret': secret }, 400, { error: 'Missing required fields: type, property_id, device_time' }],
+    [{}, 401, { error: 'Unauthorized', code: 'AUTH_REQUIRED' }],
+    [{ 'x-pi-secret': secret }, 400, { error: 'Missing required fields: type, property_id, device_time', code: 'VALIDATION_FAILED' }],
   ]) {
     const req = Object.assign(Readable.from([Buffer.from('{}')]), {
       method: 'POST', url: '/api/events/write', query: { slug: ['write'] }, headers,
     });
     const res = {
       status(value) { this.code = value; return this; },
-      json(value) { this.body = value; },
+      json(value) { this.body = takeRequestId(value); },
     };
     await eventsHandler(req, res);
     assert.equal(res.code, code);

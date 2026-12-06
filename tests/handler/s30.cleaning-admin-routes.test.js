@@ -58,7 +58,7 @@ describe('actual Gmail Watch handler', () => {
     const f = await actualAdminRoute(t, { environment: { GOOGLE_PUBSUB_TOPIC: '' } });
     const res = await f.send({ method: 'POST', url: '/api/cleaning/gmail-watch', body: {} });
     assert.equal(res.code, 500);
-    assert.deepEqual(res.body, { error: 'GOOGLE_PUBSUB_TOPIC 환경변수 없음' });
+    assert.deepEqual(res.body, { error: 'GOOGLE_PUBSUB_TOPIC 환경변수 없음', code: 'CONFIG_MISSING' });
     assert.deepEqual(f.tokenCalls, []); assert.deepEqual(f.calendarRequests, []);
   });
 
@@ -131,7 +131,7 @@ describe('actual property handler — iCal persistence contract', () => {
   test('rejects a missing name before querying the database', async t => {
     const f = await actualAdminRoute(t);
     const res = await f.send({ method: 'POST', url: '/api/cleaning/properties', body: { property_id: propertyId } });
-    assert.equal(res.code, 400); assert.deepEqual(res.body, { error: 'property_id, name 필수' });
+    assert.equal(res.code, 400); assert.deepEqual(res.body, { error: 'property_id, name 필수', code: 'VALIDATION_FAILED' });
     assert.deepEqual(f.queries, []);
   });
 

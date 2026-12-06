@@ -12,6 +12,7 @@ import { requireScope } from "../../server/auth/operatorAuth.js";
 import { isAdminScope } from "../../server/auth/operatorAccounts.js";
 import { areaEntitiesTemplate, authorizeOperatorHa } from "../../server/auth/haScope.js";
 import { _setAuthDbForTest, getAuthDb } from "../../server/auth/authDb.js";
+import { withErrorBoundary } from "../../server/observability/httpBoundary.js";
 
 const HANDLERS = {
   service:    handleVercelService,
@@ -68,7 +69,7 @@ function sendJson(res, status, body) {
   res.end(JSON.stringify(body));
 }
 
-export default async function handler(req, res) {
+async function handler(req, res) {
   if (resolveServerDataProfile(process.env) === DATA_PROFILE.DEMO) {
     res.statusCode = 403;
     res.setHeader("Content-Type", "application/json");
@@ -100,3 +101,5 @@ export default async function handler(req, res) {
   }
   return handle(req, res);
 }
+
+export default withErrorBoundary("ha", handler);

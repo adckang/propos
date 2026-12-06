@@ -2,6 +2,7 @@ import { after, before, describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { actualCronModule, cronResponse, installCronIO } from '../helpers/cronHandlerFixture.js';
+import { internalErrorBody } from '../helpers/errorEnvelope.js';
 
 let handler;
 before(async () => { ({ default: handler } = await actualCronModule()); });
@@ -32,7 +33,7 @@ describe('actual cron handler — routing and guards', () => {
   test('rejects the DEMO profile before cron work or database access', async t => {
     const { fixture, res } = await runCron(t, '/api/cron/morning', { profile: 'demo' });
     assert.equal(res.code, 403);
-    assert.deepEqual(res.body, { error: 'demo profile is read-only', dataProfile: 'demo' });
+    assert.deepEqual(res.body, { error: 'demo profile is read-only', dataProfile: 'demo', code: 'FORBIDDEN' });
     assert.deepEqual(fixture.calls, []);
   });
 
@@ -50,7 +51,7 @@ describe('actual cron handler — routing and guards', () => {
     const res = cronResponse();
     await handler({ method: 'GET', url: '/api/cron/unknown', query: {}, headers: {} }, res);
     assert.equal(res.code, 404);
-    assert.deepEqual(res.body, { error: 'Not found' });
+    assert.deepEqual(res.body, { error: 'Not found', code: 'NOT_FOUND' });
     assert.deepEqual(fixture.names(), ['db.pool', 'db.end']);
   });
 
@@ -75,7 +76,7 @@ describe('actual cron handler — routing and guards', () => {
   test('falls back to the URL action and returns 404 for an unknown action', async t => {
     const { fixture, res } = await runCron(t, '/api/cron/not-real');
     assert.equal(res.code, 404);
-    assert.deepEqual(res.body, { error: 'Not found' });
+    assert.deepEqual(res.body, { error: 'Not found', code: 'NOT_FOUND' });
     assert.deepEqual(fixture.names(), ['db.pool', 'db.end']);
   });
 });
@@ -195,7 +196,7 @@ describe('actual cron handler — evening branch', () => {
       recoverInitialDeliveries: new Error('fixture followup failure'),
     } });
     assert.equal(res.code, 500);
-    assert.deepEqual(res.body, { error: 'fixture followup failure' });
+    assert.deepEqual(res.body, internalErrorBody());
     assert.equal(fixture.names().at(-1), 'db.end');
     assert.ok(!fixture.names().includes('queryEvents'));
   });

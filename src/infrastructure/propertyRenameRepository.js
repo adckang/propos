@@ -12,6 +12,7 @@
  *   - 대상 이름이 이미 다른 숙소로 등록돼 있으면 거절 (두 숙소의 이력을 합치지 않는다)
  *   - 유니크 제약 충돌 등 어떤 오류든 전체 롤백
  */
+import { AppError } from "../domain/appError.js";
 
 // property_id 컬럼을 가진 테이블. 레지스트리는 name 컬럼도 새 이름으로 맞춘다.
 const TABLES = [
@@ -24,12 +25,14 @@ const TABLES = [
 
 export const RENAMED_TABLES = TABLES.map((t) => t.table);
 
-/** code: INVALID(입력 오류) | TARGET_EXISTS(대상 이름이 이미 등록됨) | CONFLICT(유니크 충돌) */
-export class PropertyRenameError extends Error {
+/**
+ * code: INVALID(입력 오류, 400) | TARGET_EXISTS(대상 이름이 이미 등록됨, 409) | CONFLICT(유니크 충돌, 409)
+ * 공통 오류 타입(AppError)이라 status 를 함께 갖는다 — 청소 API 가 그대로 응답한다(ERR-C01).
+ */
+export class PropertyRenameError extends AppError {
   constructor(code, message) {
-    super(message);
+    super(code, message, { status: code === "INVALID" ? 400 : 409 });
     this.name = "PropertyRenameError";
-    this.code = code;
   }
 }
 

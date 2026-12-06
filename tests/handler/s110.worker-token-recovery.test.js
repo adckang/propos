@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { workerFcmFixture, TOKEN_KEY, PENDING_KEY, WORKER_ID, response } from '../helpers/workerFcmFixture.js';
+import { internalErrorBody } from '../helpers/errorEnvelope.js';
 
 async function run(options, fn) { const f = await workerFcmFixture(options); try { await fn(f); } finally { f.restore(); } }
 
@@ -216,7 +217,7 @@ test('Worker token API returns a healthy connection to the pool after a clean ro
   try {
     const res = await quietly(() => f.invoke('POST', { fcm_token: 'fixture-old', new_token: 'fixture-new' }));
     assert.equal(res.code, 500);
-    assert.deepEqual(res.body, { error: 'FCM_TOKEN_STORAGE_FAILED' });
+    assert.deepEqual(res.body, internalErrorBody('FCM_TOKEN_STORAGE_FAILED'));
     assert.equal(statements.at(-1), 'ROLLBACK');
     assert.deepEqual(released, [undefined]);
   } finally { f.restore(); }

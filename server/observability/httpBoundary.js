@@ -1,0 +1,180 @@
+/**
+ * API 오류 경계 — error_observability.md 8절 3·4번(요청 번호·오류 응답 어댑터), ERR-L02(중앙 오류 처리).
+ *
+ * api/* 의 default handler 를 withErrorBoundary(service, handler) 로 감싼다.
+ * 1. 요청마다 요청 번호(requestId, `req_` + 12자리)를 만들고 응답 헤더 X-Request-Id 로 돌려준다.
+ * 2. 오류 응답(4xx·5xx JSON 본문에 문자열 error 가 있을 때)에 code·requestId 를 덧붙인다 — error 문자열은 그대로
+ *    (2026-12-06 사용자 결정 "덧붙이기"). res.status().json() 과 Node 방식 res.statusCode + res.end(JSON) 둘 다.
+ * 3. 핸들러가 던진 오류는 sendInternalError 로 — 5xx 응답에는 고정 문장 + 요청 번호만 싣고(사용자 결정 "바꾼다"),
+ *    원인은 가린 구조화 로그 한 줄에만 남긴다.
+ * 4. 5xx 응답은 요청 번호로 찾을 수 있게 구조화 로그 한 줄을 남긴다(4xx 는 남기지 않는다 — 소음).
+ *
+ * HTML 페이지·빈 본문·이미지 같은 JSON 이 아닌 응답은 건드리지 않는다(헤더만 붙는다).
+ */
+import { randomBytes } from 'node:crypto';
+import { isAppError } from '../../src/domain/appError.js';
+import { defaultCodeForStatus } from './errorCatalog.js';
+import { logStructured } from './logger.js';
+
+const contexts = new WeakMap();
+const OPERATION_SEGMENT = /^[a-z][a-z0-9-]{0,40}$/;
+// 경로 이름처럼 보여도 UUID·긴 숫자 ID 는 :param 으로(로그 검색어가 요청마다 달라지지 않게, ID 를 남기지 않게)
+const ID_LIKE_SEGMENT = /^[0-9a-f]{8}-[0-9a-f]{4}-|\d{4,}/;
+
+export function newRequestId() {
+  return `req_${randomBytes(6).toString('hex')}`;
+}
+
+/** 5xx 응답에 싣는 고정 문장 — 화면이 body.error 를 그대로 보여 주므로 요청 번호를 문장에 넣는다 */
+export function internalErrorMessage(requestId, lead = '서버에서 처리하지 못했어요') {
+  return `${lead} (요청 번호 ${requestId})`;
+}
+
+/** 경로의 첫 칸만 operation 으로 — 토큰·이름이 든 뒤쪽 칸(/d/<거절 토큰>, /:id)은 로그에 남기지 않는다 */
+export function operationOf(service, req) {
+  const slug = req?.query?.slug;
+  const first = Array.isArray(slug) ? slug[0] : typeof slug === 'string' ? slug.split('/')[0] : undefined;
+  const fromUrl = String(req?.url ?? '').split('?')[0].split('/').filter(Boolean)[2];
+  const segment = first ?? fromUrl;
+  if (!segment) return service;
+  return `${service}.${OPERATION_SEGMENT.test(segment) && !ID_LIKE_SEGMENT.test(segment) ? segment : ':param'}`;
+}
+
+export function requestContextOf(res) {
+  return (res && contexts.get(res)) || null;
+}
+
+function statusOf(res, ctx) {
+  const code = Number(res?.statusCode);
+  if (Number.isInteger(code) && code >= 100) return code;
+  return ctx.status ?? 200;
+}
+
+/** 오류 본문에 code·requestId 를 덧붙인다. 이미 붙어 있으면 같은 객체를 돌려준다(두 번 거쳐도 그대로) */
+export function decorateErrorBody(body, status, requestId) {
+  if (!(status >= 400) || !body || typeof body !== 'object' || Array.isArray(body)) return body;
+  if (typeof body.error !== 'string') return body;
+  const code = typeof body.code === 'string' && body.code ? body.code : defaultCodeForStatus(status);
+  if (body.code === code && body.requestId === requestId) return body;
+  return { ...body, code, requestId };
+}
+
+function noteFiveHundred(ctx, status, body) {
+  if (status < 500 || ctx.logged) return;
+  ctx.logged = true;
+  logStructured('warn', {
+    service: ctx.service, operation: ctx.operation, requestId: ctx.requestId, method: ctx.method, status,
+    durationMs: Date.now() - ctx.startedAt, errorCode: body?.code, message: typeof body?.error === 'string' ? body.error : undefined,
+  });
+}
+
+function wrapJson(target, res, ctx) {
+  const original = target.json;
+  if (typeof original !== 'function' || original.__proposBoundary) return;
+  const json = function json(body) {
+    ctx.responded = true;
+    const status = statusOf(res, ctx);
+    const next = decorateErrorBody(body, status, ctx.requestId);
+    noteFiveHundred(ctx, status, next);
+    return original.call(this, next);
+  };
+  json.__proposBoundary = true;
+  target.json = json;
+}
+
+function instrument(res, ctx) {
+  const originalStatus = res.status;
+  if (typeof originalStatus === 'function') {
+    res.status = function status(code) {
+      ctx.status = code;
+      const result = originalStatus.call(this, code);
+      // 시험의 가짜 res 처럼 status() 가 다른 객체를 돌려주면 그 객체의 json 도 같은 규칙으로
+      if (result && result !== res && typeof result === 'object') wrapJson(result, res, ctx);
+      return result;
+    };
+  }
+  wrapJson(res, res, ctx);
+  const originalEnd = res.end;
+  if (typeof originalEnd === 'function') {
+    res.end = function end(chunk, ...rest) {
+      ctx.responded = true;
+      const status = statusOf(res, ctx);
+      let next = null;
+      if (status >= 400 && typeof chunk === 'string' && chunk.startsWith('{')) {
+        let parsed = null;
+        try { parsed = JSON.parse(chunk); } catch { parsed = null; }
+        next = parsed && decorateErrorBody(parsed, status, ctx.requestId);
+        if (next && next !== parsed) {
+          chunk = JSON.stringify(next);
+          // res.json → send 가 이미 길이를 정했으면 맞춘다(보통은 json 에서 먼저 붙어 여기서는 바뀌지 않는다)
+          if (!res.headersSent && res.getHeader?.('content-length') != null) res.setHeader('Content-Length', Buffer.byteLength(chunk));
+        }
+      }
+      // JSON 이 아니거나 깨진 본문이어도 5xx 는 요청 번호로 찾을 수 있게 남긴다
+      if (status >= 500) noteFiveHundred(ctx, status, next);
+      return originalEnd.call(this, chunk, ...rest);
+    };
+  }
+}
+
+function writeJson(res, status, body) {
+  if (typeof res.status === 'function' && typeof res.json === 'function') {
+    const target = res.status(status);
+    return (target && typeof target.json === 'function' ? target : res).json(body);
+  }
+  res.statusCode = status;
+  res.setHeader?.('Content-Type', 'application/json; charset=utf-8');
+  return res.end?.(JSON.stringify(body));
+}
+
+/**
+ * 잡힌 오류를 응답으로 — 경계 안팎(로컬 개발 서버의 공용 핸들러)에서 모두 쓴다.
+ * - AppError 4xx: 그 상태·code·문장 그대로(로그 없음)
+ * - AppError 5xx: 그 상태·code, 문장은 publicMessage(있으면) 또는 고정 문장 + 요청 번호
+ * - 그 밖의 오류: 500 INTERNAL_ERROR, 고정 문장 + 요청 번호
+ * 5xx 는 가린 오류 요약을 ERROR 로그 한 줄로 남긴다.
+ * @param {{ code?: string, publicMessage?: string, operation?: string, service?: string }} [options]
+ *   AppError 가 아닌 오류에 code·안내 문장을 붙일 때(예: 구글 토큰 실패)
+ */
+export function sendInternalError(res, error, options = {}) {
+  const ctx = requestContextOf(res) ?? {
+    requestId: newRequestId(), service: options.service ?? 'server', operation: options.operation, startedAt: Date.now(),
+  };
+  const app = isAppError(error) ? error : null;
+  const status = app?.status ?? 500;
+  const code = app?.code ?? options.code ?? 'INTERNAL_ERROR';
+  if (status >= 500) {
+    ctx.logged = true;
+    logStructured('error', {
+      service: ctx.service, operation: options.operation ?? ctx.operation, requestId: ctx.requestId, method: ctx.method,
+      status, durationMs: Date.now() - ctx.startedAt, errorCode: code, error,
+    });
+  }
+  if (res?.headersSent || ctx.responded) return undefined;
+  const lead = app?.publicMessage ?? options.publicMessage;
+  const message = status >= 500 ? internalErrorMessage(ctx.requestId, lead) : app.message;
+  return writeJson(res, status, { error: message, code, requestId: ctx.requestId });
+}
+
+/**
+ * @param {string} service  로그의 service 칸(cleaning·events·cron …)
+ * @param {(req, res) => any} handler
+ */
+export function withErrorBoundary(service, handler) {
+  const boundary = async function boundary(req, res) {
+    const ctx = {
+      requestId: newRequestId(), service, operation: operationOf(service, req), method: req?.method,
+      startedAt: Date.now(), status: undefined, responded: false, logged: false,
+    };
+    contexts.set(res, ctx);
+    try { res.setHeader?.('X-Request-Id', ctx.requestId); } catch { /* 헤더를 못 붙여도 요청은 처리한다 */ }
+    instrument(res, ctx);
+    try {
+      return await handler(req, res);
+    } catch (error) {
+      return sendInternalError(res, error);
+    }
+  };
+  boundary.errorBoundary = service;
+  return boundary;
+}

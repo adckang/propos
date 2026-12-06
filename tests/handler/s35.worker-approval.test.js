@@ -178,7 +178,7 @@ describe('actual cleaners approval API', () => {
   test('DEMO rejects the list before authentication and DB access', async t => {
     const f = await actualCleanerApi(t, { profile: 'demo' });
     const res = await f.send();
-    assert.equal(res.code, 403); assert.deepEqual(res.body, { error: 'demo profile is read-only', dataProfile: 'demo' });
+    assert.equal(res.code, 403); assert.deepEqual(res.body, { error: 'demo profile is read-only', dataProfile: 'demo', code: 'FORBIDDEN' });
     assert.deepEqual(f.queries, []);
   });
 
@@ -203,14 +203,14 @@ describe('actual cleaners approval API', () => {
   test('PATCH with no fields returns 400 without querying the DB', async t => {
     const f = await actualCleanerApi(t);
     const res = await f.send({ method: 'PATCH', id: ID, body: {} });
-    assert.equal(res.code, 400); assert.deepEqual(res.body, { error: '수정할 필드 없음' });
+    assert.equal(res.code, 400); assert.deepEqual(res.body, { error: '수정할 필드 없음', code: 'VALIDATION_FAILED' });
     assert.deepEqual(f.queries, []);
   });
 
   test('PATCH returns the actual 404 when the cleaner does not exist', async t => {
     const f = await actualCleanerApi(t, { responses: [[]] });
     const res = await f.send({ method: 'PATCH', id: ID, body: { active: true } });
-    assert.equal(res.code, 404); assert.deepEqual(res.body, { error: '청소자 없음' });
+    assert.equal(res.code, 404); assert.deepEqual(res.body, { error: '청소자 없음', code: 'NOT_FOUND' });
     assert.deepEqual(f.queries.map(({ sql, params }) => [sql, params]), [
       ['UPDATE cleaners SET active=$1 WHERE id=$2 RETURNING *', [true, ID]],
     ]);
@@ -219,7 +219,7 @@ describe('actual cleaners approval API', () => {
   test('an unsupported method with an ID does not query or mutate cleaners', async t => {
     const f = await actualCleanerApi(t);
     const res = await f.send({ method: 'POST', id: ID, body: { active: true } });
-    assert.equal(res.code, 404); assert.deepEqual(res.body, { error: 'Not found' });
+    assert.equal(res.code, 404); assert.deepEqual(res.body, { error: 'Not found', code: 'NOT_FOUND' });
     assert.deepEqual(f.queries, []);
   });
 });

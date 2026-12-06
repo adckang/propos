@@ -6,8 +6,9 @@ import { guardAdmin, handleAuthRoute } from '../server/auth/operatorAuth.js';
 let pool = null;
 const getDb = () => (pool ??= process.env.POSTGRES_URL ? new Pool({ connectionString: process.env.POSTGRES_URL }) : null);
 import { DATA_PROFILE, resolveServerDataProfile } from '../src/config/dataProfile.js';
+import { withErrorBoundary } from "../server/observability/httpBoundary.js";
 
-export default async function handler(req, res) {
+async function handler(req, res) {
   if (resolveServerDataProfile(process.env) === DATA_PROFILE.DEMO) {
     res.statusCode = 200;
     res.setHeader('Content-Type', 'application/json; charset=utf-8');
@@ -22,3 +23,5 @@ export default async function handler(req, res) {
   if (!guardAdmin(req, res)) return;
   return handleVercelConfig(req, res);
 }
+
+export default withErrorBoundary("config", handler);

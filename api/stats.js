@@ -17,6 +17,7 @@ import { DATA_PROFILE, resolveServerDataProfile } from "../src/config/dataProfil
 
 import { requireScope } from "../server/auth/operatorAuth.js";
 import { scopeQueryIds } from "../server/auth/operatorAccounts.js";
+import { sendInternalError, withErrorBoundary } from "../server/observability/httpBoundary.js";
 const VALID_DRILLDOWN_METRICS = [
   "cleaning_time",
   "post_checkout_energy",
@@ -60,7 +61,7 @@ function validateRequest(route, query) {
   return { status: 404, error: "Not Found" };
 }
 
-export default async function handler(req, res) {
+async function handler(req, res) {
   if (req.method !== "GET") {
     return res.status(405).json({ error: "Method Not Allowed" });
   }
@@ -111,9 +112,10 @@ export default async function handler(req, res) {
     if (insights) result.insights = insights;
     return res.status(200).json({ ...result, dataProfile });
   } catch (err) {
-    console.error(`[api/stats${route === "root" ? "" : `/${route}`}] error:`, err);
-    return res.status(500).json({ error: "Internal server error" });
+    return sendInternalError(res, err);
   } finally {
     await db.end();
   }
 }
+
+export default withErrorBoundary("stats", handler);

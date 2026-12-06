@@ -74,7 +74,7 @@ describe('actual manual dispatch API refuses simulated jobs', () => {
   test('a SIMULATED job gets 409 and is never handed to the sender', async t => {
     const { res, f } = await dispatch(t, JOB);
     assert.equal(res.code, 409);
-    assert.deepEqual(res.body, { error: '시뮬레이션 일정은 외부 배정 발송을 하지 않습니다.', data_origin: 'SIMULATED' });
+    assert.deepEqual(res.body, { error: '시뮬레이션 일정은 외부 배정 발송을 하지 않습니다.', data_origin: 'SIMULATED', code: 'CONFLICT' });
     assert.equal(f.queries.length, 1);
     assert.deepEqual(f.advances, []);
   });

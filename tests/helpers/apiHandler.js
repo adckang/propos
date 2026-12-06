@@ -5,6 +5,8 @@
  * 안전장치: 실제 DB 에 닿지 않도록 POSTGRES_URL 을 닫힌 포트로 바꾸고, 인증은 끈 상태(off)로 호출한다.
  * 호출이 끝나면 환경변수를 원래대로 되돌린다.
  */
+import { takeRequestId } from './errorEnvelope.js';
+
 const UNREACHABLE_DB = 'postgres://nobody@127.0.0.1:1/none';
 
 export async function callHandler(handler, url, { method = 'GET', body = undefined, query = undefined, env = {}, silent = true } = {}) {
@@ -45,5 +47,6 @@ export async function callHandler(handler, url, { method = 'GET', body = undefin
       if (value === undefined) delete process.env[key]; else process.env[key] = value;
     }
   }
-  return { status, json, headers };
+  // 오류 응답의 요청 번호는 형식·헤더 일치를 확인하고 뗀다(errorEnvelope.js)
+  return { status, json: takeRequestId(json, headers), headers };
 }

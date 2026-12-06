@@ -13,12 +13,13 @@ import { requireScope } from '../../server/auth/operatorAuth.js';
 import { isAdminScope } from '../../server/auth/operatorAccounts.js';
 import { createWatcherPropertyLookup, operatorMayUseWatcher, resolveWatcherUrl, watcherRequestHeaders, watcherRejectedServer } from '../../server/auth/watcherScope.js';
 import { _setAuthDbForTest, getAuthDb } from '../../server/auth/authDb.js';
+import { withErrorBoundary } from "../../server/observability/httpBoundary.js";
 
 let watcherLookup = createWatcherPropertyLookup();
 /** 테스트 전용 주입 */
 export function _setForTest({ db: fakeDb, lookup } = {}) { _setAuthDbForTest(fakeDb); watcherLookup = lookup ?? createWatcherPropertyLookup(); }
 
-export default async function handler(req, res) {
+async function handler(req, res) {
   if (resolveServerDataProfile(process.env) === DATA_PROFILE.DEMO) {
     res.statusCode = 403;
     res.end();
@@ -68,3 +69,5 @@ export default async function handler(req, res) {
     res.end();
   }
 }
+
+export default withErrorBoundary("camera", handler);

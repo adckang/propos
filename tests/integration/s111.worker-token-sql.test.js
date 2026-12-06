@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { createCleaningSqlFixture } from '../helpers/cleaningDeliveryFixture.js';
 import { workerFcmFixture, TOKEN_KEY, PENDING_KEY } from '../helpers/workerFcmFixture.js';
+import { internalErrorBody } from '../helpers/errorEnvelope.js';
 
 const enabled = !!(process.env.CLEANING_TEST_DATABASE_URL || process.env.PGLITE_TEST_ROOT);
 async function run(fn) {
@@ -111,7 +112,9 @@ test('Worker SQL: storage failure rolls back, releases its client and redacts to
   try {
     console.error = (...args) => captured.push(args.map(a => typeof a === 'object' ? String(a) : a).join(' '));
     const res = await app.invoke('POST', { fcm_token: 'fixture-old', new_token: 'fixture-new', worker_id: db.cleanerId });
-    assert.equal(res.code, 500); assert.equal(res.body.error, 'FCM_TOKEN_STORAGE_FAILED');
+    assert.equal(res.code, 500); assert.deepEqual(res.body, internalErrorBody('FCM_TOKEN_STORAGE_FAILED'));
+    // 원인은 구조화 로그 한 줄에 SQLSTATE 만 — DB 문장·DETAIL(토큰)은 남기지 않는다
+    assert.ok(captured.some(line => line.includes('"errorCode":"FCM_TOKEN_STORAGE_FAILED"') && line.includes('"sqlstate":"P0001"')), captured.join('\n'));
     assert.equal(JSON.stringify([res.body, captured]).includes('private-fixture-token'), false);
     assert.deepEqual((await db.pool.query('SELECT * FROM cleaners ORDER BY id')).rows, before);
     const client = await db.pool.connect(); await client.query('SELECT 1'); client.release();

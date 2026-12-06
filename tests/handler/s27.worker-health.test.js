@@ -9,6 +9,7 @@ import { after, afterEach, before, describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { PGlite } from '@electric-sql/pglite';
 import { actualCronModule, cronResponse, installCronIO } from '../helpers/cronHandlerFixture.js';
+import { internalErrorBody } from '../helpers/errorEnvelope.js';
 
 let handler;
 before(async () => { ({ default: handler } = await actualCronModule()); });
@@ -200,7 +201,7 @@ describe('actual worker-health cron — failure boundary', () => {
       'db.query': dbSequence(new Error('deactivate failed')),
     } });
     assert.equal(res.code, 500);
-    assert.deepEqual(res.body, { error: 'deactivate failed' });
+    assert.deepEqual(res.body, internalErrorBody());
     assert.deepEqual(fixture.names(), ['db.pool', 'db.query', 'db.end']);
   });
 
@@ -209,7 +210,7 @@ describe('actual worker-health cron — failure boundary', () => {
       'db.query': dbSequence({ rows: [], rowCount: 2 }, new Error('stale query failed')),
     } });
     assert.equal(res.code, 500);
-    assert.deepEqual(res.body, { error: 'stale query failed' });
+    assert.deepEqual(res.body, internalErrorBody());
     assert.deepEqual(fixture.names(), ['db.pool', 'db.query', 'db.query', 'db.end']);
   });
 
@@ -221,7 +222,7 @@ describe('actual worker-health cron — failure boundary', () => {
       behavior: { postSlack: new Error('slack failed') },
     });
     assert.equal(res.code, 500);
-    assert.deepEqual(res.body, { error: 'slack failed' });
+    assert.deepEqual(res.body, internalErrorBody());
     assert.deepEqual(slackMessages(fixture), ['[PROPOS] 🟡 Worker 앱 장기 미접속 (1명)\n  • 김청소 — 17일 미접속']);
     assert.deepEqual(fixture.names(), ['db.pool', 'db.query', 'db.query', 'postSlack', 'db.end']);
   });

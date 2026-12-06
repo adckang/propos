@@ -12,6 +12,7 @@
  *   PROPOS_CHECKOUT_HOUR           체크아웃 시각 (기본 11)
  *   PROPOS_CLEANING_DURATION_HOURS 청소 시간 시간 단위 (기본 2.5)
  */
+import { sendInternalError } from './observability/httpBoundary.js';
 
 function sendJson(res, statusCode, payload) {
   res.statusCode = statusCode;
@@ -59,6 +60,6 @@ export async function handleNodeConfig(req, res) {
     }
     sendJson(res, 200, readConfig());
   } catch (error) {
-    sendJson(res, 500, { error: error.message || 'Unknown error' });
+    sendInternalError(res, error, { service: 'config' });
   }
 }

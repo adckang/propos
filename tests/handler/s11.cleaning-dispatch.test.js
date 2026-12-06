@@ -514,7 +514,7 @@ describe("라우터 ID 파싱 — slug[1] UUID 폴백", () => {
   ]) test(title, async t => {
     const { result, queries } = await callRouter(t, { method: "DELETE", url, responses: [[]] });
     assert.equal(result.code, 404);
-    assert.deepEqual(result.body, { error: "청소자 없음" });
+    assert.deepEqual(result.body, { error: "청소자 없음", code: 'NOT_FOUND' });
     assert.deepEqual(queries, [{ sql: "UPDATE cleaners SET active=false WHERE id=$1 RETURNING id", params: [id] }]);
   });
 
@@ -534,7 +534,7 @@ describe("라우터 ID 파싱 — slug[1] UUID 폴백", () => {
       method: "GET", url: "jobs", query: { slug: ["jobs", UUID] }, responses: [[]],
     });
     assert.equal(result.code, 404);
-    assert.deepEqual(result.body, { error: "일정 없음" });
+    assert.deepEqual(result.body, { error: "일정 없음", code: 'NOT_FOUND' });
     assert.equal(queries.length, 1);
     assert.match(queries[0].sql, /FROM cleaning_jobs j[\s\S]*WHERE j\.id=\$1/);
     assert.deepEqual(queries[0].params, [UUID]);
@@ -545,7 +545,7 @@ describe("라우터 ID 파싱 — slug[1] UUID 폴백", () => {
       method: "POST", url: "dispatch", query: { slug: ["dispatch", UUID] }, responses: [[]],
     });
     assert.equal(result.code, 404);
-    assert.deepEqual(result.body, { error: "일정 없음" });
+    assert.deepEqual(result.body, { error: "일정 없음", code: 'NOT_FOUND' });
     assert.deepEqual(queries, [{ sql: "SELECT * FROM cleaning_jobs WHERE id=$1", params: [UUID] }]);
   });
 
@@ -555,7 +555,7 @@ describe("라우터 ID 파싱 — slug[1] UUID 폴백", () => {
   ]) test(title, async t => {
     const { result, queries } = await callRouter(t, { method: "DELETE", url });
     assert.equal(result.code, 404);
-    assert.deepEqual(result.body, { error: "Not found" });
+    assert.deepEqual(result.body, { error: "Not found", code: 'NOT_FOUND' });
     assert.deepEqual(queries, []);
   });
 });

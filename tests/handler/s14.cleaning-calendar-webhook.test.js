@@ -96,7 +96,7 @@ describe('actual calendar webhook — request envelope', () => {
   for (const uri of [undefined, '', 'https://example.invalid/', 'https://www.googleapis.com/calendar/v3/calendars/']) test(`missing calendar ID returns 400 (${String(uri)})`, async t => {
     const f = await actualWebhook(t);
     const r = await f.send({ headers: { 'x-goog-resource-uri': uri } });
-    assert.equal(r.code, 400); assert.deepEqual(r.body, { error: 'calendarId 없음' });
+    assert.equal(r.code, 400); assert.deepEqual(r.body, { error: 'calendarId 없음', code: 'VALIDATION_FAILED' });
     assert.deepEqual(f.tokenCalls, []); assert.deepEqual(f.queries, []);
   });
   for (const [encoded, expected] of [
@@ -126,7 +126,7 @@ describe('actual calendar webhook — request envelope', () => {
   test('DEMO refuses the webhook before every I/O boundary', async t => {
     const f = await actualWebhook(t, { profile: 'demo' });
     const r = await f.send();
-    assert.equal(r.code, 403); assert.deepEqual(r.body, { error: 'demo profile is read-only', dataProfile: 'demo' });
+    assert.equal(r.code, 403); assert.deepEqual(r.body, { error: 'demo profile is read-only', dataProfile: 'demo', code: 'FORBIDDEN' });
     assert.deepEqual(f.tokenCalls, []); assert.deepEqual(f.queries, []);
   });
   test('Vercel webhook rewrite reaches the real public handler with no login', async t => {

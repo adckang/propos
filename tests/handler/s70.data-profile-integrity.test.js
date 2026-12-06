@@ -146,7 +146,7 @@ describe('API 경계 — demo는 공통 서비스만 읽고 실제 캘린더는 
     const fetchProbe = t.mock.method(globalThis, 'fetch', async () => { throw new Error('Unexpected calendar request'); });
     const res = await callHandler(icalHandler, '/api/ical', { query: {}, env: { PROPOS_DATA_PROFILE: 'demo' } });
     assert.equal(res.status, 403);
-    assert.deepEqual(res.json, { error: 'demo profile cannot access real calendars', dataProfile: 'demo' });
+    assert.deepEqual(res.json, { error: 'demo profile cannot access real calendars', dataProfile: 'demo', code: 'FORBIDDEN' });
     assert.equal(fetchProbe.mock.callCount(), 0);
   });
 
@@ -181,7 +181,7 @@ describe('청소 일정 테스트 초기화 — 관리자 세션과 명시적 �
     test(`초기화 허용값이 ${setting ?? '미설정'}이면 403이고 DB를 건드리지 않는다`, async t => {
       const { res, queries } = await resetJob(t, setting);
       assert.equal(res.code, 403);
-      assert.deepEqual(res.body, { error: 'test mutation is disabled' });
+      assert.deepEqual(res.body, { error: 'test mutation is disabled', code: 'FORBIDDEN' });
       assert.deepEqual(queries, []);
     });
   }

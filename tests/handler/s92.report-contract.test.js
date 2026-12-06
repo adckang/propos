@@ -177,7 +177,7 @@ describe('B. 서버 API — 기간별 통계·상세·캘린더·발견된 패�
           assert.ok(query.mock.callCount() > 0, `운영 ${kind}: DB 조회 도달`);
           assert.equal(real.status, 500, `운영 ${kind} (격리 DB 조회)`);
         } else {
-          const error = { error: `invalid period: ${period}` };
+          const error = { error: `invalid period: ${period}`, code: 'VALIDATION_FAILED' };
           assert.equal(demo.status, 400, `데모 ${kind}`);
           assert.deepEqual(demo.json, error);
           assert.equal(real.status, 400, `운영 ${kind}`);

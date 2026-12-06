@@ -9,6 +9,7 @@ import assert from 'node:assert/strict';
 import { resolve } from 'node:path';
 import { build } from 'esbuild';
 import { createSessionToken } from '../../server/auth/operatorAuth.js';
+import { takeRequestId } from '../helpers/errorEnvelope.js';
 
 const root = new URL('../../', import.meta.url).pathname;
 // KST 2026-11-18(수) 08:30 = UTC 2026-11-17 23:30 — UTC 날짜와 KST 날짜가 다른 시각
@@ -46,7 +47,7 @@ async function history(t, query, { rows = [] } = {}) {
     assert.deepEqual(globalThis.__productionFetchTrap?.calls ?? [], [], 'no production requests');
   });
   const cookie = 'propos_session=' + createSessionToken(process.env, Date.now(), { role: 'admin' });
-  const res = { status(c) { this.code = c; return this; }, json(b) { this.body = b; return this; } };
+  const res = { status(c) { this.code = c; return this; }, json(b) { this.body = takeRequestId(b); return this; } };
   await handler({ method: 'GET', url: '/api/events/history', query: { slug: 'history', ...query }, headers: { cookie } }, res);
   const range = queries[0] ? { from: queries[0].params.at(-2).toISOString(), to: queries[0].params.at(-1).toISOString() } : null;
   return { res, queries, range };
@@ -89,7 +90,7 @@ describe('actual GET /api/events/history — report period rules (KST)', () => {
     test(`"${period}" is rejected like the report API, before any event query`, async t => {
       const { res, queries } = await history(t, { period });
       assert.equal(res.code, 400);
-      assert.deepEqual(res.body, { error: `invalid period: ${period}` });
+      assert.deepEqual(res.body, { error: `invalid period: ${period}`, code: 'VALIDATION_FAILED' });
       assert.deepEqual(queries, []);
     });
   }
@@ -97,7 +98,7 @@ describe('actual GET /api/events/history — report period rules (KST)', () => {
   test('a repeated period parameter (array) is rejected instead of being coerced', async t => {
     const { res, queries } = await history(t, { period: ['this_week'] });
     assert.equal(res.code, 400);
-    assert.deepEqual(res.body, { error: 'invalid period: this_week' });
+    assert.deepEqual(res.body, { error: 'invalid period: this_week', code: 'VALIDATION_FAILED' });
     assert.deepEqual(queries, []);
   });
 

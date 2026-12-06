@@ -25,6 +25,7 @@ import { TEST_DATA_DIR } from '../helpers/isolateDataDir.js';
 import { WATCHER_SECRET_HEADER } from '../../server/watcherAuth.js';
 import { LOG_METHODS } from '../../server/logTimestamps.js';
 import { createSessionToken } from '../../server/auth/operatorAuth.js';
+import { takeRequestId } from '../helpers/errorEnvelope.js';
 
 const PI_KEY = 'fixture-pi-secret';
 const PROPERTIES_FILE = join(TEST_DATA_DIR, 'properties-config.json');
@@ -144,7 +145,7 @@ describe('actual /api/properties when the Pi address is not configured', () => {
       async *[Symbol.asyncIterator]() { if (content) yield Buffer.from(content); } };
     const res = { statusCode: 0, body: '', headers: {}, setHeader(k, v) { this.headers[k] = v; }, end(chunk = '') { this.body = String(chunk); } };
     await handler(req, res);
-    return { status: res.statusCode, body: res.body ? JSON.parse(res.body) : null };
+    return { status: res.statusCode, body: res.body ? takeRequestId(JSON.parse(res.body), res.headers) : null };
   }
 
   test('GET answers an empty list (200) so screens that read the DB keep working; no request goes out', async () => {
@@ -153,7 +154,7 @@ describe('actual /api/properties when the Pi address is not configured', () => {
   });
 
   test('PUT is refused with 503 instead of pretending to save', async () => {
-    assert.deepEqual(await call('PUT', STORED), { status: 503, body: { error: 'PROPOS_WATCHER_URL not configured' } });
+    assert.deepEqual(await call('PUT', STORED), { status: 503, body: { error: 'PROPOS_WATCHER_URL not configured', code: 'DEPENDENCY_UNAVAILABLE' } });
     assert.deepEqual(fetches, []);
   });
 });

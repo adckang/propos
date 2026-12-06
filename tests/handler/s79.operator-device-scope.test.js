@@ -16,6 +16,7 @@ import { createSessionToken, COOKIE_NAME } from '../../server/auth/operatorAuth.
 import { passwordFingerprint } from '../../server/auth/operatorAccounts.js';
 import { _setAuthDbForTest } from '../../server/auth/authDb.js';
 import { useEnv, useFetch } from '../helpers/sandbox.js';
+import { takeRequestId } from '../helpers/errorEnvelope.js';
 
 const AREAS = { '파주201': ['light.a', 'switch.b', 'sensor.temp', 'binary_sensor.door'], 'B숙소': ['light.other', 'lock.front'] };
 const getAreaEntityIds = async (area) => AREAS[area] ?? [];
@@ -369,7 +370,7 @@ const fakeDb = (props = ['파주201']) => ({
     return { rows: [{ active: true, password_hash: HASH, property_ids: props }] };
   },
 });
-const mkRes = () => ({ statusCode: 200, body: null, headers: {}, setHeader(k, v) { this.headers[k] = v; }, end(b) { if (b) { try { this.body = JSON.parse(b); } catch { this.body = b; } } }, status(c) { this.statusCode = c; return this; }, json(o) { this.body = o; return this; } });
+const mkRes = () => ({ statusCode: 200, body: null, headers: {}, setHeader(k, v) { this.headers[k] = v; }, end(b) { if (b) { try { this.body = takeRequestId(JSON.parse(b), this.headers); } catch { this.body = b; } } }, status(c) { this.statusCode = c; return this; }, json(o) { this.body = takeRequestId(o, this.headers); return this; } });
 const mkReq = ({ method = 'GET', url, query = {}, body, cookie }) => ({ method, url, query, headers: cookie ? { cookie } : {}, async *[Symbol.asyncIterator]() { if (body !== undefined) yield Buffer.from(JSON.stringify(body)); } });
 // 실제 서비스(HA·워처)로 나가는 요청은 전부 여기서 가로채 기록한다 — 테스트가 집의 Home Assistant 를 건드리지 않게
 let outbound; let realFetch;
@@ -542,7 +543,7 @@ describe('실제 핸들러: /api/properties (워처 메타데이터)', () => {
     assert.deepEqual([r.statusCode, r.body], [200, []]);
     restoreFetch(); stubFetch(() => { throw new Error('connect ECONNREFUSED http://192.168.1.5:3001'); });
     const r2 = await call({ cookie: opCookie() });
-    assert.deepEqual([r2.statusCode, r2.body], [502, { error: '워처에 연결할 수 없어요' }]);
+    assert.deepEqual([r2.statusCode, r2.body], [502, { error: '워처에 연결할 수 없어요', code: 'UPSTREAM_BAD_RESPONSE' }]);
     const admin = await call({ cookie: adminCookie() });
     assert.ok(JSON.stringify(admin.body).includes('ECONNREFUSED'), '관리자에게는 원인을 보여 준다');
   });
@@ -649,7 +650,8 @@ describe('실제 핸들러: /api/monitoring 과 /api/camera/snapshot', () => {
     assert.deepEqual([config.statusCode, config.body.code], [502, 'WATCHER_AUTH']);
     const op = await callMon({ query: { watcherId: 'watcher1' }, cookie: opCookie() });
     assert.equal(op.statusCode, 502);
-    assert.equal(op.body.code, undefined, '운영자에게는 일반 안내만');
+    // 운영자에게는 일반 안내만 — 공유키 문제(WATCHER_AUTH)는 알리지 않고, 오류 경계가 상태 코드로 붙이는 기본 code 만
+    assert.equal(op.body.code, 'UPSTREAM_BAD_RESPONSE');
     assert.equal((await callCam({ cookie: admin })).statusCode, 502);
   });
   test('수동 작업은 지정 워처의 event로 중계하며 기존 state 요청도 유지한다', async () => {
@@ -687,12 +689,12 @@ describe('실제 핸들러: /api/monitoring 과 /api/camera/snapshot', () => {
   test('모니터링: 워처가 오류를 돌려주거나 연결이 실패해도 운영자에게 상세를 주지 않는다 / 관리자에게는 그대로', async () => {
     restoreFetch(); stubFetch(() => ({ ok: false, status: 500, json: async () => ({ error: 'stack trace /srv/pi/app.js:12' }) }));
     const op = await callMon({ query: { watcherId: 'watcher1' }, cookie: opCookie() });
-    assert.deepEqual([op.statusCode, op.body], [502, { error: '워처에서 상태를 가져오지 못했어요' }]);
+    assert.deepEqual([op.statusCode, op.body], [502, { error: '워처에서 상태를 가져오지 못했어요', code: 'UPSTREAM_BAD_RESPONSE' }]);
     const admin = await callMon({ query: { watcherId: 'watcher1' }, cookie: adminCookie() });
-    assert.deepEqual([admin.statusCode, admin.body], [500, { error: 'stack trace /srv/pi/app.js:12' }]);
+    assert.deepEqual([admin.statusCode, admin.body], [500, { error: 'stack trace /srv/pi/app.js:12', code: 'INTERNAL_ERROR' }]);
     restoreFetch(); stubFetch(() => { throw new Error('connect ECONNREFUSED http://192.168.1.5:3001'); });
     const op2 = await callMon({ query: { watcherId: 'watcher1' }, cookie: opCookie() });
-    assert.deepEqual([op2.statusCode, op2.body], [502, { error: '워처에 연결할 수 없어요' }]);
+    assert.deepEqual([op2.statusCode, op2.body], [502, { error: '워처에 연결할 수 없어요', code: 'UPSTREAM_BAD_RESPONSE' }]);
   });
   test('모니터링: 관리자는 전부, 익명은 401', async () => {
     assert.equal((await callMon({ query: { watcherId: 'watcher2' }, cookie: adminCookie() })).statusCode, 200);

@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { Readable } from "node:stream";
 import fs from "node:fs";
 import { fileURLToPath } from "node:url";
+import { internalErrorBody, takeRequestId } from '../helpers/errorEnvelope.js';
 
 const HA_FIXTURE = "http://ha.fixture.invalid";
 const HA_TOKEN_FIXTURE = "token-from-handler-fixture";
@@ -182,10 +183,21 @@ describe("haApiHandlers", () => {
     };
     const res = createVercelResponse();
 
-    await handleVercelService(req, res);
+    const logged = [];
+    const originalError = console.error;
+    console.error = line => logged.push(String(line));
+    try {
+      await handleVercelService(req, res);
+    } finally {
+      console.error = originalError;
+    }
 
     assert.equal(res.statusCode, 500);
-    assert.deepEqual(parseBody(res), { error: "network down" });
+    // 500 응답에는 고정 문장 + 요청 번호만 — 원인(network down)은 서버 로그 한 줄에만 남는다
+    assert.deepEqual(takeRequestId(parseBody(res)), internalErrorBody());
+    assert.equal(logged.length, 1);
+    assert.match(logged[0], /network down/);
+    assert.match(logged[0], /"service":"ha"/);
   });
 
   test("handleVercelState / handleVercelStates 가 쿼리와 바디를 각각 처리한다", async () => {
@@ -218,5 +230,19 @@ describe("haApiHandlers", () => {
         },
       },
     });
+  });
+
+  test("handleVercelStates: entityIds 가 없거나 null 이면 빈 결과, 목록이 아니면 400 VALIDATION_FAILED", async () => {
+    global.fetch = async () => assert.fail("빈 목록·잘못된 입력은 HA 에 묻지 않는다");
+    for (const body of [{}, { entityIds: null }]) {
+      const res = createVercelResponse();
+      await handleVercelStates({ body }, res);
+      assert.equal(res.statusCode, 200, JSON.stringify(body));
+      assert.deepEqual(parseBody(res), { states: {} });
+    }
+    const bad = createVercelResponse();
+    await handleVercelStates({ body: { entityIds: "sensor.x" } }, bad);
+    assert.equal(bad.statusCode, 400);
+    assert.deepEqual(takeRequestId(parseBody(bad)), { error: "entityIds must be an array", code: "VALIDATION_FAILED" });
   });
 });

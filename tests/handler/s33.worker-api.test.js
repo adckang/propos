@@ -59,7 +59,7 @@ const PUBLIC_ROW = ({ name, email, ...rest }) => rest; // 응답에는 이름·�
 describe('actual worker handler — register', () => {
   for (const method of ['GET', 'PUT', 'PATCH', 'DELETE']) test(`${method} is rejected before DB/Slack`, async t => {
     const f = await actualWorker(t);
-    assertWorkerReply(await f.send('register', method, REGISTER_BODY), 405, { error: 'POST only' });
+    assertWorkerReply(await f.send('register', method, REGISTER_BODY), 405, { error: 'POST only', code: 'METHOD_NOT_ALLOWED' });
     assert.deepEqual(f.queries, []); assert.deepEqual(f.slackCalls, []);
   });
   const invalid = [
@@ -71,12 +71,12 @@ describe('actual worker handler — register', () => {
   ];
   for (const [label, body] of invalid) test(`${label} returns the existing required-field error`, async t => {
     const f = await actualWorker(t);
-    assertWorkerReply(await f.send('register', 'POST', body), 400, { error: 'phone, email, fcm_token 필수' });
+    assertWorkerReply(await f.send('register', 'POST', body), 400, { error: 'phone, email, fcm_token 필수', code: 'VALIDATION_FAILED' });
     assert.deepEqual(f.queries, []); assert.deepEqual(f.slackCalls, []);
   });
   for (const rawBody of ['null', '{broken']) test(`${rawBody} request body is treated as an empty request`, async t => {
     const f = await actualWorker(t);
-    assertWorkerReply(await f.send('register', 'POST', undefined, { rawBody }), 400, { error: 'phone, email, fcm_token 필수' });
+    assertWorkerReply(await f.send('register', 'POST', undefined, { rawBody }), 400, { error: 'phone, email, fcm_token 필수', code: 'VALIDATION_FAILED' });
     assert.deepEqual(f.queries, []);
   });
   for (const [phone, expected] of [
@@ -93,7 +93,7 @@ describe('actual worker handler — register', () => {
   });
   for (const phone of ['12345', '0111234567', '010-123-45678-9']) test(`phone ${phone} that is not a mobile number is rejected before matching`, async t => {
     const f = await actualWorker(t, { query: registerDb() });
-    assertWorkerReply(await f.send('register', 'POST', { ...REGISTER_BODY, phone }), 400, { error: '전화번호 형식이 올바르지 않습니다' });
+    assertWorkerReply(await f.send('register', 'POST', { ...REGISTER_BODY, phone }), 400, { error: '전화번호 형식이 올바르지 않습니다', code: 'VALIDATION_FAILED' });
     assert.deepEqual(f.queries, []);
   });
   for (const [label, body] of [
@@ -103,6 +103,7 @@ describe('actual worker handler — register', () => {
     const f = await actualWorker(t, { query: registerDb({ registered: [] }) });
     assertWorkerReply(await f.send('register', 'POST', body), 404, {
       error: '등록된 담당자 정보와 전화번호 또는 이메일이 일치하지 않습니다. 호스트에게 확인해 주세요',
+      code: 'NOT_FOUND',
     });
     assert.equal(f.queries.length, 1);
     assert.deepEqual(f.queries[0].params, ['010-1234-5678', body.email.trim().toLowerCase()]);
@@ -128,7 +129,7 @@ describe('actual worker handler — register', () => {
   });
   test('a number held by another live device answers 409 and changes nothing else', async t => {
     const f = await actualWorker(t, { query: registerDb({ attaches: [[]], current: [{ id: WORKER_ID, fcm_token: 'old-live' }] }), probe: async () => 'alive' });
-    assertWorkerReply(await f.send('register', 'POST', REGISTER_BODY), 409, { error: '이미 다른 기기에 등록된 번호입니다. 호스트에게 문의해 주세요' });
+    assertWorkerReply(await f.send('register', 'POST', REGISTER_BODY), 409, { error: '이미 다른 기기에 등록된 번호입니다. 호스트에게 문의해 주세요', code: 'CONFLICT' });
     assert.deepEqual(f.probeCalls.map(([token]) => token), ['old-live']);
     assert.equal(attachOf(f).length, 1);
     assert.equal(f.queries.filter(q => /UPDATE cleaners SET fcm_status = 'unregistered'/.test(q.sql)).length, 0);
@@ -138,6 +139,7 @@ describe('actual worker handler — register', () => {
     const f = await actualWorker(t, { query: registerDb({ attaches: [[]], current: [{ id: WORKER_ID, fcm_token: 'old-live' }] }), probe: async () => 'unknown' });
     assertWorkerReply(await f.send('register', 'POST', REGISTER_BODY), 409, {
       error: '이미 다른 기기에 등록된 번호입니다. 호스트에게 문의해 주세요',
+      code: 'CONFLICT',
     });
     assert.deepEqual(f.probeCalls.map(([token]) => token), ['old-live']);
     assert.equal(attachOf(f).length, 1);
@@ -159,13 +161,14 @@ describe('actual worker handler — register', () => {
   });
   test('this device token already sits on another number → 409 before any write', async t => {
     const f = await actualWorker(t, { query: registerDb({ holders: [{ id: 'another-worker' }] }) });
-    assertWorkerReply(await f.send('register', 'POST', REGISTER_BODY), 409, { error: '이 기기는 다른 번호로 이미 등록돼 있습니다' });
+    assertWorkerReply(await f.send('register', 'POST', REGISTER_BODY), 409, { error: '이 기기는 다른 번호로 이미 등록돼 있습니다', code: 'CONFLICT' });
     assert.equal(attachOf(f).length, 0);
   });
   test('an old token marked "invalid" (may be a payload error) is re-checked with the push server, not trusted', async t => {
     const f = await actualWorker(t, { query: registerDb({ attaches: [[]], current: [{ id: WORKER_ID, fcm_token: 'old-invalid' }] }), probe: async () => 'alive' });
     assertWorkerReply(await f.send('register', 'POST', REGISTER_BODY), 409, {
       error: '이미 다른 기기에 등록된 번호입니다. 호스트에게 문의해 주세요',
+      code: 'CONFLICT',
     });
     assert.deepEqual(f.probeCalls.map(([token]) => token), ['old-invalid']);
     assert.equal(attachOf(f).length, 1);
@@ -215,17 +218,17 @@ describe('actual worker handler — register', () => {
 describe('actual worker handler — heartbeat', () => {
   for (const method of ['GET', 'PUT', 'PATCH', 'DELETE']) test(`${method} is rejected before DB`, async t => {
     const f = await actualWorker(t);
-    assertWorkerReply(await f.send('heartbeat', method, { fcm_token: FIXTURE_TOKEN }), 405, { error: 'POST only' });
+    assertWorkerReply(await f.send('heartbeat', method, { fcm_token: FIXTURE_TOKEN }), 405, { error: 'POST only', code: 'METHOD_NOT_ALLOWED' });
     assert.deepEqual(f.queries, []);
   });
   for (const fcm_token of [undefined, '', null]) test(`missing/empty token (${String(fcm_token)}) returns 400`, async t => {
     const f = await actualWorker(t);
-    assertWorkerReply(await f.send('heartbeat', 'POST', { fcm_token }), 400, { error: 'fcm_token 필수' });
+    assertWorkerReply(await f.send('heartbeat', 'POST', { fcm_token }), 400, { error: 'fcm_token 필수', code: 'VALIDATION_FAILED' });
     assert.deepEqual(f.queries, []);
   });
   test('an unregistered token returns 404', async t => {
     const f = await actualWorker(t, { rows: [] });
-    assertWorkerReply(await f.send('heartbeat', 'POST', { fcm_token: FIXTURE_TOKEN }), 404, { error: '등록되지 않은 토큰' });
+    assertWorkerReply(await f.send('heartbeat', 'POST', { fcm_token: FIXTURE_TOKEN }), 404, { error: '등록되지 않은 토큰', code: 'NOT_FOUND' });
     assert.deepEqual(f.queries[0].params, [FIXTURE_TOKEN]);
   });
   for (const [before, returned] of [['inactive', 'active'], ['active', 'active'], ['invalid', 'invalid'], ['unregistered', 'unregistered'], ['uninstalled', 'uninstalled']]) {
@@ -244,7 +247,7 @@ describe('actual worker handler — heartbeat', () => {
 describe('actual worker handler — profile', () => {
   for (const fcm_token of [undefined, '']) test(`GET requires the query token (${String(fcm_token)})`, async t => {
     const f = await actualWorker(t);
-    assertWorkerReply(await f.send('profile', 'GET', { fcm_token: FIXTURE_TOKEN }, { query: { slug: 'profile', fcm_token } }), 400, { error: 'fcm_token 필수' });
+    assertWorkerReply(await f.send('profile', 'GET', { fcm_token: FIXTURE_TOKEN }, { query: { slug: 'profile', fcm_token } }), 400, { error: 'fcm_token 필수', code: 'VALIDATION_FAILED' });
     assert.deepEqual(f.queries, []);
   });
   test('GET returns the selected worker directly, using the query token', async t => {
@@ -256,11 +259,11 @@ describe('actual worker handler — profile', () => {
   });
   test('GET returns 404 for an unregistered token', async t => {
     const f = await actualWorker(t, { rows: [] });
-    assertWorkerReply(await f.send('profile', 'GET', undefined, { query: { slug: 'profile', fcm_token: FIXTURE_TOKEN } }), 404, { error: '등록되지 않은 토큰' });
+    assertWorkerReply(await f.send('profile', 'GET', undefined, { query: { slug: 'profile', fcm_token: FIXTURE_TOKEN } }), 404, { error: '등록되지 않은 토큰', code: 'NOT_FOUND' });
   });
   for (const fcm_token of [undefined, '', null]) test(`PATCH requires body token (${String(fcm_token)})`, async t => {
     const f = await actualWorker(t);
-    assertWorkerReply(await f.send('profile', 'PATCH', { fcm_token, name: 'Fixture' }), 400, { error: 'fcm_token 필수' });
+    assertWorkerReply(await f.send('profile', 'PATCH', { fcm_token, name: 'Fixture' }), 400, { error: 'fcm_token 필수', code: 'VALIDATION_FAILED' });
     assert.deepEqual(f.queries, []);
   });
   // ACT-11 ②(사용자 결정, 2026-11-26): 번호·이메일은 관리자만 바꾼다 — 이메일은 캘린더 배정의 열쇠이고, 앱 연결도
@@ -292,7 +295,7 @@ describe('actual worker handler — profile', () => {
   ]) test(`PATCH with ${label} is refused and changes nothing`, async t => {
     const f = await actualWorker(t);
     assertWorkerReply(await f.send('profile', 'PATCH', { fcm_token: FIXTURE_TOKEN, ...fields }), 403,
-      { error: '전화번호·이메일은 관리자가 바꿉니다. 호스트에게 요청해 주세요' });
+      { error: '전화번호·이메일은 관리자가 바꿉니다. 호스트에게 요청해 주세요', code: 'FORBIDDEN' });
     assert.deepEqual(nameUpdates(f), []);
   });
   for (const [label, fields] of [
@@ -316,21 +319,21 @@ describe('actual worker handler — profile', () => {
   });
   test('PATCH returns 404 for an unregistered token', async t => {
     const f = await actualWorker(t, { rows: [] });
-    assertWorkerReply(await f.send('profile', 'PATCH', { fcm_token: FIXTURE_TOKEN, name: 'Fixture' }), 404, { error: '등록되지 않은 토큰' });
+    assertWorkerReply(await f.send('profile', 'PATCH', { fcm_token: FIXTURE_TOKEN, name: 'Fixture' }), 404, { error: '등록되지 않은 토큰', code: 'NOT_FOUND' });
     assert.deepEqual(nameUpdates(f), []);
   });
   for (const method of ['POST', 'PUT', 'DELETE']) test(`profile ${method} is rejected before DB`, async t => {
     const f = await actualWorker(t);
-    assertWorkerReply(await f.send('profile', method, { fcm_token: FIXTURE_TOKEN }), 405, { error: 'GET or PATCH only' });
+    assertWorkerReply(await f.send('profile', method, { fcm_token: FIXTURE_TOKEN }), 405, { error: 'GET or PATCH only', code: 'METHOD_NOT_ALLOWED' });
     assert.deepEqual(f.queries, []);
   });
 });
 
 describe('actual worker handler — routing and DEMO', () => {
   for (const [label, query, url, expected] of [
-    ['slug array precedes URL', { slug: ['register'] }, '/api/workers/heartbeat', { error: 'phone, email, fcm_token 필수' }],
-    ['slug string precedes URL', { slug: 'heartbeat' }, '/api/workers/register', { error: 'fcm_token 필수' }],
-    ['URL route strips query string', {}, '/api/workers/register?ignored=heartbeat', { error: 'phone, email, fcm_token 필수' }],
+    ['slug array precedes URL', { slug: ['register'] }, '/api/workers/heartbeat', { error: 'phone, email, fcm_token 필수', code: 'VALIDATION_FAILED' }],
+    ['slug string precedes URL', { slug: 'heartbeat' }, '/api/workers/register', { error: 'fcm_token 필수', code: 'VALIDATION_FAILED' }],
+    ['URL route strips query string', {}, '/api/workers/register?ignored=heartbeat', { error: 'phone, email, fcm_token 필수', code: 'VALIDATION_FAILED' }],
   ]) test(label, async t => {
     const f = await actualWorker(t);
     assertWorkerReply(await f.send('ignored', 'POST', undefined, { query, url }), 400, expected);
@@ -347,7 +350,7 @@ describe('actual worker handler — routing and DEMO', () => {
     ['no workers segment', {}, '/api/ha/state'], ['empty URL', {}, ''],
   ]) test(`${label} returns the existing 404`, async t => {
     const f = await actualWorker(t);
-    assertWorkerReply(await f.send('ignored', 'GET', undefined, { query, url }), 404, { error: 'Not found' });
+    assertWorkerReply(await f.send('ignored', 'GET', undefined, { query, url }), 404, { error: 'Not found', code: 'NOT_FOUND' });
     assert.deepEqual(f.queries, []);
   });
   for (const [resource, method, body] of [
@@ -356,7 +359,7 @@ describe('actual worker handler — routing and DEMO', () => {
     ['profile', 'GET', undefined],
   ]) test(`DEMO rejects ${method} ${resource} before all DB/Slack I/O`, async t => {
     const f = await actualWorker(t, { profile: 'demo' });
-    assertWorkerReply(await f.send(resource, method, body, { query: { slug: resource, fcm_token: FIXTURE_TOKEN } }), 403, { error: 'demo profile is read-only', dataProfile: 'demo' });
+    assertWorkerReply(await f.send(resource, method, body, { query: { slug: resource, fcm_token: FIXTURE_TOKEN } }), 403, { error: 'demo profile is read-only', dataProfile: 'demo', code: 'FORBIDDEN' });
     assert.deepEqual(f.queries, []); assert.deepEqual(f.slackCalls, []);
   });
 });

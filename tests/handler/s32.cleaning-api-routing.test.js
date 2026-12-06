@@ -44,7 +44,7 @@ describe('actual router — paths the dashboard calls', () => {
     const f = await router(t, [[]]);
     const res = await f.call('GET', url);
     assert.equal(res.code, 404);
-    assert.deepEqual(res.body, { error: '일정 없음' });
+    assert.deepEqual(res.body, { error: '일정 없음', code: 'NOT_FOUND' });
     assert.equal(f.queries.length, 1);
     assert.match(f.queries[0].sql, /FROM cleaning_jobs j[\s\S]*WHERE j\.id=\$1/);
     assert.deepEqual(f.queries[0].params, [JOB]);
@@ -58,7 +58,7 @@ describe('actual router — paths the dashboard calls', () => {
     const f = await router(t, [[]]);
     const res = await f.call('POST', url, { body });
     assert.equal(res.code, 404);
-    assert.deepEqual(res.body, { error: '일정 없음' });
+    assert.deepEqual(res.body, { error: '일정 없음', code: 'NOT_FOUND' });
     assert.deepEqual(f.queries.map(q => [q.sql, q.params]), [['SELECT * FROM cleaning_jobs WHERE id=$1', [JOB]]]);
   });
 
@@ -66,7 +66,7 @@ describe('actual router — paths the dashboard calls', () => {
     const f = await router(t);
     const res = await f.call('GET', rewritten('/api/cleaning/dispatch/:id', JOB));
     assert.equal(res.code, 404);
-    assert.deepEqual(res.body, { error: 'Not found' });
+    assert.deepEqual(res.body, { error: 'Not found', code: 'NOT_FOUND' });
     assert.deepEqual(f.queries, []);
     assert.deepEqual(f.advances, []);
   });
@@ -75,7 +75,7 @@ describe('actual router — paths the dashboard calls', () => {
     const f = await router(t);
     const res = await f.call('POST', '/api/cleaning/dispatch', { body: {} });
     assert.equal(res.code, 404);
-    assert.deepEqual(res.body, { error: 'Not found' });
+    assert.deepEqual(res.body, { error: 'Not found', code: 'NOT_FOUND' });
     assert.deepEqual(f.queries, []);
     assert.deepEqual(f.advances, []);
   });
@@ -87,7 +87,7 @@ describe('actual router — paths the dashboard calls', () => {
     const f = await router(t, [[]]);
     const res = await f.call('DELETE', url);
     assert.equal(res.code, 404);
-    assert.deepEqual(res.body, { error: '청소자 없음' });
+    assert.deepEqual(res.body, { error: '청소자 없음', code: 'NOT_FOUND' });
     assert.deepEqual(f.queries.map(q => [q.sql, q.params]), [['UPDATE cleaners SET active=false WHERE id=$1 RETURNING id', [CLEANER]]]);
   });
 
@@ -105,7 +105,7 @@ describe('actual router — paths the dashboard calls', () => {
     const f = await router(t);
     const res = await f.call('DELETE', '/api/cleaning/cleaners/not-a-uuid');
     assert.equal(res.code, 404);
-    assert.deepEqual(res.body, { error: 'Not found' });
+    assert.deepEqual(res.body, { error: 'Not found', code: 'NOT_FOUND' });
     assert.deepEqual(f.queries, []);
   });
 
@@ -117,7 +117,7 @@ describe('actual router — paths the dashboard calls', () => {
     const f = await router(t);
     const res = await f.call(method, url);
     assert.equal(res.code, 404);
-    assert.deepEqual(res.body, { error: 'Not found' });
+    assert.deepEqual(res.body, { error: 'Not found', code: 'NOT_FOUND' });
     assert.deepEqual(f.queries, []);
   });
 });
@@ -165,7 +165,7 @@ describe('actual router — public booking link /c/:id (cleaner SMS · push)', (
     const f = await router(t);
     const res = await f.call('GET', '/api/cleaning/c', { headers: {} });
     assert.equal(res.code, 404);
-    assert.deepEqual(res.body, { error: 'Not found' });
+    assert.deepEqual(res.body, { error: 'Not found', code: 'NOT_FOUND' });
     assert.deepEqual(f.queries, []);
   });
 });

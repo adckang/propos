@@ -15,6 +15,8 @@ import {
   VACANT_ENERGY_ANOMALY_EVENT_TYPES,
 } from '../../src/config/eventTypes.js';
 import { hasWatcherSecret } from '../../server/watcherAuth.js';
+import { sendInternalError } from '../../server/observability/httpBoundary.js';
+import { takeRequestId } from './errorEnvelope.js';
 
 const source = readFileSync(new URL('../../api/events/[...slug].js', import.meta.url), 'utf8');
 const declarations = parse(source, { sourceType: 'module' }).program.body.map(node => node.declaration ?? node);
@@ -47,7 +49,7 @@ export async function request(action, body, { duplicate = false, secret = 'fixtu
     Pool: class { constructor() { allocations++; return db; } },
     process: { env: serverSecret == null ? {} : { PROPOS_PI_SECRET: serverSecret } }, DATA_PROFILE,
     resolveServerDataProfile: () => demo ? DATA_PROFILE.DEMO : DATA_PROFILE.HYBRID,
-    readBody: actual('readBody'), sendJson: actual('sendJson'), ensureTable: actual('ensureTable'),
+    readBody: actual('readBody'), sendJson: actual('sendJson'), ensureTable: actual('ensureTable'), sendInternalError,
     randomUUID, ...validation, insertEvent, processEvent, hasWatcherSecret, OPERATOR_ALERT_EVENT_TYPES,
     kv: { async set(...args) { cache.push(args); }, async del(...args) { cache.push(args); } },
     NOISE_ANOMALY_EVENT_TYPES, VACANT_ENERGY_ANOMALY_EVENT_TYPES, DEVICE_OFFLINE_ANOMALY_EVENT_TYPES, GUEST_COMPLAINT_SENSOR_EVENT_TYPES,
@@ -79,6 +81,7 @@ export async function request(action, body, { duplicate = false, secret = 'fixtu
   Object.assign(req, { method: 'POST', url: `/api/events${action ? `/${action}` : ''}`, query: {}, headers: secret == null ? {} : { 'x-pi-secret': secret } });
   const res = { status(code) { this.code = code; return this; }, json(value) { this.body = value; } };
   await handler(req, res);
+  res.body = takeRequestId(res.body);
   if (allocations) assert.equal(db.ended, true);
   return { res, calls, notices, cache, noiseSignals, vacantEnergySignals, deviceOfflineSignals, guestComplaintSignals, allocations };
 }

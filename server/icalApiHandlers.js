@@ -1,4 +1,5 @@
 import { fetchIcalText } from "./icalProxy.js";
+import { sendInternalError } from "./observability/httpBoundary.js";
 
 function resolveStatusCode(error) {
   const message = String(error?.message || "");
@@ -29,6 +30,13 @@ function sendJson(res, statusCode, payload) {
   res.end(JSON.stringify(payload));
 }
 
+/** 400·502 는 우리가 정한 문장 그대로, 그 밖의 500 은 고정 문장 + 요청 번호(원인은 서버 로그에만 — 캘린더 주소가 섞일 수 있다) */
+function sendIcalError(res, error) {
+  const status = resolveStatusCode(error);
+  if (status === 500) return sendInternalError(res, error, { service: "ical" });
+  return sendJson(res, status, { error: error.message || "Unknown error" });
+}
+
 async function handleIcalRequest(urlValue) {
   return await fetchIcalText(urlValue);
 }
@@ -50,7 +58,7 @@ export async function handleNodeIcalRequest(req, res) {
     const payload = await handleIcalRequest(url.searchParams.get("url"));
     sendText(res, 200, payload, "text/calendar; charset=utf-8");
   } catch (error) {
-    sendJson(res, resolveStatusCode(error), { error: error.message || "Unknown error" });
+    sendIcalError(res, error);
   }
 }
 
@@ -65,6 +73,6 @@ export async function handleVercelIcal(req, res) {
     const payload = await handleIcalRequest(req.query?.url);
     sendText(res, 200, payload, "text/calendar; charset=utf-8");
   } catch (error) {
-    sendJson(res, resolveStatusCode(error), { error: error.message || "Unknown error" });
+    sendIcalError(res, error);
   }
 }

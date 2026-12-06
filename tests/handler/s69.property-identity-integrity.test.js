@@ -23,6 +23,7 @@ import assert from 'node:assert/strict';
 import { cleaningDeclineFixture } from '../helpers/cleaningDeclineFixture.js';
 import { cleaningApprovalFixture, approvalResponse } from '../helpers/cleaningApprovalFixture.js';
 import { createSessionToken } from '../../server/auth/operatorAuth.js';
+import { internalErrorBody } from '../helpers/errorEnvelope.js';
 
 const PROPERTY = '파주201';
 const SAVED_ROW = { property_id: PROPERTY, name: PROPERTY, checkout_hour: 11, cleaning_duration_hours: 2.5 };
@@ -78,7 +79,8 @@ describe('actual upsertProperty — the same name cannot be registered twice', (
     test(`other DB errors are not disguised as a name clash (${label}) — the existing 500 stays`, async t => {
       const { res } = await saveProperty(t, [[], [], error], { expectedErrors: 1 });
       assert.equal(res.code, 500);
-      assert.deepEqual(res.body, { error: error.message });
+      // 500 응답에는 고정 문장 + 요청 번호만 — DB 오류 문장(제약 이름 등)은 응답에 싣지 않는다
+      assert.deepEqual(res.body, internalErrorBody());
     });
   }
 

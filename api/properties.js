@@ -17,6 +17,7 @@ import { canAccessProperty, isAdminScope } from '../server/auth/operatorAccounts
 import { _setAuthDbForTest, getAuthDb } from '../server/auth/authDb.js';
 export { _setAuthDbForTest };
 import { resolveWatcherUrl, watcherRequestHeaders, watcherRejectedServer, WATCHER_AUTH_REJECTED } from '../server/auth/watcherScope.js';
+import { withErrorBoundary } from "../server/observability/httpBoundary.js";
 
 function sendJson(res, status, body) {
   res.statusCode = status;
@@ -32,7 +33,7 @@ async function readBody(req) {
   catch { return []; }
 }
 
-export default async function handler(req, res) {
+async function handler(req, res) {
   if (req.method !== 'GET' && req.method !== 'PUT') {
     res.setHeader('Allow', 'GET, PUT');
     sendJson(res, 405, { error: 'Method not allowed' });
@@ -92,3 +93,5 @@ export default async function handler(req, res) {
     sendJson(res, 502, { error: scope && !isAdminScope(scope) ? '워처에 연결할 수 없어요' : err.message });
   }
 }
+
+export default withErrorBoundary("properties", handler);

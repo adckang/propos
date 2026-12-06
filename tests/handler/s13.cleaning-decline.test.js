@@ -8,6 +8,7 @@ import assert from 'node:assert/strict';
 // ACT-08 단계 ②: 실제 /api/cleaning 핸들러를 요청하고 I/O 결과만 주입한다.
 import { readFileSync } from 'node:fs';
 import { cleaningDeclineFixture } from '../helpers/cleaningDeclineFixture.js';
+import { internalErrorBody } from '../helpers/errorEnvelope.js';
 
 const DECLINE_NOTIF = { id: '11111111-1111-4111-8111-111111111111', job_id: '22222222-2222-4222-8222-222222222222',
   cleaner_id: '33333333-3333-4333-8333-333333333333', token: 'ABC123', response: null,
@@ -75,13 +76,13 @@ describe('actual decline handler — request and token', () => {
   for (const query of [{ slug: 'd' }, { slug: 'd', token: '', format: 'api' }]) test('missing/empty token is rejected by the actual router', async t => {
     const f = await actualDecline(t);
     const r = await f.invoke({ query });
-    assert.equal(r.code, 404); assert.deepEqual(r.body, { error: 'Not found' });
+    assert.equal(r.code, 404); assert.deepEqual(r.body, { error: 'Not found', code: 'NOT_FOUND' });
     assert.deepEqual(f.queries, []);
   });
   test('DEMO blocks the public link before DB or followup', async t => {
     const f = await actualDecline(t, { profile: 'demo' });
     const r = await f.invoke();
-    assert.equal(r.code, 403); assert.deepEqual(r.body, { error: 'demo profile is read-only', dataProfile: 'demo' });
+    assert.equal(r.code, 403); assert.deepEqual(r.body, { error: 'demo profile is read-only', dataProfile: 'demo', code: 'FORBIDDEN' });
     assert.deepEqual(f.queries, []); assert.deepEqual(f.advances, []); assert.deepEqual(f.slackCalls, []);
   });
   test('a SIMULATED job cannot be declined or dispatched through the public link', async t => {
@@ -132,7 +133,7 @@ describe('actual decline handler — followup boundaries', () => {
     const f = await actualDecline(t, { responses: [[{ ...DECLINE_NOTIF, job_status: job.status }], [], [job]],
       expectedErrors: 1, advance: async () => { throw new Error('fixture followup unavailable'); } });
     const res = await f.invoke();
-    assert.equal(res.code, 500); assert.deepEqual(res.body, { error: 'fixture followup unavailable' });
+    assert.equal(res.code, 500); assert.deepEqual(res.body, internalErrorBody());
     assertDeclineWrite(f.queries[1], 'DECLINED');
     assert.equal(f.advances.length, 1); assert.equal(f.queries.length, 3);
   });

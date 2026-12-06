@@ -3,7 +3,7 @@
 > 목적: 현재 코드가 실패를 어떻게 표현·전파·응답·재시도·기록하는지 설명하고, 앞으로의 권장 규칙은 별도 구역에서 명확히 분리한다.  
 > 대상 독자: 개발자, 운영 담당자, 보안·개인정보 검토자, 테스트 담당자  
 > 읽는 순서: [1. 실패 분류](#failure-taxonomy) → [2. 현재 구현](#current-error-model) → [4. 재시도·개입](#retry-intervention) → [5. 현재 로그](#current-observability) → [7. 권장 목표](#target-model)  
-> 마지막 동기화: 2026-12-06 (Asia/Seoul) — DP-11(기기 유지보수 1~4단계 `d46f420`~`5178805`, RF-59 반영), 검증 기준은 [doc_plan.md](doc_plan.md#validation)  
+> 마지막 동기화: 2026-12-06 (Asia/Seoul) — DP-11(기기 유지보수 1~4단계 `d46f420`~`5178805`, RF-59 반영), DP-12(8절 1~5번 구현: API 오류 경계·응답 code 목록·요청 번호·구조화 로그·가리기·공통 오류 타입 — 로컬 완료), 검증 기준은 [doc_plan.md](doc_plan.md#validation)  
 > 사실 범위: `현재 구현`과 `권장 목표·미구현`을 절대 섞지 않는다. 이 문서는 코드 변경을 수행하지 않는다.  
 > 선행 문서: [runtime_interfaces_and_collaboration.md](runtime_interfaces_and_collaboration.md) · 상위 문서: [design_overview.md](design_overview.md)  
 > 검색 키워드: `[ERR-]` `[CURRENT]` `[TARGET]` `[RETRY]` `[LOG]` `[PII]` `[SLACK]`
@@ -47,7 +47,7 @@ flowchart BT
   Infra[infrastructure·server adapter\n일반 Error 또는 결과 객체]
   Domain[domain\n입력 검증 일반 Error]
   App[application·cleaning orchestration\nthrow + 업무 result/status 혼재]
-  API[api handler\ncatch·status·JSON/HTML 변환]
+  API[api handler\ncatch·status·JSON/HTML 변환\n→ 오류 경계: code·requestId·5xx 고정 문장]
   Client[Web·Worker client\nres.ok·status·body 해석]
   UI[Toast·inline error·Alert·로그인 전환]
   Ops[console·Slack·DB 상태]
@@ -63,7 +63,7 @@ flowchart BT
   API -. 직접 기록 .-> Ops
 ```
 
-현재는 모든 계층에 공통인 exception base class나 중앙 error middleware가 없다. API별 `sendJson`·`reply`, route별 `try/catch`, 업무별 result object가 각각 경계를 만든다.
+API 진입 파일 12개는 모두 오류 경계 [`withErrorBoundary`](server/observability/httpBoundary.js)를 거친다(2026-12-06). 경계는 요청마다 요청 번호를 만들고, JSON 오류 응답에 `code`·`requestId`를 덧붙이고, 던져진 오류를 5xx 고정 문장 + 요청 번호로 바꾸고 원인은 가린 구조화 로그 한 줄에만 남긴다. 경계 안쪽은 그대로다 — API별 `sendJson`·`reply`, route별 `try/catch`, 업무별 result object가 각자 응답을 만든다. 공통 오류 타입 [`AppError`](src/domain/appError.js)는 있지만 쓰는 곳은 일부 경로뿐이고([2.3](#custom-errors)), domain은 대부분 일반 `Error`를 던진다.
 
 <a id="current-error-patterns"></a>
 
@@ -75,10 +75,10 @@ flowchart BT
 | Web auth | API 401을 전역 fetch patch로 감지해 로그인 전환 | [AuthGate](src/components/AuthGate.jsx) | 401 외 오류는 각 호출자가 처리 |
 | Domain | 대부분 `throw new Error('...')` | [roomStateDomain](src/domain/room-state/roomStateDomain.js), [reportingDomain](src/domain/reportingDomain.js) | 오류 종류·안전한 사용자 메시지·HTTP 상태가 타입에 없음 |
 | Application | `try/catch` 후 `status:'failed'`, 부분 결과, alert 또는 재throw | [reportingService](src/application/reportingService.js), [checkinService](src/application/checkinService.js) | 동일한 `status` 이름이 업무 상태와 기술 실패에 모두 사용될 수 있음 |
-| Infrastructure | 일반 Error, provider 응답, 특정 custom error | [propertyRenameRepository](src/infrastructure/propertyRenameRepository.js), [monitoringClient](src/infrastructure/monitoringClient.js) | 공통 분류가 없음 |
+| Infrastructure | 일반 Error, provider 응답, 특정 custom error(`PropertyRenameError`는 `AppError` 하위) | [propertyRenameRepository](src/infrastructure/propertyRenameRepository.js), [monitoringClient](src/infrastructure/monitoringClient.js) | 대부분 일반 Error — 공통 분류는 경계에 닿을 때 상태 코드로만 |
 | Cleaning delivery | `{outcome,state,errorCode,retryAfterMs}` 지속 결과 | [_initialDelivery](server/cleaning/_initialDelivery.js), [_notify](server/cleaning/_notify.js) | 가장 구조화돼 있으나 API 전체 표준은 아님 |
 | 기기 정비 | 화면 동작은 저장 함수가 `{status, body:{error,code}}`를 돌려주고 핸들러가 그대로 응답. 감시의 감시는 숙소마다 `{verdict, reason}`(실패한 숙소만 `error`). Pi 점검 전송은 응답 HTTP status로 버림·재시도를 정함 | [deviceHealthStore](server/deviceHealthStore.js) `applyOperatorAction`·`runDeviceWatchdog`, [deviceHealthRunner](server/deviceHealthRunner.js) `flush` | 동작 결과 code는 이 경로 안에서만 쓰인다 |
-| API | `{error}`, `{error,code}`, `{ok:false,error,errorCode}`, HTML, 빈 body | [api](api) | 형식·status 매핑이 route마다 다름 |
+| API | JSON 오류는 `{error, code, requestId, ...경로별 칸}`(경로가 code를 안 주면 상태 기본값), 업무 결과는 `{ok:false,error,errorCode}`, 그 밖에 HTML·빈 body | [api](api), [httpBoundary](server/observability/httpBoundary.js), [errorCatalog](server/observability/errorCatalog.js) | HTML·빈 body는 헤더 `X-Request-Id`만 붙고 본문은 route마다 다름 |
 | Cron | 단계별 또는 상위 `try/catch`, `console.error`, Slack | [cron API](api/cron/%5B...slug%5D.js) | 실행 전체를 연결하는 공통 run ID 없음 |
 
 <a id="custom-errors"></a>
@@ -87,15 +87,16 @@ flowchart BT
 
 | ID | 구현 | 구조 | 변환 위치 |
 | --- | --- | --- | --- |
-| ERR-C01 | `PropertyRenameError` | `code = INVALID/TARGET_EXISTS/CONFLICT`, safe message | cleaning API에서 400/409 + `{error,code}` |
+| ERR-C01 | `PropertyRenameError` (`AppError` 하위) | `code = INVALID/TARGET_EXISTS/CONFLICT`, safe message, `status` 400/409 | cleaning API에서 400/409 + `{error,code}` (+ 경계가 `requestId`) |
 | ERR-C02 | monitoring watcher 오류 | 일반 Error + `status` 속성 400/409/503 | watcher HTTP handler에서 status 사용 |
 | ERR-C03 | `INITIAL_DELIVERY_STORAGE_FAILED` | 일반 Error에 DB `code`,`constraint`만 보존 | 상위 delivery/cron/API catch |
-| ERR-C04 | `FCM_TOKEN_STORAGE_FAILED` | 일반 Error에 DB `code` 보존 | workers API 상위 catch → 500 `{error}` |
+| ERR-C04 | `FCM_TOKEN_STORAGE_FAILED` | `PersistenceError`, `details`에 SQLSTATE·제약 이름만 | workers API 상위 catch → 500 `{error:"서버에서 처리하지 못했어요 (요청 번호 req_…)", code:"FCM_TOKEN_STORAGE_FAILED", requestId}`, 원인은 구조화 로그에만 |
 | ERR-C05 | provider delivery result | `outcome`, `provider`, `errorCode`, `retryAfterMs` | initial delivery state와 API result로 투영 |
 | ERR-C06 | 기기 정비 동작 결과 | `code = UNKNOWN_ACTION/INVALID_INPUT/NOT_FOUND/ITEM_CLOSED/NOT_ALLOWED` + 안전한 한국어 message (`ACTION_ERROR_STATUS`) | events API가 400/404/409 + `{error,code}` |
-| ERR-C07 | 기기 점검 실행의 숙소 없음 | DB 외래키 위반 `23503` | events API가 422 `{error:"Unknown property"}` — Pi는 400·422를 "다시 보내도 같은 거절"로 보고 그 실행을 버린다 |
+| ERR-C07 | 기기 점검 실행의 숙소 없음 | DB 외래키 위반 `23503` | events API가 422 `{error:"Unknown property"}`(+ 경계가 `code:"UNPROCESSABLE"`·`requestId`) — Pi는 400·422를 "다시 보내도 같은 거절"로 보고 그 실행을 버린다 |
+| ERR-C08 | 공통 오류 타입 `AppError`와 하위 9종 | `code`·`status`·`retryable`·`publicMessage`(5xx 안내 문장)·`details`·`cause` — [appError.js](src/domain/appError.js) | 경계의 `sendInternalError`: 4xx는 그 문장 그대로, 5xx는 `publicMessage`(없으면 고정 문장) + 요청 번호. 쓰는 곳: HA 입력 검사(`ValidationError`), 담당자 토큰 저장(`PersistenceError`), 날씨 바깥 서비스(`DependencyError` 502), 숙소 이름 변경 |
 
-현재 저장소에서 폭넓게 쓰이는 사용자 정의 class는 `PropertyRenameError` 한 가지가 확인됐다. 나머지는 일반 `Error`, 속성 부착, 또는 result object다.
+`AppError` 계열은 위 경로에만 쓰인다. 나머지는 일반 `Error`, 속성 부착, 또는 result object다 — 경계에 닿으면 4xx는 route가 정한 문장·상태 기본 code로, 던져진 일반 `Error`는 500 `INTERNAL_ERROR`로 바뀐다.
 
 <a id="business-failure-states"></a>
 
@@ -139,6 +140,8 @@ stateDiagram-v2
 
 ### 3.1 관측된 status 의미
 
+아래 응답 형태의 JSON 오류(`error`가 문자열)에는 모두 오류 경계가 `code`(경로가 안 줬으면 상태 기본값)와 `requestId`를 덧붙이고, 응답 헤더 `X-Request-Id`에 같은 값을 싣는다. 표에는 경로가 정하는 칸만 적는다.
+
 | HTTP | 현재 의미 예시 | 응답 형태 예시 | UI·호출자 처리 |
 | --- | --- | --- | --- |
 | 400 | 필수값·형식·period·path·수동 배정 담당자 오류 | `{error}`, `{error,code}`, `{error,issues}` 또는 빈 body | 입력 보완·Toast·Alert·hook error |
@@ -149,8 +152,8 @@ stateDiagram-v2
 | 409 | 중복·상태 충돌·소유권 충돌·이미 닫힌 정비 항목 | `{error}`, `{error,code}`, `{ok:false,error,errorCode}` | 재조회·수동 판단이 필요한 업무 충돌 |
 | 422 | Pi 기기 점검 실행의 숙소가 DB에 없음 | `{error}` | Pi가 그 실행을 버리고 다음 실행을 보냄(이벤트 대기열도 400·422는 버림) |
 | 429 | 로그인 과다 시도·provider rate limit | 로그인 `{error}`; provider는 `RETRYABLE` result | 로그인 대기; delivery는 `retryAfterMs` 고려 |
-| 500 | 내부 오류·설정 오류·DB 오류 | `{error}`; 일부 실제 `err.message` | UI 오류·cron 실패 로그 |
-| 502 | watcher/Google/iCal upstream 실패 | `{error}`, 빈 body | 외부 의존성 장애로 표시 |
+| 500 | 내부 오류·설정 오류·DB 오류 | `{error:"서버에서 처리하지 못했어요 (요청 번호 req_…)", code, requestId}` — 원인은 서버 로그에만. 구글 토큰 실패는 안내 문장 "구글 연결에 실패했어요 — 구글 연결 상태를 확인해 주세요" + 요청 번호 | UI 오류(문장에 요청 번호가 보인다)·cron 실패 로그 |
+| 502 | watcher/Google/iCal/날씨 upstream 실패 | `{error,code,requestId}`, 빈 body. 관리자에게는 워처 연결 오류 원문·구글 Watch 등록 실패 응답(`detail`)이 그대로 간다(D-035, [3.2](#response-shapes)) | 외부 의존성 장애로 표시 |
 | 503 | auth 설정·DB·HA·watcher 미설정/불가 | `{error,code?}`·빈 body | 잠시 후 재시도 또는 운영 설정 확인 |
 
 <a id="response-shapes"></a>
@@ -158,20 +161,23 @@ stateDiagram-v2
 ### 3.2 현재 응답 body 패턴
 
 ```text
-{ "error": "..." }
-{ "error": "...", "code": "FORBIDDEN" }
-{ "error": "...", "code": "CLEANER_REQUIRED | CLEANER_NOT_FOUND | CLEANER_INACTIVE" }
-{ "error": "...", "code": "UNKNOWN_ACTION | INVALID_INPUT | NOT_FOUND | ITEM_CLOSED | NOT_ALLOWED" }
-{ "error": "Invalid event", "issues": ["..."] }
-{ "error": "Invalid device health run", "issues": ["..."] }
-{ "ok": false, "error": "...", "errorCode": "...", "deliveryState": "..." }
+{ "error": "...", "code": "NOT_FOUND", "requestId": "req_0123456789ab" }        ← code 는 상태 기본값
+{ "error": "...", "code": "FORBIDDEN", "requestId": "req_…" }
+{ "error": "...", "code": "CLEANER_REQUIRED | CLEANER_NOT_FOUND | CLEANER_INACTIVE", "requestId": "req_…" }
+{ "error": "...", "code": "UNKNOWN_ACTION | INVALID_INPUT | NOT_FOUND | ITEM_CLOSED | NOT_ALLOWED", "requestId": "req_…" }
+{ "error": "Invalid event", "issues": ["..."], "code": "VALIDATION_FAILED", "requestId": "req_…" }
+{ "error": "서버에서 처리하지 못했어요 (요청 번호 req_…)", "code": "INTERNAL_ERROR", "requestId": "req_…" }   ← 5xx
+{ "ok": false, "error": "...", "errorCode": "...", "deliveryState": "..." }       ← 업무 결과(2xx·409), errorCode 는 업무 code
 { "ok": true, ... }
-HTML 오류/완료 페이지          /api/cleaning/c, /d의 브라우저 모드
-빈 body                       일부 401/403/405/502와 webhook 응답
+HTML 오류/완료 페이지          /api/cleaning/c, /d의 브라우저 모드 (헤더 X-Request-Id 만)
+빈 body                       일부 401/403/405/502와 webhook 응답 (헤더 X-Request-Id 만)
 binary body                   camera snapshot 성공
 ```
 
-`error`가 사용자에게 그대로 보여도 안전한 메시지인지, 내부 진단용 메시지인지 구분하는 공통 필드가 없다. 예를 들어 cleaning 상위 catch는 `err.message`를 500 body로 내보내는 반면 events/stats는 고정 `Internal server error`를 사용한다.
+- `code`의 정본은 [errorCatalog.js](server/observability/errorCatalog.js)다. 경로가 새 code를 쓰고 목록에 올리지 않으면 [TC-RUNTIME-ERROR-CATALOG](tests/unit/s171.error-catalog.test.js)가 실패한다.
+- `error`는 지금처럼 사람이 읽는 문자열이다 — 화면과 이미 설치된 담당자 앱이 `body.error`를 문자열로 읽기 때문에 객체로 바꾸지 않았다(2026-12-06 사용자 결정 "덧붙이기").
+- 4xx 문장은 경로가 정한 안전한 문장 그대로다. 5xx는 고정 문장 + 요청 번호만 싣고, 원인은 가린 구조화 로그 한 줄에만 남긴다(사용자 결정). `api/`·`server/*ApiHandlers`·`server/auth`·`server/cleaning`에서 5xx 응답에 `err.message`를 싣는 모양은 위 시험이 막는다.
+- 남은 예외(관리자 전용·업무 결과): 관리자에게는 워처 연결 실패 원문(monitoring·properties 502)과 구글 Calendar·Gmail Watch 등록 실패 응답(`detail`)이 그대로 간다(D-035는 운영자에게만 일반 문장을 주도록 정했다). iCal 동기화 결과(200)의 `assignmentRepair.error`는 화면이 그대로 보여 준다. 바꿀지는 사용자 결정 대기 [RF-62](docs/refactoring.md#rf-62).
 
 <a id="ui-error-map"></a>
 
@@ -185,6 +191,8 @@ binary body                   camera snapshot 성공
 | reporting hooks | loading/data/error state | 비동기 화면에 적합 | status·code를 잃고 message만 남기는 경로 있음 |
 | DeviceMaintenanceView | 읽기 실패는 오류 안내 상자·월간 줄 자리 문구, 예정·조치함·보류 실패는 Toast | 정비 항목 동작의 서버 message가 안전한 한국어 문장 | 다른 화면처럼 body `error`를 그대로 표시하고 `code`는 쓰지 않음 |
 | Worker App | 입력·등록·거절 결과를 Alert | 모바일 맥락에 명확 | register·heartbeat·token recovery 일부 실패가 화면에 직접 드러나지 않음 |
+
+화면은 아직 `code`·`requestId`를 쓰지 않는다. 5xx는 문장 안에 요청 번호가 들어 있어 Toast·Alert에 그대로 보이고, 운영자는 그 번호로 서버 로그를 찾는다.
 
 ---
 
@@ -254,9 +262,10 @@ flowchart TD
 
 현재 확인 결과:
 
-- 공통 structured logger library가 확인되지 않았다.
-- 공통 request ID·correlation ID·trace ID 생성·전파가 확인되지 않았다.
-- `console.error`, `console.warn`, `console.log`가 영역별 문자열 prefix와 함께 사용된다.
+- 구조화 로그 한 줄([logger.js](server/observability/logger.js)): `{timestamp, level, service, operation, requestId, method, status, durationMs, errorCode, error}` JSON 하나. 지금은 API 오류 경계만 쓴다 — 던져진 오류·5xx는 ERROR, 핸들러가 직접 보낸 5xx는 WARN 한 줄. 4xx는 남기지 않는다(소음). 값은 [7.4](#target-masking) 규칙으로 가린다([redact.js](server/observability/redact.js)).
+- 요청 번호(`req_` + 16진수 12자리): API 요청마다 만들어 응답 헤더 `X-Request-Id`·JSON 오류 본문·5xx 문장·구조화 로그에 같은 값으로 싣는다. DB에는 저장하지 않는다. cron→DB→FCM→webhook을 잇는 correlation ID는 없다([8절](#implementation-path) 6번 보류).
+- `operation`은 경로 첫 칸만(`cleaning.d`, `cron.morning`) — 거절 토큰·숙소 이름·UUID·긴 숫자 ID가 든 칸은 `:param`으로 바꿔 남기지 않는다.
+- 그 밖의 서버 로그는 지금처럼 `console.error`, `console.warn`, `console.log`가 영역별 문자열 prefix와 함께 쓰인다(구조화 로그와 병행).
 - 업무에 중요한 청소 최초 발송은 DB의 `initial_delivery_state`, `initial_delivery_data`, `initial_accepted_at`에 내구성 있는 상태를 저장한다.
 - watch 갱신 시각·중복 알림 억제 등 일부 운영 메타데이터는 Vercel KV에 저장한다.
 - Slack은 일일 브리핑·결산·배정 실패·watch 상태·앱 설치 등 운영 알림에 사용된다. Pi가 운영자에게 넘기는 문제(퇴실 지연·입실 미감지·확인 불가·청소 미감지·센서 점검)는 서버가 처음 저장할 때 한 번 Slack으로 알리고, Pi는 같은 내용을 HA 앱 알림으로도 보낸다(DEC-16).
@@ -274,6 +283,7 @@ flowchart LR
   Browser[브라우저] --> Toast[Toast·inline error]
   Worker[Worker App] --> Alert[Alert·화면 상태]
   API[API·server] --> Console[console.*]
+  API --> StructLog[구조화 로그 한 줄\n5xx·requestId·가린 원인]
   Pi[Pi watcher] --> PiLog[프로세스 로그·상태 API]
   Pi --> HAApp[HA 앱 운영자 알림]
   Pi --> Heartbeat[외부 하트비트 서비스\n끊기면 운영자에게]
@@ -286,7 +296,7 @@ flowchart LR
   External[Google·FCM·SMS·HA] --> API
 ```
 
-현재는 이 흐름을 하나의 correlation ID로 묶어 검색하는 수단이 없다. 대신 `job.id`, `property_id`, `cleaner.id`, event UUID, watcher ID, token health key, 기기 점검 실행의 `source_ref`, 정비 항목 id와 알림 id(`notificationId`) 같은 업무 식별자를 영역별로 사용한다.
+한 HTTP 요청은 요청 번호로 응답(헤더·5xx 문장)과 서버 로그를 잇는다. 그러나 이 흐름 전체를 하나의 correlation ID로 묶어 검색하는 수단은 없다. 대신 `job.id`, `property_id`, `cleaner.id`, event UUID, watcher ID, token health key, 기기 점검 실행의 `source_ref`, 정비 항목 id와 알림 id(`notificationId`) 같은 업무 식별자를 영역별로 사용한다.
 
 <a id="slack-vs-log-current"></a>
 
@@ -296,7 +306,7 @@ flowchart LR
 | --- | --- | --- |
 | Postgres | 예약·이벤트·청소 job·notif·운영자·scope·delivery receipt, 내부 숙박·청소 의무, 배정 이력(추가 전용), 이상 기록(열림·안정화·해결과 그때 적용한 안정화 기준), 기기 대장·건강 기록·점검 실행 기록·정비 항목(알림 표시 이력) | 업무 상태의 주 근거 |
 | KV | watch 갱신·만료·중복 알림 억제 등 단기 운영 메타데이터 | 제한된 운영 상태 근거 |
-| console | 함수·route·외부 호출 실패 진단 | 보존·검색·형식은 실행 환경에 의존 |
+| console | 함수·route·외부 호출 실패 진단. API 5xx는 요청 번호가 든 JSON 한 줄(구조화 로그) | 보존·검색·형식은 실행 환경에 의존 — 요청 번호로 찾는다 |
 | Slack | 사람이 알아야 할 브리핑·배정 실패·복구·staleness·기기 감시 멈춤·안전 기기 이상 | 알림 채널; 업무 원장·상세 로그 아님 |
 | 외부 하트비트 서비스 | Pi 생존 신호(5분, 내용 없음) — 끊기면 서비스가 운영자에게 알림 | 관측 채널; 서버 정기 작업이 하루 두 번뿐인 틈을 메움 |
 | UI Toast/Alert | 현재 사용자에게 즉시 피드백 | 세션성 표시; 운영 감사 근거 아님 |
@@ -309,16 +319,17 @@ flowchart LR
 
 | 지점 | 현재 관측 | 위험 |
 | --- | --- | --- |
-| SMS 오류 로그 | 전화번호를 포함한 `console.error` | 로그에 개인 연락처 노출 |
+| SMS 오류 로그 | 전화번호는 끝 4자리만(`***-5678`), 게이트웨이 응답 본문은 싣지 않고 상태만, 오류 문장은 가린 뒤(2026-12-06) | 해소 — 전에는 전화번호와 응답 본문을 그대로 남겼다 |
 | 담당자를 가리키는 Slack | 이름만 싣는다 — 첫 연결은 2026-11-26(RF-57), 앱 삭제 감지·FCM 토큰 오류·장기 미접속은 2026-12-04(RF-60). 이름이 비면 `이름 없음`. 배정 완료·취소 안내를 보낼 때도 담당자 이름을 읽어 넘긴다 | 해소 — 전에는 이름이 없으면 전화번호를 대신 썼다 |
 | FCM token | Worker API body/query/Bearer에 사용 | URL·body dump·오류 detail에 남으면 자격정보 노출 |
 | iCal URL | 환경·DB에 저장, `/api/config`·proxy에서 사용 | URL 자체가 비밀 토큰을 포함할 수 있음 |
-| Google OAuth 오류 | 일부 `JSON.stringify`·provider detail | token·provider 세부정보가 섞일 가능성 |
-| DB 상세 오류 | 초기 delivery는 PostgreSQL DETAIL을 safe error로 치환 | 이 경로는 private snapshot 유출을 줄이는 보호가 있음 |
+| Google OAuth 오류 | 토큰 실패 사유는 구글 응답의 `error`·`error_description` 두 칸만(각 200자, `googleOAuthReason`). OAuth 실패 응답은 안내 문장 + 요청 번호(`GOOGLE_AUTH_FAILED`), 사유는 구조화 로그에만(2026-12-06) | 해소 — 전에는 응답 원문 전체를 오류 문장에 넣었다. Watch 등록 실패의 `detail`(관리자 응답)은 [3.2](#response-shapes) 남은 예외 |
+| DB 상세 오류 | 초기 delivery는 PostgreSQL DETAIL을 safe error로 치환. API 5xx 구조화 로그는 오류 요약에 SQLSTATE·제약 이름만 싣고 DETAIL·WHERE는 버린다. 청소 API 상위 catch는 전에 거절 토큰이 든 경로를 로그에 남겼다 — 지금은 `operation`만 | 보호 있음 |
+| API 5xx 응답·로그 | 응답에는 고정 문장 + 요청 번호, 로그의 오류 문장·호출 위치는 URL 출처만·전화 끝 4자리·이메일 첫 글자·`Bearer` 값 제거, 비밀 이름 칸(`token`·`cookie`·`password`·`webhook` 등)은 `[REDACTED]` | 보호 있음 — 그 밖의 `console.*` 로그는 아직 이 함수를 거치지 않는다 |
 | 하트비트 주소 | 주소 안에 비밀 토큰이 있어 로그에 찍지 않는다. https가 아니면 주소 없이 경고 한 줄 | 보호 있음 |
 | 기기 정비 이력 | 바꾼 사람은 역할(관리자·운영자)만 남는다 | 개인 식별은 없지만, 운영자가 여럿이면 누가 바꿨는지 추적할 수 없다 |
 
-이 표는 코드 변경 완료 목록이 아니다. 목표 마스킹 규칙은 [7. 권장 목표](#target-model)에 별도로 제시한다.
+마스킹 규칙은 [7.4](#target-masking)(2026-12-06 승인)이고, 공통 함수는 [redact.js](server/observability/redact.js)다. 적용은 확인된 곳(API 경계 로그·SMS·구글 토큰 실패)부터이고, 나머지 `console.*` 로그는 고칠 때마다 이 함수를 쓴다.
 
 ---
 
@@ -328,24 +339,26 @@ flowchart LR
 
 | ID | 한계 | 영향 | 현재 완화 |
 | --- | --- | --- | --- |
-| ERR-L01 | 공통 오류 class·code catalog 없음 | 같은 실패가 route마다 다른 status/body | 일부 `PropertyRenameError`, delivery errorCode |
-| ERR-L02 | 중앙 error middleware 없음 | `err.message` 노출과 고정 메시지가 공존 | route별 catch |
+| ERR-L01 | ~~공통 오류 class·code catalog 없음~~ | 같은 실패가 route마다 다른 status/body | 해소(로컬 2026-12-06): [errorCatalog.js](server/observability/errorCatalog.js)·[appError.js](src/domain/appError.js) + 목록 시험. 문장은 여전히 route마다 다르다 |
+| ERR-L02 | ~~중앙 error middleware 없음~~ | `err.message` 노출과 고정 메시지가 공존 | 해소(로컬 2026-12-06): 오류 경계가 12개 진입 파일 전부. 관리자 502 원문은 남은 예외([3.2](#response-shapes)) |
 | ERR-L03 | JSON·HTML·빈 body 혼재 | client 공통 처리 어려움 | UI별 parser·fallback |
-| ERR-L04 | request/correlation ID 없음 | cron→DB→FCM→webhook 한 흐름 검색 어려움 | 업무 ID를 개별 로그에 포함 |
-| ERR-L05 | structured logger·공통 level 규칙 없음 | 검색·집계·alert 기준 불일치 | 문자열 prefix |
-| ERR-L06 | PII 마스킹 공통 함수 없음 | phone/email/iCal URL/token 노출 위험 | 일부 safe DB error·token 비출력 코드 |
+| ERR-L04 | correlation ID 없음 (request ID는 있음) | cron→DB→FCM→webhook 한 흐름 검색 어려움 | 요청 번호로 한 HTTP 요청의 응답·5xx 로그를 잇는다(로컬 2026-12-06). 흐름 전체는 업무 ID를 개별 로그에 포함 — correlation ID는 8절 6번 보류 |
+| ERR-L05 | 구조화 로그가 API 5xx에만 | 검색·집계·alert 기준 불일치 | [logger.js](server/observability/logger.js)(로컬 2026-12-06) — 나머지는 문자열 prefix(병행) |
+| ERR-L06 | 마스킹 공통 함수를 일부 로그만 거침 | phone/email/iCal URL/token 노출 위험 | [redact.js](server/observability/redact.js)(로컬 2026-12-06) — API 경계 로그·SMS·구글 토큰 실패에 적용, 나머지 `console.*`는 고칠 때마다 |
 | ERR-L07 | Slack 책임 범위가 중앙 정의되지 않음 | 상세 로그와 사람 알림이 섞일 수 있음 | 업무별 관례 |
-| ERR-L08 | 일부 UI가 서버 `error.message`를 직접 표시 | 내부 문구·provider detail 노출 가능 | 일부 API는 고정 사용자 메시지 사용 |
+| ERR-L08 | 일부 UI가 서버 `error.message`를 직접 표시 | 내부 문구·provider detail 노출 가능 | 5xx는 고정 문장 + 요청 번호(로컬 2026-12-06), 4xx는 route가 정한 안전한 문장. 관리자 502 원문·iCal `assignmentRepair.error`는 남은 예외 |
 | ERR-L09 | retry가 delivery·SMS·cron·polling·Pi 대기열에 분산 | 중첩 retry·중복 외부 효과 검토 필요 | 최초 delivery는 내구성 상태·선점 구현, 기기 알림은 항목 이력 표시 |
 | ERR-L10 | 서버가 Pi 멈춤을 하루 두 번(아침·저녁 정기 작업)만 확인 | 밤에 Pi가 멈추면 최대 약 14시간 늦게 안다 | 외부 하트비트(코드 있음, Pi 반영·서비스 가입 전 — 2026-12-06 기준) |
+
+"로컬 2026-12-06"은 코드·시험이 저장소에 들어간 상태다. 운영 반영은 푸시 뒤 자동 배포, 운영 응답·로그에서의 실물 확인은 아직이다. Pi와 같이 쓰는 파일(`server/haProxy.js`·워처 등)은 이번에 바꾸지 않았다 — Pi 쪽 로그는 그대로다.
 
 ---
 
 <a id="target-model"></a>
 
-## 7. 권장 목표 구조 [TARGET · 미구현]
+## 7. 권장 목표 구조 [TARGET · 일부 구현]
 
-이 절은 **문서 제안**이다. 현재 코드에 이미 존재한다고 해석하거나 이 문서를 근거로 즉시 구현하지 않는다. 실제 적용은 별도 승인·설계·마이그레이션 계획이 필요하다.
+이 절은 목표 규칙이다. 2026-12-06에 7.1(공통 오류 타입)·7.2(응답 모양 — 사용자 결정으로 "덧붙이기"로 바꿈)·7.3(5xx 경계 로그만)·7.4(승인, 공통 함수)를 구현했다(로컬). 7.5·7.6, 7.3의 `correlationId`·`actorType`, `BusinessResult` 공통 타입은 구현하지 않았다. 각 절에 무엇이 구현됐는지 적는다.
 
 <a id="target-exception-hierarchy"></a>
 
@@ -385,35 +398,41 @@ classDiagram
 - provider 원문은 `cause` 또는 제한된 내부 `details`에 두고 `safeMessage`와 분리.
 - 기존 delivery result는 없애기보다 공통 오류 경계와 연결.
 
+구현(2026-12-06): [appError.js](src/domain/appError.js) — `httpStatus`는 `status`, `safeMessage`는 4xx면 `message`, 5xx면 `publicMessage`(없으면 고정 문장)로 했다. `BusinessResult`는 공통 타입으로 만들지 않았다 — 업무 결과는 지금처럼 각 경로의 결과 객체다.
+
 <a id="target-error-envelope"></a>
 
-### 7.2 권장 HTTP 오류 envelope
+### 7.2 HTTP 오류 envelope — "덧붙이기" (2026-12-06 사용자 결정, 구현)
 
 ```json
 {
-  "ok": false,
-  "error": {
-    "code": "DEPENDENCY_UNAVAILABLE",
-    "message": "외부 서비스에 잠시 연결할 수 없습니다.",
-    "retryable": true,
-    "requestId": "req_..."
-  }
+  "error": "날씨 정보를 가져오지 못했어요 (요청 번호 req_0123456789ab)",
+  "code": "UPSTREAM_BAD_RESPONSE",
+  "requestId": "req_0123456789ab"
 }
 ```
 
-권장 status 매핑:
+- 처음 제안(`{ ok:false, error:{ code, message, retryable, requestId } }`)은 버렸다. `error`를 객체로 바꾸면 화면 7곳과 이미 설치된 담당자 앱(`body.error`를 문자열로 읽음)이 깨진다. 그래서 `error` 문자열은 그대로 두고 `code`·`requestId`만 더한다. 경로별 칸(`issues`·`dataProfile`·`data_origin` 등)도 그대로 둔다.
+- `code`: 경로가 정한 것(`NAME_TAKEN` 등), 없으면 상태 기본값. 목록 정본은 [errorCatalog.js](server/observability/errorCatalog.js).
+- 5xx: `error`는 고정 문장(또는 운영자가 할 일을 알려야 하는 곳만 안내 문장) + 요청 번호. 원인은 응답에 싣지 않는다.
+- `retryable`은 응답에 싣지 않는다 — `AppError.retryable`로만 둔다(자동 재시도는 하지 않는다).
+
+status 매핑(구현 — 상태 기본 code):
 
 | 목표 code 범주 | HTTP | 자동 재시도 기본값 | 사용자 행동 |
 | --- | ---: | --- | --- |
-| `VALIDATION_*` | 400 | 아니오 | 입력 수정 |
+| `VALIDATION_FAILED` (+ 경로별 `INVALID_INPUT` 등) | 400 | 아니오 | 입력 수정 |
 | `AUTH_REQUIRED` | 401 | 로그인 후 원 요청 재평가 | 로그인 |
 | `FORBIDDEN` | 403 | 아니오 | 관리자 요청 |
 | `NOT_FOUND` | 404 | 아니오 | 대상·scope 확인 |
-| `CONFLICT_*` | 409 | 재조회 후 조건부 | 최신 상태 확인 |
+| `METHOD_NOT_ALLOWED` | 405 | 아니오 | 호출 방식 수정 |
+| `CONFLICT` (+ `NAME_TAKEN`·`ITEM_CLOSED` 등) | 409 | 재조회 후 조건부 | 최신 상태 확인 |
+| `UNPROCESSABLE` | 422 | 아니오(Pi는 그 실행을 버림) | 대장·설정 확인 |
 | `RATE_LIMITED` | 429 | `Retry-After` 뒤 | 대기 |
 | `UPSTREAM_BAD_RESPONSE` | 502 | 조건부 | 상태 확인 후 재시도 |
 | `DEPENDENCY_UNAVAILABLE` | 503 | backoff | 잠시 후 재시도·장기면 운영자 |
 | `INTERNAL_ERROR` | 500 | 기본 자동 재시도 금지 | requestId로 문의 |
+| `UPSTREAM_TIMEOUT` | 504 | 조건부 | 잠시 후 재시도 |
 
 <a id="target-log-rules"></a>
 
@@ -444,9 +463,13 @@ classDiagram
 | `errorCode` | 고정 catalog code | provider message와 분리 |
 | `durationMs` | 외부·DB·전체 처리 시간 | 성능·timeout 분석 |
 
+구현(2026-12-06): [logger.js](server/observability/logger.js)가 이 모양의 JSON 한 줄을 만든다. 지금 쓰는 곳은 API 오류 경계(5xx)뿐이고 `timestamp`·`level`·`service`·`operation`·`requestId`·`method`·`status`·`durationMs`·`errorCode`·`error`(가린 요약)를 싣는다. `correlationId`·`actorType`·업무 ID 칸은 아직 채우지 않는다.
+
 <a id="target-masking"></a>
 
-### 7.4 권장 개인정보·자격정보 마스킹 [PII-TARGET]
+### 7.4 개인정보·자격정보 마스킹 [PII-TARGET · 2026-12-06 승인]
+
+사용자가 아래 표를 그대로 승인했다. 공통 함수는 [redact.js](server/observability/redact.js) — 비밀 이름 칸은 `[REDACTED]`(있는지 여부 boolean·개수 number는 남긴다), URL은 출처만(`postgres://user:pw@…`의 사용자·비밀번호도 빠진다, 호출 위치의 `file://`는 남긴다), 전화 끝 4자리, 이메일 첫 글자 + 도메인, `Bearer`·`Basic` 값 제거, 오류 요약은 SQLSTATE·제약 이름만. Slack의 담당자 이름 규칙(RF-57·60)은 그대로다.
 
 | 데이터 | 로그·Slack 규칙 |
 | --- | --- |
@@ -500,23 +523,23 @@ flowchart TD
 
 <a id="implementation-path"></a>
 
-## 8. 적용 순서 제안 [TARGET · 승인 전]
+## 8. 적용 순서 [1~5 로컬 완료 · 6·7 보류]
 
-이 순서는 코드 작업 계획이며 현재 구현 상태가 아니다.
+2026-12-06 사용자 결정: 1~5번만 하고 6·7번은 필요해질 때까지 보류한다([refactoring.md](docs/refactoring.md#rules) DEC-30, 시작 조건은 4절). 요청 번호는 로그·응답에만 두고 DB 칸은 만들지 않는다.
 
-| 우선순위 | 문서·설계 작업 | 코드 적용 시 전제 |
-| ---: | --- | --- |
-| 1 | 현재 error code·status·응답 shape catalog 고정 | 동작 변경 없이 contract test부터 |
-| 2 | 민감정보 inventory와 마스킹 규칙 승인 | 운영 로그·Slack 수신자·보존 정책 확인 |
-| 3 | requestId·operation·업무 ID 최소 구조화 | 기존 console와 병행 기간 필요 |
-| 4 | API error envelope adapter | 기존 client 호환 전략 필요 |
-| 5 | 공통 error type 도입 | domain business result와 분리 |
-| 6 | correlationId·metric·alert dedupe | DB/KV 저장 위치와 비용 결정 |
-| 7 | Slack 메시지 최소화·runbook 링크 | 운영자 행동 기준 승인 |
+| 우선순위 | 문서·설계 작업 | 코드 적용 시 전제 | 상태 |
+| ---: | --- | --- | --- |
+| 1 | 현재 error code·status·응답 shape catalog 고정 | 동작 변경 없이 contract test부터 | 로컬 완료 — [errorCatalog.js](server/observability/errorCatalog.js), [TC-RUNTIME-ERROR-CATALOG](tests/unit/s171.error-catalog.test.js) |
+| 2 | 민감정보 inventory와 마스킹 규칙 승인 | 운영 로그·Slack 수신자·보존 정책 확인 | 승인(7.4 그대로)·로컬 완료 — [redact.js](server/observability/redact.js), [TC-RUNTIME-REDACT](tests/unit/s171.observability-redact.test.js) |
+| 3 | requestId·operation·업무 ID 최소 구조화 | 기존 console와 병행 기간 필요 | 로컬 완료(requestId·operation, 5xx 로그) — 업무 ID 칸은 아직 |
+| 4 | API error envelope adapter | 기존 client 호환 전략 필요 | 로컬 완료 — 덧붙이기(7.2), [TC-RUNTIME-ERROR-BOUNDARY](tests/handler/s171.observability-error-boundary.test.js) |
+| 5 | 공통 error type 도입 | domain business result와 분리 | 로컬 완료 — 타입 도입, 쓰는 곳은 일부([2.3](#custom-errors) ERR-C08) |
+| 6 | correlationId·metric·alert dedupe | DB/KV 저장 위치와 비용 결정 | 보류 — 필요해지면 |
+| 7 | Slack 메시지 최소화·runbook 링크 | 운영자 행동 기준 승인 | 보류 — 필요해지면 |
 
 6번의 알림 중복 억제·복구 알림 연결은 기기 넘기기가 정비 항목 이력(`notified`·`recovery_notified`)으로 업무 단위에서 이미 하고 있다([5.1](#current-log-inventory)). 공통 구조를 만들 때 이 방식을 기준 사례로 본다.
 
-사용자 승인 없이 이 제안을 제품 코드에 적용하지 않는다.
+6·7번은 사용자 승인 없이 제품 코드에 적용하지 않는다.
 
 ---
 
@@ -545,4 +568,6 @@ flowchart TD
 | ERR-C07 · Pi 기기 점검 전송의 버림(400·422)·대기열 재전송 | [TC-DEV-HEALTH-API](tests/handler/s168.device-health-api.test.js) · [TC-DEV-HEALTH-RUNNER](tests/handler/s168.device-health-runner.test.js) |
 | 기기 지금 바로 1회 알림·Slack 실패 시 다시 보내기·감시의 감시·하트비트 | [TC-DEV-HANDOFF-WIRING](tests/handler/s169.device-handoff-wiring.test.js) · [TC-DEV-HANDOFF-SQL](tests/integration/s169.device-handoff-sql.test.js) · [TC-DEV-HEALTH-WATCHDOG](tests/integration/s168.device-health-watchdog-sql.test.js) |
 | [자동 재시도와 보류](#retry-intervention) | [TC-WRK-CLEANING-INITIAL-DELIVERY](tests/integration/s109.cleaning-initial-delivery.test.js) · [TC-REC-EVENT-DELIVERY](tests/handler/s106.event-delivery.test.js) |
+| ERR-L01·L02·L04 · API 오류 경계(code·요청 번호 덧붙이기, 5xx 고정 문장)·응답 code 목록 | [TC-RUNTIME-ERROR-BOUNDARY](tests/handler/s171.observability-error-boundary.test.js) · [TC-RUNTIME-ERROR-CATALOG](tests/unit/s171.error-catalog.test.js) |
+| ERR-L05·L06 · 구조화 로그 한 줄·가리기·공통 오류 타입 | [TC-RUNTIME-REDACT](tests/unit/s171.observability-redact.test.js) |
 | [운영자 알림과 로그](#current-observability) | [TC-AUTH-TOKEN-HEALTH](tests/handler/s80.token-health.test.js) · [TC-DEV-SENSOR-PRECHECK](tests/handler/s142.sensor-precheck.test.js) · [TC-RUNTIME-WATCHER-LOG-TIMESTAMPS](tests/handler/s131.watcher-log-timestamps.test.js) |

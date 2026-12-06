@@ -47,6 +47,10 @@ import { requireAdminSession, requireScope } from "../../server/auth/operatorAut
 import { createOperator, listOperators, updateOperator } from "../../server/auth/operatorAdmin.js";
 import { canAccessProperty, isAdminScope, scopeQueryIds } from "../../server/auth/operatorAccounts.js";
 import { secretMatches } from "../../server/auth/secretMatch.js";
+import { sendInternalError, withErrorBoundary } from "../../server/observability/httpBoundary.js";
+
+// 구글 토큰 발급 실패 — 응답에는 운영자가 할 일만, 구글이 준 사유는 서버 로그와 토큰 상태 Slack(_tokenHealth)에만
+const GOOGLE_AUTH_FAILED = Object.freeze({ code: "GOOGLE_AUTH_FAILED", publicMessage: "구글 연결에 실패했어요 — 구글 연결 상태를 확인해 주세요" });
 let db = new Pool({ connectionString: process.env.POSTGRES_URL });
 /** 테스트 전용: 핸들러를 가짜 DB 로 실행해 숙소 범위 제한을 검증한다 */
 export function _setDbForTest(fake) { db = fake; }
@@ -277,7 +281,7 @@ async function upsertProperty(req, res) {
       migration = await renamePropertyId(db, previous_property_id, property_id, { dryRun: dry_run === true });
     } catch (err) {
       if (err instanceof PropertyRenameError) {
-        return sendJson(res, err.code === "INVALID" ? 400 : 409, { error: err.message, code: err.code });
+        return sendJson(res, err.status, { error: err.message, code: err.code });
       }
       throw err;
     }
@@ -1041,7 +1045,7 @@ async function bootstrapBlockers(req, res) {
 
   let gToken;
   try { gToken = await getGoogleToken(kv); }
-  catch (e) { return sendJson(res, 500, { error: `Google OAuth 실패: ${e.message}` }); }
+  catch (e) { return sendInternalError(res, e, GOOGLE_AUTH_FAILED); }
 
   // force: Google Calendar 이벤트 삭제 → DB 레코드 삭제 → 재생성
   if (force && property_id) {
@@ -1238,7 +1242,7 @@ async function registerCalendarWatch(req, res) {
   if (!calendarId) return sendJson(res, 400, { error: "calendar_id 필수" });
   let token;
   try { token = await getGoogleToken(kv); }
-  catch (e) { return sendJson(res, 500, { error: `Google OAuth 실패: ${e.message}` }); }
+  catch (e) { return sendInternalError(res, e, GOOGLE_AUTH_FAILED); }
   const webhookUrl = `${BASE_URL}/api/cleaning/calendar-webhook`;
   const channelId = `propos-cal-${calendarId.replace(/[^a-z0-9]/gi, "-")}-${Date.now()}`;
   const secret = process.env.GOOGLE_WEBHOOK_SECRET ?? "";
@@ -1277,7 +1281,7 @@ async function handleBlockerCleanup(req, res) {
   if (!calendar_id) return sendJson(res, 400, { error: "calendar_id 필수" });
   let gToken;
   try { gToken = await getGoogleToken(kv); }
-  catch (e) { return sendJson(res, 500, { error: `Google OAuth 실패: ${e.message}` }); }
+  catch (e) { return sendInternalError(res, e, GOOGLE_AUTH_FAILED); }
 
   const ym = month && /^\d{4}-\d{2}$/.test(month) ? month : null;
   const timeMin = ym ? `${ym}-01T00:00:00+09:00` : null;
@@ -1317,7 +1321,7 @@ async function handleCalendarScan(req, res) {
   if (!calendar_id) return sendJson(res, 400, { error: "calendar_id 필수" });
   let gToken;
   try { gToken = await getGoogleToken(kv); }
-  catch (e) { return sendJson(res, 500, { error: `Google OAuth 실패: ${e.message}` }); }
+  catch (e) { return sendInternalError(res, e, GOOGLE_AUTH_FAILED); }
 
   // date 지정 시 해당 날짜 범위로, 아니면 최근 hours 시간 안에 바뀐 일정 — 끝까지(여러 쪽) 읽는다
   const items = await listCalendarEvents(calendar_id, gToken, date
@@ -1369,10 +1373,10 @@ async function registerGmailWatch(req, res) {
   }
   if (req.method !== "POST") return res.status(405).end();
   const topicName = process.env.GOOGLE_PUBSUB_TOPIC;
-  if (!topicName) return sendJson(res, 500, { error: "GOOGLE_PUBSUB_TOPIC 환경변수 없음" });
+  if (!topicName) return sendJson(res, 500, { error: "GOOGLE_PUBSUB_TOPIC 환경변수 없음", code: "CONFIG_MISSING" });
   let token;
   try { token = await getGmailToken(kv); }
-  catch (e) { return sendJson(res, 500, { error: `Google OAuth 실패: ${e.message}` }); }
+  catch (e) { return sendInternalError(res, e, GOOGLE_AUTH_FAILED); }
   const r = await fetch(`${GMAIL_API}/users/me/watch`, {
     method: "POST",
     headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
@@ -1402,7 +1406,7 @@ export const OPERATOR_ALLOWED = new Set([
   "POST dispatch", "PATCH jobs", "POST ical-sync",
 ]);
 
-export default async function handler(req, res) {
+async function handler(req, res) {
   const slug = parseSlug(req);
   const [resource] = slug;
   // id/token은 쿼리 파라미터 우선. 없으면 slug[1]이 UUID 형식일 때 폴백 (UI 경로 파라미터 호환)
@@ -1569,7 +1573,9 @@ export default async function handler(req, res) {
     if (resource === "gmail-webhook")    return await handleGmailWebhook(req, res);
     return sendJson(res, 404, { error: "Not found" });
   } catch (err) {
-    console.error(`[cleaning/${slug.join("/")}]`, err);
-    return sendJson(res, 500, { error: err.message });
+    // 경로 전체(slug)는 남기지 않는다 — /d/<거절 토큰> 처럼 자격정보가 들어 있다. operation 은 첫 칸만(경계가 정함)
+    return sendInternalError(res, err);
   }
 }
+
+export default withErrorBoundary("cleaning", handler);

@@ -3,6 +3,7 @@
 import { build } from 'esbuild';
 import { randomUUID } from 'node:crypto';
 import { resolve } from 'node:path';
+import { takeRequestId } from './errorEnvelope.js';
 
 const root = new URL('../../', import.meta.url).pathname;
 export const TOKEN_KEY = '@propos/fcm_token';
@@ -132,7 +133,7 @@ export async function workerFcmFixture({ stored = 'fixture-old', token = 'fixtur
       } };
     const res = { code: 200, body: null, headers: {}, status(n) { this.code = n; return this; },
       json(body) { this.body = body; return this; }, setHeader(k, v) { this.headers[k] = v; } };
-    await server(req, res); return res;
+    await server(req, res); res.body = takeRequestId(res.body, res.headers); return res;
   }
   globalThis.fetch = async (url, options = {}) => {
     const body = options.body ? JSON.parse(options.body) : undefined;

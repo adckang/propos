@@ -11,6 +11,7 @@ import {
 import { passwordFingerprint, verifyPassword } from '../../server/auth/operatorAccounts.js';
 import pg from 'pg';
 import { useEnv, useGlobal } from '../helpers/sandbox.js';
+import { takeRequestId } from '../helpers/errorEnvelope.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const read = (f) => readFileSync(path.join(ROOT, f), 'utf8');
@@ -388,7 +389,7 @@ function callApi(handler, { method = 'GET', url, query = {}, cookie, headers = {
     setHeader(key, value) { this.headers[key] = value; },
     end(payload) { if (payload) { try { this.body = JSON.parse(payload); } catch { this.body = payload; } } return this; },
   };
-  return Promise.resolve(handler(req, res)).then(() => res);
+  return Promise.resolve(handler(req, res)).then(() => { res.body = takeRequestId(res.body, res.headers); return res; });
 }
 function assertStatsScope(log, ids) {
   assert.equal(log.length, 1);
@@ -500,7 +501,7 @@ describe('적용 범위 — 실제 핸들러로 확인 (TCR-05)', async () => {
     const missing = await ask();
     assert.equal(forbidden.statusCode, 404);
     assert.equal(missing.statusCode, 404);
-    assert.deepEqual(forbidden.body, { error: 'Event not found' });
+    assert.deepEqual(forbidden.body, { error: 'Event not found', code: 'NOT_FOUND' });
     assert.deepEqual(missing.body, forbidden.body);
     owner = 'A';
     const mine = await ask();

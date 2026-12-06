@@ -1,6 +1,7 @@
 import { build } from 'esbuild';
 import { resolve } from 'node:path';
 import { toKstDateKey } from '../../server/cleaning/_dispatch.js';
+import { takeRequestId } from './errorEnvelope.js';
 
 const root = new URL('../../', import.meta.url).pathname;
 let modulePromise;
@@ -168,7 +169,8 @@ export function cronResponse() {
     body: null,
     ended: false,
     status(code) { this.code = code; return this; },
-    json(body) { this.body = body; return this; },
+    // 오류 응답의 요청 번호는 형식을 확인하고 뗀다(errorEnvelope.js)
+    json(body) { this.body = takeRequestId(body); return this; },
     end() { this.ended = true; return this; },
   };
 }
