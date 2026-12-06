@@ -55,7 +55,8 @@ export async function actualCronModule() {
         export const reportTokenSuccess = (...args) => call('reportTokenSuccess', args);
         export const markRenewed = (...args) => call('markRenewed', args);
         export const checkStaleness = (...args) => call('checkStaleness', args);
-        export const isRenewalDue = (...args) => call('isRenewalDue', args);`,
+        export const isRenewalDue = (...args) => call('isRenewalDue', args);
+        export const googleBriefingLines = (...args) => call('googleBriefingLines', args);`,
     };
     const result = await build({
       entryPoints: [resolve(root, 'api/cron/[...slug].js')], bundle: true, write: false,
@@ -108,6 +109,7 @@ export function installCronIO({ behavior = {}, profile = 'hybrid', silent = true
     getBlockAheadDates: () => ['2026-12-01'],
     isRenewalDue: async () => false,
     checkStaleness: async () => {},
+    googleBriefingLines: async () => [],
     queryEvents: async () => [],
     runDeviceWatchdog: async () => [],
     deviceBriefingInputs: async () => [],

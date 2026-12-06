@@ -241,7 +241,7 @@ WHERE fcm_status = 'active'
   AND last_seen_at < NOW() - INTERVAL '30 days';
 ```
 
-- `last_seen_at` 7일 초과 `active` 직원 → Slack 경고
+- `last_seen_at` 7일 초과 `active` 직원 → Slack 경고 한 번(다시 접속했다가 또 7일을 넘으면 새로 한 번, DEC-32)
 
 ### 9-5. 호스트 대시보드 직원 상태 표시
 

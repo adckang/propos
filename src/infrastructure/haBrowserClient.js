@@ -1,4 +1,5 @@
 import { areaEntitiesTemplate } from "../domain/haAreaTemplate.js";
+import { responseErrorMessage } from "./apiResponse.js";
 
 async function requestJson(path, options = {}) {
   const response = await fetch(path, {
@@ -11,7 +12,7 @@ async function requestJson(path, options = {}) {
 
   const payload = await response.json().catch(() => ({}));
   if (!response.ok) {
-    throw new Error(payload.error || `Request failed: ${response.status}`);
+    throw new Error(responseErrorMessage(response.status, payload));
   }
   return payload;
 }

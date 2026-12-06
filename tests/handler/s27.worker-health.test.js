@@ -38,14 +38,16 @@ async function runHealth(t, { deactivated = 0, stale = [], behavior = {} } = {})
       ...behavior,
     },
   });
-  t.after(() => fixture.restore());
   const res = cronResponse();
-  await handler({
-    method: 'GET',
-    url: '/api/cron/worker-health-check',
-    query: {},
-    headers: { authorization: 'Bearer fixture-cron-secret' },
-  }, res);
+  // 한 시험에서 여러 날을 이어 돌리므로 실행이 끝날 때마다 바로 되돌린다
+  try {
+    await handler({
+      method: 'GET',
+      url: '/api/cron/worker-health-check',
+      query: {},
+      headers: { authorization: 'Bearer fixture-cron-secret' },
+    }, res);
+  } finally { fixture.restore(); }
   return { fixture, res };
 }
 
@@ -61,7 +63,7 @@ async function healthDatabase(t) {
   const db = await PGlite.create();
   t.after(() => db.close());
   await db.exec(`
-    CREATE TABLE cleaners (name TEXT, phone TEXT, last_seen_at TIMESTAMPTZ, fcm_status TEXT);
+    CREATE TABLE cleaners (name TEXT, phone TEXT, last_seen_at TIMESTAMPTZ, fcm_status TEXT, id SERIAL);
     BEGIN;
   `);
   return db;
@@ -82,7 +84,7 @@ describe('actual worker-health cron — database contract', () => {
     assert.match(deactivateSql, /last_seen_at < NOW\(\) - INTERVAL '30 days'/i);
     assert.doesNotMatch(deactivateSql, /last_seen_at\s*<=/i);
 
-    assert.match(staleSql, /^SELECT name, phone, last_seen_at FROM cleaners/i);
+    assert.match(staleSql, /^SELECT id, name, last_seen_at FROM cleaners/i);
     assert.match(staleSql, /WHERE fcm_status = 'active'/i);
     assert.match(staleSql, /last_seen_at < NOW\(\) - INTERVAL '7 days'/i);
     assert.match(staleSql, /ORDER BY last_seen_at ASC/i);
@@ -195,6 +197,60 @@ describe('actual worker-health cron — response and Slack messages', () => {
   });
 });
 
+describe('actual worker-health cron — 7일째 한 번만 알린다 (DEC-32)', () => {
+  const NOW = new Date('2026-11-18T00:00:00.000Z');
+  const kim = { id: 1, name: '김청소', last_seen_at: new Date('2026-11-10T00:00:00.000Z') };
+  const lee = { id: 2, name: '이청소', last_seen_at: new Date('2026-11-10T12:00:00.000Z') };
+  const memory = () => {
+    const store = new Map(), sets = [];
+    return { store, sets, behavior: {
+      'kv.get': async key => store.get(key) ?? null,
+      'kv.set': async (key, value, options) => { store.set(key, value); sets.push([key, value, options]); return 'OK'; },
+    } };
+  };
+  const freeze = t => t.mock.timers.enable({ apis: ['Date'], now: NOW });
+
+  test('알린 담당자는 다음 날 다시 알리지 않고, 새로 7일을 넘긴 담당자만 알린다', async t => {
+    freeze(t);
+    const kv = memory();
+    const first = await runHealth(t, { stale: [kim], behavior: kv.behavior });
+    assert.deepEqual(slackMessages(first.fixture), ['[PROPOS] 🟡 Worker 앱 장기 미접속 (1명)\n  • 김청소 — 8일 미접속']);
+    assert.deepEqual(kv.sets, [['worker_inactive_alert:1', '2026-11-10T00:00:00.000Z', { ex: 40 * 86_400 }]]);
+    const next = await runHealth(t, { stale: [kim, lee], behavior: kv.behavior });
+    assert.deepEqual(slackMessages(next.fixture), ['[PROPOS] 🟡 Worker 앱 장기 미접속 (1명)\n  • 이청소 — 7일 미접속']);
+    assert.deepEqual(next.res.body, { ok: true, deactivated: 0, stale: 2 }, '응답의 건수는 지금 미접속인 전체');
+    const again = await runHealth(t, { stale: [kim, lee], behavior: kv.behavior });
+    assert.deepEqual(slackMessages(again.fixture), []);
+  });
+
+  test('다시 접속했다가 또 7일을 넘기면 새로 한 번 알린다', async t => {
+    freeze(t);
+    const kv = memory();
+    kv.store.set('worker_inactive_alert:1', '2026-10-01T00:00:00.000Z'); // 지난번 미접속 때 알린 기록
+    const { fixture } = await runHealth(t, { stale: [kim], behavior: kv.behavior });
+    assert.equal(slackMessages(fixture).length, 1);
+    assert.equal(kv.store.get('worker_inactive_alert:1'), '2026-11-10T00:00:00.000Z');
+  });
+
+  test('Slack 이 받지 않으면 알린 것으로 남기지 않아 다음 날 다시 보낸다', async t => {
+    freeze(t);
+    const kv = memory();
+    await runHealth(t, { stale: [kim], behavior: { ...kv.behavior, postSlack: async () => false } });
+    assert.deepEqual(kv.sets, []);
+    const { fixture } = await runHealth(t, { stale: [kim], behavior: kv.behavior });
+    assert.equal(slackMessages(fixture).length, 1);
+  });
+
+  test('알린 기록을 읽거나 쓰지 못하면 빠뜨리지 않는 쪽으로 — 알리고 작업은 끝난다', async t => {
+    freeze(t);
+    const { fixture, res } = await runHealth(t, { stale: [kim], behavior: {
+      'kv.get': async () => { throw new Error('kv down'); }, 'kv.set': async () => { throw new Error('kv down'); },
+    } });
+    assert.equal(res.code, 200);
+    assert.equal(slackMessages(fixture).length, 1);
+  });
+});
+
 describe('actual worker-health cron — failure boundary', () => {
   test('inactive UPDATE 실패는 500이고 조회·Slack 없이 DB를 닫는다', async t => {
     const { fixture, res } = await runHealth(t, { behavior: {
@@ -224,6 +280,6 @@ describe('actual worker-health cron — failure boundary', () => {
     assert.equal(res.code, 500);
     assert.deepEqual(res.body, internalErrorBody());
     assert.deepEqual(slackMessages(fixture), ['[PROPOS] 🟡 Worker 앱 장기 미접속 (1명)\n  • 김청소 — 17일 미접속']);
-    assert.deepEqual(fixture.names(), ['db.pool', 'db.query', 'db.query', 'postSlack', 'db.end']);
+    assert.deepEqual(fixture.names(), ['db.pool', 'db.query', 'db.query', 'kv.get', 'postSlack', 'db.end'], '못 보냈으면 알렸다고 남기지 않는다');
   });
 });

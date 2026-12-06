@@ -7,7 +7,7 @@
  * - 서버 전용 파일의 console.* 는 가린 JSON 한 줄이 된다 — [태그]·문장·객체·Error 를 각 칸으로.
  * - 계약: Pi 와 같이 쓰지 않는 api/·server/ 파일이 console 을 쓰면 구조화 console 을 가져온다. Pi 와 같이 쓰는 파일은 가져오지 않는다.
  * - Slack: 청소·정기 작업 Slack 의 출구(postSlack)가 보내기 전에 일부러 싣지 않는 것(경로 있는 URL·전화·Bearer)을 가린다.
- *   이름·숙소·날짜·건수와 이메일(미등록 담당자 알림 — 가릴지는 사용자 결정)은 그대로.
+ *   이름·숙소·날짜·건수는 그대로.
  */
 import '../helpers/isolateDataDir.js'; // 계약 시험이 Pi 파일 이름(워처·숙소 저장소)을 글자로 다룬다 — 가져오지는 않지만 s50 규칙대로
 import { describe, test } from 'node:test';
@@ -314,18 +314,18 @@ describe('서버 console — 가린 JSON 한 줄', () => {
 });
 
 describe('Slack 보내기 전 가리기 — 청소·정기 작업 Slack 의 출구(postSlack)', () => {
-  test('주소는 출처만, 전화는 끝 4자리, Bearer 값은 지운다 — 이름·숙소·날짜·건수·이메일·줄바꿈은 그대로', () => {
+  test('주소는 출처만, 이메일은 첫 글자 + 도메인, 전화는 끝 4자리, Bearer 값은 지운다 — 이름·숙소·날짜·건수·줄바꿈은 그대로', () => {
     const text = [
       '🚨 [PROPOS] Gmail Watch 갱신 실패',
       '사유: fetch failed https://kv.example.invalid/set/key?token=SECRET Bearer abc.def',
-      '[PROPOS] ⚠️ 미등록 청소 담당자 이메일: stranger@example.com — 수동 확인 필요',
+      '[PROPOS] ⚠️ 파주201 12월 7일 청소 — 미등록 담당자 stranger@example.com — 수동 확인 필요',
       '연락처 010-1234-5678 · 김담당 · 3건',
       '→ https://www.proposonline.com',
     ].join('\n');
     const safe = slackSafeText(text);
-    assert.doesNotMatch(safe, /SECRET|set\/key|abc\.def|1234-5678/);
+    assert.doesNotMatch(safe, /SECRET|set\/key|abc\.def|1234-5678|stranger@/);
     assert.match(safe, /https:\/\/kv\.example\.invalid\/…/);
-    assert.match(safe, /이메일: stranger@example\.com — 수동 확인 필요/, '미등록 담당자 이메일은 그대로(사용자 결정 전)');
+    assert.match(safe, /파주201 12월 7일 청소 — 미등록 담당자 s\*\*\*@example\.com — 수동 확인 필요/, '누구인지는 구글 캘린더 그 날짜 일정에서 확인한다(DEC-31)');
     assert.match(safe, /\*\*\*-5678/);
     assert.match(safe, /김담당 · 3건/);
     assert.match(safe, /→ https:\/\/www\.proposonline\.com$/, '경로 없는 대시보드 주소는 그대로');

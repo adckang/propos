@@ -56,8 +56,9 @@ async function fetchGoogleToken(refreshToken) {
 
 // Calendar 전용 (bnb.paju — GOOGLE_CALENDAR_REFRESH_TOKEN)
 // kv: 호출부가 넘겨주는 @vercel/kv 인스턴스(토큰 상태 추적용, _tokenHealth.js로 전달만 함).
-export async function getGoogleToken(kv) {
-  if (_gToken && Date.now() < _gExpiry - 60_000) return _gToken;
+// fresh: 받아 둔 토큰이 있어도 구글에 다시 묻는다 — 연결이 지금 되는지 확인할 때(아침 브리핑)
+export async function getGoogleToken(kv, { fresh = false } = {}) {
+  if (!fresh && _gToken && Date.now() < _gExpiry - 60_000) return _gToken;
   try {
     const { token, expiry } = await fetchGoogleToken(
       process.env.GOOGLE_CALENDAR_REFRESH_TOKEN ?? process.env.GOOGLE_REFRESH_TOKEN
@@ -72,8 +73,8 @@ export async function getGoogleToken(kv) {
 }
 
 // Gmail Watch 전용 (nam5821 — GOOGLE_REFRESH_TOKEN)
-export async function getGmailToken(kv) {
-  if (_gmailToken && Date.now() < _gmailExpiry - 60_000) return _gmailToken;
+export async function getGmailToken(kv, { fresh = false } = {}) {
+  if (!fresh && _gmailToken && Date.now() < _gmailExpiry - 60_000) return _gmailToken;
   try {
     const { token, expiry } = await fetchGoogleToken(
       process.env.GOOGLE_REFRESH_TOKEN ?? process.env.GOOGLE_CALENDAR_REFRESH_TOKEN

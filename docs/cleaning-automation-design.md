@@ -748,14 +748,14 @@ Calendar API 블로커 이벤트 생성/삭제, Calendar Webhook 등록, Gmail W
 
 | 항목 | 만료·주기 | 누가 갱신 | 실패하면 | 복구 |
 | --- | --- | --- | --- | --- |
-| 캘린더 로그인 토큰 `GOOGLE_CALENDAR_REFRESH_TOKEN` | 기한 없음. 단 비밀번호 변경·접근 해제·OAuth 앱 "테스트" 상태(7일)면 끊김 | 사람 | 실패 경로가 호출될 때 Slack 알림(같은 실패는 **최대 3시간에 한 번**, KV `token_health:google_calendar:*`) | `node scripts/get-refresh-token.mjs` → Vercel 값 교체 → 재배포 → "Calendar Watch 재등록" |
+| 캘린더 로그인 토큰 `GOOGLE_CALENDAR_REFRESH_TOKEN` | 기한 없음. 단 비밀번호 변경·접근 해제·OAuth 앱 "테스트" 상태(7일)면 끊김 | 사람 | 실패 경로가 호출될 때 Slack 알림(끊긴 뒤 **한 번**, 되면 "복구됨" 한 번. 끊긴 동안은 아침 브리핑에 한 줄 — DEC-33, KV `token_health:google_calendar:*`) | `node scripts/get-refresh-token.mjs` → Vercel 값 교체 → 재배포 → "Calendar Watch 재등록" |
 | Gmail 로그인 토큰 `GOOGLE_REFRESH_TOKEN` | 위와 같음 | 사람 | 위와 같음(`token_health:google_gmail:*`) | `node scripts/get-refresh-token.mjs --gmail`(다른 기기에서 승인하면 `--url-only`로 주소를 받고 돌아온 주소를 `--code=`로) → `vercel env update GOOGLE_REFRESH_TOKEN production` → 재배포 → "Gmail Watch 재등록" |
-| Gmail 알림 구독(Gmail Watch) | 7일 만료 | 아침 정기 작업(08:00 KST)이 **마지막 성공 갱신 뒤 6일이 지나면** 갱신(요일 기준 아님). 실패하면 다음 날부터 매일 다시 | 갱신 실패 알림 + "6일 넘게 갱신 안 됨" 알림 | 청소 관리 › 숙소 탭 "Gmail Watch 재등록" |
-| 캘린더 알림 구독(Calendar Watch) | 7일 만료(`ttl` 604800초) | 위와 같은 방식(`calendar_watch`). 캘린더가 여러 개면 **하나라도 갱신된 날만** 성공으로 기록한다 — 모두 거절된 날은 기록하지 않아 "6일 넘게 갱신 안 됨" 알림이 가고, 일부 실패는 성공으로 본다(RF-59) | 위와 같음 | "Calendar Watch 재등록" |
+| Gmail 알림 구독(Gmail Watch) | 7일 만료 | 아침 정기 작업(08:00 KST)이 **마지막 성공 갱신 뒤 6일이 지나면** 갱신(요일 기준 아님). 실패하면 다음 날부터 매일 다시 | 갱신 실패 알림 한 번(그 뒤는 아침 브리핑 한 줄, DEC-33). 갱신을 시도조차 못 했으면 "6일 넘게 갱신 안 됨" 알림 한 번 | 청소 관리 › 숙소 탭 "Gmail Watch 재등록" |
+| 캘린더 알림 구독(Calendar Watch) | 7일 만료(`ttl` 604800초) | 위와 같은 방식(`calendar_watch`). 캘린더가 여러 개면 **하나라도 갱신된 날만** 성공으로 기록한다 — 모두 거절된 날은 기록하지 않아 다음 날 다시 시도하고, 일부 실패는 성공으로 본다(RF-59) | 위와 같음 | "Calendar Watch 재등록" |
 | Gmail 처리 시작 번호 `gmail_last_history_id`(KV, RF-39) | 없음. 약 1주 넘게 안 쓰면 Gmail이 404 → 서버가 자동으로 다시 시작하고 한 번 동기화 | 자동 | — | 필요 없음 |
 
 - **상태 보는 곳:** KV `token_health:<이름>:failing_since`·`last_alert_at`·`last_renewed_at`, `gmail_watch_expiration`, `calendar_watch_expiration:<캘린더>` / 화면은 청소 관리 › 숙소 탭의 Watch 상태.
-- **주의:** 갱신 성공 기록(`last_renewed_at`)이 아예 없으면 "6일 넘음" 알림은 나가지 않는다 — 로그인 토큰이 먼저 끊기면 실패 경로가 호출될 때만 토큰 실패 알림이 남는다(같은 실패의 재알림은 최대 3시간에 한 번). 2026-10-30~11-19에 Gmail 로그인이 거절돼 Gmail 알림 경로가 3주 멈췄다(`docs/refactoring.md` RF-40). 그동안 예약은 08:00·22:00 정기 동기화로 들어왔다.
+- **주의:** 갱신 성공 기록(`last_renewed_at`)이 아예 없으면 "6일 넘음" 알림은 나가지 않는다 — 로그인 토큰이 먼저 끊기면 실패 경로가 처음 호출될 때 토큰 실패 알림이 한 번 가고, 고칠 때까지 아침 브리핑에 "구글 연결 실패 중" 한 줄이 남는다(DEC-33, [error_observability 10.2](../error_observability.md#err-todo-rules)). 2026-10-30~11-19에 Gmail 로그인이 거절돼 Gmail 알림 경로가 3주 멈췄다(`docs/refactoring.md` RF-40). 그동안 예약은 08:00·22:00 정기 동기화로 들어왔다.
 - **구독을 처음 등록하거나 다시 등록할 때는** 청소 관리 › 숙소 탭의 "Gmail Watch 재등록"·"Calendar Watch 재등록" 버튼을 쓴다(각 구독에 맞는 계정 토큰·웹훅 비밀값으로 서버가 등록). 예전 일괄 등록 스크립트 `scripts/setup-google-apis.mjs`는 캘린더 구독을 Gmail 계정 토큰으로 등록하고 TLS 검사를 꺼 두는 등 지금 구조와 맞지 않아 2026-11-19 삭제했다.
 
 ---

@@ -11,6 +11,7 @@ import Toast from '../../utils/toast';
 import { CLOSE_CAUSES } from '../../domain/deviceMaintenanceItemDomain.js';
 import { OPERATOR_ACTIONS, OPERATOR_ACTION_LIMITS, dateInputBounds } from '../../domain/deviceMaintenanceScreenDomain.js';
 import { kstMonthOf, previousKstMonth } from '../../domain/deviceMonthlyReportDomain.js';
+import { readApiResponse } from '../../infrastructure/apiResponse.js';
 
 const API = '/api/events/device-maintenance';
 
@@ -33,11 +34,7 @@ const ACTION_BUTTON = {
 };
 
 async function apiFetch(path, opts = {}) {
-  const r = await fetch(path, { ...opts, headers: { 'Content-Type': 'application/json', ...opts.headers } });
-  const ct = r.headers.get('content-type') ?? '';
-  const body = ct.includes('json') ? await r.json() : await r.text();
-  if (!r.ok) throw new Error(body?.error ?? (typeof body === 'string' && body ? body : r.statusText));
-  return body;
+  return readApiResponse(await fetch(path, { ...opts, headers: { 'Content-Type': 'application/json', ...opts.headers } }));
 }
 
 const button = ({ bg, border, color }, extra = {}) => ({

@@ -3,6 +3,7 @@ import Toast from '../../utils/toast';
 import CleaningProcessCheck, { Line } from './CleaningProcessCheck.jsx';
 import SlotChangeConfirmDialog from './SlotChangeConfirmDialog.jsx';
 import { cleaningSlotChanges, cleaningSlotLabel } from '../../domain/cleaningSlotSettingsDomain.js';
+import { readApiResponse } from '../../infrastructure/apiResponse.js';
 
 // ── 상수 ──────────────────────────────────────────────────────────────────────
 
@@ -68,14 +69,10 @@ const ANOMALY_POLICY_FIELDS = [
 // ── API 헬퍼 ──────────────────────────────────────────────────────────────────
 
 async function apiFetch(path, opts = {}) {
-  const r = await fetch(path, {
+  return readApiResponse(await fetch(path, {
     headers: { 'Content-Type': 'application/json', ...opts.headers },
     ...opts,
-  });
-  const ct = r.headers.get('content-type') ?? '';
-  const body = ct.includes('json') ? await r.json() : await r.text();
-  if (!r.ok) throw new Error(body?.error ?? body ?? r.statusText);
-  return body;
+  }));
 }
 
 // ── CleanerForm ───────────────────────────────────────────────────────────────

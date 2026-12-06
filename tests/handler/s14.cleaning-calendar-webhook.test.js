@@ -278,7 +278,7 @@ describe('actual calendar webhook — ignored events and unknown cleaner', () =>
     assertWebhookEmpty(await f.send()); assertWebhookEmpty(await f.send());
     assert.equal(f.queries.length, 6); assert.equal(f.queries.filter(q => /UPDATE/.test(q.sql)).length, 0);
     assert.deepEqual(f.completionCalls, []);
-    assert.deepEqual(f.slackCalls, [['[PROPOS] ⚠️ 미등록 청소 담당자 이메일: unknown@example.invalid — 수동 확인 필요']]);
+    assert.deepEqual(f.slackCalls, [['[PROPOS] ⚠️ Fixture Property 11월 20일 청소 — 미등록 담당자 unknown@example.invalid — 수동 확인 필요']]);
     assert.deepEqual(f.kvCalls.filter(call => call.method === 'set').map(call => call.args), [
       ['cleaning:unregistered-cleaner-alert:fixture-calendar-event:pending', 1, { nx: true, ex: 60 }],
       ['cleaning:unregistered-cleaner-alert:fixture-calendar-event', 1, { ex: 86400 }],

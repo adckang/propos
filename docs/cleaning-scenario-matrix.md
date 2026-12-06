@@ -111,7 +111,7 @@ flowchart LR
 | S21 | 청소 종료 시간 이후 Webhook 도착 | Calendar Webhook | ✅ timeMin 제거 → 이벤트 정상 조회 (BUG-003 수정) | - | ASSIGNED 자동 처리 |
 | S22 | 수동 calendar-scan → ASSIGNED | 관리자 수동 | status=ASSIGNED, google_event_id | - | sendCompletionSmsToRest + Slack ✅ |
 | S23 | 수동 PATCH → ASSIGNED | 관리자 수동 | status=ASSIGNED | - | ✅ 완료 알림 자동 발송 (GAP-004 수정) |
-| S24 | 미등록 이메일로 예약 → 배정하지 않음 | Calendar Webhook·수동 스캔 | 변경 없음 (담당자를 찾지 못하면 ASSIGNED로 바꾸지 않는다 — 실제 숙소 배정에는 담당자가 있어야 함, RF-22) | - | Slack ⚠️ 미등록 담당자 이메일 수동 확인 (같은 예약 일정은 하루 한 번) |
+| S24 | 미등록 이메일로 예약 → 배정하지 않음 | Calendar Webhook·수동 스캔 | 변경 없음 (담당자를 찾지 못하면 ASSIGNED로 바꾸지 않는다 — 실제 숙소 배정에는 담당자가 있어야 함, RF-22) | - | Slack ⚠️ 숙소·날짜·가린 이메일(`s***@gmail.com`) — 누구인지는 구글 캘린더의 그 날짜 일정에서 확인 (같은 예약 일정은 하루 한 번, DEC-31) |
 
 ### 3-4. 취소·변경
 
@@ -129,8 +129,8 @@ flowchart LR
 | # | 시나리오 | 트리거 | 영향 | 복구 방법 |
 |---|---------|--------|------|---------|
 | S40 | Gmail Watch 만료 (7일) | 아침 정기 작업이 마지막 성공 갱신 뒤 6일 지나면 자동 갱신(요일 기준 아님, 실패 시 다음 날부터 매일 재시도) | ✅ 정상 | 청소 관리 › 숙소 탭 "Gmail Watch 재등록" |
-| S41 | GOOGLE_REFRESH_TOKEN(Gmail 계정) 만료 | 비밀번호 변경·접근 해제 등 | ❌ Gmail Watch 갱신 실패 → 예약 메일 알림 정지(실패 경로가 호출될 때 Slack 알림, 같은 실패는 최대 3시간에 한 번). 2026-10-30~11-19 실제 발생(RF-40) | `node scripts/get-refresh-token.mjs --gmail` → `vercel env update GOOGLE_REFRESH_TOKEN production` → 재배포 → "Gmail Watch 재등록" |
-| S42 | GOOGLE_CALENDAR_REFRESH_TOKEN(캘린더 계정) 만료 | 비밀번호 변경·접근 해제 등 | ❌ 블로커 생성/삭제 전부 실패(실패 경로가 호출될 때 Slack 알림, 같은 실패는 최대 3시간에 한 번) | `node scripts/get-refresh-token.mjs` → Vercel `GOOGLE_CALENDAR_REFRESH_TOKEN` 교체 → 재배포 → "Calendar Watch 재등록" |
+| S41 | GOOGLE_REFRESH_TOKEN(Gmail 계정) 만료 | 비밀번호 변경·접근 해제 등 | ❌ Gmail Watch 갱신 실패 → 예약 메일 알림 정지(실패 경로가 처음 호출될 때 Slack 알림 한 번, 고칠 때까지 아침 브리핑에 한 줄 — DEC-33). 2026-10-30~11-19 실제 발생(RF-40) | `node scripts/get-refresh-token.mjs --gmail` → `vercel env update GOOGLE_REFRESH_TOKEN production` → 재배포 → "Gmail Watch 재등록" |
+| S42 | GOOGLE_CALENDAR_REFRESH_TOKEN(캘린더 계정) 만료 | 비밀번호 변경·접근 해제 등 | ❌ 블로커 생성/삭제 전부 실패(실패 경로가 처음 호출될 때 Slack 알림 한 번, 고칠 때까지 아침 브리핑에 한 줄 — DEC-33) | `node scripts/get-refresh-token.mjs` → Vercel `GOOGLE_CALENDAR_REFRESH_TOKEN` 교체 → 재배포 → "Calendar Watch 재등록" |
 | S43 | Calendar Watch 만료 (7일) | ✅ 아침 정기 작업이 마지막 성공 갱신 뒤 6일 지나면 자동 갱신 (GAP-001 수정, 요일 기준 아님) | ✅ 정상 | "Calendar Watch 재등록" |
 | S44 | 블로커 삭제 시 토큰 만료 | — | DB 삭제됨 + Calendar에 블로커 잔류 | blocker-cleanup 실행 |
 

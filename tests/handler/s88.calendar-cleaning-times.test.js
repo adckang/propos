@@ -305,7 +305,7 @@ describe('RF-14 — 캘린더 알림·수동 스캔은 같은 배정 함수를 �
   describe('등록 안 된 사람이 청소 칸을 예약하면', () => {
     const pending = job({ status: 'NOTIFYING_VIP_1', assigned_cleaner_id: null, google_event_id: null });
     const stranger = (id = 'event-1') => booking({ id, attendees: [{ email: 'stranger@example.invalid' }] });
-    const warning = { type: 'slack', value: '[PROPOS] ⚠️ 미등록 청소 담당자 이메일: stranger@example.invalid — 수동 확인 필요' };
+    const warning = { type: 'slack', value: '[PROPOS] ⚠️ property-1 10월 30일 청소 — 미등록 담당자 stranger@example.invalid — 수동 확인 필요' };
 
     test('배정하지 않고 운영자에게 알리되, 같은 예약은 캘린더 알림이 여러 번 와도 한 번만', async () => {
       const kv = fakeKv();

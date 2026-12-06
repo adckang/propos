@@ -1,3 +1,5 @@
+import { responseErrorMessage } from './apiResponse.js';
+
 /** The designated Pi applies the operation and returns its measured state. */
 export async function requestMonitoringEvent(type, propertyId, watcherId) {
   if (typeof propertyId !== 'string' || !propertyId || typeof watcherId !== 'string' || !watcherId) {
@@ -10,7 +12,7 @@ export async function requestMonitoringEvent(type, propertyId, watcherId) {
   });
   const result = await response.json().catch(() => null);
   if (!response.ok || result?.ok !== true || !result.roomState?.mainStatus || !result.roomState?.subStatus) {
-    throw new Error(result?.error ?? `Monitoring request failed (${response.status})`);
+    throw new Error(responseErrorMessage(response.status, result));
   }
   return result;
 }

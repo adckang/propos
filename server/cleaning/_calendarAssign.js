@@ -1,5 +1,8 @@
 import { console } from '../observability/console.js'; // 가린 구조화 로그 한 줄(error_observability 10절)
 
+/** 'YYYY-MM-DD' → 'M월 D일' */
+const koreanDay = dateKey => `${Number(dateKey.slice(5, 7))}월 ${Number(dateKey.slice(8, 10))}일`;
+
 /**
  * 담당자가 구글 예약 캘린더에서 청소 칸을 예약한 일정(이벤트)으로 청소 일정을 배정한다 — RF-14(2026-11-13).
  *
@@ -45,7 +48,9 @@ export async function assignFromCalendarEvents(db, {
     if (!job) { results.push({ eventDate, attendeeEmail, result: "job 없음" }); continue; }
     if (!cleaner) {
       results.push({ eventDate, attendeeEmail, result: "미등록 담당자" });
-      await alertUnregisteredCleaner(evt.id, `[PROPOS] ⚠️ 미등록 청소 담당자 이메일: ${attendeeEmail} — 수동 확인 필요`);
+      // 이메일은 Slack 출구(postSlack)가 가린다 — 누구인지는 구글 캘린더의 그 날짜 일정에서 확인한다(DEC-31)
+      await alertUnregisteredCleaner(evt.id,
+        `[PROPOS] ⚠️ ${property.name ?? property.property_id} ${koreanDay(eventDate)} 청소 — 미등록 담당자 ${attendeeEmail} — 수동 확인 필요`);
       continue;
     }
     // 예약 시각이 그날 퇴실 뒤여야 한다(퇴실 11시 전 청소 예약은 배정하지 않음)

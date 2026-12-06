@@ -35,7 +35,7 @@ test('offline, old Pi (404), forbidden and malformed successes cannot report ope
       await assert.rejects(requestMonitoringEvent('cleaning_finished', 'fixture-property', 'watcher1'), { message: 'fixture failure' });
     }
     global.fetch = async () => ({ ok: true, status: 200, json: async () => ({ ok: true }) });
-    await assert.rejects(requestMonitoringEvent('cleaning_finished', 'fixture-property', 'watcher1'), { message: 'Monitoring request failed (200)' });
+    await assert.rejects(requestMonitoringEvent('cleaning_finished', 'fixture-property', 'watcher1'), { message: '서버 응답을 읽지 못했어요 (HTTP 200)' });
     global.fetch = async () => { throw new Error('fixture disconnected'); };
     await assert.rejects(requestMonitoringEvent('cleaning_finished', 'fixture-property', 'watcher1'));
   } finally { global.fetch = previous; }

@@ -10,7 +10,7 @@
  *  - 호출부마다 try/catch + Slack 코드를 반복하지 않도록, 토큰을 "발급하는 함수" 자신이
  *    이 모듈을 거치게 한다(getGoogleToken/getGmailToken 내부에서 호출) — 호출부가 몇 곳이든
  *    전부 자동으로 혜택을 받는다.
- *  - 같은 실패가 계속돼도 ALERT_THROTTLE_MS마다 한 번만 재알림(스팸 방지).
+ *  - 끊긴 동안 실패 알림은 처음 한 번만(DEC-33) — 고칠 때까지는 아침 브리핑 한 줄(googleBriefingLines)이 대신한다.
  *  - 실패 후 복구되면 "복구됨" 알림 1회(장애 지속 시간 포함) — 사람이 확인하러 안 가도 됨.
  *  - checkStaleness(): "갱신 시도 자체가 실패"가 아니라 "누가 언제 마지막으로 성공 갱신했는지"를
  *    별도로 추적해, 7일 만료형 연동(Gmail/Calendar Watch)이 주기 renewal을 조용히 몇 번 건너뛰어도
@@ -19,8 +19,8 @@
 
 import { console } from "../observability/console.js"; // 가린 구조화 로그 한 줄(error_observability 10절)
 import { postSlack } from "./_slack.js";
+import { toKstDateKey } from "../../src/domain/monthlyCalendarDomain.js";
 
-const ALERT_THROTTLE_MS = 3 * 60 * 60 * 1000; // 같은 실패로 3시간에 한 번만 재알림
 const STATE_TTL_SEC = 60 * 24 * 60 * 60; // KV 키 TTL. 장애 중엔 매번 갱신되므로 사실상 "장애 지속 중엔 안 만료"
 
 function stateKeys(name) {
@@ -30,34 +30,64 @@ function stateKeys(name) {
   };
 }
 
-/** 토큰 발급/연동 시도가 실패했을 때 호출. 처음 실패하거나 throttle 시간이 지났을 때만 Slack 발송. */
-export async function reportTokenFailure(kv, name, label, error) {
+/**
+ * 지금 끊겨 있으면 끊긴 시각, 아니면 null. 그 뒤에 갱신됐으면(직접 다시 등록) 기록이 남아 있어도 이미 풀린 것이다.
+ * @param {string} [renewedName]  갱신 시각을 볼 이름 — 지연 기록(_stale)은 본래 이름의 갱신 시각을 본다
+ */
+async function outageSince(kv, name, renewedName = name) {
+  const [since, renewed] = await Promise.all([
+    kv.get(stateKeys(name).failingSince),
+    kv.get(`token_health:${renewedName}:last_renewed_at`),
+  ]);
+  return since && Number(since) > Number(renewed) ? Number(since) : null;
+}
+
+// KV 가 안 되는 동안 알린 이름 — 한 실행이 토큰을 여러 번 부르므로 같은 서버 인스턴스에서는 한 번만 알린다
+const alertedWithoutRecord = new Set();
+
+/**
+ * 토큰 발급/연동 시도가 실패했을 때 호출. 끊긴 뒤 처음 한 번만 Slack 발송(DEC-33) — Slack 이 받지 않았으면 다음 실패 때 다시.
+ * KV 가 안 되면 이미 알렸는지 알 수 없으므로 알린다.
+ * @param {{ text?: string }} [options]  text: 기본 문장 대신 보낼 문장
+ */
+export async function reportTokenFailure(kv, name, label, error, { text } = {}) {
   const { failingSince, lastAlertAt } = stateKeys(name);
-  const now = Date.now();
+  let alerted = false, unrecorded = false;
   try {
     // failingSince 값은 유지하되, 실패가 계속되는 한 TTL은 매번 갱신한다.
     // (한 번만 set하면 장애가 STATE_TTL_SEC보다 길어질 때 키가 사라져 "장애 지속 시간"이
     //  복구 시 잘못 계산된다 — 이 기능이 막으려는 사고 자체가 장기 침묵 장애라 특히 중요)
-    const since = await kv.get(failingSince);
-    await kv.set(failingSince, since ?? now, { ex: STATE_TTL_SEC });
+    const since = await outageSince(kv, name) ?? Date.now();
+    await kv.set(failingSince, since, { ex: STATE_TTL_SEC });
 
     const lastAlert = await kv.get(lastAlertAt);
-    if (!lastAlert || now - Number(lastAlert) > ALERT_THROTTLE_MS) {
-      await postSlack(
-        `🚨 [PROPOS] ${label} 실패\n` +
-        `사유: ${error?.message ?? error}\n` +
-        `→ 자동 갱신이 안 되는 종류면 수동 갱신 필요(scripts/get-refresh-token.mjs 등)`
-      );
-      await kv.set(lastAlertAt, now, { ex: STATE_TTL_SEC });
-    }
+    // 이번 장애가 시작된 뒤의 기록만 "알렸다"로 본다 — 복구 때 지우지 못한 옛 기록이 새 장애를 가리지 않게
+    alerted = Boolean(lastAlert) && Number(lastAlert) >= Number(since);
+    // 장애가 길어져도 알린 기록이 먼저 사라져 다시 알리지 않게 보관 기간만 늘린다
+    if (alerted) await kv.set(lastAlertAt, lastAlert, { ex: STATE_TTL_SEC });
   } catch (e) {
-    console.error(`[token-health] ${name} 실패 보고 중 오류:`, e.message);
+    console.error(`[token-health] ${name} 실패 기록 중 오류:`, e.message);
+    unrecorded = true;
+    alerted ||= alertedWithoutRecord.has(name);
+  }
+  if (alerted) return;
+  if (!await postSlack(text ??
+    `🚨 [PROPOS] ${label} 실패\n` +
+    `사유: ${error?.message ?? error}\n` +
+    `→ 자동 갱신이 안 되는 종류면 수동 갱신 필요(scripts/get-refresh-token.mjs 등)`)) return;
+  if (unrecorded) alertedWithoutRecord.add(name);
+  try {
+    // 보낸 뒤의 시각 — 동시에 실패한 다른 요청이 시작 시각을 조금 늦게 덮어써도 그보다 앞서지 않는다
+    await kv.set(lastAlertAt, Date.now(), { ex: STATE_TTL_SEC });
+  } catch (e) {
+    console.error(`[token-health] ${name} 알린 기록 저장 실패:`, e.message);
   }
 }
 
 /** 토큰 발급/연동 성공 시 호출. 직전까지 실패 상태였을 때만 "복구됨" 1회 알림 + 상태 초기화. */
 export async function reportTokenSuccess(kv, name, label) {
   const { failingSince, lastAlertAt } = stateKeys(name);
+  alertedWithoutRecord.delete(name);
   try {
     const since = await kv.get(failingSince);
     if (since) {
@@ -99,7 +129,8 @@ export async function isRenewalDue(kv, name, thresholdMs) {
 
 /**
  * 주기 갱신형 연동(예: 7일마다 갱신해야 하는 Watch 채널)이 staleMs 이상 갱신 안 됐으면
- * 사전 경고(reportTokenFailure와 같은 throttle 재사용, 별도 name으로 상태 분리).
+ * 사전 경고(reportTokenFailure와 같은 "처음 한 번" 규칙, 별도 name으로 상태 분리). 갱신을 시도했다가 실패한 것은
+ * 갱신 실패 알림이 맡고, 여기서는 시도조차 못 한 경우(설정 빠짐 등)를 잡는다.
  * 기록이 아예 없으면(처음 배포 등) 조용히 건너뛴다 — 오탐 방지.
  */
 export async function checkStaleness(kv, name, label, staleMs) {
@@ -111,6 +142,7 @@ export async function checkStaleness(kv, name, label, staleMs) {
       await reportTokenSuccess(kv, `${name}_stale`, label);
       return;
     }
+    if (await outageSince(kv, name)) return; // 갱신 실패로 이미 알린 일이다 — 같은 아침에 지연 경고를 겹쳐 보내지 않는다
     const elapsedDays = (elapsedMs / 86_400_000).toFixed(1);
     await reportTokenFailure(
       kv,
@@ -120,5 +152,47 @@ export async function checkStaleness(kv, name, label, staleMs) {
     );
   } catch (e) {
     console.error(`[token-health] ${name} 지연 점검 실패:`, e.message);
+  }
+}
+
+// 아침 브리핑이 보는 연결 — 이름은 실패 알림과 같은 말. Watch 는 "갱신 실패"와 "갱신 지연"(_stale)을 한 항목으로 본다
+const CONNECTIONS = [
+  { name: "google_calendar", label: "Google Calendar 토큰 발급" },
+  { name: "google_gmail", label: "Gmail 토큰 발급" },
+  { name: "gmail_watch", label: "Gmail Watch 갱신" },
+  { name: "calendar_watch", label: "Calendar Watch 갱신" },
+];
+
+async function failingConnections(kv) {
+  const states = await Promise.all(CONNECTIONS.map(async ({ name, label }) => {
+    const since = (await Promise.all([outageSince(kv, name), outageSince(kv, `${name}_stale`, name)])).filter(Boolean);
+    return since.length ? { name, label, since: Math.min(...since) } : null;
+  }));
+  return states.filter(Boolean);
+}
+
+/**
+ * 구글 연결이 끊긴 동안 아침 브리핑에 넣을 한 줄(DEC-33). 정상이면 빈 배열, 예외를 던지지 않는다.
+ * 토큰은 쓸 일이 있을 때만 발급해 봐서, 고친 뒤에도 기록이 며칠 남을 수 있다 — 끊겼다고 적기 전에 recheck 로 지금도 안 되는지
+ * 다시 확인하고, 되면 적지 않는다("복구됨"은 발급 함수가 보낸다). 구글이 답하지 않아도 브리핑을 붙잡지 않게 시간을 제한한다.
+ * @param {Record<string, () => Promise<unknown>>} recheck  연결 이름 → 새 토큰 발급(기억해 둔 토큰을 돌려주면 안 된다)
+ */
+export async function googleBriefingLines(kv, recheck = {}, { timeoutMs = 5_000 } = {}) {
+  try {
+    const recorded = await failingConnections(kv);
+    const works = await Promise.all(recorded.map(({ name }) => {
+      if (!recheck[name]) return false;
+      let timer;
+      return Promise.race([
+        recheck[name]().then(() => true),
+        new Promise(resolve => { timer = setTimeout(resolve, timeoutMs, false); }),
+      ]).catch(() => false).finally(() => clearTimeout(timer));
+    }));
+    const failing = recorded.filter((_, i) => !works[i]);
+    if (!failing.length) return [];
+    return [`🔌 구글 연결 실패 중 — ${failing.map(c => `${c.label}(${toKstDateKey(c.since)}부터)`).join(" · ")}`];
+  } catch (e) {
+    console.error("[token-health] 브리핑용 상태 확인 실패:", e.message);
+    return ["🔌 구글 연결 상태를 확인하지 못했어요"];
   }
 }

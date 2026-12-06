@@ -55,16 +55,13 @@ export function safeUrl(value) {
   }
 }
 
-/**
- * 자유 문장(오류 message 등) 안의 URL·이메일·인증 헤더 값·전화번호를 가린다.
- * emails: false 면 이메일은 그대로 둔다(Slack — 미등록 담당자 알림이 이메일을 일부러 싣는다, error_observability 10.1).
- */
-export function maskText(value, maxLength = MAX_TEXT, { emails = true } = {}) {
-  let text = String(value ?? '')
+/** 자유 문장(오류 message 등) 안의 URL·이메일·인증 헤더 값·전화번호를 가린다. */
+export function maskText(value, maxLength = MAX_TEXT) {
+  const text = String(value ?? '')
     .replace(URL_RE, match => safeUrl(match))
-    .replace(AUTH_RE, (_, scheme) => `${scheme} ${REDACTED}`);
-  if (emails) text = text.replace(EMAIL_RE, match => maskEmail(match));
-  text = text.replace(PHONE_RE, match => maskPhone(match));
+    .replace(AUTH_RE, (_, scheme) => `${scheme} ${REDACTED}`)
+    .replace(EMAIL_RE, match => maskEmail(match))
+    .replace(PHONE_RE, match => maskPhone(match));
   return text.length > maxLength ? `${text.slice(0, maxLength)}…` : text;
 }
 

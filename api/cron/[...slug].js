@@ -44,7 +44,7 @@ import {
 import { getStatsForPeriod } from "../../src/application/reportingService.js";
 import { countPeriodEvents } from "../../src/domain/reportingDomain.js";
 import { queryEvents } from "../../src/infrastructure/eventRepository.js";
-import { reportTokenFailure, reportTokenSuccess, markRenewed, checkStaleness, isRenewalDue } from "../../server/cleaning/_tokenHealth.js";
+import { reportTokenFailure, reportTokenSuccess, markRenewed, checkStaleness, isRenewalDue, googleBriefingLines } from "../../server/cleaning/_tokenHealth.js";
 import { secretMatches } from "../../server/auth/secretMatch.js";
 import { deviceBriefingInputs, releaseImmediateAlert, runDeviceWatchdog } from "../../server/deviceHealthStore.js";
 import { DEVICE_BRIEFING_UNREADABLE, deviceBriefingLines } from "../../src/domain/deviceHandoffDomain.js";
@@ -142,11 +142,18 @@ async function handleDailyPlan(db, res) {
     deviceLines = [DEVICE_BRIEFING_UNREADABLE];
   }
 
+  // 구글 연결이 끊긴 동안 한 줄(DEC-33) — 실패 알림은 처음 한 번뿐이라 고칠 때까지 여기서 보인다. 정상이면 줄이 없다
+  const googleLines = await googleBriefingLines(kv, {
+    google_calendar: () => getGoogleToken(kv, { fresh: true }),
+    google_gmail: () => getGmailToken(kv, { fresh: true }),
+  });
+
   const text = [
     `🌅 *PROPOS 일일 브리핑 — ${date} (${weekday})*`,
     `입실 중 *${s.occupied}* | 입실 준비 *${s.preStayReady}* | 공실 *${s.vacant}* | 청소 중 *${s.cleaning}*${anomalyAlert}`,
     `이번 주 체크인 ${w.checkIns}건 · 체크아웃 ${w.checkOuts}건${weekAnomaly}`,
     ...deviceLines,
+    ...googleLines,
     `→ ${DASHBOARD_URL}`,
   ].join("\n");
 
@@ -510,6 +517,20 @@ async function handleCleaningFollowup(db, res) {
 
 // ── Worker 앱 헬스체크 크론 ─────────────────────────────────
 
+// 담당자마다 "이 접속 시각 뒤로 7일 넘게 안 들어왔다"를 한 번만 알린다(DEC-32). 다시 접속하면 시각이 바뀌어 다음 미접속은 새로 알린다.
+// 30일이면 비활성으로 바뀌어 목록에서 빠지므로 40일이면 충분하다
+const WORKER_INACTIVE_ALERT_TTL_SEC = 40 * 86_400;
+const workerInactiveAlertKey = worker => `worker_inactive_alert:${worker.id}`;
+const lastSeenKey = worker => new Date(worker.last_seen_at).toISOString();
+
+async function alreadyAlertedInactive(worker) {
+  try { return await kv.get(workerInactiveAlertKey(worker)) === lastSeenKey(worker); }
+  catch (e) {
+    console.error("[worker-health] 알린 기록 확인 실패:", e.message);
+    return false; // 모르면 알린다 — 빠뜨리는 것보다 한 번 더가 낫다
+  }
+}
+
 async function handleWorkerHealthCheck(db, res) {
   // 30일 미접속 active → inactive 전환
   const { rowCount: deactivated } = await db.query(`
@@ -521,21 +542,29 @@ async function handleWorkerHealthCheck(db, res) {
 
   // 7일 초과 active → Slack 경고 목록
   const { rows: stale } = await db.query(`
-    SELECT name, phone, last_seen_at
+    SELECT id, name, last_seen_at
     FROM cleaners
     WHERE fcm_status = 'active'
       AND last_seen_at < NOW() - INTERVAL '7 days'
     ORDER BY last_seen_at ASC
   `);
 
-  if (stale.length > 0) {
-    const lines = stale.map((w) => {
+  const alerted = await Promise.all(stale.map(alreadyAlertedInactive));
+  const fresh = stale.filter((_, i) => !alerted[i]);
+  if (fresh.length > 0) {
+    const lines = fresh.map((w) => {
       const days = Math.floor((Date.now() - new Date(w.last_seen_at)) / 86_400_000);
       return `  • ${cleanerLabel(w)} — ${days}일 미접속`;
     });
-    await postSlack(
-      `[PROPOS] 🟡 Worker 앱 장기 미접속 (${stale.length}명)\n${lines.join("\n")}`
-    );
+    // 보냈을 때만 알린 것으로 남긴다 — 못 보냈으면 내일 다시
+    if (await postSlack(
+      `[PROPOS] 🟡 Worker 앱 장기 미접속 (${fresh.length}명)\n${lines.join("\n")}`
+    )) {
+      for (const w of fresh) {
+        await kv.set(workerInactiveAlertKey(w), lastSeenKey(w), { ex: WORKER_INACTIVE_ALERT_TTL_SEC })
+          .catch((e) => console.error("[worker-health] 알린 기록 저장 실패:", e.message));
+      }
+    }
   }
 
   if (deactivated > 0) {
@@ -684,6 +713,8 @@ async function handler(req, res) {
                 // 수동 등록과 같은 자리에 만료 시각을 남긴다 — 청소 관리 › 절차 점검이 "자동 배정 알림 구독"이 살아 있는지 본다
                 const watched = await r.json().catch(() => null);
                 await saveCalendarWatchExpiration(kv, calId, watched?.expiration);
+              } else {
+                console.error("[morning] Calendar Watch 갱신 거절: HTTP", r.status);
               }
             }
             // 하나라도 성공한 날만 갱신으로 기록한다(RF-59). 전부 성공을 요구하면 캘린더 하나만 계속
@@ -695,7 +726,9 @@ async function handler(req, res) {
               await postSlack(`[PROPOS] 📅 Calendar Watch 자동 갱신 완료 (${calWatchCount}/${calProps.length}개 캘린더)`);
               ran.push("calendar-watch-renewed");
             } else {
-              await postSlack(`[PROPOS] ⚠️ Calendar Watch 0/${calProps.length}개 캘린더 갱신 — 모두 실패`);
+              // 아침마다 다시 시도하므로 공용 레이어로 처음 한 번만 알린다 — 그 뒤는 브리핑 한 줄, 되면 "복구됨"(DEC-33)
+              await reportTokenFailure(kv, "calendar_watch", "Calendar Watch 갱신", null,
+                { text: `[PROPOS] ⚠️ Calendar Watch 0/${calProps.length}개 캘린더 갱신 — 모두 실패` });
             }
           }
         } catch (e) {
