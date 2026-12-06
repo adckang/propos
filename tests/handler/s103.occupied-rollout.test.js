@@ -65,6 +65,12 @@ test('occupied Pi restart preserves the stay without preparation, device command
       } finally { watcher.stopWatcher(); }
     }
     assert.ok(calls.some(call => call.url.includes('/api/states/')), 'actual startup must have read the fake sensors');
-    assert.ok(!calls.some(call => call.url.includes('/api/services/') || call.url.includes('/api/events/')), 'startup and shutdown must not control occupied equipment or publish events');
+    // 기기 대장 읽기(GET device-registry)는 허용한다 — 사전 점검 직전에 서버의 할 일 목록을 다시 읽는다(기기 유지보수 4단계). 제어·보내기는 0건이어야 한다.
+    const registryRead = call => call.method === 'GET' && call.url.startsWith('https://events.fixture.invalid/api/events/device-registry?');
+    assert.deepEqual(
+      calls.filter(call => call.url.includes('/api/services/') || (call.url.includes('/api/events/') && !registryRead(call))),
+      [],
+      'startup and shutdown must not control occupied equipment or publish events',
+    );
   } finally { global.fetch = previousFetch; global.WebSocket = previousWs; }
 });

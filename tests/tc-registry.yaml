@@ -1596,6 +1596,26 @@
   mode: [isolated]
   legacy_ids: [s169]
 
+- id: TC-DEV-MAINTENANCE-SCREEN
+  file: tests/unit/s170.device-maintenance-screen.test.js
+  title: "기기 관리 화면 값 — 예정·조치함·보류 규칙(상태·필수 입력·한국 날짜 90일 안, 사람 점검은 원인 모름), 안심 줄, 연결 모습, 급한 순 정비 목록·추정 원인(서버에 근거가 있을 때만), 등급 순 기기 목록 (device_maintenance 10.2·10.5절)"
+  domain: DEV
+  levels: [T1]
+  runner: node-test
+  gate: pr
+  mode: [isolated]
+  legacy_ids: [s170]
+
+- id: TC-DEV-MAINTENANCE-API
+  file: tests/handler/s170.device-maintenance-api.test.js
+  title: "기기 관리 화면 경로 — 로그인 없으면 DB 전에 401(Pi 키로 안 열림), 운영자는 배정 숙소만, 누른 일은 숙소 잠금 뒤 한 트랜잭션, 범위 밖·허브 항목 404, 밖으로 나가는 요청 없음"
+  domain: DEV
+  levels: [T2]
+  runner: node-test
+  gate: pr
+  mode: [isolated]
+  legacy_ids: [s170]
+
 - id: TC-RPT-SCREEN-WORDING
   file: tests/contract/s143.dec17-screen-wording.test.js
   title: "화면 문구 (DEC-17)"
@@ -2193,6 +2213,17 @@
   db: pglite-or-temp-schema
   legacy_ids: [s169]
 
+- id: TC-DEV-MAINTENANCE-SCREEN-SQL
+  file: tests/integration/s170.device-maintenance-screen-sql.test.js
+  title: "기기 관리 화면 실제 SQL — Pi 기록에서 안심 줄·정비 목록·기기 목록, 운영자는 허브 항목·허브만 있는 숙소 안 보임, 오래된 기록 안 봄, 예정→자동 복구·조치함→확인됨·또 문제면 다시 열림, 보류 저장·풀기, 범위 밖 404·끝난 항목 409, DM-21 조치함이 다음 시험일에"
+  domain: DEV
+  levels: [T3]
+  runner: node-test
+  gate: full
+  mode: [isolated]
+  db: pglite-or-temp-schema
+  legacy_ids: [s170]
+
 - id: TC-STA-GUEST-COMPLAINT-SENSOR-SQL
   file: tests/integration/s156.rf25-guest-complaint-sensor-sql.test.js
   title: "게스트 불만(온도·습도) 메일 감지 — 실제 SQL"
@@ -2268,8 +2299,9 @@
     - TC-UI-APP-SMOKE-005
     - TC-UI-APP-SMOKE-006
     - TC-UI-APP-SMOKE-007
+    - TC-UI-APP-SMOKE-008
   file: tests/browser/smoke/app.smoke.spec.js
-  title: "주요 화면·청소 관리·운영자 인증·숙소 이름 변경과 CSP (가짜 API)"
+  title: "주요 화면·청소 관리·운영자 인증·숙소 이름 변경·기기 관리와 CSP (가짜 API)"
   domain: UI
   levels: [T4]
   runner: playwright

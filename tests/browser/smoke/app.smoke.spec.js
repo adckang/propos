@@ -1,6 +1,8 @@
 import { expect, test } from "@playwright/test";
 import { getDemoStats, getDemoDrilldown, getDemoMonthlyCalendar } from '../../../src/application/demoReportingService.js';
 import { productionCsp } from '../../helpers/cspPolicy.js';
+import { propertyMaintenanceView } from '../../../src/domain/deviceMaintenanceScreenDomain.js';
+import { kstMonthOf, monthlyDeviceReport, monthlyReportLines, previousKstMonth } from '../../../src/domain/deviceMonthlyReportDomain.js';
 
 // 운영 응답의 CSP(vercel.json)를 미리보기 서버의 화면 응답에도 **차단** 모드로 건다.
 // 막히는 것이 있으면 화면이 깨지고 위반이 기록되어 바로 실패한다.
@@ -390,6 +392,120 @@ test('[TC-UI-APP-SMOKE-004] 숙소 이름 변경은 서버 이전이 성공해�
   }
   await expect.poll(() => watcherWrites).toMatchObject([{ areaName: newName }]);
   await expect.poll(() => piWrites).toMatchObject([[{ id: newName, name: newName }]]);
+});
+
+// 기기 관리 화면(device_maintenance 10.5 ②) — 서버와 같은 계산(propertyMaintenanceView)으로 만든 가짜 응답만 쓴다.
+// 화면은 정비 기록만 바꾼다: 기기 제어(HA 서비스 호출)는 한 번도 나가지 않아야 한다.
+const DEVICE_ENTRIES = [
+  { entityId: 'binary_sensor.fixture_door', name: '현관 문 센서', grade: 'A', safety: false, powerType: 'battery', connectionPath: 'tuya_cloud', lifecycle: 'active', relatedEntityIds: [] },
+  { entityId: 'binary_sensor.fixture_smoke', name: '거실 연기감지기', grade: 'A', safety: true, powerType: 'battery', batterySpec: 'CR123A', connectionPath: 'tuya_cloud', lifecycle: 'active', relatedEntityIds: [] },
+  { entityId: 'light.fixture_bulb', name: '거실 전구', grade: 'B', powerType: 'mains', connectionPath: 'tuya_cloud', lifecycle: 'active', relatedEntityIds: [] },
+];
+const DOOR_ITEM = '11111111-1111-4111-8111-111111111111';
+const SMOKE_ITEM = '22222222-2222-4222-8222-222222222222';
+
+function deviceView(items, now) {
+  const iso = ms => new Date(ms).toISOString();
+  return propertyMaintenanceView({
+    propertyId: '기기 검증 숙소',
+    lastRun: { receivedAt: iso(now - 10 * 60_000), deviceCount: 3, checksTotal: 12, okCount: 10, unmeasurableCount: 0 },
+    entries: DEVICE_ENTRIES,
+    items,
+    daily: {
+      'binary_sensor.fixture_door': { observedAt: iso(now - 10 * 3_600_000), state: 'off', batteryLevel: 4 },
+      'binary_sensor.fixture_smoke': { observedAt: iso(now - 10 * 3_600_000), state: 'off', batteryLevel: 35 },
+    },
+    changes: { 'binary_sensor.fixture_door': { observedAt: iso(now - 3 * 3_600_000), event: 'disconnected' } },
+  }, now);
+}
+
+test('[TC-UI-APP-SMOKE-008] 기기 관리 — 안심 줄 → 정비 목록 → 예정·조치함 저장, 기기 목록(배터리 막대), 기기 제어 요청 없음', async ({ page, baseURL }) => {
+  const origin = new URL(baseURL).origin;
+  const now = Date.now();
+  const items = new Map([
+    [DOOR_ITEM, { id: DOOR_ITEM, checkId: 'DM-01', targetRef: 'binary_sensor.fixture_door', verdict: 'action', status: 'open', reason: '3시간째 끊김', todo: '기기 전원·배터리·연결을 확인하세요', openedAt: new Date(now - 3 * 3_600_000).toISOString() }],
+    [SMOKE_ITEM, { id: SMOKE_ITEM, checkId: 'DM-04', targetRef: 'binary_sensor.fixture_smoke', verdict: 'warn', status: 'open', reason: '배터리 35%', todo: '다음 방문 때 배터리를 교체하세요', openedAt: new Date(now - 30 * 3_600_000).toISOString() }],
+  ]);
+  const posts = [];
+  const otherWrites = [];
+  page.on('request', request => {
+    const url = new URL(request.url());
+    if (request.method() !== 'GET' && url.pathname.startsWith('/api/') && !url.pathname.startsWith('/api/events/device-maintenance/')) {
+      otherWrites.push(`${request.method()} ${url.pathname}`);
+    }
+  });
+  const monthlyAsked = [];
+  let lastMonthlyLines = [];
+  await page.route(url => url.origin === origin && url.pathname.startsWith('/api/events/device-maintenance'), async route => {
+    const request = route.request();
+    const query = new URL(request.url()).searchParams;
+    if (request.method() === 'GET' && query.get('view') === 'monthly') {
+      const month = query.get('month');
+      monthlyAsked.push(month);
+      const report = monthlyDeviceReport({ month, entries: DEVICE_ENTRIES, items: [...items.values()], runs: [], firstRunAt: null, needTimes: [] }, Date.now());
+      lastMonthlyLines = monthlyReportLines(report);
+      return route.fulfill({ json: { month, properties: [{ propertyId: '기기 검증 숙소', report, lines: lastMonthlyLines }] } });
+    }
+    if (request.method() === 'GET') return route.fulfill({ json: { properties: [deviceView([...items.values()], Date.now())], generatedAt: new Date().toISOString() } });
+    const id = new URL(request.url()).pathname.split('/').pop();
+    const body = request.postDataJSON();
+    posts.push([id, body]);
+    const item = items.get(id);
+    if (body.action === 'schedule') Object.assign(item, { status: 'scheduled', scheduledFor: `${body.input.date}T00:00:00+09:00` });
+    if (body.action === 'act') Object.assign(item, { status: 'acted', actedAt: new Date().toISOString(), closeCause: body.input.cause });
+    return route.fulfill({ json: { item } });
+  });
+
+  await page.goto('/');
+  await page.getByRole('button', { name: '기기', exact: true }).click();
+  await expect(page.getByText('기기 관리', { exact: true })).toBeVisible();
+  await expect(page.getByTestId('device-reassurance')).toContainText('관리 기기 3개 · 점검 12건 중 10 정상');
+
+  await page.getByRole('button', { name: /정비 목록 보기 · 조치 1 · 정비 1/ }).click();
+  const rows = page.getByTestId('device-item');
+  await expect(rows).toHaveCount(2);
+  await expect(rows.first()).toContainText('현관 문 센서 3시간째 끊김 — 원인: 배터리 방전 (끊기기 전 배터리 4%) · 할 일: 배터리를 교체하세요');
+
+  await rows.first().getByRole('button', { name: '예정', exact: true }).click();
+  const date = rows.first().getByLabel('날짜');
+  const today = await date.inputValue();
+  expect(today).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+  await rows.first().getByRole('button', { name: '예정 저장' }).click();
+  await expect(rows.first()).toContainText('하기로 함');
+  await expect(rows.first().getByTestId('device-item-status')).toHaveText('예정');
+
+  const smoke = rows.filter({ hasText: '거실 연기감지기' });
+  await smoke.getByRole('button', { name: '조치함', exact: true }).click();
+  await smoke.getByLabel('원인').selectOption('battery_replaced');
+  await smoke.getByLabel('메모').fill('CR123A 교체');
+  await smoke.getByRole('button', { name: '조치함 저장' }).click();
+  await expect(smoke).toContainText('조치함(배터리 교체) — 다음 점검이 확인해요');
+  await expect(smoke.getByRole('button', { name: '조치함', exact: true })).toHaveCount(0);
+
+  expect(posts).toEqual([
+    [DOOR_ITEM, { action: 'schedule', input: { date: today } }],
+    [SMOKE_ITEM, { action: 'act', input: { cause: 'battery_replaced', note: 'CR123A 교체' } }],
+  ]);
+
+  await page.getByRole('button', { name: /기기 3개 보기/ }).click();
+  const devices = page.getByTestId('device-row');
+  await expect(devices).toHaveCount(3);
+  await expect(devices.nth(0)).toContainText('거실 연기감지기');
+  await expect(devices.nth(1)).toContainText('끊김');
+  await expect(page.getByRole('meter', { name: '현관 문 센서 배터리' })).toHaveAttribute('aria-valuenow', '4');
+
+  // 월간 기기 점검 — 처음 펼치면 지난달, "이번 달"을 누르면 이번 달
+  await page.getByRole('button', { name: '월간 기기 점검 보기' }).click();
+  const monthlyLines = page.getByTestId('device-monthly-line');
+  await expect(monthlyLines).toHaveCount(7);
+  await expect(monthlyLines.first()).toContainText('미리 잡은 비율');
+  await expect(monthlyLines.last()).toContainText('점검 시작 전(Pi 반영 전)');
+  await page.getByRole('button', { name: '이번 달', exact: true }).click();
+  await expect(page.getByRole('button', { name: '이번 달', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await expect(monthlyLines).toHaveCount(7);
+  await expect(monthlyLines).toHaveText(lastMonthlyLines.map(l => `${l.label}${l.text}`), { useInnerText: false });
+  expect(monthlyAsked).toEqual([previousKstMonth(Date.now()), kstMonthOf(Date.now())]);
+  expect(otherWrites, '기기 제어·다른 쓰기 요청 없음').toEqual([]);
 });
 
 test.describe("PROPOS smoke", () => {

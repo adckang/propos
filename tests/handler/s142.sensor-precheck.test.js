@@ -303,15 +303,22 @@ class FakeWs {
   emit(message) { for (const fn of this.listeners.message ?? []) fn({ data: JSON.stringify(message) }); }
 }
 const HEARTBEAT = 'https://heartbeat.fixture.invalid/ping/fixture-token';
-async function watcherFixture(haStates, folder = mkdtempSync(join(TEST_DATA_DIR, 'precheck-')), { writesOk = false } = {}) {
+async function watcherFixture(haStates, folder = mkdtempSync(join(TEST_DATA_DIR, 'precheck-')), { writesOk = false, registry = null, registryGate = null } = {}) {
   const previousFetch = global.fetch, previousWs = global.WebSocket, previousDir = process.env.PROPOS_DATA_DIR;
   process.env.PROPOS_DATA_DIR = folder;
   const services = [];
   global.WebSocket = FakeWs;
   const heartbeats = [];
+  const registryReads = [];
   global.fetch = async (url, options = {}) => {
     const href = String(url);
     if (href === HEARTBEAT) { heartbeats.push({ method: options.method, body: options.body }); return { ok: true, status: 200 }; }
+    // 서버의 기기 대장·할 일 항목 — 시험이 주지 않으면 서버가 응답하지 않는 것처럼(남긴 목록을 쓴다)
+    if (href.startsWith('https://events.fixture.invalid/api/events/device-registry')) {
+      registryReads.push({ href, secret: options.headers?.['x-pi-secret'] });
+      if (registryGate) await registryGate; // 시험이 풀 때까지 서버 응답이 늦는다
+      return registry ? { ok: true, status: 200, json: async () => registry } : { ok: false, status: 503, json: async () => ({}) };
+    }
     if (href.endsWith('/api/events/write')) {
       return writesOk ? { ok: true, status: 200, json: async () => ({ inserted: true, id: 'fixture' }) } : { ok: false, status: 503, json: async () => ({}) };
     }
@@ -326,7 +333,7 @@ async function watcherFixture(haStates, folder = mkdtempSync(join(TEST_DATA_DIR,
   };
   const watcher = await import(`../../server/occupancyWatcher.js?precheck=${++sequence}`);
   return {
-    watcher, services, folder, heartbeats,
+    watcher, services, folder, heartbeats, registryReads,
     outbox: () => JSON.parse(readFileSync(join(folder, 'monitoring-state.json'), 'utf8')).preparationOutbox ?? [],
     cleanup() { watcher.stopWatcher(); global.fetch = previousFetch; global.WebSocket = previousWs; process.env.PROPOS_DATA_DIR = previousDir; },
   };
@@ -434,7 +441,96 @@ describe('워처 — 사전 점검에 기기 정비 합류 (device_maintenance.m
       assert.equal(notice.body.title, '[PROPOS] fixture-precheck 기기 사전 점검');
       assert.match(notice.body.message, /^12\/03 11:00 퇴실 2시간 전 점검 — 기기 정비가 남아 있어요\. 퇴실 전에 확인해 주세요\.\n기기 정비 1건:\n· 거실 연기감지기 3시간째 끊김 — .+ · 할 일: .+$/);
       assert.deepEqual(deviceCalls(f.services), [], '알림만 — 기기는 건드리지 않는다');
+      assert.equal(f.registryReads.length, 1, '사전 점검 직전에 서버 목록을 한 번 다시 읽는다(못 읽으면 남긴 목록)');
     } finally { f.cleanup(); }
+  });
+
+  test('기기 관리 화면에서 방금 "조치함"으로 바꾼 항목은 들어가지 않는다 — 사전 점검 직전에 서버 목록을 다시 읽는다(4단계)', async t => {
+    t.mock.method(Date, 'now', () => Date.parse('2026-12-03T01:00:00.000Z'));
+    const folder = mkdtempSync(join(TEST_DATA_DIR, 'precheck-fresh-'));
+    const entries = [{ propertyId: 'fixture-precheck', entityId: 'binary_sensor.fixture_smoke', name: '거실 연기감지기', grade: 'A', safety: true,
+      powerType: 'battery', connectionPath: 'tuya_cloud' }];
+    // 한 시간 전에 받아 둔 목록에는 할 일 항목이 있다
+    writeFileSync(join(folder, 'device-health-state.json'), JSON.stringify({
+      lastHourlySlot: '2026-12-03T10', lastDailyDay: '2026-12-03', outbox: [], pendingChanges: [],
+      registry: { propertyId: 'fixture-precheck', fetchedAt: '2026-12-03T00:05:00.000Z', humanCheckDates: {}, entries,
+        openItems: [{ checkId: 'DM-01', targetRef: 'binary_sensor.fixture_smoke', verdict: 'action', status: 'open', reason: '3시간째 끊김', todo: '확인' }] },
+    }));
+    // 그 뒤 운영자가 화면에서 조치함으로 바꿨다 — 서버는 이제 할 일 항목(열림·예정)이 없다고 준다
+    const f = await watcherFixture({
+      'binary_sensor.entrance_motion': sensor('off'),
+      'binary_sensor.entrance_door': sensor('off', { dc: 'door', name: '현관문' }),
+      'binary_sensor.fixture_smoke': { state: 'unavailable', last_changed: '2026-12-02T22:00:00.000Z', attributes: { device_class: 'smoke', friendly_name: '거실 연기감지기' } },
+    }, folder, { registry: { entries, humanCheckDates: {}, openItems: [] } });
+    try {
+      f.watcher.startWatcher();
+      await until(() => f.watcher.getMonitoringState().wsConnected);
+      f.watcher.setRoomState(OCCUPIED);
+      f.watcher.setMonitoringConfig({ areaName: 'fixture-precheck', reservation: stay('stay-1', Date.now() - 20 * HOUR, Date.now() + HOUR),
+        optimization: { operatorNotifyService: 'notify.mobile_app_operator' } });
+      await until(() => f.registryReads.length === 1);
+      assert.match(f.registryReads[0].href, /property_id=fixture-precheck/);
+      assert.equal(f.registryReads[0].secret, 'fixture-key', 'Pi 키로 읽는다');
+      await until(() => JSON.parse(readFileSync(join(folder, 'device-health-state.json'), 'utf8')).registry.openItems.length === 0);
+      await new Promise(resolve => setTimeout(resolve, 200));
+      assert.equal(ofType(f.outbox(), 'sensor_precheck_failed').length, 0, '센서는 켜져 있고 기기 할 일도 없으므로 알림 없음');
+      assert.deepEqual(f.services.filter(call => /persistent_notification|notify\//.test(call.service)), []);
+    } finally { f.cleanup(); }
+  });
+
+  test('서버 목록을 읽는 동안에는 점검을 "한 것"으로 남기지 않는다 — 그 사이 재시작해도 알림이 빠지지 않고, 다음 주기는 두 번 하지 않는다', async t => {
+    t.mock.method(Date, 'now', () => Date.parse('2026-12-03T01:00:00.000Z'));
+    let release = () => {};
+    const gate = new Promise(resolve => { release = resolve; });
+    const f = await watcherFixture({
+      'binary_sensor.entrance_motion': sensor('unavailable'),
+      'binary_sensor.entrance_door': sensor('off', { dc: 'door', name: '현관문' }),
+    }, undefined, { registryGate: gate });
+    const saved = () => {
+      try { return JSON.parse(readFileSync(join(f.folder, 'monitoring-state.json'), 'utf8')).sensorPrechecks ?? {}; } catch { return {}; }
+    };
+    try {
+      f.watcher.setRoomState(OCCUPIED);
+      f.watcher.setMonitoringConfig({ areaName: 'fixture-precheck', reservation: stay('stay-1', Date.now() - 20 * HOUR, Date.now() + HOUR),
+        optimization: { operatorNotifyService: 'notify.mobile_app_operator' } });
+      await until(() => f.registryReads.length === 1);
+      assert.deepEqual(Object.keys(saved()), [], '읽는 동안에는 아직 "한 것"이 아니다 — 여기서 재시작하면 다시 점검한다');
+      f.watcher.setMonitoringConfig({}); // 다음 주기
+      await new Promise(resolve => setTimeout(resolve, 50));
+      assert.equal(f.registryReads.length, 1, '읽는 중이면 다음 주기는 넘긴다');
+      assert.equal(ofType(f.outbox(), 'sensor_precheck_failed').length, 0);
+      release();
+      await until(() => ofType(f.outbox(), 'sensor_precheck_failed').length === 1);
+      assert.ok(Object.keys(saved()).some(key => key.startsWith('checkout|')), '보내기 직전에 "한 것"으로 남긴다');
+      await until(() => f.services.length === 2);
+      f.watcher.setMonitoringConfig({});
+      await new Promise(resolve => setTimeout(resolve, 50));
+      assert.equal(ofType(f.outbox(), 'sensor_precheck_failed').length, 1, '같은 점검은 한 번만');
+      assert.equal(f.services.length, 2);
+      assert.deepEqual(deviceCalls(f.services), [], '알림만 — 기기는 건드리지 않는다');
+    } finally { release(); f.cleanup(); }
+  });
+
+  test('읽는 동안 퇴실이 미뤄지면(연장) 옛 퇴실 시각의 점검은 보내지 않는다 — 읽은 뒤 지금 예약으로 다시 고른다', async t => {
+    t.mock.method(Date, 'now', () => Date.parse('2026-12-03T01:00:00.000Z'));
+    let release = () => {};
+    const gate = new Promise(resolve => { release = resolve; });
+    const f = await watcherFixture({
+      'binary_sensor.entrance_motion': sensor('unavailable'),
+      'binary_sensor.entrance_door': sensor('off', { dc: 'door', name: '현관문' }),
+    }, undefined, { registryGate: gate });
+    try {
+      const checkIn = Date.now() - 20 * HOUR;
+      f.watcher.setRoomState(OCCUPIED);
+      f.watcher.setMonitoringConfig({ areaName: 'fixture-precheck', reservation: stay('stay-1', checkIn, Date.now() + HOUR),
+        optimization: { operatorNotifyService: 'notify.mobile_app_operator' } });
+      await until(() => f.registryReads.length === 1);
+      f.watcher.setMonitoringConfig({ reservation: stay('stay-1', checkIn, Date.now() + 30 * HOUR) }); // 손님이 하루 연장
+      release();
+      await new Promise(resolve => setTimeout(resolve, 100));
+      assert.equal(ofType(f.outbox(), 'sensor_precheck_failed').length, 0, '옛 퇴실 시각(1시간 뒤)의 점검은 이제 할 일이 아니다');
+      assert.deepEqual(f.services, []);
+    } finally { release(); f.cleanup(); }
   });
 });
 

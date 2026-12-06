@@ -513,14 +513,35 @@ function promotePendingReservation() {
 // DEC-12: 퇴실·입실 하루 전·2시간 전에 감지 센서를 미리 점검한다 — 꺼져 있으면 운영자에게 알린다(Slack + HA 앱).
 // A급 기기의 정비 항목(열림·예정)도 원인·할 일과 함께 이 알림에 합류한다(device_maintenance.md 10.1).
 // 문제가 아니라 미리 알림이라 상태도 문제 건수도 바꾸지 않는다. 같은 점검은 한 번만(저장한다).
-function runSensorPrechecks(now) {
-  if (isReplaying || Object.keys(entityStateMap).length === 0) return;
+// 기기 줄은 그 순간 서버의 할 일 목록을 다시 읽고 만든다 — 기기 관리 화면에서 방금 "조치함"으로 바꾼 항목이 들어가지 않게.
+// 점검 완료 표시는 다시 읽은 뒤 보내기 바로 전에 남긴다 — 읽는 동안 Pi 가 재시작해도 그 점검을 "한 것"으로 남겨 빠뜨리지 않게.
+// 읽는 동안 다음 주기가 오면 기다리지 않고 넘긴다(같은 점검을 두 번 하지 않게). 읽은 뒤 예약·상태로 할 점검을 다시 고른다.
+let precheckRunning = false;
+function pickPrechecks(now) {
+  if (isReplaying || Object.keys(entityStateMap).length === 0) return null;
   const times = upcomingTimes([config?.reservation, config?.pendingReservation], now);
   const { due, done } = duePrechecks({ times, done: sensorPrechecks, now });
-  const changed = JSON.stringify(done) !== JSON.stringify(sensorPrechecks);
-  sensorPrechecks = done;
-  if (changed) persistState();
-  if (!due.length) return;
+  return { due, done, changed: JSON.stringify(done) !== JSON.stringify(sensorPrechecks) };
+}
+async function runSensorPrechecks(now) {
+  if (precheckRunning) return;
+  const first = pickPrechecks(now);
+  if (!first) return;
+  if (!first.due.length) {
+    if (first.changed) { sensorPrechecks = first.done; persistState(); }
+    return;
+  }
+  precheckRunning = true;
+  try {
+    try { await deviceHealth.refreshOpenItems(); } catch { /* 못 읽으면 남긴 목록으로 */ }
+    const picked = pickPrechecks(now);
+    if (!picked) return;
+    sensorPrechecks = picked.done;
+    if (picked.changed) persistState();
+    sendPrechecks(picked.due, now);
+  } finally { precheckRunning = false; }
+}
+function sendPrechecks(due, now) {
   for (const check of due) {
     const off = check.phase === 'checkin'
       ? offEntryDetectionSensors(entityStateMap)
@@ -658,7 +679,8 @@ async function processNow(now = Date.now()) {
     }
 
     // DEC-12: 감지 센서 사전 점검. 여기서 오류가 나도 같은 주기의 입실 준비·이벤트 전송은 계속한다.
-    try { runSensorPrechecks(now); } catch (err) { console.error('[Watcher] 감지 센서 점검 오류:', err.message); }
+    // 기다리지 않는다 — 서버 목록을 다시 읽는 동안에도 입실 준비·이벤트 전송은 이어진다.
+    runSensorPrechecks(now).catch(err => console.error('[Watcher] 감지 센서 점검 오류:', err.message));
 
     // 체류(스케줄)인데 손님을 기다리는 중일 때만 입실 준비를 시작할 수 있다 — 센서가 꺼져 확인할 수 없는 체류에선
     // 안에 사람이 있을 수 있어 조명을 끄는 준비 제어를 하지 않는다(DEC-11)

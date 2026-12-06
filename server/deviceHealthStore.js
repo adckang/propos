@@ -7,6 +7,9 @@
  * - Pi 가 점검에 쓸 기기 대장, 사람 점검(DM-21·22)을 마지막으로 한 날, 사전 점검에 합류할 할 일 항목을 읽는다.
  * - 넘기기(3단계, 10절): 지금 바로 1회 알림을 고르고 항목 이력에 "알림"을 남긴다(같은 항목은 한 번). 보내는 일은 부른 쪽이
  *   트랜잭션이 끝난 뒤에 한다(Postgres → Slack, D-014). 아침 브리핑 한 줄에 쓸 값을 읽는다.
+ * - 기기 관리 화면(4단계, 10.5 ②): 로그인한 사람 몫의 숙소만 읽고, 운영자가 누른 예정·조치함·보류를 항목에 남긴다.
+ *   허브(집 Pi·HA·워처) 항목은 관리자에게만 보인다(D-035, 16절). 기기를 켜고 끄는 일은 없다 — 기록만 바꾼다.
+ * - 월간 기기 점검(4단계, 10.5 ③): 한 달(한국 달력)의 정비 항목·점검 실행·입실·퇴실·배터리 기록으로 일곱 지표를 만든다.
  */
 import { runDeviceCheck } from '../src/domain/deviceHealthDomain.js';
 import { LIVE_ITEM_STATUSES, countVerdicts, planItemUpdate } from '../src/domain/deviceMaintenanceItemDomain.js';
@@ -15,6 +18,8 @@ import {
   HANDOFF_RULES, NOTIFY_EVENTS, PRECHECK_CHECK_IDS, TO_DO_STATUSES, WATCH_STOP_CHECK_IDS,
   guestWindow, immediateAlertKind, immediateAlertMessage, needsRecoveryNotice,
 } from '../src/domain/deviceHandoffDomain.js';
+import { planOperatorAction, propertyMaintenanceView } from '../src/domain/deviceMaintenanceScreenDomain.js';
+import { MONTHLY_RULES, kstMonthRange, monthlyDeviceReport, monthlyReportLines } from '../src/domain/deviceMonthlyReportDomain.js';
 
 const KST_OFFSET_MS = 9 * 3_600_000;
 const kstDateKey = value => new Date(new Date(value).getTime() + KST_OFFSET_MS).toISOString().slice(0, 10);
@@ -403,6 +408,226 @@ export async function deviceBriefingInputs(db) {
         reason: row.reason, openedAt: isoOrNull(row.opened_at), dueAt: isoOrNull(row.due_at),
       })),
     });
+  }
+  return out;
+}
+
+// ── 기기 관리 화면(4단계, 10.5 ②) ──────────────────────────────────────────────
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+/** 운영자에게 보이지 않는 대상 — 허브(집 Pi·HA·워처)와 대장의 허브 기기. 관리자 전용(D-035). */
+const HUB_ONLY_SQL = `(i.target_ref LIKE 'hub:%' OR COALESCE(r.grade,'') = 'HUB')`;
+const RECENT_CLOSED_DAYS = 30;
+// 기기 목록의 지금 모습은 최근 기록에서만 본다 — 쌓인 기록 전체를 매번 훑지 않게. 이보다 오래된 하루 요약뿐이면 "모름"으로 보인다
+// (그동안 점검이 멈췄다는 뜻이고, 안심 줄이 "점검이 멈춰 있어요"를 먼저 보인다).
+const SCREEN_DAILY_DAYS = 14;
+const SCREEN_CHANGE_DAYS = 30;
+
+const itemRow = row => ({
+  id: row.id, checkId: row.check_id, targetRef: row.target_ref, targetName: row.target_name ?? null,
+  verdict: row.verdict, status: row.status, reason: row.reason, todo: row.todo,
+  openedAt: isoOrNull(row.opened_at), dueAt: isoOrNull(row.due_at), scheduledFor: isoOrNull(row.scheduled_for),
+  deferredUntil: isoOrNull(row.deferred_until), deferReason: row.defer_reason ?? null,
+  actedAt: isoOrNull(row.acted_at), closeCause: row.close_cause ?? null, closedAt: isoOrNull(row.closed_at),
+});
+
+/**
+ * 범위(scope) 안의, 대장에 관리 기기가 있는 숙소 id 들. 운영자에게 숙소가 없으면 빈 목록(묻지 않는다).
+ * 운영자에게는 허브가 안 보이므로 허브만 있는 숙소는 빼고 A·B·C 기기가 있는 숙소만.
+ */
+async function managedPropertyIds(db, scope) {
+  if (!scope) return [];
+  const ids = scope.all ? null : scope.propertyIds;
+  if (ids && !ids.length) return [];
+  const grades = scope.all ? ['A', 'B', 'C', 'HUB'] : ['A', 'B', 'C'];
+  const { rows } = await db.query(
+    `SELECT DISTINCT property_id FROM device_registry
+      WHERE lifecycle <> 'retired' AND grade = ANY($2::text[]) AND ($1::text[] IS NULL OR property_id = ANY($1::text[]))
+      ORDER BY property_id`,
+    [ids, grades],
+  );
+  return rows.map(row => row.property_id);
+}
+
+/**
+ * 기기 관리 화면 값 — 범위(scope) 안의, 대장에 관리 기기가 있는 숙소마다 propertyMaintenanceView.
+ * @param {object} scope  requireScope 결과 { all, propertyIds }
+ */
+export async function deviceMaintenanceOverview(db, scope, { now = new Date() } = {}) {
+  const properties = await managedPropertyIds(db, scope);
+  const hubFilter = scope?.all ? '' : `AND NOT ${HUB_ONLY_SQL}`;
+  const out = [];
+  for (const propertyId of properties) {
+    const [{ rows: [run] }, entries, { rows: items }, { rows: closed }, { rows: daily }, { rows: changes }] = await Promise.all([
+      db.query(
+        `SELECT received_at, device_count, checks_total, ok_count, unmeasurable_count FROM device_check_runs
+          WHERE property_id=$1 AND kind IN ('hourly','daily') ORDER BY received_at DESC LIMIT 1`,
+        [propertyId],
+      ),
+      listDeviceRegistry(db, propertyId),
+      db.query(
+        `SELECT i.*, r.name AS target_name FROM device_maintenance_items i
+           LEFT JOIN device_registry r ON r.property_id=i.property_id AND r.entity_id=i.target_ref
+          WHERE i.property_id=$1 AND i.status = ANY($2::text[]) ${hubFilter}`,
+        [propertyId, LIVE_ITEM_STATUSES],
+      ),
+      db.query(
+        `SELECT i.check_id, i.target_ref, i.close_cause, i.closed_at, i.status FROM device_maintenance_items i
+           LEFT JOIN device_registry r ON r.property_id=i.property_id AND r.entity_id=i.target_ref
+          WHERE i.property_id=$1 AND i.closed_at IS NOT NULL AND i.closed_at > $2::timestamptz - make_interval(days => $3) ${hubFilter}`,
+        [propertyId, new Date(now).toISOString(), RECENT_CLOSED_DAYS],
+      ),
+      db.query(
+        `SELECT DISTINCT ON (target_ref) target_ref, observed_at, data FROM device_health_records
+          WHERE property_id=$1 AND kind='daily' AND observed_at > $2::timestamptz - make_interval(days => $3)
+          ORDER BY target_ref, observed_at DESC`,
+        [propertyId, new Date(now).toISOString(), SCREEN_DAILY_DAYS],
+      ),
+      db.query(
+        `SELECT DISTINCT ON (target_ref) target_ref, observed_at, data->>'event' AS event FROM device_health_records
+          WHERE property_id=$1 AND kind='change' AND data->>'event' IN ('disconnected','reconnected')
+            AND observed_at > $2::timestamptz - make_interval(days => $3)
+          ORDER BY target_ref, observed_at DESC`,
+        [propertyId, new Date(now).toISOString(), SCREEN_CHANGE_DAYS],
+      ),
+    ]);
+    const visibleEntries = scope.all ? entries : entries.filter(e => e.grade !== 'HUB');
+    out.push(propertyMaintenanceView({
+      propertyId,
+      lastRun: run ? {
+        receivedAt: isoOrNull(run.received_at), deviceCount: Number(run.device_count), checksTotal: Number(run.checks_total),
+        okCount: Number(run.ok_count), unmeasurableCount: Number(run.unmeasurable_count),
+      } : null,
+      entries: visibleEntries,
+      items: items.map(itemRow),
+      recentClosed: closed.map(row => ({ checkId: row.check_id, targetRef: row.target_ref, closeCause: row.close_cause, closedAt: isoOrNull(row.closed_at), status: row.status })),
+      daily: Object.fromEntries(daily.map(row => [row.target_ref, {
+        observedAt: isoOrNull(row.observed_at), state: row.data?.state ?? null, batteryLevel: row.data?.batteryLevel ?? null,
+        batteryStage: row.data?.batteryStage ?? null, disconnects24h: row.data?.disconnects24h ?? null,
+      }])),
+      changes: Object.fromEntries(changes.map(row => [row.target_ref, { observedAt: isoOrNull(row.observed_at), event: row.event }])),
+    }, now));
+  }
+  return out;
+}
+
+const PATCH_COLUMNS = Object.freeze({
+  status: 'status', scheduledFor: 'scheduled_for', deferredUntil: 'deferred_until', deferReason: 'defer_reason',
+  actedAt: 'acted_at', closeCause: 'close_cause', note: 'note',
+});
+const ACTION_ERROR_STATUS = Object.freeze({ UNKNOWN_ACTION: 400, INVALID_INPUT: 400, NOT_FOUND: 404, ITEM_CLOSED: 409, NOT_ALLOWED: 409 });
+
+/**
+ * 운영자가 누른 예정·조치함·보류를 항목 하나에 남긴다. 범위 밖 숙소·허브 항목(운영자)은 없는 것처럼 404.
+ * Pi 점검 반영과 겹치지 않게 같은 숙소 잠금을 잡는다.
+ * @returns {{ status: number, body: object }}
+ */
+export async function applyOperatorAction(pool, { itemId, action, input = {}, scope, now = new Date() }) {
+  if (!scope) return { status: 401, body: { error: '로그인이 필요해요' } };
+  if (typeof itemId !== 'string' || !UUID_RE.test(itemId)) return { status: 404, body: { error: '항목을 찾지 못했어요' } };
+  return transaction(pool, async client => {
+    const { rows: [found] } = await client.query('SELECT property_id FROM device_maintenance_items WHERE id=$1', [itemId]);
+    const visible = id => scope.all === true || (Array.isArray(scope.propertyIds) && scope.propertyIds.includes(id));
+    if (!found || !visible(found.property_id)) return { status: 404, body: { error: '항목을 찾지 못했어요' } };
+    await lockProperty(client, found.property_id);
+    const { rows: [row] } = await client.query(
+      `SELECT i.*, r.name AS target_name, r.grade AS target_grade FROM device_maintenance_items i
+         LEFT JOIN device_registry r ON r.property_id=i.property_id AND r.entity_id=i.target_ref
+        WHERE i.id=$1 FOR UPDATE OF i`,
+      [itemId],
+    );
+    const hubOnly = row && (String(row.target_ref).startsWith('hub:') || row.target_grade === 'HUB');
+    if (!row || (hubOnly && scope.all !== true)) return { status: 404, body: { error: '항목을 찾지 못했어요' } };
+    const plan = planOperatorAction({
+      item: { status: row.status, checkId: row.check_id }, action, input, now, actor: scope.all === true ? 'admin' : 'operator',
+    });
+    if (!plan.ok) return { status: ACTION_ERROR_STATUS[plan.code] ?? 400, body: { error: plan.message, code: plan.code } };
+    const sets = [];
+    const values = [itemId];
+    for (const [key, value] of Object.entries(plan.patch)) {
+      const column = PATCH_COLUMNS[key];
+      if (!column) throw new Error(`바꿀 수 없는 칸 ${key}`);
+      values.push(value);
+      sets.push(`${column}=$${values.length}`);
+    }
+    values.push(JSON.stringify([plan.event]));
+    const { rows: [updated] } = await client.query(
+      `UPDATE device_maintenance_items SET ${sets.join(', ')}, history=history || $${values.length}::jsonb, updated_at=NOW()
+        WHERE id=$1 RETURNING *`,
+      values,
+    );
+    return { status: 200, body: { item: itemRow({ ...updated, target_name: row.target_name }) } };
+  });
+}
+
+
+/**
+ * 월간 기기 점검(10.5 ③) — 범위 안 숙소마다 한 달(한국 달력) 일곱 지표와 문장.
+ * 운영자에게는 허브 항목·허브 기기를 빼고 계산한다(기기 관리 화면과 같은 범위).
+ * @param {string} month 'YYYY-MM'
+ */
+export async function deviceMonthlyReports(db, scope, { month, now = new Date() } = {}) {
+  const range = kstMonthRange(month);
+  if (!range) throw new Error(`달 형식이 틀려요: ${month}`);
+  const properties = await managedPropertyIds(db, scope);
+  const hubFilter = scope?.all ? '' : `AND NOT ${HUB_ONLY_SQL}`;
+  const start = new Date(range.start).toISOString();
+  const end = new Date(range.end).toISOString();
+  const reference = new Date(Math.min(range.end, new Date(now).getTime())).toISOString();
+  const out = [];
+  for (const propertyId of properties) {
+    const [entries, { rows: items }, { rows: runs }, { rows: [first] }, { rows: stays }, { rows: battery }] = await Promise.all([
+      listDeviceRegistry(db, propertyId),
+      db.query(
+        `SELECT i.id, i.check_id, i.target_ref, i.status, i.opened_at, i.closed_at, i.acted_at, i.close_cause, i.recurrence_of
+           FROM device_maintenance_items i
+           LEFT JOIN device_registry r ON r.property_id=i.property_id AND r.entity_id=i.target_ref
+          WHERE i.property_id=$1 AND i.opened_at < $3::timestamptz
+            AND (i.closed_at IS NULL OR i.closed_at >= $2::timestamptz - make_interval(days => $4)) ${hubFilter}`,
+        [propertyId, start, end, MONTHLY_RULES.EARLY_LOOKBACK_DAYS],
+      ),
+      db.query(
+        `SELECT started_at, checks_total, unmeasurable_count, excluded_count FROM device_check_runs
+          WHERE property_id=$1 AND kind IN ('hourly','daily')
+            AND started_at >= $2::timestamptz - make_interval(hours => $4) AND started_at < $3::timestamptz`,
+        [propertyId, start, end, MONTHLY_RULES.RUN_FRESH_HOURS],
+      ),
+      db.query(`SELECT MIN(started_at) AS first_at FROM device_check_runs WHERE property_id=$1 AND kind IN ('hourly','daily')`, [propertyId]),
+      db.query(
+        `SELECT check_in, check_out FROM property_reservations
+          WHERE property_id=$1 AND status='ACTIVE' AND data_origin='REAL'
+            AND ((check_in >= $2::timestamptz AND check_in < $3::timestamptz) OR (check_out >= $2::timestamptz AND check_out < $3::timestamptz))`,
+        [propertyId, start, end],
+      ),
+      db.query(
+        `SELECT target_ref, observed_at, data->>'batteryLevel' AS level FROM device_health_records
+          WHERE property_id=$1 AND kind='daily' AND data ? 'batteryLevel'
+            AND observed_at > $2::timestamptz - interval '15 days' AND observed_at <= $2::timestamptz`,
+        [propertyId, reference],
+      ),
+    ]);
+    const batterySamples = {};
+    for (const row of battery) {
+      const value = Number(row.level);
+      if (row.level == null || !Number.isFinite(value)) continue;
+      (batterySamples[row.target_ref] ??= []).push({ at: isoOrNull(row.observed_at), value });
+    }
+    const report = monthlyDeviceReport({
+      month,
+      entries: scope.all ? entries : entries.filter(e => e.grade !== 'HUB'),
+      items: items.map(row => ({
+        id: row.id, checkId: row.check_id, targetRef: row.target_ref, status: row.status, openedAt: isoOrNull(row.opened_at),
+        closedAt: isoOrNull(row.closed_at), actedAt: isoOrNull(row.acted_at), closeCause: row.close_cause ?? null, recurrenceOf: row.recurrence_of ?? null,
+      })),
+      runs: runs.map(row => ({
+        startedAt: isoOrNull(row.started_at), checksTotal: Number(row.checks_total),
+        unmeasurableCount: Number(row.unmeasurable_count), excludedCount: Number(row.excluded_count),
+      })),
+      firstRunAt: isoOrNull(first?.first_at),
+      needTimes: stays.flatMap(row => [isoOrNull(row.check_in), isoOrNull(row.check_out)]).filter(Boolean),
+      batterySamples,
+    }, now);
+    out.push({ propertyId, report, lines: monthlyReportLines(report) });
   }
   return out;
 }

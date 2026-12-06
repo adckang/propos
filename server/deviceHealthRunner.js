@@ -371,6 +371,17 @@ export function createDeviceHealthRunner(deps) {
       persist();
     },
     /**
+     * 사전 점검 직전에 서버의 대장·할 일 항목을 다시 읽는다(4단계) — 매시 받아 둔 목록만 쓰면 그 사이 기기 관리 화면에서
+     * 바꾼 상태(예정·조치함·보류)가 최대 1시간 늦게 반영된다. 못 읽으면 남긴 목록을 그대로 쓴다(사전 점검을 막지 않는다).
+     */
+    async refreshOpenItems() {
+      const propertyId = getPropertyId();
+      if (!propertyId) return false;
+      const before = state.registry?.fetchedAt ?? null;
+      await refreshRegistry(propertyId);
+      return (state.registry?.fetchedAt ?? null) !== before;
+    },
+    /**
      * 하루 전·2시간 전 사전 점검에 합류할 기기 줄(10.1). 워처가 가진 지금 HA 상태로 다시 보아 이미 돌아온 끊김·떼어짐은 뺀다.
      * 대장·할 일 항목이 아직 없거나 다른 숙소 것이면 빈 목록. 실패해도 사전 점검을 막지 않는다(빈 목록).
      */

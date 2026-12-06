@@ -7,6 +7,9 @@
  * GET  /api/events/:uuid     단일 이벤트 상세
  * POST /api/events/device-health    Pi watcher → 기기 점검 실행 저장 (docs/device_maintenance.md 11.3)
  * GET  /api/events/device-registry  Pi watcher → 기기 대장·사람 점검 날짜·사전 점검에 합류할 할 일 항목 읽기
+ * GET  /api/events/device-maintenance        기기 관리 화면 — 로그인한 사람 몫의 숙소만 (docs/device_maintenance.md 10.5 ②)
+ * POST /api/events/device-maintenance/:id    기기 관리 화면 — 정비 항목에 예정·조치함·보류 남기기(기기 제어 없음)
+ * GET  /api/events/device-maintenance?view=monthly&month=YYYY-MM  월간 기기 점검(10.5 ③) — 달을 안 주면 지난달
  */
 
 import { Pool } from "pg";
@@ -32,7 +35,11 @@ import { reconcileVacantEnergySignal } from "../../server/vacantEnergyAnomalies.
 import { reconcileDeviceOfflineSignal } from "../../server/deviceOfflineAnomalies.js";
 import { reconcileGuestComplaintSensorSignal } from "../../server/guestComplaintAnomalies.js";
 import { parseDeviceHealthPayload } from "../../src/domain/deviceCheckRunDomain.js";
-import { lastHumanCheckDates, listDeviceRegistry, listPrecheckItems, recordDeviceCheckRun, releaseImmediateAlert } from "../../server/deviceHealthStore.js";
+import {
+  applyOperatorAction, deviceMaintenanceOverview, deviceMonthlyReports, lastHumanCheckDates, listDeviceRegistry, listPrecheckItems,
+  recordDeviceCheckRun, releaseImmediateAlert,
+} from "../../server/deviceHealthStore.js";
+import { kstMonthOf, kstMonthRange, previousKstMonth } from "../../src/domain/deviceMonthlyReportDomain.js";
 
 import { requireScope } from "../../server/auth/operatorAuth.js";
 import { canAccessProperty, scopeQueryIds } from "../../server/auth/operatorAccounts.js";
@@ -227,6 +234,20 @@ export default async function handler(req, res) {
       return sendJson(res, 200, anomalyResult ? { ...result, anomaly: anomalyResult } : result);
     }
 
+    // POST /api/events/device-maintenance/:id — 기기 관리 화면에서 누른 예정·조치함·보류. 로그인한 사람 몫의 숙소만(D-034·D-035).
+    // 기록만 바꾼다 — 기기를 켜고 끄지 않는다. 범위 밖·허브 항목(운영자)은 없는 것처럼 404.
+    if (action === "device-maintenance" && req.method === "POST") {
+      const scope = await requireScope(req, res, db);
+      if (!scope) return;
+      const slug = Array.isArray(req.query?.slug) ? req.query.slug : String(req.query?.slug ?? "").split("/");
+      const itemId = typeof slug[1] === "string" ? slug[1] : "";
+      const body = await readBody(req);
+      const result = await applyOperatorAction(db, {
+        itemId, action: typeof body?.action === "string" ? body.action : "", input: body?.input ?? {}, scope,
+      });
+      return sendJson(res, result.status, result.body);
+    }
+
     // GET only beyond this point
     if (req.method !== "GET") return sendJson(res, 405, { error: "Method Not Allowed" });
 
@@ -247,6 +268,22 @@ export default async function handler(req, res) {
       const range = getPeriodRange(period === "now" ? "today" : period);
       const events = await queryEvents(db, range, scopeQueryIds(scope, property_id ? [property_id] : null));
       return sendJson(res, 200, { events: events.slice(0, limitNum), total: events.length });
+    }
+
+    // GET /api/events/device-maintenance — 기기 관리 화면 값(안심 줄·정비 목록·기기 목록), 로그인한 사람 몫의 숙소만
+    // ?view=monthly&month=YYYY-MM — 월간 기기 점검(10.5 ③). 달을 안 주면 지난달, 앞으로의 달은 400.
+    if (action === "device-maintenance") {
+      if (req.query?.view === "monthly") {
+        const now = new Date();
+        const month = req.query.month === undefined ? previousKstMonth(now) : req.query.month;
+        if (typeof month !== "string" || !kstMonthRange(month) || month > kstMonthOf(now)) {
+          return sendJson(res, 400, { error: "month 는 YYYY-MM(이번 달까지)이어야 해요" });
+        }
+        const properties = await deviceMonthlyReports(db, scope, { month, now });
+        return sendJson(res, 200, { month, properties, generatedAt: now.toISOString() });
+      }
+      const properties = await deviceMaintenanceOverview(db, scope);
+      return sendJson(res, 200, { properties, generatedAt: new Date().toISOString() });
     }
 
     // GET /api/events/:uuid

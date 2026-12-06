@@ -68,8 +68,8 @@ export const kstClock = value => kstParts(value)?.clock ?? '';
 const historyHas = (history, event) => Array.isArray(history) && history.some(h => h?.event === event);
 const isProblem = verdict => verdict === VERDICT.WARN || verdict === VERDICT.ACTION;
 
-/** 급한 순 — 조치 필요 먼저, 기한이 이른 것(기한 없음은 뒤), 오래 열린 것. */
-function byUrgency(a, b) {
+/** 급한 순 — 조치 필요 먼저, 기한이 이른 것(기한 없음은 뒤), 오래 열린 것. 기기 관리 화면의 정비 목록도 같은 순서다. */
+export function compareUrgency(a, b) {
   const sev = x => (x.verdict === VERDICT.ACTION ? 0 : 1);
   if (sev(a) !== sev(b)) return sev(a) - sev(b);
   const da = timeMs(a.dueAt) ?? Infinity;
@@ -116,7 +116,7 @@ export function deviceBriefingLine({ propertyId, lastRun = null, items = [] }, n
   const warn = todo.length - action;
   const stale = todo.filter(i => timeMs(i.openedAt) != null && nowMs - timeMs(i.openedAt) > HANDOFF_RULES.STALE_ITEM_DAYS * DAY).length;
   const parts = [action && `조치 ${action}`, warn && `정비 ${warn}`, stale && `오래된 항목 ${stale}`].filter(Boolean);
-  const top = [...todo].sort(byUrgency)[0];
+  const top = [...todo].sort(compareUrgency)[0];
   const due = timeMs(top.dueAt) != null ? ` (기한 ${kstDateTime(top.dueAt)})` : '';
   return `${head}기기 ${parts.join(' · ')} — 가장 급한 것: ${targetLabel(top.targetRef, top.targetName)} ${top.reason}${due}`;
 }
@@ -244,6 +244,25 @@ function causeInput(entry, states, propertyId, hints) {
   };
 }
 
+/** 원인을 붙이는 증상 — 끊김(DM-01)·떼어짐(DM-09). 그 밖의 점검은 할 일 문장을 붙인다. */
+export const CAUSE_CHECK_IDS = Object.freeze(['DM-01', 'DM-09']);
+
+/**
+ * 원인표(8절)로 지금 모습의 원인을 추정한다 — 사전 점검 기기 줄과 기기 관리 화면이 같이 쓴다.
+ * @param {object} input
+ * @param {object[]} input.entries   기기 대장(폐기 제외) — A·B·C 만 쓴다
+ * @param {object} input.states      { HA ID: { state, last_changed } }
+ * @param {boolean|null} [input.haConnected]
+ * @param {object} [input.hints]     { HA ID: { batteryLast, batteryDeclining } }
+ * @returns {object[]} inferDeviceCauses 의 findings
+ */
+export function estimateDeviceCauses({ entries = [], states = {}, propertyId = null, haConnected = null, hints = {} } = {}) {
+  const devices = (Array.isArray(entries) ? entries : [])
+    .filter(e => e && e.lifecycle !== 'retired' && ['A', 'B', 'C'].includes(e.grade))
+    .map(e => causeInput(e, states, propertyId, hints));
+  return inferDeviceCauses({ devices, watcher: { haConnected } }).findings;
+}
+
 /**
  * 하루 전·2시간 전 점검에 합류할 기기 줄(10.1). A급 기기의 할 일 항목(열림·예정) 중 사전 점검 길이 있는 점검만, 급한 순.
  * 원인은 원인표(8절)로 추정해 붙인다("추정 원인: … · 할 일: …"). 증상이 끊김·떼어짐이 아니면(배터리 등) 항목의 할 일을 쓴다.
@@ -262,16 +281,15 @@ export function precheckDeviceLines({ items = [], entries = [], states = {}, pro
     .filter(i => i && TO_DO_STATUSES.includes(i.status) && isProblem(i.verdict) && PRECHECK_CHECK_IDS.includes(i.checkId))
     .filter(i => byId.get(i.targetRef)?.grade === 'A')
     .filter(i => stillApplies(i, byId.get(i.targetRef), states))
-    .sort(byUrgency);
+    .sort(compareUrgency);
   if (!candidates.length) return [];
-  const devices = [...byId.values()].filter(e => ['A', 'B', 'C'].includes(e.grade)).map(e => causeInput(e, states, propertyId, hints));
-  const { findings } = inferDeviceCauses({ devices, watcher: { haConnected } });
+  const findings = estimateDeviceCauses({ entries: [...byId.values()], states, propertyId, haConnected, hints });
   const seen = new Set();
   const lines = [];
   for (const item of candidates) {
     const entry = byId.get(item.targetRef);
     const symptom = `${entry.name} ${item.reason}`;
-    const cause = ['DM-01', 'DM-09'].includes(item.checkId) ? findings.find(f => f.entityIds.includes(item.targetRef)) : null;
+    const cause = CAUSE_CHECK_IDS.includes(item.checkId) ? findings.find(f => f.entityIds.includes(item.targetRef)) : null;
     const line = cause ? formatDeviceAlert(symptom, cause) : `${symptom}${item.todo ? ` · 할 일: ${item.todo}` : ''}`;
     if (seen.has(line)) continue;
     seen.add(line);

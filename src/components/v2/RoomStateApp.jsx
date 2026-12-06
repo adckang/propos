@@ -3,6 +3,7 @@ import MonthlyView from './MonthlyView';
 import PropertyListView from './PropertyListView';
 import PropertyDetailView from './PropertyDetailView';
 import CleaningManager from './CleaningManager';
+import DeviceMaintenanceView from './DeviceMaintenanceView';
 import SlotChangeConfirmDialog from './SlotChangeConfirmDialog';
 import { cleaningSlotChanges, cleaningSlotLabel } from '../../domain/cleaningSlotSettingsDomain.js';
 import { PROPERTIES } from '../../data/roomStateMockData';
@@ -472,7 +473,7 @@ function SettingsModal({ config, onSave, onClose }) {
 }
 
 // ── 싱크 상태 뱃지 ─────────────────────────────────────────────────────────────
-function SyncBadge({ status, lastSynced, onSync, onSettings, onCleaning }) {
+function SyncBadge({ status, lastSynced, onSync, onSettings, onCleaning, onDevices }) {
   const fmtWithDate = d => {
     if (!d) return '';
     const h = d.getHours(), m = d.getMinutes().toString().padStart(2, '0');
@@ -503,6 +504,10 @@ function SyncBadge({ status, lastSynced, onSync, onSettings, onCleaning }) {
         border: '1.5px solid #e2e8f0', borderRadius: 7, background: '#fff',
         padding: '4px 10px', fontSize: 12, color: '#4a5568', cursor: 'pointer', fontFamily: 'inherit',
       }}>청소</button>
+      <button onClick={onDevices} title="기기 관리" style={{
+        border: '1.5px solid #e2e8f0', borderRadius: 7, background: '#fff',
+        padding: '4px 10px', fontSize: 12, color: '#4a5568', cursor: 'pointer', fontFamily: 'inherit',
+      }}>기기</button>
     </div>
   );
 }
@@ -957,6 +962,8 @@ export default function RoomStateApp({ onBack }) {
         onDataChanged={refreshDbProperties}
       />
     );
+  } else if (view === 'devices') {
+    currentView = <DeviceMaintenanceView demo={USE_DEMO_DATA} onBack={() => setView('dashboard')} />;
   } else if (view === 'detail' && selectedProperty) {
     currentView = (
       <PropertyDetailView
@@ -996,6 +1003,7 @@ export default function RoomStateApp({ onBack }) {
             onSync={() => runSync(syncConfig)}
             onSettings={() => setShowSettings(true)}
             onCleaning={() => setView('cleaning')}
+            onDevices={() => setView('devices')}
           />
         }
       />
