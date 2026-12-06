@@ -505,13 +505,14 @@ describe('아침 정기 작업 — Calendar Watch 자동 갱신 (실제 핸들�
   });
 
   // RF-59(2026-12-04 사용자 결정 A): 하나도 갱신하지 못한 날은 갱신으로 기록하지 않는다 — 그래야 6일째부터 지연 경고가 간다
-  test('모든 캘린더가 실패하면 갱신 기록을 남기지 않고, 복구도 알리지 않는다', async (t) => {
-    const { named, requests } = await morning(t, { reply: () => ({ status: 500, body: {} }) });
+  test('모든 캘린더가 실패하면 갱신 기록을 남기지 않고, 복구나 완료로 알리지 않는다', async (t) => {
+    const { res, named, requests } = await morning(t, { reply: () => ({ status: 500, body: {} }) });
     assert.deepEqual(named('markRenewed'), [], '0개 성공을 갱신으로 기록하면 7일 만료 전 경고가 영영 안 나간다');
     assert.deepEqual(named('reportTokenSuccess'), []);
     assert.deepEqual(named('saveCalendarWatchExpiration'), []);
     assert.deepEqual(named('postSlack').flat().filter(line => line.includes('Calendar Watch')),
-      ['[PROPOS] 📅 Calendar Watch 자동 갱신 완료 (0/2개 캘린더)']);
+      ['[PROPOS] ⚠️ Calendar Watch 0/2개 캘린더 갱신 — 모두 실패']);
+    assert.ok(!res.body.ran.includes('calendar-watch-renewed'));
     assert.deepEqual(requests.map(({ opts }) => JSON.parse(opts.body).address),
       ['https://propos.test/api/cleaning/calendar-webhook', 'https://propos.test/api/cleaning/calendar-webhook']);
   });

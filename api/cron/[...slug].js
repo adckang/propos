@@ -692,9 +692,11 @@ async function handler(req, res) {
             if (calWatchCount > 0) {
               await markRenewed(kv, "calendar_watch");
               await reportTokenSuccess(kv, "calendar_watch", "Calendar Watch 갱신");
+              await postSlack(`[PROPOS] 📅 Calendar Watch 자동 갱신 완료 (${calWatchCount}/${calProps.length}개 캘린더)`);
+              ran.push("calendar-watch-renewed");
+            } else {
+              await postSlack(`[PROPOS] ⚠️ Calendar Watch 0/${calProps.length}개 캘린더 갱신 — 모두 실패`);
             }
-            await postSlack(`[PROPOS] 📅 Calendar Watch 자동 갱신 완료 (${calWatchCount}/${calProps.length}개 캘린더)`);
-            ran.push("calendar-watch-renewed");
           }
         } catch (e) {
           console.error("[morning] Calendar Watch 갱신 실패:", e.message);
