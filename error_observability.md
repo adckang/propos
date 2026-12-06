@@ -3,7 +3,7 @@
 > 목적: 현재 코드가 실패를 어떻게 표현·전파·응답·재시도·기록하는지 설명하고, 앞으로의 권장 규칙은 별도 구역에서 명확히 분리한다.  
 > 대상 독자: 개발자, 운영 담당자, 보안·개인정보 검토자, 테스트 담당자  
 > 읽는 순서: [1. 실패 분류](#failure-taxonomy) → [2. 현재 구현](#current-error-model) → [4. 재시도·개입](#retry-intervention) → [5. 현재 로그](#current-observability) → [7. 권장 목표](#target-model)  
-> 마지막 동기화: 2026-12-06 (Asia/Seoul) — DP-11(기기 유지보수 1~4단계 `d46f420`~`5178805`, RF-59 반영), DP-12(8절 1~5번 구현: API 오류 경계·응답 code 목록·요청 번호·구조화 로그·가리기·공통 오류 타입 — 로컬 완료), 검증 기준은 [doc_plan.md](doc_plan.md#validation)  
+> 마지막 동기화: 2026-12-06 (Asia/Seoul) — DP-11(기기 유지보수 1~4단계 `d46f420`~`5178805`, RF-59 반영), DP-12(8절 1~5번 구현: API 오류 경계·응답 code 목록·요청 번호·구조화 로그·가리기·공통 오류 타입 — 운영 반영), 검증 기준은 [doc_plan.md](doc_plan.md#validation)  
 > 사실 범위: `현재 구현`과 `권장 목표·미구현`을 절대 섞지 않는다. 이 문서는 코드 변경을 수행하지 않는다.  
 > 선행 문서: [runtime_interfaces_and_collaboration.md](runtime_interfaces_and_collaboration.md) · 상위 문서: [design_overview.md](design_overview.md)  
 > 검색 키워드: `[ERR-]` `[CURRENT]` `[TARGET]` `[RETRY]` `[LOG]` `[PII]` `[SLACK]`
@@ -339,18 +339,18 @@ flowchart LR
 
 | ID | 한계 | 영향 | 현재 완화 |
 | --- | --- | --- | --- |
-| ERR-L01 | ~~공통 오류 class·code catalog 없음~~ | 같은 실패가 route마다 다른 status/body | 해소(로컬 2026-12-06): [errorCatalog.js](server/observability/errorCatalog.js)·[appError.js](src/domain/appError.js) + 목록 시험. 문장은 여전히 route마다 다르다 |
-| ERR-L02 | ~~중앙 error middleware 없음~~ | `err.message` 노출과 고정 메시지가 공존 | 해소(로컬 2026-12-06): 오류 경계가 12개 진입 파일 전부. 관리자 502 원문은 남은 예외([3.2](#response-shapes)) |
+| ERR-L01 | ~~공통 오류 class·code catalog 없음~~ | 같은 실패가 route마다 다른 status/body | 해소(운영 반영 2026-12-06): [errorCatalog.js](server/observability/errorCatalog.js)·[appError.js](src/domain/appError.js) + 목록 시험. 문장은 여전히 route마다 다르다 |
+| ERR-L02 | ~~중앙 error middleware 없음~~ | `err.message` 노출과 고정 메시지가 공존 | 해소(운영 반영 2026-12-06): 오류 경계가 12개 진입 파일 전부. 관리자 502 원문은 남은 예외([3.2](#response-shapes)) |
 | ERR-L03 | JSON·HTML·빈 body 혼재 | client 공통 처리 어려움 | UI별 parser·fallback |
-| ERR-L04 | correlation ID 없음 (request ID는 있음) | cron→DB→FCM→webhook 한 흐름 검색 어려움 | 요청 번호로 한 HTTP 요청의 응답·5xx 로그를 잇는다(로컬 2026-12-06). 흐름 전체는 업무 ID를 개별 로그에 포함 — correlation ID는 8절 6번 보류 |
-| ERR-L05 | 구조화 로그가 API 5xx에만 | 검색·집계·alert 기준 불일치 | [logger.js](server/observability/logger.js)(로컬 2026-12-06) — 나머지는 문자열 prefix(병행) |
-| ERR-L06 | 마스킹 공통 함수를 일부 로그만 거침 | phone/email/iCal URL/token 노출 위험 | [redact.js](server/observability/redact.js)(로컬 2026-12-06) — API 경계 로그·SMS·구글 토큰 실패에 적용, 나머지 `console.*`는 고칠 때마다 |
+| ERR-L04 | correlation ID 없음 (request ID는 있음) | cron→DB→FCM→webhook 한 흐름 검색 어려움 | 요청 번호로 한 HTTP 요청의 응답·5xx 로그를 잇는다(운영 반영 2026-12-06). 흐름 전체는 업무 ID를 개별 로그에 포함 — correlation ID는 8절 6번 보류 |
+| ERR-L05 | 구조화 로그가 API 5xx에만 | 검색·집계·alert 기준 불일치 | [logger.js](server/observability/logger.js)(운영 반영 2026-12-06) — 나머지는 문자열 prefix(병행) |
+| ERR-L06 | 마스킹 공통 함수를 일부 로그만 거침 | phone/email/iCal URL/token 노출 위험 | [redact.js](server/observability/redact.js)(운영 반영 2026-12-06) — API 경계 로그·SMS·구글 토큰 실패에 적용, 나머지 `console.*`는 고칠 때마다 |
 | ERR-L07 | Slack 책임 범위가 중앙 정의되지 않음 | 상세 로그와 사람 알림이 섞일 수 있음 | 업무별 관례 |
-| ERR-L08 | 일부 UI가 서버 `error.message`를 직접 표시 | 내부 문구·provider detail 노출 가능 | 5xx는 고정 문장 + 요청 번호(로컬 2026-12-06), 4xx는 route가 정한 안전한 문장. 관리자 502 원문·iCal `assignmentRepair.error`는 남은 예외 |
+| ERR-L08 | 일부 UI가 서버 `error.message`를 직접 표시 | 내부 문구·provider detail 노출 가능 | 5xx는 고정 문장 + 요청 번호(운영 반영 2026-12-06), 4xx는 route가 정한 안전한 문장. 관리자 502 원문·iCal `assignmentRepair.error`는 남은 예외 |
 | ERR-L09 | retry가 delivery·SMS·cron·polling·Pi 대기열에 분산 | 중첩 retry·중복 외부 효과 검토 필요 | 최초 delivery는 내구성 상태·선점 구현, 기기 알림은 항목 이력 표시 |
 | ERR-L10 | 서버가 Pi 멈춤을 하루 두 번(아침·저녁 정기 작업)만 확인 | 밤에 Pi가 멈추면 최대 약 14시간 늦게 안다 | 외부 하트비트(코드 있음, Pi 반영·서비스 가입 전 — 2026-12-06 기준) |
 
-"로컬 2026-12-06"은 코드·시험이 저장소에 들어간 상태다. 운영 반영은 푸시 뒤 자동 배포, 운영 응답·로그에서의 실물 확인은 아직이다. Pi와 같이 쓰는 파일(`server/haProxy.js`·워처 등)은 이번에 바꾸지 않았다 — Pi 쪽 로그는 그대로다.
+"운영 반영 2026-12-06"은 `c5f6b7b`가 운영에 배포된 상태다. 운영 401 응답에 `code`·`requestId`·`X-Request-Id`가 붙는 것을 확인했다. 5xx 고정 문장과 서버 로그 한 줄은 운영에서 아직 보지 못했다 — 일부러 오류를 낼 수 없으니 실제 5xx가 생길 때 Vercel 로그에서 확인한다. Pi와 같이 쓰는 파일(`server/haProxy.js`·워처 등)은 이번에 바꾸지 않았다 — Pi 쪽 로그는 그대로다.
 
 ---
 
@@ -358,7 +358,7 @@ flowchart LR
 
 ## 7. 권장 목표 구조 [TARGET · 일부 구현]
 
-이 절은 목표 규칙이다. 2026-12-06에 7.1(공통 오류 타입)·7.2(응답 모양 — 사용자 결정으로 "덧붙이기"로 바꿈)·7.3(5xx 경계 로그만)·7.4(승인, 공통 함수)를 구현했다(로컬). 7.5·7.6, 7.3의 `correlationId`·`actorType`, `BusinessResult` 공통 타입은 구현하지 않았다. 각 절에 무엇이 구현됐는지 적는다.
+이 절은 목표 규칙이다. 2026-12-06에 7.1(공통 오류 타입)·7.2(응답 모양 — 사용자 결정으로 "덧붙이기"로 바꿈)·7.3(5xx 경계 로그만)·7.4(승인, 공통 함수)를 구현했다(운영 반영 2026-12-06). 7.5·7.6, 7.3의 `correlationId`·`actorType`, `BusinessResult` 공통 타입은 구현하지 않았다. 각 절에 무엇이 구현됐는지 적는다.
 
 <a id="target-exception-hierarchy"></a>
 
@@ -523,17 +523,17 @@ flowchart TD
 
 <a id="implementation-path"></a>
 
-## 8. 적용 순서 [1~5 로컬 완료 · 6·7 보류]
+## 8. 적용 순서 [1~5 운영 반영 · 6·7 보류]
 
 2026-12-06 사용자 결정: 1~5번만 하고 6·7번은 필요해질 때까지 보류한다([refactoring.md](docs/refactoring.md#rules) DEC-30, 시작 조건은 4절). 요청 번호는 로그·응답에만 두고 DB 칸은 만들지 않는다.
 
 | 우선순위 | 문서·설계 작업 | 코드 적용 시 전제 | 상태 |
 | ---: | --- | --- | --- |
-| 1 | 현재 error code·status·응답 shape catalog 고정 | 동작 변경 없이 contract test부터 | 로컬 완료 — [errorCatalog.js](server/observability/errorCatalog.js), [TC-RUNTIME-ERROR-CATALOG](tests/unit/s171.error-catalog.test.js) |
-| 2 | 민감정보 inventory와 마스킹 규칙 승인 | 운영 로그·Slack 수신자·보존 정책 확인 | 승인(7.4 그대로)·로컬 완료 — [redact.js](server/observability/redact.js), [TC-RUNTIME-REDACT](tests/unit/s171.observability-redact.test.js) |
-| 3 | requestId·operation·업무 ID 최소 구조화 | 기존 console와 병행 기간 필요 | 로컬 완료(requestId·operation, 5xx 로그) — 업무 ID 칸은 아직 |
-| 4 | API error envelope adapter | 기존 client 호환 전략 필요 | 로컬 완료 — 덧붙이기(7.2), [TC-RUNTIME-ERROR-BOUNDARY](tests/handler/s171.observability-error-boundary.test.js) |
-| 5 | 공통 error type 도입 | domain business result와 분리 | 로컬 완료 — 타입 도입, 쓰는 곳은 일부([2.3](#custom-errors) ERR-C08) |
+| 1 | 현재 error code·status·응답 shape catalog 고정 | 동작 변경 없이 contract test부터 | 운영 반영 — [errorCatalog.js](server/observability/errorCatalog.js), [TC-RUNTIME-ERROR-CATALOG](tests/unit/s171.error-catalog.test.js) |
+| 2 | 민감정보 inventory와 마스킹 규칙 승인 | 운영 로그·Slack 수신자·보존 정책 확인 | 승인(7.4 그대로)·운영 반영 — [redact.js](server/observability/redact.js), [TC-RUNTIME-REDACT](tests/unit/s171.observability-redact.test.js) |
+| 3 | requestId·operation·업무 ID 최소 구조화 | 기존 console와 병행 기간 필요 | 운영 반영(requestId·operation, 5xx 로그) — 업무 ID 칸은 아직 |
+| 4 | API error envelope adapter | 기존 client 호환 전략 필요 | 운영 반영 — 덧붙이기(7.2), [TC-RUNTIME-ERROR-BOUNDARY](tests/handler/s171.observability-error-boundary.test.js) |
+| 5 | 공통 error type 도입 | domain business result와 분리 | 운영 반영 — 타입 도입, 쓰는 곳은 일부([2.3](#custom-errors) ERR-C08) |
 | 6 | correlationId·metric·alert dedupe | DB/KV 저장 위치와 비용 결정 | 보류 — 필요해지면 |
 | 7 | Slack 메시지 최소화·runbook 링크 | 운영자 행동 기준 승인 | 보류 — 필요해지면 |
 
