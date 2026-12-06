@@ -444,7 +444,7 @@ flowchart TB
 
 | 키 | 하위 기능 | 하는 일 | 코드 | 근거 규칙 | 닿는 시험 |
 | --- | --- | --- | --- | --- | --- |
-| <a id="alr-1"></a>`ALR.1` | Slack 출구 | 운영자 Slack 알림 (출구가 두 파일) | [slackNotifier.js](server/slackNotifier.js), [_slack.js](server/cleaning/_slack.js) | DEC-16 | TC-AUTH-TOKEN-HEALTH · TC-DEV-SENSOR-PRECHECK · TC-REC-EVENTS-HISTORY-PERIOD · TC-SCH-VANISHED-RESERVATIONS |
+| <a id="alr-1"></a>`ALR.1` | Slack 출구 | 운영자 Slack 알림 (출구가 두 파일) | [slackNotifier.js](server/slackNotifier.js), [_slack.js](server/cleaning/_slack.js) | DEC-16 | TC-AUTH-TOKEN-HEALTH · TC-DEV-SENSOR-PRECHECK · TC-REC-EVENTS-HISTORY-PERIOD · TC-RUNTIME-REQUEST-CONTEXT · TC-SCH-VANISHED-RESERVATIONS |
 
 <a id="clk"></a>
 

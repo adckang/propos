@@ -6,6 +6,8 @@
  * - 호출자는 자격을 확인한 곳이 req.actorType 에 적은 정해진 이름만 남는다(사람 이름·계정 ID 는 안 남는다).
  * - 서버 전용 파일의 console.* 는 가린 JSON 한 줄이 된다 — [태그]·문장·객체·Error 를 각 칸으로.
  * - 계약: Pi 와 같이 쓰지 않는 api/·server/ 파일이 console 을 쓰면 구조화 console 을 가져온다. Pi 와 같이 쓰는 파일은 가져오지 않는다.
+ * - Slack: 청소·정기 작업 Slack 의 출구(postSlack)가 보내기 전에 일부러 싣지 않는 것(경로 있는 URL·전화·Bearer)을 가린다.
+ *   이름·숙소·날짜·건수와 이메일(미등록 담당자 알림 — 가릴지는 사용자 결정)은 그대로.
  */
 import '../helpers/isolateDataDir.js'; // 계약 시험이 Pi 파일 이름(워처·숙소 저장소)을 글자로 다룬다 — 가져오지는 않지만 s50 규칙대로
 import { describe, test } from 'node:test';
@@ -18,6 +20,8 @@ import { logStructured } from '../../server/observability/logger.js';
 import { console as serverConsole } from '../../server/observability/console.js';
 import { ACTOR_TYPES, actorTypeOf, currentRequestContext, runOutsideRequestContext, runWithRequestContext } from '../../server/observability/requestContext.js';
 import { createWatcherPropertyLookup } from '../../server/auth/watcherScope.js';
+import { slackSafeText } from '../../server/cleaning/_slack.js';
+import { useEnv, useFetch } from '../helpers/sandbox.js';
 import { COOKIE_NAME, createSessionToken, guardAdmin, requireAdminSession, requireScope } from '../../server/auth/operatorAuth.js';
 
 const ROOT = path.resolve(fileURLToPath(new URL('../..', import.meta.url)));
@@ -306,6 +310,42 @@ describe('서버 console — 가린 JSON 한 줄', () => {
     assert.equal(fallback.requestId, 'req_bbbbbbbbbbbb'); assert.equal(fallback.actorType, 'cron');
     assert.match(fallback.message, /로그 한 줄을 만들지 못했어요/);
     assert.doesNotMatch(JSON.stringify(fallback), /01012345678/);
+  });
+});
+
+describe('Slack 보내기 전 가리기 — 청소·정기 작업 Slack 의 출구(postSlack)', () => {
+  test('주소는 출처만, 전화는 끝 4자리, Bearer 값은 지운다 — 이름·숙소·날짜·건수·이메일·줄바꿈은 그대로', () => {
+    const text = [
+      '🚨 [PROPOS] Gmail Watch 갱신 실패',
+      '사유: fetch failed https://kv.example.invalid/set/key?token=SECRET Bearer abc.def',
+      '[PROPOS] ⚠️ 미등록 청소 담당자 이메일: stranger@example.com — 수동 확인 필요',
+      '연락처 010-1234-5678 · 김담당 · 3건',
+      '→ https://www.proposonline.com',
+    ].join('\n');
+    const safe = slackSafeText(text);
+    assert.doesNotMatch(safe, /SECRET|set\/key|abc\.def|1234-5678/);
+    assert.match(safe, /https:\/\/kv\.example\.invalid\/…/);
+    assert.match(safe, /이메일: stranger@example\.com — 수동 확인 필요/, '미등록 담당자 이메일은 그대로(사용자 결정 전)');
+    assert.match(safe, /\*\*\*-5678/);
+    assert.match(safe, /김담당 · 3건/);
+    assert.match(safe, /→ https:\/\/www\.proposonline\.com$/, '경로 없는 대시보드 주소는 그대로');
+    assert.equal(safe.split('\n').length, 5, '줄바꿈은 그대로');
+  });
+
+  test('보통 길이는 그대로, Slack 이 자르는 40,000자 근처만 자른다', () => {
+    assert.equal(slackSafeText('가'.repeat(5000)), '가'.repeat(5000));
+    const safe = slackSafeText('가'.repeat(45_000));
+    assert.equal(safe.length, 39_001);
+    assert.ok(safe.endsWith('…'));
+  });
+
+  test('실제 postSlack 이 가린 문장을 웹훅으로 보낸다', async t => {
+    useEnv(t, { PROPOS_SLACK_WEBHOOK: 'https://hooks.slack.invalid/services/fixture' });
+    const bodies = [];
+    useFetch(t, async (url, init) => { bodies.push({ url: String(url), text: JSON.parse(init.body).text }); return new Response('ok'); });
+    const { postSlack } = await import(`../../server/cleaning/_slack.js?masked=${Date.now()}`);
+    assert.equal(await postSlack('사유: fetch failed https://x.invalid/a/b?token=S 010-2222-3333'), true);
+    assert.deepEqual(bodies, [{ url: 'https://hooks.slack.invalid/services/fixture', text: '사유: fetch failed https://x.invalid/… ***-3333' }]);
   });
 });
 

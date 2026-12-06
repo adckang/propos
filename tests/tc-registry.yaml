@@ -1648,7 +1648,7 @@
 
 - id: TC-RUNTIME-REQUEST-CONTEXT
   file: tests/handler/s173.observability-request-context.test.js
-  title: "요청 맥락 — 그 요청이 부르는 함수의 로그 한 줄에 같은 요청 번호·호출자(정해진 이름만), 서버 console 은 가린 JSON 한 줄, Pi 와 같이 쓰지 않는 서버 파일은 구조화 console 을 가져온다"
+  title: "요청 맥락 — 그 요청이 부르는 함수의 로그 한 줄에 같은 요청 번호·호출자(정해진 이름만), 서버 console 은 가린 JSON 한 줄, Pi 와 같이 쓰지 않는 서버 파일은 구조화 console 을 가져온다, 청소·정기 작업 Slack 출구는 경로 있는 URL·전화·Bearer 를 가린다"
   domain: RUNTIME
   levels: [T2, T0]
   runner: node-test
