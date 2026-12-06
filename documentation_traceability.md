@@ -209,7 +209,7 @@ flowchart TB
 | <a id="i-any-rec"></a>`*>REC` | **기록을 남긴다** — 서버 쪽 매니저의 기록(청소 작업·배정 이력·이상·문제) | 함수 없음. 각 매니저가 자기 표에 SQL을 직접 쓴다. 예: [`openAnomaly()`](server/anomalyRepository.js) · [`recordCleaningProblem()`](server/cleaning/_problems.js) | △ |
 | <a id="i-rec-rpt"></a>`REC>RPT` | **레포트에 기록을 내준다** — 기록 조회 | 두 경로다.<br/>① `/api/stats` → [`getStatsForPeriod()`](src/application/reportingService.js) → [`queryEvents()`](src/infrastructure/eventRepository.js) · [`queryCleaningJobCounts()`](src/infrastructure/cleaningJobRepository.js)<br/>② `/api/cleaning/stats` → [`getCleaningStats()`](api/cleaning/%5B...slug%5D.js) 안의 SQL | △ |
 | <a id="i-auth"></a>`AUTH>진입점` | **출입을 확인한다** — 누가 어느 숙소를 볼 수 있나 | [`requireScope()`](server/auth/operatorAuth.js) · [`guardAdmin()`](server/auth/operatorAuth.js) — 모든 `api/` 진입점이 먼저 부른다 | ✓ |
-| <a id="i-alr"></a>`*>ALR` | **운영자에게 알린다** — 사람이 판단할 일을 넘긴다 | 출구가 셋이고 매니저마다 골라 쓴다.<br/>① [`notifyEvent()`](server/slackNotifier.js) · [`notifyPreparationSafety()`](server/slackNotifier.js) ← REC.1 이벤트 기록 · DEV.5 입실 준비<br/>② [`postSlack()`](server/cleaning/_slack.js) ← WRK.2 · WRK.3 · AUTH.5 · CLK 정기 작업<br/>③ Pi의 [`sendOperatorAlert()`](server/occupancyWatcher.js) ← STA.PI (HA 앱 알림) | ✗ |
+| <a id="i-alr"></a>`*>ALR` | **운영자에게 알린다** — 사람이 판단할 일을 넘긴다 | 출구가 셋이고 매니저마다 골라 쓴다.<br/>① [`notifyEvent()`](server/slackNotifier.js) · [`notifyPreparationSafety()`](server/slackNotifier.js) · [`notifyDeviceAlert()`](server/slackNotifier.js) ← REC.1 이벤트 기록 · DEV.5 입실 준비 · DEV.4 기기 지금 바로 1회<br/>② [`postSlack()`](server/cleaning/_slack.js) ← WRK.2 · WRK.3 · AUTH.5 · CLK 정기 작업(DEV.4 아침 브리핑 기기 줄·감시 멈춤 포함)<br/>③ Pi의 [`sendOperatorAlert()`](server/occupancyWatcher.js) ← STA.PI (HA 앱 알림) | ✗ |
 
 <a id="interfaces-outer"></a>
 
@@ -469,7 +469,7 @@ Vercel 함수 12개 한도 때문에 주소 묶음과 매니저가 일치하지 
 | [api/stats.js](api/stats.js) (`/api/stats*`) | 운영 웹 | `RPT.1`~`RPT.6` |
 | [api/cleaning/*](api/cleaning/%5B...slug%5D.js) | 운영 웹·담당자 링크·Google | properties → `REC.4` · stats → `RPT.5` · cleaners → `WRK.1` · operators → `AUTH.2` · anomaly-policy → `STA.4` · jobs·dispatch → `WRK.2`·`WRK.4` · blockers·bootstrap·blocker-cleanup → `SCH.4` · ical-sync → `SCH.1` · gmail-watch·calendar-watch → `AUTH.5` · calendar-scan·calendar-webhook·`c`·`d` → `WRK.4` · gmail-webhook → `SCH.1`·`STA.4` |
 | [api/workers/*](api/workers/%5B...slug%5D.js) | 담당자 앱 | register·heartbeat·token·profile → `WRK.1` · requests → `WRK.4` |
-| [api/events/*](api/events/%5B...slug%5D.js) | Pi 워처·운영 웹 | write → `REC.1`(+ `STA.4` 서버 판정) · history → `RPT.1` |
+| [api/events/*](api/events/%5B...slug%5D.js) | Pi 워처·운영 웹 | write → `REC.1`(+ `STA.4` 서버 판정) · history → `RPT.1` · device-health·device-registry(Pi)·device-maintenance(운영 웹) → `DEV.4` |
 | [api/ha/*](api/ha/%5B...slug%5D.js) | 운영 웹 | `DEV.1` (`AUTH.3` 검사) |
 | [api/monitoring/*](api/monitoring/%5B...slug%5D.js) | 운영 웹 | `DEV.6` (`AUTH.3` 검사) |
 | [api/camera/snapshot.js](api/camera/snapshot.js) | 운영 웹 | `DEV.2` (`AUTH.3` 검사) |

@@ -99,6 +99,7 @@
 | DP-08 | 2026-11-17 이후 리팩토링 결과와 통합 문서 동기화 | 완료 · 2026-11-26 |
 | DP-09 | 분야별 문서의 구조 중복(MD-R17~20)·수락/배정 표현(MD-R28)·인증 표현 점검(MD-R26) | 완료 · 2026-12-04 |
 | DP-10 | 시험 구조 정리(TCR-03·02·07)·관리자 도어 관측 조회를 통합 문서에 반영 | 완료 · 2026-12-05 |
+| DP-11 | 기기 유지보수 1~4단계·RF-59를 오류·관측 문서와 추적 문서 알림 출구에 반영 | 완료 · 2026-12-06 |
 
 ### DP-07 · 2026-11-17
 
@@ -157,6 +158,14 @@
 | 3 | 범위 밖 — `docs/refactoring.md` 3절 5번(Pi 감지기 반영)에 12-03 워처 반영과 12-05 운영 DB 읽기 결과를 반영(열린 채 유지), 리뷰에서 찾은 v1 데모 메시지 시각 결함을 RF-61로 기록 | `ffcd4af` |
 
 이 계획의 소유권 표에 시험 구조·시험 목록 두 줄을 더하고, 5절의 시험 목록 소유를 지금 구조로 바꿨다. 커밋하지 않은 `package.json`의 `trace` 명령과 `scripts/trace-diagram.mjs`는 별도 작업이라 손대지 않았다 — 리뷰에서 지금 문서(3절 표 4칸, 줄 번호 링크 없음)와 맞지 않아 실패한다는 지적이 있었다.
+
+### DP-11 · 2026-12-06
+
+사용자 지시("error_observability.md 개선 진행 전에, 최근 바꾼 소스 — 특히 device maintenance — 로 갱신할 것이 있으면 먼저 반영"). 대조한 코드는 `6a7f7e0`(기기 유지보수 1~4단계 `d46f420`·`fa2fe21`·`ab2ad57`·`5178805`, RF-59 `f0c8001`).
+
+- [error_observability.md](error_observability.md): 기기 정비의 오류 표현(2.2), 명시적 오류 ERR-C06(정비 동작 code)·ERR-C07(숙소 없음 422), 422·409 상태와 응답 모양(3.1·3.2), 기기 관리 화면 오류 표시(3.3), 재시도 표 — Pi 점검 전송 대기열·지금 바로 1회 알림·감시의 감시·하트비트·브리핑 줄·화면 동작, Calendar Watch(RF-59), 저녁 정기 작업의 실패 격리 범위(4.2), 로그·Slack·DB·하트비트 채널(5절), 하트비트 주소·정비 이력의 역할만 기록(5.4), ERR-L10(Pi 멈춤 확인이 하루 두 번), 시험 근거 3줄(9절).
+- [documentation_traceability.md](documentation_traceability.md): `*>ALR`에 `notifyDeviceAlert()`(DEV.4), 진입점 `api/events`에 기기 경로 3개.
+
 ---
 
 <a id="maintenance-flow"></a>
@@ -199,11 +208,9 @@
 
 | 항목 | 값 |
 | --- | --- |
-| 대조한 코드 | `c2b6acb` · 2026-12-05 (DP-10 — 시험 구조·`api/monitoring` 도어 관측만 대조. 이전 기준 `75e303f`, 2026-12-04) |
-| 검증일 | 2026-12-05 (Asia/Seoul) — 통합 문서·README·`docs/*.md` 링크·앵커 0건 깨짐, `verify:trace`·`verify:deploy` 통과 |
-| Markdown 인벤토리 | DP-08 값(DP-09에서 다시 세지 않음) 45개 · `.git`, `node_modules`, 보조 도구 `venv`, 생성·시험 디렉터리 제외 (11-17 이후 `refactoring_TC.md`·`docs/runbooks/pi-watcher-rollout.md` 추가) |
-| Mermaid renderer | 저장소에 없음 · 정적 문법 검토만 수행 |
-| 변경 범위 | DP-10: `design_overview.md`·`runtime_interfaces_and_collaboration.md` 3.6 한 줄·`README.md` 명령 + 이 계획. 앞서 커밋한 시험 판정 검토(`refactoring_TC.md`·`documentation_traceability.md`·시험 파일)와 `docs/refactoring.md` 3절 5번·RF-61. DP-09 범위는 `git show 537d9f5:doc_plan.md` |
+| 대조한 코드 | `6a7f7e0` · 2026-12-06 (DP-11 — 기기 유지보수 1~4단계·RF-59의 오류·재시도·알림 경로만 대조. 이전 기준 `c2b6acb`, 2026-12-05) |
+| 검증일 | 2026-12-06 (Asia/Seoul) — 바꾼 문서 3개(`error_observability.md`·`documentation_traceability.md`·이 계획)와 `design_overview.md`의 링크·앵커 0건 깨짐, `verify:trace` 통과 |
+| Markdown 인벤토리 | DP-08 값(DP-09에서 다시 세지 않음) 45개 · `.git`, `node_modules`, 보조 도구 `venv`, 생성·시험 디렉터리 제외 (11-17 이후 `refactoring_TC.md`·`docs/runbooks/pi-watcher-rollo| 변경 범위 | DP-11: `error_observability.md`, `documentation_traceability.md`의 `*>ALR`·진입점 두 줄, 이 계획. DP-10 범위는 `git show 6a7f7e0:doc_plan.md` |md` 3절 5번·RF-61. DP-09 범위는 `git show 537d9f5:doc_plan.md` |
 
 실제 배포 환경값·외부 계정·실기 수신 상태는 별도 운영 근거 없이는 확정하지 않는다.
 
@@ -213,6 +220,6 @@
 
 ## 7. 다음 작업
 
-통합 문서 내부 중복 제거(DP-07), 2026-11-26까지의 동기화(DP-08), 분야별 문서 중복 정리(DP-09), 시험 구조 반영(DP-10)은 완료됐다. 열린 문서 갭은 없다. 문서 밖에 남은 일은 `docs/refactoring.md`에 있다 — Pi 감지기 반영 확인(3절 4번, 사람 몫), v1 데모 메시지 시각(RF-61, v1 유지가 정해질 때). 기기 유지보수 일은 `docs/device_maintenance.md` 12절에만 있다.
+통합 문서 내부 중복 제거(DP-07), 2026-11-26까지의 동기화(DP-08), 분야별 문서 중복 정리(DP-09), 시험 구조 반영(DP-10), 기기 유지보수 반영(DP-11)은 완료됐다. 열린 문서 갭은 없다. 문서 밖에 남은 일은 `docs/refactoring.md`에 있다 — Pi 감지기 반영 확인(3절 4번, 사람 몫), v1 데모 메시지 시각(RF-61, v1 유지가 정해질 때). 기기 유지보수 일은 `docs/device_maintenance.md` 12절에만 있다.
 
 새 코드·정책 변경이 생기면 [5. 이후 유지보수 순서](#maintenance-flow)에 따라 상세 소유 문서 하나부터 갱신한다.
