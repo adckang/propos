@@ -14,6 +14,7 @@
  *   작업 등)은 판단 근거가 없어 해당하지 않는다. 발송 확인(isCheckoutCancelled)과 운영자 알림 목록(listGoneCheckoutJobs)이 같이 쓴다.
  * - 작업과 요청 기록은 바꾸지 않는다 — 취소·담당자 연락은 운영자가 정하고, 예약이 돌아오면 멈췄던 요청이 이어서 진행된다.
  */
+import { console } from '../observability/console.js'; // 가린 구조화 로그 한 줄(error_observability 10절)
 import { formatKstDayTime } from '../../src/domain/violationDetailDomain.js';
 import { LIVE_CLEANING_STATUSES } from '../../src/domain/monthlyCalendarDomain.js';
 

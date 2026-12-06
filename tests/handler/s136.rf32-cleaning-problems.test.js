@@ -7,6 +7,7 @@ import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import { recordUnassignedAtStart } from '../../server/cleaning/_problems.js';
+import { logText } from '../helpers/structuredLog.js';
 import { buildIssueItems, cleaningAssignmentIssueLabel } from '../../src/domain/monthlyCalendarDomain.js';
 import { actualCronModule, cronResponse, installCronIO } from '../helpers/cronHandlerFixture.js';
 import { validateEvent, validateWriteEvent } from '../../src/domain/eventValidation.js';
@@ -93,9 +94,8 @@ describe('RF-32 청소 시작 시 담당자 없음 기록', () => {
       const db = fakeDb({ candidates: [job('j1'), job('j2')], insertFails: true });
       assert.equal(await recordUnassignedAtStart(db, NOW), 0);
       assert.deepEqual(inserts(db).map(call => call.params[5].jobId), ['j1', 'j2']);
-      assert.deepEqual(errors, Array.from({ length: 2 }, () => [
-        '[cleaning-problem] cleaning_unassigned_at_start 기록 실패 (파주201):', 'fixture events unavailable',
-      ]));
+      assert.deepEqual(errors.map(logText), Array.from({ length: 2 }, () =>
+        '[cleaning-problem] cleaning_unassigned_at_start 기록 실패 (파주201): fixture events unavailable'));
     } finally { console.error = previous; }
   });
 });

@@ -6,6 +6,7 @@
  * slug[0] = "config" | "state" | "event"
  */
 
+import { console } from "../../server/observability/console.js"; // 가린 구조화 로그 한 줄(error_observability 10절)
 import { DATA_PROFILE, resolveServerDataProfile } from "../../src/config/dataProfile.js";
 
 import { requireAdminSession, requireScope } from "../../server/auth/operatorAuth.js";

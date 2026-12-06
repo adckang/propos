@@ -3,6 +3,7 @@
  * 밤 정기 작업(KST 22:00)이 다음 날(한국 날짜)에 배정된 실제 청소를 담당자에게 알린다. 시작 시각(9시든 11시든)과 무관하게
  * 같은 규칙이고, 같은 청소·같은 담당자에게 한 번만 보낸다. 보내지 못하거나 담당자가 활동 중지면 운영자에게 직접 연락하라고 알린다(DEC-11).
  */
+import { console } from "../observability/console.js"; // 가린 구조화 로그 한 줄(error_observability 10절)
 import { notify as defaultNotify } from "./_notify.js";
 import { postSlack as defaultPostSlack, toKstDateKey } from "./_dispatch.js";
 import { isCheckoutCancelled as defaultIsCheckoutCancelled } from "./_reservationSync.js";

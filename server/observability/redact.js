@@ -98,6 +98,7 @@ export function redactFields(value, key = '', depth = 0) {
     if (key && URL_KEY.test(key)) return safeUrl(value);
     return maskText(value);
   }
+  if (typeof value === 'bigint') return String(value); // JSON 이 BigInt 를 못 싣는다
   if (typeof value !== 'object') return value;
   if (value instanceof Error) return summarizeError(value);
   if (value instanceof Date) return Number.isNaN(value.getTime()) ? null : value.toISOString();

@@ -11,6 +11,7 @@ import { advanceJob } from '../../server/cleaning/_dispatch.js';
 import { createSessionToken } from '../../server/auth/operatorAuth.js';
 import { passwordFingerprint } from '../../server/auth/operatorAccounts.js';
 import { internalErrorBody } from '../helpers/errorEnvelope.js';
+import { logText } from '../helpers/structuredLog.js';
 
 const CANCEL_JOB = { id: '33333333-3333-4333-8333-333333333333', property_id: 'fixture-cancel-property',
   status: 'PENDING', data_origin: 'REAL', google_calendar_id: null, google_event_id: null,
@@ -207,7 +208,7 @@ describe('actual job cancellation — delivery boundary', () => {
       expectedErrors: 1, notify: async (_db, recipient) => { if (recipient.id === CANCEL_NOTIF.cleaner_id) throw new Error('fixture notification unavailable'); } });
     assertCancelReply(await f.send());
     assert.deepEqual(f.notifyCalls.map(([, recipient]) => recipient.id), [CANCEL_NOTIF.cleaner_id, other.cleaner_id]);
-    assert.deepEqual(f.errors[0], [`[cancelJob] 취소 알림 실패 (${CANCEL_NOTIF.cleaner_id}):`, 'fixture notification unavailable']);
+    assert.equal(logText(f.errors[0]), `[cancelJob] 취소 알림 실패 (${CANCEL_NOTIF.cleaner_id}): fixture notification unavailable`);
   });
 });
 
@@ -263,8 +264,7 @@ describe('actual job cancellation — real blocker creation with fake Google', (
       google: [new Error('fixture DELETE unavailable'), blockerReply()], expectedErrors: 1, expectedSlack: DELETE_FAILED_SLACK });
     assertCancelReply(await f.send(), 'fixture-new-blocker'); assertBlockerPersistence(f); assertNoProblemRecord(f);
     assert.equal(f.calendarRequests[0].url, `https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(CANCEL_CALENDAR)}/events/fixture-event`);
-    assert.match(f.errors[0][0], /캘린더 이벤트 삭제 실패/);
-    assert.equal(f.errors[0][1], 'fixture DELETE unavailable');
+    assert.equal(logText(f.errors[0]), `[cancelJob] 캘린더 이벤트 삭제 실패 (${CANCEL_JOB.id}): fixture DELETE unavailable`);
     assert.deepEqual(f.slackCalls, DELETE_FAILED_SLACK);
   });
   for (const status of [403, 500]) test(`DELETE HTTP ${status} is not silently ignored — it is logged`, async t => {
@@ -272,7 +272,7 @@ describe('actual job cancellation — real blocker creation with fake Google', (
       google: [new Response('fixture denied', { status }), blockerReply()], expectedErrors: 1, expectedSlack: DELETE_FAILED_SLACK });
     assertCancelReply(await f.send(), 'fixture-new-blocker'); assertBlockerPersistence(f); assertNoProblemRecord(f);
     assert.deepEqual(f.calendarRequests.map(r => r.options.method), ['DELETE', 'POST']);
-    assert.match(f.errors[0][0], /캘린더 이벤트 삭제 실패/); assert.equal(f.errors[0][1], `HTTP ${status}`);
+    assert.equal(logText(f.errors[0]), `[cancelJob] 캘린더 이벤트 삭제 실패 (${CANCEL_JOB.id}): HTTP ${status}`);
     assert.deepEqual(f.slackCalls, DELETE_FAILED_SLACK, '담당자에게 직접 알려 달라고 운영자에게 한 줄');
   });
   for (const status of [404, 410]) test(`DELETE HTTP ${status} means already gone — nothing logged`, async t => {
@@ -285,7 +285,7 @@ describe('actual job cancellation — real blocker creation with fake Google', (
     const f = await actualCancellation(t, { responses: [[{ ...CANCEL_JOB, google_calendar_id: CANCEL_CALENDAR }], [{ id: CANCEL_JOB.id }], []],
       expectedErrors: 1, calendar: { getToken: async () => { throw new Error('fixture OAuth unavailable'); } } });
     assertCancelReply(await f.send()); assertCancelWrite(f); assert.deepEqual(f.calendarRequests, []); assertNoProblemRecord(f);
-    assert.deepEqual(f.errors[0], [`[cancelJob] 블로커 재생성 실패 (${CANCEL_JOB.id}):`, 'fixture OAuth unavailable']);
+    assert.equal(logText(f.errors[0]), `[cancelJob] 블로커 재생성 실패 (${CANCEL_JOB.id}): fixture OAuth unavailable`);
     assert.deepEqual(f.slackCalls, [], '막힘 일정 실패는 로그만');
   });
   for (const response of [new Error('fixture POST unavailable'), new Response('fixture rejected', { status: 403 })]) {
@@ -311,10 +311,10 @@ describe('actual job cancellation — real blocker creation with fake Google', (
         message: 'fixture rejected owner@example.com', errors: [{ reason: 'forbidden', message: 'fixture rejected owner@example.com' }] } }), { status: 403 })],
       expectedErrors: 2, expectedSlack: DELETE_FAILED_SLACK });
     assertCancelReply(await f.send()); assertCancelWrite(f, CANCEL_JOB.id, { status: 'ASSIGNED' }); assertNoProblemRecord(f);
-    assert.deepEqual(f.errors, [
-      [`[cancelJob] 캘린더 이벤트 삭제 실패 (${CANCEL_JOB.id}):`, 'HTTP 403'],
+    assert.deepEqual(f.errors.map(logText), [
+      `[cancelJob] 캘린더 이벤트 삭제 실패 (${CANCEL_JOB.id}): HTTP 403`,
       // 구글 응답 본문은 통째로 싣지 않는다 — 정해진 칸(status·reason)만, 오류 문장 속 주소는 버린다(7.4)
-      [`[cancelJob] 블로커 재생성 실패 (${CANCEL_JOB.id}):`, 'Blocker 생성 실패 (2026-11-20): 403 PERMISSION_DENIED · forbidden'],
+      `[cancelJob] 블로커 재생성 실패 (${CANCEL_JOB.id}): Blocker 생성 실패 (2026-11-20): 403 PERMISSION_DENIED · forbidden`,
     ]);
     assert.deepEqual(f.slackCalls, DELETE_FAILED_SLACK);
   });

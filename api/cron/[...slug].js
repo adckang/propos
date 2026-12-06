@@ -3,6 +3,7 @@
 // GET /api/cron/monthly-cleaning  — 매월 15일 청소 배치. 별도 크론 없음 — 아침 정기 작업(morning, KST 08:00) 안에서 15일에만 돈다
 // GET /api/cron/cleaning-followup — 리마인드·에스컬레이션. 별도 크론 없음 — 아침·저녁 정기 작업 안에서(+ 청소 일정 목록을 열어 두면 1분마다)
 
+import { console } from "../../server/observability/console.js"; // 가린 구조화 로그 한 줄(error_observability 10절)
 import { rememberGmailStart } from "../../server/cleaning/_gmailHistory.js";
 import { Pool } from "pg";
 import { kv } from "@vercel/kv";
@@ -559,6 +560,7 @@ async function handler(req, res) {
   if (cronSecret && !secretMatches(req.headers.authorization, `Bearer ${cronSecret}`)) {
     return res.status(401).end();
   }
+  if (cronSecret) req.actorType = "cron";
 
   const action = (req.query?.slug
     ? (Array.isArray(req.query.slug) ? req.query.slug[0] : req.query.slug)

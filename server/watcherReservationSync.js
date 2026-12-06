@@ -11,6 +11,7 @@
  *  - 워처 하나가 숙소 여러 개를 맡으면 보내지 않는다 — 워처 설정은 숙소 하나뿐이라 서로 덮어쓴다(D-035 한계와 같음).
  * 실패해도 던지지 않는다 — 정기 작업의 다른 단계가 계속 돌게 결과만 돌려준다.
  */
+import { console } from './observability/console.js'; // 가린 구조화 로그 한 줄(error_observability 10절)
 import { createWatcherPropertyLookup, watcherRequestHeaders } from './auth/watcherScope.js';
 import { pickCurrentCleaning, pickCurrentReservation, toMonitoringReservation, usableReservations } from '../src/domain/monitoringReservationDomain.js';
 import { DATA_PROFILE, resolveServerDataProfile } from '../src/config/dataProfile.js';

@@ -2,6 +2,7 @@
  * /api/cleaning/* — 청소 전체 API (관리 + 웹훅 + 단축링크)
  */
 
+import { console } from "../../server/observability/console.js"; // 가린 구조화 로그 한 줄(error_observability 10절)
 import { Pool } from "pg";
 import { kv } from "@vercel/kv";
 import {
@@ -738,6 +739,7 @@ async function handleCalendarWebhook(req, res) {
     console.warn("[calendar-webhook] 비밀값이 맞지 않는 알림 — 무시"); // RF-38: 비밀값 전환 뒤 확인용
     return res.status(200).end();
   }
+  if (webhookSecret) req.actorType = "google";
   if (req.headers["x-goog-resource-state"] === "sync") return res.status(200).end();
   const resourceUri = req.headers["x-goog-resource-uri"] ?? "";
   const uriMatch = resourceUri.match(/\/calendars\/([^/?]+)\//);
@@ -754,7 +756,7 @@ async function handleCalendarWebhook(req, res) {
   // timeMin 제거: 청소 종료 후 Webhook 지연 도착 시 이벤트 누락 방지 (BUG-003 fix)
   // 끝까지(여러 쪽) 읽는다 — 예전엔 오래된 것부터 10개만 읽어, 15일 작업이 블로커 30개를 만든 직후의 담당자 예약이 빠질 수 있었다(RF-14)
   const since = new Date(Date.now() - 30 * 60_000).toISOString();
-  const events = await listCalendarEvents(calendarId, token, { updatedMin: since, orderBy: "updated" });
+  const events = await listCalendarEvents(calendarId, token, { updatedMin: since, orderBy: "updated" }, { label: propCfg.property_id });
   if (!events) return res.status(200).end();
   await assignFromCalendarEvents(db, { property: propCfg, events }, calendarAssignDeps);
   return res.status(200).end();
@@ -771,6 +773,7 @@ async function handleGmailWebhook(req, res) {
       console.warn("[gmail-webhook] 비밀값이 맞지 않는 알림 — 무시"); // RF-38: 비밀값 전환 뒤 확인용
       return res.status(200).end();
     }
+    req.actorType = "google";
   }
   const chunks = [];
   for await (const c of req) chunks.push(c);
@@ -862,8 +865,9 @@ const calendarAssignDeps = {
 /**
  * 구글 캘린더 일정을 끝까지(여러 쪽) 읽는다. 조회가 실패하면 null(호출한 쪽이 판단).
  * @param {Record<string,string>} query  updatedMin·timeMin·timeMax·orderBy 등
+ * @param {{ maxPages?: number, label?: string }} [options]  label: 실패 로그에 남길 숙소 이름 — 캘린더 주소는 이메일 모양이라 로그에서 가려진다
  */
-async function listCalendarEvents(calendarId, token, query, { maxPages = 10 } = {}) {
+async function listCalendarEvents(calendarId, token, query, { maxPages = 10, label = calendarId } = {}) {
   const items = [];
   let pageToken;
   try {
@@ -875,7 +879,7 @@ async function listCalendarEvents(calendarId, token, query, { maxPages = 10 } = 
       if (!response.ok) {
         // 구글이 알려 준 이유(날짜 형식·권한 등)를 기록에 남긴다
         const reason = await response.text().catch(() => "");
-        console.error(`[calendar] 일정 조회 실패 (${response.status}): ${reason.slice(0, 300)}`);
+        console.error(`[calendar] 일정 조회 실패 (${label}, ${response.status}): ${reason.slice(0, 300)}`);
         return null;
       }
       const body = await response.json();
@@ -883,11 +887,11 @@ async function listCalendarEvents(calendarId, token, query, { maxPages = 10 } = 
       pageToken = body.nextPageToken;
       if (!pageToken) return items;
     }
-    console.error(`[calendar] 일정이 ${maxPages}쪽을 넘어 전체 조회 실패 (${calendarId})`);
+    console.error(`[calendar] 일정이 ${maxPages}쪽을 넘어 전체 조회 실패 (${label})`);
     return null;
   } catch (e) {
     // 네트워크 오류·응답 해석 실패도 "조회 실패"로(호출한 쪽이 판단)
-    console.error(`[calendar] 일정 조회 실패: ${e.message}`);
+    console.error(`[calendar] 일정 조회 실패 (${label}): ${e.message}`);
     return null;
   }
 }
@@ -917,7 +921,7 @@ async function repairCalendarAssignments(propertyId) {
   const timeMax = new Date(Math.max(...timestamps) + 24 * 3600_000).toISOString();
   const token = await getGoogleToken(kv);
   // 캘린더 알림·수동 스캔과 같은 여러 쪽 읽기(배정된 일정 전체 기간이라 쪽 수를 넉넉히)
-  const items = await listCalendarEvents(property.google_calendar_id, token, { timeMin, timeMax }, { maxPages: 40 });
+  const items = await listCalendarEvents(property.google_calendar_id, token, { timeMin, timeMax }, { maxPages: 40, label: property.property_id });
   if (!items) throw new Error("Calendar 조회 실패");
   const { rows: cleaners } = await db.query(
     `SELECT id, name, email FROM cleaners WHERE email IS NOT NULL AND email <> ''`,
@@ -1337,7 +1341,8 @@ async function handleCalendarScan(req, res) {
   // date 지정 시 해당 날짜 범위로, 아니면 최근 hours 시간 안에 바뀐 일정 — 끝까지(여러 쪽) 읽는다
   const items = await listCalendarEvents(calendar_id, gToken, date
     ? { timeMin: `${date}T00:00:00+09:00`, timeMax: `${date}T23:59:59+09:00` }
-    : { updatedMin: new Date(Date.now() - Number(hours) * 3_600_000).toISOString(), orderBy: "updated" });
+    : { updatedMin: new Date(Date.now() - Number(hours) * 3_600_000).toISOString(), orderBy: "updated" },
+    scanPropertyId ? { label: String(scanPropertyId) } : {});
   if (!items) return sendJson(res, 502, { error: "캘린더 조회 실패" });
 
   const filtered = items.filter(
@@ -1573,10 +1578,12 @@ async function handler(req, res) {
     if (resource === "blocker-cleanup")  return await handleBlockerCleanup(req, res);
     if (resource === "calendar-scan")    return await handleCalendarScan(req, res);
     if (resource === "c") {
+      req.actorType = "cleaner-link";
       const propId = id ?? req.query?.property_id;
       if (propId) return await handleConfirmRedirect(req, res, propId);
     }
     if (resource === "d") {
+      req.actorType = "cleaner-link";
       const tok = token ?? id;
       if (tok) return await handleDecline(req, res, tok);
     }

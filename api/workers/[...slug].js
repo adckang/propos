@@ -7,6 +7,7 @@
  * GET  /api/workers/token     Authorization: Bearer <current token> (owner confirmation)
  */
 
+import { console } from "../../server/observability/console.js"; // 가린 구조화 로그 한 줄(error_observability 10절)
 import { Pool } from "pg";
 import { postSlack } from "../../server/cleaning/_dispatch.js";
 import { probeToken } from "../../server/cleaning/_push.js";
@@ -292,6 +293,7 @@ async function handler(req, res) {
   }
   const slug = parseSlug(req);
   const [resource] = slug;
+  req.actorType = "worker"; // 담당자 앱 — 등록 전에도 앱에서 온 요청이다
 
   try {
     if (resource === "register")  return await handleRegister(req, res);

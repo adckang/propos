@@ -1,3 +1,4 @@
+import { console } from '../../server/observability/console.js'; // 가린 구조화 로그 한 줄(error_observability 10절)
 import {
   handleVercelService,
   handleVercelState,

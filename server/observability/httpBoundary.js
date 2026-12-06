@@ -8,6 +8,7 @@
  * 3. 핸들러가 던진 오류는 sendInternalError 로 — 5xx 응답에는 고정 문장 + 요청 번호만 싣고(사용자 결정 "바꾼다"),
  *    원인은 가린 구조화 로그 한 줄에만 남긴다.
  * 4. 5xx 응답은 요청 번호로 찾을 수 있게 구조화 로그 한 줄을 남긴다(4xx 는 남기지 않는다 — 소음).
+ * 5. 핸들러를 요청 맥락(requestContext.js) 안에서 실행한다 — 그 요청이 부르는 함수의 로그에 같은 요청 번호·호출자가 붙는다.
  *
  * HTML 페이지·빈 본문·이미지 같은 JSON 이 아닌 응답은 건드리지 않는다(헤더만 붙는다).
  */
@@ -15,6 +16,7 @@ import { randomBytes } from 'node:crypto';
 import { isAppError } from '../../src/domain/appError.js';
 import { defaultCodeForStatus } from './errorCatalog.js';
 import { logStructured } from './logger.js';
+import { actorTypeOf, currentRequestContext, runWithRequestContext } from './requestContext.js';
 
 const contexts = new WeakMap();
 const OPERATION_SEGMENT = /^[a-z][a-z0-9-]{0,40}$/;
@@ -63,7 +65,7 @@ function noteFiveHundred(ctx, status, body) {
   if (status < 500 || ctx.logged) return;
   ctx.logged = true;
   logStructured('warn', {
-    service: ctx.service, operation: ctx.operation, requestId: ctx.requestId, method: ctx.method, status,
+    service: ctx.service, operation: ctx.operation, requestId: ctx.requestId, actorType: ctx.actorType, method: ctx.method, status,
     durationMs: Date.now() - ctx.startedAt, errorCode: body?.code, message: typeof body?.error === 'string' ? body.error : undefined,
   });
 }
@@ -128,15 +130,23 @@ function writeJson(res, status, body) {
 }
 
 function contextFor(res, options) {
-  return requestContextOf(res) ?? {
-    requestId: newRequestId(), service: options.service ?? 'server', operation: options.operation, startedAt: Date.now(),
-  };
+  const own = requestContextOf(res);
+  if (own) return own;
+  // 경계의 res 가 아닌 응답 객체(크론 하위 단계의 가짜 응답 등) — 요청 번호·이름만 빌리고 기록·응답 상태(logged·responded)는 따로 둔다
+  const current = currentRequestContext();
+  if (current) {
+    return {
+      requestId: current.requestId, service: current.service, operation: current.operation,
+      actorType: current.actorType, method: current.method, startedAt: Date.now(),
+    };
+  }
+  return { requestId: newRequestId(), service: options.service ?? 'server', operation: options.operation, startedAt: Date.now() };
 }
 
 function logError(ctx, error, { status, code, operation, fields }) {
   logStructured('error', {
     ...(fields && typeof fields === 'object' ? fields : {}),
-    service: ctx.service, operation: operation ?? ctx.operation, requestId: ctx.requestId, method: ctx.method,
+    service: ctx.service, operation: operation ?? ctx.operation, requestId: ctx.requestId, actorType: ctx.actorType, method: ctx.method,
     status, durationMs: Date.now() - ctx.startedAt, errorCode: code, error,
   });
 }
@@ -186,12 +196,13 @@ export function withErrorBoundary(service, handler) {
     const ctx = {
       requestId: newRequestId(), service, operation: operationOf(service, req), method: req?.method,
       startedAt: Date.now(), status: undefined, responded: false, logged: false,
+      get actorType() { return actorTypeOf(req); }, // 자격을 확인한 곳이 req.actorType 에 적는다(requestContext.js)
     };
     contexts.set(res, ctx);
     try { res.setHeader?.('X-Request-Id', ctx.requestId); } catch { /* 헤더를 못 붙여도 요청은 처리한다 */ }
     instrument(res, ctx);
     try {
-      return await handler(req, res);
+      return await runWithRequestContext(ctx, () => handler(req, res));
     } catch (error) {
       return sendInternalError(res, error);
     }

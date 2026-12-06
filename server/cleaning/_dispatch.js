@@ -3,6 +3,7 @@
  * Vercel 함수 수에 포함되지 않도록 server/ 아래에 둔다.
  */
 
+import { console } from "../observability/console.js"; // 가린 구조화 로그 한 줄(error_observability 10절)
 import { notify, canReachInitially } from "./_notify.js";
 import { cleanerLabel } from "./_cleanerLabel.js";
 import { postSlack as sendSlack } from "./_slack.js";

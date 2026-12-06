@@ -8,6 +8,7 @@
  * Pi가 잠시 오프라인이어도 운영 화면의 데이터 조회를 실패시키지 않는다.
  */
 
+import { console } from '../server/observability/console.js'; // 가린 구조화 로그 한 줄(error_observability 10절)
 import { getDemoPropertyConfigs } from '../src/application/demoReportingService.js';
 import { DATA_PROFILE, resolveServerDataProfile } from '../src/config/dataProfile.js';
 

@@ -8,6 +8,7 @@ import assert from 'node:assert/strict';
 // ACT-08 단계 ③: 전체 API·공용 배정·담당자 매칭을 실제 코드로 실행한다.
 import { readFileSync } from 'node:fs';
 import { cleaningDeclineFixture } from '../helpers/cleaningDeclineFixture.js';
+import { logText } from '../helpers/structuredLog.js';
 
 const CALENDAR_ID = 'prop001@group.calendar.google.com';
 const GOOGLE_HEADERS = { 'x-goog-channel-token': 'fixture-webhook-secret', 'x-goog-resource-state': 'exists',
@@ -120,7 +121,7 @@ describe('actual calendar webhook — request envelope', () => {
     const f = await actualWebhook(t, { expectedErrors: 1, calendar: { getToken: async () => { throw new Error('fixture token unavailable'); } } });
     assertWebhookEmpty(await f.send(), 500);
     assert.deepEqual(f.tokenCalls, [[f.kv]]);
-    assert.deepEqual(f.errors, [['[calendar-webhook] OAuth:', 'fixture token unavailable']]);
+    assert.deepEqual(f.errors.map(logText), ['[calendar-webhook] OAuth: fixture token unavailable']);
     assert.deepEqual(f.queries, []); assert.deepEqual(f.calendarRequests, []);
   });
   test('DEMO refuses the webhook before every I/O boundary', async t => {
@@ -164,22 +165,23 @@ describe('actual calendar webhook — complete Google event lookup', () => {
     assertCalendarAssignment(f, 'PENDING'); assert.equal(f.completionCalls.length, 1);
   });
   for (const [label, response, diagnostic] of [
-    ['HTTP failure', () => new Response('fixture backendError', { status: 503 }), /^\[calendar\] 일정 조회 실패 \(503\): fixture backendError$/],
-    ['network failure', () => new Error('fixture network unavailable'), /^\[calendar\] 일정 조회 실패: fixture network unavailable$/],
-    ['invalid JSON', () => new Response('{broken', { status: 200 }), /^\[calendar\] 일정 조회 실패: .*JSON/],
+    ['HTTP failure', () => new Response('fixture backendError', { status: 503 }), /^\[calendar\] 일정 조회 실패 \(fixture-calendar-property, 503\): fixture backendError$/],
+    ['network failure', () => new Error('fixture network unavailable'), /^\[calendar\] 일정 조회 실패 \(fixture-calendar-property\): fixture network unavailable$/],
+    ['invalid JSON', () => new Response('{broken', { status: 200 }), /^\[calendar\] 일정 조회 실패 \(fixture-calendar-property\): .*JSON/],
   ]) test(`${label} acknowledges without assigning partially read events`, async t => {
     const f = await actualWebhook(t, { responses: [[CAL_PROPERTY]], expectedErrors: 1,
       pages: [googlePage({ items: [CAL_EVENT], nextPageToken: 'more' }), response()] });
     assertWebhookEmpty(await f.send());
     assert.equal(f.queries.length, 1); assert.deepEqual(f.completionCalls, []); assert.deepEqual(f.slackCalls, []);
-    assert.match(f.errors[0][0], diagnostic);
+    assert.match(logText(f.errors[0]), diagnostic);
   });
   test('page overflow acknowledges but never applies the first pages', async t => {
     const f = await actualWebhook(t, { responses: [[CAL_PROPERTY]], expectedErrors: 1,
       pages: Array.from({ length: 10 }, () => googlePage({ items: [CAL_EVENT], nextPageToken: 'more' })) });
     assertWebhookEmpty(await f.send());
     assert.equal(f.calendarRequests.length, 10); assert.equal(f.queries.length, 1); assert.deepEqual(f.completionCalls, []);
-    assert.deepEqual(f.errors, [['[calendar] 일정이 10쪽을 넘어 전체 조회 실패 (prop001@group.calendar.google.com)']]);
+    // 캘린더 주소(이메일 모양)는 로그에서 가려지므로 어느 숙소의 캘린더인지 숙소 이름으로 남긴다
+    assert.deepEqual(f.errors.map(logText), ['[calendar] 일정이 10쪽을 넘어 전체 조회 실패 (fixture-calendar-property)']);
   });
 });
 
@@ -242,10 +244,9 @@ describe('actual calendar webhook — assignment and notifications', () => {
     assertWebhookEmpty(await f.send()); assertCalendarAssignment(f, 'PENDING');
     assert.deepEqual(f.completionCalls, [[f.db, CAL_JOB.id, CAL_CLEANER.id]]);
     assert.deepEqual(f.slackCalls, [['[PROPOS] ✅ Fixture Property 2026-11-20 청소 배정 완료 (Fixture Worker)']]);
-    assert.deepEqual(f.errors, [[
-      '[calendar-assign] 나머지 담당자 "배정 완료" 안내 실패 (22222222-2222-4222-8222-222222222222):',
-      'fixture completion delivery failed',
-    ]]);
+    assert.deepEqual(f.errors.map(logText), [
+      '[calendar-assign] 나머지 담당자 "배정 완료" 안내 실패 (22222222-2222-4222-8222-222222222222): fixture completion delivery failed',
+    ]);
   });
 });
 

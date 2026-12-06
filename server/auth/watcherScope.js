@@ -5,6 +5,8 @@
  * 운영자의 숙소(scope)에 해당하는 watcherId 만 허용한다. 관리자는 호출부에서 이 검사를 건너뛴다.
  * 한계: 워처 하나가 여러 숙소를 맡으면 그 워처의 데이터는 숙소별로 나눌 수 없다(현재는 숙소 1개 = 워처 1개).
  */
+import { console } from '../observability/console.js'; // 가린 구조화 로그 한 줄(error_observability 10절)
+import { runOutsideRequestContext } from '../observability/requestContext.js';
 import { canAccessProperty } from './operatorAccounts.js';
 import { WATCHER_SECRET_HEADER } from '../watcherAuth.js';
 import { DependencyError } from '../../src/domain/appError.js';
@@ -105,7 +107,8 @@ export function createWatcherPropertyLookup({ getUrls = () => parseWatcherUrls()
     const stale = () => (st.good && t - st.good.at < staleMs ? st.good.list : []); // 오래된 목록은 쓰지 않는다 — 꺼진 워처의 숙소는 안 보이는 쪽이 안전
     if (st.failAt != null && t - st.failAt < failBackoffMs) return stale();
     if (st.inflight) return st.inflight;
-    const run = (async () => {
+    // 같이 기다리는 조회 — 처음 부른 요청의 번호가 실패 로그에 붙지 않게 요청 맥락 밖에서 돈다
+    const run = runOutsideRequestContext(async () => {
       await null; // 동기 예외가 나도 아래 try/finally 가 st.inflight 대입 **뒤에** 실행되게 한다(대입 전에 비워져 영원히 남는 문제 방지)
       try {
         const r = await fetchImpl(`${key}/api/properties`, { signal: AbortSignal.timeout(timeoutMs), headers: watcherRequestHeaders() });
@@ -120,7 +123,7 @@ export function createWatcherPropertyLookup({ getUrls = () => parseWatcherUrls()
         log(`[watcherScope] 워처 숙소 목록 조회 실패 (${key}): ${err.message}`);
         return stale();
       } finally { st.inflight = null; }
-    })();
+    });
     st.inflight = run;
     return run;
   }

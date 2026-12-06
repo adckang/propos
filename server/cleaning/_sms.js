@@ -1,6 +1,7 @@
 // SMS 발송 유틸 (android-sms-gateway, server 전용 모듈)
 // 환경변수: PROPOS_SMS_GW_ID, PROPOS_SMS_GW_PWD
 
+import { console } from "../observability/console.js"; // 가린 구조화 로그 한 줄(error_observability 10절)
 import { maskPhone, maskText } from "../observability/redact.js";
 
 const GW_BASE = "https://api.sms-gate.app/3rdparty/v1";

@@ -7,6 +7,7 @@ import assert from "node:assert/strict";
 
 // ACT-08 step 5: all decisions and message producers below execute production modules.
 import { actualCleaningModule, installDeliveryIO } from '../helpers/cleaningDeliveryFixture.js';
+import { logLine, logText } from '../helpers/structuredLog.js';
 
 const PUSH_APP = { name: 'fixture-firebase-app' }, PUSH_CREDENTIAL = { fixture: 'credential' };
 const PUSH_PAYLOAD = { title: 'Fixture title', body: 'Fixture body' };
@@ -161,9 +162,9 @@ describe('actual FCM sender — SDK errors and result certainty', () => {
         { success: false, errorCode, ...(detailed ? { provider: 'FCM', outcome } : {}) });
       assert.equal(f.calls.push.length, 1); assert.deepEqual(f.calls.sms, []);
       if (!detailed) {
-        assert.deepEqual(f.errors[0], ['[push] FCM 발송 실패:', {
-          code, message: 'fixture SDK error', errorInfo: undefined,
-        }]);
+        const line = logLine(f.errors[0]);
+        assert.equal(logText(f.errors[0]), '[push] FCM 발송 실패:');
+        assert.deepEqual(line.details, { code, message: 'fixture SDK error' }, '비어 있는 errorInfo 는 JSON 에서 빠진다');
       }
     });
   }

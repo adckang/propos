@@ -3,6 +3,7 @@
  * 환경변수: FIREBASE_SERVICE_ACCOUNT_JSON (서비스 계정 키 전체 JSON 문자열)
  */
 
+import { console } from "../observability/console.js"; // 가린 구조화 로그 한 줄(error_observability 10절)
 import { initializeApp, getApps, cert } from "firebase-admin/app";
 import { getMessaging } from "firebase-admin/messaging";
 

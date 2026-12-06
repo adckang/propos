@@ -5,6 +5,7 @@
  *
  * events 표의 (숙소, 종류, 발생 시각) 중복 방지를 그대로 쓴다. 기록 실패는 로그만 — 이 기록 때문에 원래 처리가 실패하지 않게.
  */
+import { console } from "../observability/console.js"; // 가린 구조화 로그 한 줄(error_observability 10절)
 import { randomUUID } from "node:crypto";
 import { insertEvent } from "../../src/infrastructure/eventRepository.js";
 import { isCheckoutCancelled } from "./_reservationSync.js";

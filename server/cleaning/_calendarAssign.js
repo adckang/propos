@@ -1,3 +1,5 @@
+import { console } from '../observability/console.js'; // 가린 구조화 로그 한 줄(error_observability 10절)
+
 /**
  * 담당자가 구글 예약 캘린더에서 청소 칸을 예약한 일정(이벤트)으로 청소 일정을 배정한다 — RF-14(2026-11-13).
  *

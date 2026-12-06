@@ -12,6 +12,7 @@
  * smsText 없으면 FCM 실패 시 폴백 불가 → channel='NONE' 반환.
  */
 
+import { console } from "../observability/console.js"; // 가린 구조화 로그 한 줄(error_observability 10절)
 import { sendPush } from "./_push.js";
 import { sendSms, isSmsConfigured } from "./_sms.js";
 import { postSlack } from "./_slack.js";

@@ -262,10 +262,13 @@ flowchart TD
 
 현재 확인 결과:
 
-- 구조화 로그 한 줄([logger.js](server/observability/logger.js)): `{timestamp, level, service, operation, requestId, method, status, durationMs, errorCode, error}` JSON 하나. 지금은 API 오류 경계만 쓴다 — 던져진 오류·5xx는 ERROR, 핸들러가 직접 보낸 5xx는 WARN 한 줄. 4xx는 남기지 않는다(소음). 값은 [7.4](#target-masking) 규칙으로 가린다([redact.js](server/observability/redact.js)).
-- 요청 번호(`req_` + 16진수 12자리): API 요청마다 만들어 응답 헤더 `X-Request-Id`·JSON 오류 본문·5xx 문장·구조화 로그에 같은 값으로 싣는다. DB에는 저장하지 않는다. cron→DB→FCM→webhook을 잇는 correlation ID는 없다([8절](#implementation-path) 6번 보류).
+- 구조화 로그 한 줄([logger.js](server/observability/logger.js)): `{timestamp, level, service, operation, requestId, actorType, tag, message, details, …, error}` JSON 하나. 값은 [7.4](#target-masking) 규칙으로 가린다([redact.js](server/observability/redact.js)). 로그를 만들다 실패해도(JSON이 안 되는 값) 요청은 깨지지 않고 맥락 칸과 안내 한 줄만 남는다.
+  - API 오류 경계: 던져진 오류·5xx는 ERROR, 핸들러가 직접 보낸 5xx는 WARN 한 줄. 4xx는 남기지 않는다(소음).
+  - 서버 전용 파일의 `console.*`([console.js](server/observability/console.js)): Pi와 같이 쓰지 않는 `api/`·`server/` 파일은 `console`을 이 모듈에서 가져온다. 부르는 모양(`console.error('[태그] 무엇이 실패 (숙소):', e.message)`)은 그대로이고, 남는 것은 `tag`(맨 앞 영문 태그)·`message`(가린 문장)·`details`(가린 객체)·`error`(가린 요약) 칸의 한 줄이다. Vercel 로그에서는 옛 `[태그]` 대신 `"tag":"태그"`로 찾는다. 새 파일도 이 규칙을 지키는지 계약 시험이 본다([TC-RUNTIME-REQUEST-CONTEXT](tests/handler/s173.observability-request-context.test.js)).
+- 요청 번호(`req_` + 16진수 12자리): API 요청마다 만들어 응답 헤더 `X-Request-Id`·JSON 오류 본문·5xx 문장에 싣는다. 오류 경계가 핸들러를 요청 맥락([requestContext.js](server/observability/requestContext.js)) 안에서 실행하므로, 그 요청이 부르는 모든 서버 함수의 로그 한 줄에 같은 번호·`service`·`operation`이 저절로 붙는다 — 크론 한 번(아침 브리핑)이 도는 예약 동기화·청소 요청·문자·구글 호출 로그가 한 번호로 이어진다. 여러 요청이 같이 기다리는 조회(워처 숙소 목록)와 공용 DB 연결의 오류는 처음 부른 요청의 것이 아니므로 번호 없이 남는다. DB에는 저장하지 않는다. 실행을 넘는 흐름(예약 → 청소 일정 → 다음 크론의 요청)을 잇는 번호는 없다 — 업무 ID(`jobId`·숙소)로 잇는다.
+- 호출자(`actorType`): 자격을 확인한 곳이 요청에 적는다 — 로그인 문지기(`admin`·`operator`·`anonymous`), 크론 키(`cron`), Pi 키(`pi`), 담당자 앱(`worker`), 구글 알림(`google`), 담당자 문자 링크(`cleaner-link`). 정해진 이름만 남고 계정 ID·사람 이름은 남지 않는다. 인증이 꺼져 있으면(`off`) 비어 있다.
 - `operation`은 경로 첫 칸만(`cleaning.d`, `cron.morning`) — 거절 토큰·숙소 이름·UUID·긴 숫자 ID가 든 칸은 `:param`으로 바꿔 남기지 않는다.
-- 그 밖의 서버 로그는 지금처럼 `console.error`, `console.warn`, `console.log`가 영역별 문자열 prefix와 함께 쓰인다(구조화 로그와 병행).
+- 문자열 로그로 남는 곳: Pi와 같이 쓰는 파일(Pi 워처 진입 파일에서 닿는 파일 — 워처·`server/slackNotifier.js`·`server/haProxy.js` 등), 서버와 화면이 같이 쓰는 `src/` 코드(예: `src/application/eventService.js`), `scripts/`. Pi 로그 형식을 바꾸지 않으려는 것이고, `src/`는 브라우저 번들에 들어가 Node 전용 모듈을 가져올 수 없다.
 - 업무에 중요한 청소 최초 발송은 DB의 `initial_delivery_state`, `initial_delivery_data`, `initial_accepted_at`에 내구성 있는 상태를 저장한다.
 - watch 갱신 시각·중복 알림 억제 등 일부 운영 메타데이터는 Vercel KV에 저장한다.
 - Slack은 일일 브리핑·결산·배정 실패·watch 상태·앱 설치 등 운영 알림에 사용된다. Pi가 운영자에게 넘기는 문제(퇴실 지연·입실 미감지·확인 불가·청소 미감지·센서 점검)는 서버가 처음 저장할 때 한 번 Slack으로 알리고, Pi는 같은 내용을 HA 앱 알림으로도 보낸다(DEC-16).
@@ -282,8 +285,8 @@ flowchart TD
 flowchart LR
   Browser[브라우저] --> Toast[Toast·inline error]
   Worker[Worker App] --> Alert[Alert·화면 상태]
-  API[API·server] --> Console[console.*]
-  API --> StructLog[구조화 로그 한 줄\n5xx·requestId·가린 원인]
+  API[API·server] --> StructLog[구조화 로그 한 줄\n요청 번호·호출자·가린 문장]
+  Shared[Pi·src 공유 코드] --> Console[console.* 문자열]
   Pi[Pi watcher] --> PiLog[프로세스 로그·상태 API]
   Pi --> HAApp[HA 앱 운영자 알림]
   Pi --> Heartbeat[외부 하트비트 서비스\n끊기면 운영자에게]
@@ -291,12 +294,12 @@ flowchart LR
   API --> DB[(Postgres 업무 상태)]
   API --> KV[(KV watch·중복 억제)]
   API --> Slack[Slack 운영 알림]
-  Cron[Cron] --> Console
+  Cron[Cron] --> StructLog
   Cron --> Slack
   External[Google·FCM·SMS·HA] --> API
 ```
 
-한 HTTP 요청은 요청 번호로 응답(헤더·5xx 문장)과 서버 로그를 잇는다. 그러나 이 흐름 전체를 하나의 correlation ID로 묶어 검색하는 수단은 없다. 대신 `job.id`, `property_id`, `cleaner.id`, event UUID, watcher ID, token health key, 기기 점검 실행의 `source_ref`, 정비 항목 id와 알림 id(`notificationId`) 같은 업무 식별자를 영역별로 사용한다.
+한 HTTP 요청(크론 한 번 포함)은 요청 번호로 응답(헤더·5xx 문장)과 그 요청이 남긴 서버 로그 전부를 잇는다. 그러나 실행을 넘는 흐름 전체를 하나의 번호로 묶어 검색하는 수단은 없다. 대신 `job.id`, `property_id`, `cleaner.id`, event UUID, watcher ID, token health key, 기기 점검 실행의 `source_ref`, 정비 항목 id와 알림 id(`notificationId`) 같은 업무 식별자를 영역별로 사용한다.
 
 <a id="slack-vs-log-current"></a>
 
@@ -342,9 +345,9 @@ flowchart LR
 | ERR-L01 | ~~공통 오류 class·code catalog 없음~~ | 같은 실패가 route마다 다른 status/body | 해소(운영 반영 2026-12-06): [errorCatalog.js](server/observability/errorCatalog.js)·[appError.js](src/domain/appError.js) + 목록 시험. 문장은 여전히 route마다 다르다 |
 | ERR-L02 | ~~중앙 error middleware 없음~~ | `err.message` 노출과 고정 메시지가 공존 | 해소(운영 반영 2026-12-06): 오류 경계가 12개 진입 파일 전부. 관리자 502 원문도 RF-62로 고정 문장([3.2](#response-shapes)) |
 | ERR-L03 | JSON·HTML·빈 body 혼재 | client 공통 처리 어려움 | UI별 parser·fallback |
-| ERR-L04 | correlation ID 없음 (request ID는 있음) | cron→DB→FCM→webhook 한 흐름 검색 어려움 | 요청 번호로 한 HTTP 요청의 응답·5xx 로그를 잇는다(운영 반영 2026-12-06). 흐름 전체는 업무 ID를 개별 로그에 포함 — correlation ID는 8절 6번 보류 |
-| ERR-L05 | 구조화 로그가 API 5xx에만 | 검색·집계·alert 기준 불일치 | [logger.js](server/observability/logger.js)(운영 반영 2026-12-06) — 나머지는 문자열 prefix(병행) |
-| ERR-L06 | 마스킹 공통 함수를 일부 로그만 거침 | phone/email/iCal URL/token 노출 위험 | [redact.js](server/observability/redact.js)(운영 반영 2026-12-06) — API 경계 로그·SMS·구글 토큰 실패에 적용, 나머지 `console.*`는 고칠 때마다 |
+| ERR-L04 | 실행을 넘는 correlation ID 없음 | 예약→청소 일정→다음 크론의 요청→webhook 한 흐름 검색 어려움 | 요청 번호가 한 실행(HTTP 요청·크론 한 번) 안의 응답과 모든 서버 로그를 잇는다(로컬 완료 2026-12-06, [10.3](#err-todo-done)). 실행을 넘는 흐름은 업무 ID로 — DB 칸은 만들지 않는다(DEC-30) |
+| ERR-L05 | ~~구조화 로그가 API 5xx에만~~ | 검색·집계·alert 기준 불일치 | 서버 전용 파일의 `console.*` 전부가 한 줄 JSON(로컬 완료 2026-12-06, [console.js](server/observability/console.js)). 남은 문자열 로그: Pi 공유 파일·`src/` 공유 코드·`scripts/`([5.1](#current-log-inventory)) |
+| ERR-L06 | 마스킹 공통 함수를 일부 로그만 거침 | phone/email/iCal URL/token 노출 위험 | [redact.js](server/observability/redact.js) — 서버 전용 파일의 모든 `console.*`가 거친다(로컬 완료 2026-12-06). 남은 곳: L05와 같은 문자열 로그, Slack 문장 |
 | ERR-L07 | Slack 책임 범위가 중앙 정의되지 않음 | 상세 로그와 사람 알림이 섞일 수 있음 | 업무별 관례 |
 | ERR-L08 | 일부 UI가 서버 `error.message`를 직접 표시 | 내부 문구·provider detail 노출 가능 | 5xx는 고정 문장 + 요청 번호(운영 반영 2026-12-06), 4xx는 route가 정한 안전한 문장. 관리자 502 원문·iCal `assignmentRepair.error`도 고정 문장 + 요청 번호(RF-62) |
 | ERR-L09 | retry가 delivery·SMS·cron·polling·Pi 대기열에 분산 | 중첩 retry·중복 외부 효과 검토 필요 | 최초 delivery는 내구성 상태·선점 구현, 기기 알림은 항목 이력 표시 |
@@ -358,7 +361,7 @@ flowchart LR
 
 ## 7. 권장 목표 구조 [TARGET · 일부 구현]
 
-이 절은 목표 규칙이다. 2026-12-06에 7.1(공통 오류 타입)·7.2(응답 모양 — 사용자 결정으로 "덧붙이기"로 바꿈)·7.3(5xx 경계 로그만)·7.4(승인, 공통 함수)를 구현했다(운영 반영 2026-12-06). 7.5·7.6, 7.3의 `correlationId`·`actorType`, `BusinessResult` 공통 타입은 구현하지 않았다. 각 절에 무엇이 구현됐는지 적는다.
+이 절은 목표 규칙이다. 2026-12-06에 7.1(공통 오류 타입)·7.2(응답 모양 — 사용자 결정으로 "덧붙이기"로 바꿈)·7.3(5xx 경계 로그만)·7.4(승인, 공통 함수)를 구현했다(운영 반영 2026-12-06). 같은 날 7.3의 `actorType`과 서버 전용 파일 전체의 구조화를 더했다(로컬 완료). 7.5·7.6, 7.3의 `correlationId`, `BusinessResult` 공통 타입은 구현하지 않았다. 각 절에 무엇이 구현됐는지 적는다.
 
 <a id="target-exception-hierarchy"></a>
 
@@ -463,7 +466,7 @@ status 매핑(구현 — 상태 기본 code):
 | `errorCode` | 고정 catalog code | provider message와 분리 |
 | `durationMs` | 외부·DB·전체 처리 시간 | 성능·timeout 분석 |
 
-구현(2026-12-06): [logger.js](server/observability/logger.js)가 이 모양의 JSON 한 줄을 만든다. 지금 쓰는 곳은 API 오류 경계(5xx)뿐이고 `timestamp`·`level`·`service`·`operation`·`requestId`·`method`·`status`·`durationMs`·`errorCode`·`error`(가린 요약)를 싣는다. `correlationId`·`actorType`·업무 ID 칸은 아직 채우지 않는다.
+구현(2026-12-06): [logger.js](server/observability/logger.js)가 이 모양의 JSON 한 줄을 만든다. API 오류 경계(5xx)는 `timestamp`·`level`·`service`·`operation`·`requestId`·`actorType`·`method`·`status`·`durationMs`·`errorCode`·`error`(가린 요약)를 싣는다. 서버 전용 파일의 `console.*`는 같은 맥락 칸(요청 안일 때 `service`·`operation`·`requestId`·`actorType`)에 `tag`·`message`·`details`·`error`를 싣는다. 업무 ID는 지금 문장 안에 있다(예: `취소 알림 실패 (담당자 ID)`) — 칸으로 꺼내는 것은 그 로그를 고칠 때 한다. `correlationId`는 채우지 않는다.
 
 <a id="target-masking"></a>
 
@@ -531,7 +534,7 @@ flowchart TD
 | ---: | --- | --- | --- |
 | 1 | 현재 error code·status·응답 shape catalog 고정 | 동작 변경 없이 contract test부터 | 운영 반영 — [errorCatalog.js](server/observability/errorCatalog.js), [TC-RUNTIME-ERROR-CATALOG](tests/unit/s171.error-catalog.test.js) |
 | 2 | 민감정보 inventory와 마스킹 규칙 승인 | 운영 로그·Slack 수신자·보존 정책 확인 | 승인(7.4 그대로)·운영 반영 — [redact.js](server/observability/redact.js), [TC-RUNTIME-REDACT](tests/unit/s171.observability-redact.test.js) |
-| 3 | requestId·operation·업무 ID 최소 구조화 | 기존 console와 병행 기간 필요 | 운영 반영(requestId·operation, 5xx 로그) — 업무 ID 칸은 아직 |
+| 3 | requestId·operation·업무 ID 최소 구조화 | 기존 console와 병행 기간 필요 | 운영 반영(requestId·operation, 5xx 로그). 로컬 완료: 요청 맥락(한 실행의 모든 서버 로그에 요청 번호·호출자), 서버 전용 파일 `console.*` 구조화 — 업무 ID는 문장 안 |
 | 4 | API error envelope adapter | 기존 client 호환 전략 필요 | 운영 반영 — 덧붙이기(7.2), [TC-RUNTIME-ERROR-BOUNDARY](tests/handler/s171.observability-error-boundary.test.js) |
 | 5 | 공통 error type 도입 | domain business result와 분리 | 운영 반영 — 타입 도입, 쓰는 곳은 일부([2.3](#custom-errors) ERR-C08) |
 | 6 | correlationId·metric·alert dedupe | DB/KV 저장 위치와 비용 결정 | 보류 — 필요해지면 |
@@ -570,6 +573,7 @@ flowchart TD
 | [자동 재시도와 보류](#retry-intervention) | [TC-WRK-CLEANING-INITIAL-DELIVERY](tests/integration/s109.cleaning-initial-delivery.test.js) · [TC-REC-EVENT-DELIVERY](tests/handler/s106.event-delivery.test.js) |
 | ERR-L01·L02·L04 · API 오류 경계(code·요청 번호 덧붙이기, 5xx 고정 문장)·응답 code 목록 | [TC-RUNTIME-ERROR-BOUNDARY](tests/handler/s171.observability-error-boundary.test.js) · [TC-RUNTIME-ERROR-CATALOG](tests/unit/s171.error-catalog.test.js) |
 | ERR-L05·L06 · 구조화 로그 한 줄·가리기·공통 오류 타입 | [TC-RUNTIME-REDACT](tests/unit/s171.observability-redact.test.js) |
+| ERR-L04·L05·L06 · 요청 맥락(한 실행의 로그에 같은 요청 번호·호출자)·서버 `console.*` 구조화·Pi 공유 파일 제외 계약 | [TC-RUNTIME-REQUEST-CONTEXT](tests/handler/s173.observability-request-context.test.js) |
 | [운영자 알림과 로그](#current-observability) | [TC-AUTH-TOKEN-HEALTH](tests/handler/s80.token-health.test.js) · [TC-DEV-SENSOR-PRECHECK](tests/handler/s142.sensor-precheck.test.js) · [TC-RUNTIME-WATCHER-LOG-TIMESTAMPS](tests/handler/s131.watcher-log-timestamps.test.js) |
 
 ---
@@ -612,4 +616,5 @@ flowchart TD
 | --- | --- | --- |
 | 2026-12-06 | **DEC-30 8절 1~5번 — 운영 반영.** 12개 API 진입점이 같은 오류 경계를 거친다: 오류 응답에 `code`·요청 번호, 5xx는 고정 문장 + 요청 번호, 원인은 가린 구조화 로그 한 줄. code 목록·공통 오류 타입·가리기 함수(문자 게이트웨이·구글 인증 응답 원문은 로그에서 뺌). 운영 응답의 `code`·요청 번호 확인 | `c5f6b7b` |
 | 2026-12-06 | **RF-62 관리자 원문 정리 — 운영 반영.** 워처 연결 실패(503)·준비 중(503)·5xx(502), 구글 Watch 등록 거절(502), iCal 담당자 복구 실패·일괄 칸 막기의 첫 실패(200 안)를 고정 문장 + 요청 번호로 | `520a91b` |
+| 2026-12-06 | **8절 3번 나머지 — 로컬 완료.** 요청 맥락: 한 실행(HTTP 요청·크론 한 번) 안의 모든 서버 로그에 같은 요청 번호·`service`·`operation`·호출자(`actorType`, 정해진 이름만). Pi와 같이 쓰지 않는 `api/`·`server/` 파일 25개의 `console.*`가 가린 JSON 한 줄(태그·문장·객체·오류 요약 칸). 로그를 만들다 실패해도 요청은 깨지지 않는다 | (이 커밋) |
 | 2026-12-06 | **RF-63 예약 행의 캘린더 비밀 주소 — 운영 반영.** 서버 예약 동기화가 예약 행 출처 칸에 숙소의 캘린더 주소를 복사하던 것을 이름표 `ical:<숙소>`로. 운영 DB에 남아 있던 실제 숙소 예약 26행도 같은 이름표로 정리했다(정리 SQL [migrate-reservation-source-ref-label.sql](data/migrate-reservation-source-ref-label.sql), 주소가 든 행 0) | `5bbf5fa` |

@@ -4,6 +4,7 @@
  * 배정 상태의 현재값을 표본 조회하지 않고 append-only 이력의 UNASSIGNED 구간을 재생한다.
  * 따라서 감지 작업 사이에 배정·취소가 모두 일어나도 발생과 해결을 각각 남길 수 있다.
  */
+import { console } from '../observability/console.js'; // 가린 구조화 로그 한 줄(error_observability 10절)
 import {
   buildAnomalyIncidentKey,
   confirmAnomalyStabilized,

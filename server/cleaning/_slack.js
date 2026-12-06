@@ -2,6 +2,7 @@
  * Slack 알림 단일 진입점. _dispatch.js와 _notify.js가 각자 복붙해서 쓰던 걸 통합.
  * Vercel 함수 수에 포함되지 않도록 server/ 아래에 둔다.
  */
+import { console } from "../observability/console.js"; // 가린 구조화 로그 한 줄(error_observability 10절)
 
 const SLACK_WEBHOOK = process.env.PROPOS_SLACK_WEBHOOK;
 

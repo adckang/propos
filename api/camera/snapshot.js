@@ -7,6 +7,7 @@
  *   PROPOS_WATCHER_URL   단일 URL 폴백 (기존 설정 하위 호환)
  */
 
+import { console } from '../../server/observability/console.js'; // 가린 구조화 로그 한 줄(error_observability 10절)
 import { DATA_PROFILE, resolveServerDataProfile } from '../../src/config/dataProfile.js';
 
 import { requireScope } from '../../server/auth/operatorAuth.js';

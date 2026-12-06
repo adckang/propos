@@ -11,6 +11,7 @@
  * @param {{ query: Function }} db
  * @param {{ kv: object, filterPropertyId?: string|null }} options  kv = Vercel KV(구글 토큰·동기화 기준 시각·알림 기록)
  */
+import { console } from '../observability/console.js'; // 가린 구조화 로그 한 줄(error_observability 10절)
 import { openCleaningSlot } from './_calendar.js';
 import { advanceJob, calcCleaningTimes, planJobDispatch, postSlack, toKstDateKey } from './_dispatch.js';
 import { saveReservationIdentity } from './_reservationIdentity.js';

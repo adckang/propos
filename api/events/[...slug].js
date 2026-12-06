@@ -12,6 +12,7 @@
  * GET  /api/events/device-maintenance?view=monthly&month=YYYY-MM  월간 기기 점검(10.5 ③) — 달을 안 주면 지난달
  */
 
+import { console } from "../../server/observability/console.js"; // 가린 구조화 로그 한 줄(error_observability 10절)
 import { Pool } from "pg";
 import { kv } from "@vercel/kv";
 import { randomUUID } from "node:crypto";
@@ -118,6 +119,7 @@ async function handler(req, res) {
       if (!hasWatcherSecret(req.headers, process.env)) {
         return sendJson(res, 401, { error: "Unauthorized" });
       }
+      req.actorType = "pi";
     }
 
     // POST /api/events/device-health — Pi 기기 점검 실행(결과·건강 기록) 저장 → 정비 항목 갱신 → 지금 바로 1회 알림(10.1).

@@ -4,6 +4,7 @@ import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { cleaningDeclineFixture } from '../helpers/cleaningDeclineFixture.js';
+import { logLine } from '../helpers/structuredLog.js';
 import { actualCronModule, cronResponse, installCronIO } from '../helpers/cronHandlerFixture.js';
 
 const SECRET = 'fixture-webhook-secret';
@@ -261,7 +262,7 @@ describe('actual gmail-webhook — Pub/Sub new-mail notice', () => {
     assert.equal(res.code, 200);
     assert.equal(kv.store.get(LAST), undefined);
     assert.deepEqual(f.icalSyncCalls, []); assert.deepEqual(f.slackCalls, []);
-    assert.ok(f.errors.some(args => args[0] === '[gmail-webhook]'));
+    assert.ok(f.errors.some(args => logLine(args).tag === 'gmail-webhook'));
   });
 
   for (const notice of ['150', '200']) test(`a notice not newer than the remembered number (${notice} ≤ 200) is acknowledged without reading Gmail`, async t => {
@@ -297,7 +298,7 @@ describe('actual gmail-webhook — Pub/Sub new-mail notice', () => {
       assert.equal(res.code, 200);
       assert.deepEqual(f.slackCalls, []); assert.deepEqual(f.icalSyncCalls, []);
       assert.equal(kv.store.get(LAST), '100');
-      assert.ok(f.errors.some(args => args[0] === '[gmail-webhook]'));
+      assert.ok(f.errors.some(args => logLine(args).tag === 'gmail-webhook'));
     });
   }
 

@@ -14,6 +14,7 @@
  */
 import { createHmac, createHash, timingSafeEqual } from 'node:crypto';
 import { authenticateOperator, resolveScope, ADMIN_SCOPE } from './operatorAccounts.js';
+import { console } from '../observability/console.js';
 
 export const COOKIE_NAME = 'propos_session';
 export const SESSION_TTL_SEC = 12 * 60 * 60; // 12시간
@@ -107,6 +108,10 @@ function misconfigured(res, env) {
   return false;
 }
 const logUnauthed = (req, log) => log(`[auth:log] 로그인 없는 호출 ${req?.method ?? '?'} ${String(req?.url ?? '').split('?')[0]}`);
+// 로그의 호출자 칸(error_observability 7.3 actorType) — 역할만 남긴다(계정 ID 는 남기지 않는다)
+const noteActor = (req, session) => {
+  if (req && typeof req === 'object') req.actorType = session ? (session.role === 'admin' ? 'admin' : 'operator') : 'anonymous';
+};
 
 /**
  * 관리자 전용 엔드포인트의 문지기(스마트홈·CCTV·숙소 설정·계정 관리 등). 통과면 true, 막았으면 응답까지 보내고 false.
@@ -117,6 +122,7 @@ export function guardAdmin(req, res, env = process.env, nowMs = Date.now(), log 
   if (mode === 'off') return true;
   if (misconfigured(res, env)) return false;
   const session = authConfigured(env) ? getSession(req, env, nowMs) : null;
+  noteActor(req, session);
   if (session?.role === 'admin') return true;
   if (session) { reply(res, 403, { error: '관리자만 할 수 있어요', code: 'FORBIDDEN' }); return false; }
   if (mode === 'log') { logUnauthed(req, log); return true; }
@@ -135,6 +141,7 @@ export function requireAdminSession(req, res, env = process.env, nowMs = Date.no
     return false;
   }
   const session = getSession(req, env, nowMs);
+  noteActor(req, session);
   if (session?.role === 'admin') return true;
   if (session) { reply(res, 403, { error: '관리자만 할 수 있어요', code: 'FORBIDDEN' }); return false; }
   reply(res, 401, { error: '로그인이 필요해요', code: 'AUTH_REQUIRED' });
@@ -152,13 +159,14 @@ export async function requireScope(req, res, db, env = process.env, nowMs = Date
   if (mode === 'off') return ADMIN_SCOPE;
   if (misconfigured(res, env)) return null;
   const session = authConfigured(env) ? getSession(req, env, nowMs) : null;
+  noteActor(req, session);
   if (!session) {
     if (mode === 'log') { logUnauthed(req, log); return ADMIN_SCOPE; }
     reply(res, 401, { error: '로그인이 필요해요', code: 'AUTH_REQUIRED' });
     return null;
   }
   const scope = await resolveScope(session, db); // db 가 함수면 resolveScope 가 운영자 세션일 때만 호출한다(관리자는 연결을 만들지 않는다)
-  if (!scope) { reply(res, 401, { error: '로그인이 필요해요', code: 'AUTH_REQUIRED' }); return null; } // 정지·삭제된 계정
+  if (!scope) { noteActor(req, null); reply(res, 401, { error: '로그인이 필요해요', code: 'AUTH_REQUIRED' }); return null; } // 정지·삭제된 계정
   return scope;
 }
 

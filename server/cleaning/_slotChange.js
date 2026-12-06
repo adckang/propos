@@ -11,6 +11,7 @@
  *      이미 있으면 새로 만들지 않는다. 취소된 일정은 같은 예약의 것만 — 운영자가 취소한 청소를 시각만 바뀌었다고 되살리지 않되, 취소된 옛 예약의
  *      일정이 그날 새 예약의 청소를 막지 않게.
  */
+import { console } from "../observability/console.js"; // 가린 구조화 로그 한 줄(error_observability 10절)
 // 요청 보내기 모듈(_dispatch.js)을 끌어오지 않도록 계산은 순수 규칙에서 가져온다(_dispatch.js 도 같은 함수를 다시 내보낸다)
 import { calcCleaningTimes } from "../../src/domain/cleaningDispatchRule.js";
 import { toKstDateKey } from "../../src/domain/monthlyCalendarDomain.js";

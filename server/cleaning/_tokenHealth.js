@@ -17,6 +17,7 @@
  *    실제 만료 전에 미리 경고할 수 있게 한다.
  */
 
+import { console } from "../observability/console.js"; // 가린 구조화 로그 한 줄(error_observability 10절)
 import { postSlack } from "./_slack.js";
 
 const ALERT_THROTTLE_MS = 3 * 60 * 60 * 1000; // 같은 실패로 3시간에 한 번만 재알림

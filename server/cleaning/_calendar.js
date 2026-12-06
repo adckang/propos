@@ -4,6 +4,7 @@
  * Vercel 함수 수에 포함되지 않도록 server/ 아래에 둔다.
  */
 
+import { console } from "../observability/console.js"; // 가린 구조화 로그 한 줄(error_observability 10절)
 import { reportTokenFailure, reportTokenSuccess } from "./_tokenHealth.js";
 import { checkoutGoneSql } from "./_reservationSync.js";
 import { BLOCK_AHEAD_MONTHS } from "../../src/domain/cleaningDispatchRule.js";
