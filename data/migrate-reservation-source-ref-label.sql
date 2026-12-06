@@ -14,6 +14,7 @@
 -- 확인: 실행 뒤 아래 세기가 0 이어야 한다(UPDATE 와 같은 조건).
 --   SELECT count(*) FROM property_reservations WHERE source_system = 'AIRBNB_ICAL' AND source_ref LIKE '%://%';
 -- 연습: tests/integration/s172.reservation-source-ref-label.test.js (PGlite)
+-- 운영 DB 적용: 2026-12-06, 사용자 승인 — 26행, 실행 뒤 확인 쿼리 0(error_observability.md 10.3)
 
 BEGIN;
 

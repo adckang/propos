@@ -1,6 +1,6 @@
 // PGLITE_TEST_ROOT=<pglite 설치 폴더> node --test tests/integration/s172.reservation-source-ref-label.test.js
 // RF-63 정리 SQL 연습 — 예약 행 source_ref 에 복사된 캘린더 주소(비밀 토큰이 든 URL)를 이름표 `ical:<숙소>` 로 바꾼다.
-// 운영 DB·외부 요청 없음. 운영 적용은 사용자 확인 뒤(docs/refactoring.md 2절).
+// 운영 DB·외부 요청 없음. 운영 DB 적용은 2026-12-06 사용자 승인으로 끝났다(error_observability.md 10.3).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';

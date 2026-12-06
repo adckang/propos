@@ -2,7 +2,7 @@
 
 > 목적: 현재 코드가 실패를 어떻게 표현·전파·응답·재시도·기록하는지 설명하고, 앞으로의 권장 규칙은 별도 구역에서 명확히 분리한다.  
 > 대상 독자: 개발자, 운영 담당자, 보안·개인정보 검토자, 테스트 담당자  
-> 읽는 순서: [1. 실패 분류](#failure-taxonomy) → [2. 현재 구현](#current-error-model) → [4. 재시도·개입](#retry-intervention) → [5. 현재 로그](#current-observability) → [7. 권장 목표](#target-model)  
+> 읽는 순서: [1. 실패 분류](#failure-taxonomy) → [2. 현재 구현](#current-error-model) → [4. 재시도·개입](#retry-intervention) → [5. 현재 로그](#current-observability) → [7. 권장 목표](#target-model) · 할 일·정한 것·끝난 일은 [10절](#err-todo)  
 > 마지막 동기화: 2026-12-06 (Asia/Seoul) — DP-11(기기 유지보수 1~4단계 `d46f420`~`5178805`, RF-59 반영), DP-12(8절 1~5번 구현: API 오류 경계·응답 code 목록·요청 번호·구조화 로그·가리기·공통 오류 타입 — 운영 반영, 관리자 화면의 남은 원문 3곳 RF-62, 예약 행에 복사된 캘린더 주소 RF-63), 검증 기준은 [doc_plan.md](doc_plan.md#validation)  
 > 사실 범위: `현재 구현`과 `권장 목표·미구현`을 절대 섞지 않는다. 이 문서는 코드 변경을 수행하지 않는다.  
 > 선행 문서: [runtime_interfaces_and_collaboration.md](runtime_interfaces_and_collaboration.md) · 상위 문서: [design_overview.md](design_overview.md)  
@@ -322,7 +322,7 @@ flowchart LR
 | SMS 오류 로그 | 전화번호는 끝 4자리만(`***-5678`), 게이트웨이 응답 본문은 싣지 않고 상태만, 오류 문장은 가린 뒤(2026-12-06) | 해소 — 전에는 전화번호와 응답 본문을 그대로 남겼다 |
 | 담당자를 가리키는 Slack | 이름만 싣는다 — 첫 연결은 2026-11-26(RF-57), 앱 삭제 감지·FCM 토큰 오류·장기 미접속은 2026-12-04(RF-60). 이름이 비면 `이름 없음`. 배정 완료·취소 안내를 보낼 때도 담당자 이름을 읽어 넘긴다 | 해소 — 전에는 이름이 없으면 전화번호를 대신 썼다 |
 | FCM token | Worker API body/query/Bearer에 사용 | URL·body dump·오류 detail에 남으면 자격정보 노출 |
-| iCal URL | 숙소 설정(`property_cleaning_config.ical_url`)과 브라우저 저장소에 저장, `/api/config`·proxy에서 사용. 서버 예약 동기화가 예약 행 출처(`property_reservations.source_ref`)에 주소를 복사하던 것은 이름표 `ical:<숙소>`로 고쳤다(RF-63, 2026-12-06) — 이미 저장된 행은 한 번 정리 SQL을 운영 DB에 실행해야 한다(사용자 확인 대기) | URL 자체가 비밀 토큰을 포함할 수 있음. 예약 행 출처는 어느 API 응답에도 실리지 않아 밖으로 나가지는 않았다 |
+| iCal URL | 숙소 설정(`property_cleaning_config.ical_url`)과 브라우저 저장소에만 저장, `/api/config`·proxy에서 사용. 서버 예약 동기화가 예약 행 출처(`property_reservations.source_ref`)에 주소를 복사하던 것은 이름표 `ical:<숙소>`로 고쳤고, 운영 DB에 남아 있던 행도 정리했다(RF-63, 2026-12-06) | 해소 — 주소 자체가 비밀 토큰을 포함한다. 예약 행 출처는 어느 API 응답에도 실리지 않아 밖으로 나가지는 않았다 |
 | Google OAuth 오류 | 토큰 실패 사유는 구글 응답의 `error`·`error_description` 두 칸만(각 200자, `googleOAuthReason`). OAuth 실패 응답은 안내 문장 + 요청 번호(`GOOGLE_AUTH_FAILED`), 사유는 구조화 로그에만(2026-12-06) | 해소 — 전에는 응답 원문 전체를 오류 문장에 넣었다. Watch 등록 거절·청소 칸(블로커) 생성 실패도 구글 응답의 `error.status`·`reason`만(`googleApiReason`, RF-62) |
 | DB 상세 오류 | 초기 delivery는 PostgreSQL DETAIL을 safe error로 치환. API 5xx 구조화 로그는 오류 요약에 SQLSTATE·제약 이름만 싣고 DETAIL·WHERE는 버린다. 청소 API 상위 catch는 전에 거절 토큰이 든 경로를 로그에 남겼다 — 지금은 `operation`만 | 보호 있음 |
 | API 5xx 응답·로그 | 응답에는 고정 문장 + 요청 번호, 로그의 오류 문장·호출 위치는 URL 출처만·전화 끝 4자리·이메일 첫 글자·`Bearer` 값 제거, 비밀 이름 칸(`token`·`cookie`·`password`·`webhook` 등)은 `[REDACTED]` | 보호 있음 — 그 밖의 `console.*` 로그는 아직 이 함수를 거치지 않는다 |
@@ -525,7 +525,7 @@ flowchart TD
 
 ## 8. 적용 순서 [1~5 운영 반영 · 6·7 보류]
 
-2026-12-06 사용자 결정: 1~5번만 하고 6·7번은 필요해질 때까지 보류한다([refactoring.md](docs/refactoring.md#rules) DEC-30, 시작 조건은 4절). 요청 번호는 로그·응답에만 두고 DB 칸은 만들지 않는다.
+2026-12-06 사용자 결정: 1~5번만 하고 6·7번은 필요해질 때까지 보류한다(DEC-30 — 정한 것은 [10.2](#err-todo-rules), 시작 조건은 [10.1](#err-todo-now)). 요청 번호는 로그·응답에만 두고 DB 칸은 만들지 않는다.
 
 | 우선순위 | 문서·설계 작업 | 코드 적용 시 전제 | 상태 |
 | ---: | --- | --- | --- |
@@ -571,3 +571,45 @@ flowchart TD
 | ERR-L01·L02·L04 · API 오류 경계(code·요청 번호 덧붙이기, 5xx 고정 문장)·응답 code 목록 | [TC-RUNTIME-ERROR-BOUNDARY](tests/handler/s171.observability-error-boundary.test.js) · [TC-RUNTIME-ERROR-CATALOG](tests/unit/s171.error-catalog.test.js) |
 | ERR-L05·L06 · 구조화 로그 한 줄·가리기·공통 오류 타입 | [TC-RUNTIME-REDACT](tests/unit/s171.observability-redact.test.js) |
 | [운영자 알림과 로그](#current-observability) | [TC-AUTH-TOKEN-HEALTH](tests/handler/s80.token-health.test.js) · [TC-DEV-SENSOR-PRECHECK](tests/handler/s142.sensor-precheck.test.js) · [TC-RUNTIME-WATCHER-LOG-TIMESTAMPS](tests/handler/s131.watcher-log-timestamps.test.js) |
+
+---
+
+<a id="err-todo"></a>
+
+## 10. 할 일 — 오류·관측 관련 일은 여기에만 둔다
+
+오류 응답·로그·개인정보 가리기의 할 일, 정한 것, 끝난 일은 이 절에만 적는다. `docs/refactoring.md`에는 올리지 않는다(끝난 리팩토링 목록이다).
+
+- 할 일 하나는 표 한 줄이다. 끝나면 [10.3 끝난 일](#err-todo-done)로 옮기고 날짜와 커밋을 적는다. 경위는 커밋 메시지에 쓴다.
+- "완료"는 세 단계로 적는다: **로컬 완료**(코드·시험) / **운영 반영**(배포·DB) / **실물 검증**(실제로 일어난 건으로 확인).
+
+<a id="err-todo-now"></a>
+
+### 10.1 할 일 — 특정 상황이 생길 때 시작
+
+| 시작 조건 | 그때 할 일 | 지금 하지 않는 이유 |
+| --- | --- | --- |
+| **운영에서 서버 오류(5xx)가 실제로 한 번 난다.** | 화면에 고정 문장과 요청 번호가 보이는지, Vercel 로그에서 그 요청 번호로 가린 ERROR 한 줄이 찾아지는지 본다 — DEC-30·RF-62의 실물 검증 | 12-06 운영 확인은 401 응답의 `code`·요청 번호까지다. 일부러 5xx를 일으키지 않는다 |
+| **같은 일로 운영자 알림이 여러 번 오거나, 한 오류를 서버 로그·Slack·DB 기록에서 이어 찾아야 하는 일이 생긴다.** | [8절](#implementation-path) 6번을 그때 설계한다: 업무 하나를 잇는 번호(correlationId), 오류 건수 지표, 알림 중복 억제. 저장 위치(DB·KV)와 비용부터 정한다 | 12-06 사용자 결정으로 1~5번만 했다. 요청 번호는 로그·응답에만 있고 DB에는 남기지 않는다. 기기 정비 알림은 이미 정비 항목 이력으로 같은 알림을 한 번만 보낸다 |
+| **Slack 알림이 길어 놓치거나, 알림을 받은 운영자가 무엇을 해야 하는지 되묻는 일이 생긴다.** | 8절 7번: Slack 문장을 줄이고 조치 안내(runbook) 링크를 붙인다. 운영자 행동 기준부터 정한다 | 12-06 사용자 결정으로 보류했다. 지금 Slack 문구는 담당자 이름 규칙(RF-57·60)만 정해져 있다 |
+
+<a id="err-todo-rules"></a>
+
+### 10.2 정한 것
+
+바꾸려면 사용자에게 다시 묻는다.
+
+| ID | 정한 것 |
+| --- | --- |
+| DEC-30 | **오류 응답은 덧붙이기** — `error` 문장은 그대로 두고 `code`(정해진 목록)와 `requestId`만 더한다. 화면과 담당자 앱이 `error`만 읽기 때문이다. **5xx는 고정 문장 + 요청 번호**로 답하고 원인은 가린 서버 로그에만 남긴다. 구글 인증 실패는 고정 안내 문장으로 답한다. **로그·Slack 가리기는 [7.4](#target-masking) 그대로** — 공통 함수 하나를 위험이 확인된 곳부터 쓴다. Slack의 담당자 이름 규칙(RF-57·60)은 그대로다. **요청 번호는 로그·응답에만** 두고 DB 칸은 만들지 않는다. 8절 6·7번은 필요해질 때까지 보류한다. 버린 안: 응답을 `{ error: { code, message } }` 모양으로 바꾸기(화면·앱을 함께 고쳐야 함), 5xx 원문 유지 (2026-12-06) |
+| RF-62 | **관리자에게도 같다** — 워처 연결 실패·워처의 5xx, 구글 Calendar·Gmail Watch 등록 거절, 업무 결과 200 안의 실패(iCal 동기화의 담당자 복구, 일괄 칸 막기의 첫 실패)도 고정 문장 + 요청 번호로 답한다. 워처에 닿지 못했거나 워처가 준비 중이면 503, 그 밖은 502. 워처가 준 4xx 입력 오류 문장만 관리자에게 그대로 보낸다. 구글 응답은 `error.status`·`reason`만 로그에 남긴다. 이유: 화면은 원래 구글 응답 본문을 보여 주지 않았고, 워처 연결 오류 문장은 쓸모가 없었으며, 원문에는 워처·캘린더 주소가 섞일 수 있다. 버린 안: D-035대로 관리자에게만 원문 (2026-12-06, 사용자 위임) |
+
+<a id="err-todo-done"></a>
+
+### 10.3 끝난 일
+
+| 날짜 | 한 일 | 커밋 |
+| --- | --- | --- |
+| 2026-12-06 | **DEC-30 8절 1~5번 — 운영 반영.** 12개 API 진입점이 같은 오류 경계를 거친다: 오류 응답에 `code`·요청 번호, 5xx는 고정 문장 + 요청 번호, 원인은 가린 구조화 로그 한 줄. code 목록·공통 오류 타입·가리기 함수(문자 게이트웨이·구글 인증 응답 원문은 로그에서 뺌). 운영 응답의 `code`·요청 번호 확인 | `c5f6b7b` |
+| 2026-12-06 | **RF-62 관리자 원문 정리 — 운영 반영.** 워처 연결 실패(503)·준비 중(503)·5xx(502), 구글 Watch 등록 거절(502), iCal 담당자 복구 실패·일괄 칸 막기의 첫 실패(200 안)를 고정 문장 + 요청 번호로 | `520a91b` |
+| 2026-12-06 | **RF-63 예약 행의 캘린더 비밀 주소 — 운영 반영.** 서버 예약 동기화가 예약 행 출처 칸에 숙소의 캘린더 주소를 복사하던 것을 이름표 `ical:<숙소>`로. 운영 DB에 남아 있던 실제 숙소 예약 26행도 같은 이름표로 정리했다(정리 SQL [migrate-reservation-source-ref-label.sql](data/migrate-reservation-source-ref-label.sql), 주소가 든 행 0) | `5bbf5fa` |

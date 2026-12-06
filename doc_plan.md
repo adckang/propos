@@ -169,13 +169,13 @@
 
 ### DP-12 · 2026-12-06
 
-사용자 지시("error_observability.md에 명시된 개선사항 진행"). 범위는 사용자 결정대로 8절 1~5번이고 6·7번은 보류했다([DEC-30](docs/refactoring.md#rules)). 코드는 `c5f6b7b`. 문서는 코드와 같은 커밋에서 고쳤다.
+사용자 지시("error_observability.md에 명시된 개선사항 진행"). 범위는 사용자 결정대로 8절 1~5번이고 6·7번은 보류했다([DEC-30](error_observability.md#err-todo-rules)). 코드는 `c5f6b7b`. 문서는 코드와 같은 커밋에서 고쳤다.
 
 - [error_observability.md](error_observability.md): 오류 경계와 공통 오류 타입(2.1~2.3, ERR-C08), 응답에 `code`·`requestId`를 덧붙이고 5xx는 고정 문장(3.1~3.3), 구조화 로그와 가리기 적용 위치(5절), 해결된 로그 항목(6절), 7절 머리 `[TARGET · 일부 구현]`(7.2 덧붙이기, 7.4 승인), 8절 상태 열, 9절 시험 근거 3줄.
 - [documentation_traceability.md](documentation_traceability.md): 실행 보조 줄에 오류 경계·로그·가리기 파일, "닿는 시험" 다시 계산.
-- [docs/refactoring.md](docs/refactoring.md): DEC-30 규칙·완료 줄, 6·7번의 시작 조건(4절).
-- 같은 날 이어서(사용자 위임 “잘 생각해서 계속”) 관리자 화면의 남은 원문을 정리한 [RF-62](docs/refactoring.md#rf-62)(`520a91b`) — 오류 문서 3.1·3.2·5.4·6절과 규칙·완료 줄.
-- 이어서 예약 행에 복사되던 캘린더 비밀 주소를 막은 [RF-63](docs/refactoring.md#rf-63)(`5bbf5fa`) — 오류 문서 5.4 iCal 줄, 운영 DB 정리는 사용자 결정 대기(refactoring 2절).
+- 오류·관측의 할 일·정한 것·끝난 일(DEC-30 규칙·완료, 6·7번의 시작 조건)은 처음에 `docs/refactoring.md`에 적었다가, 같은 날 사용자 지시(“refactoring.md는 이미 완료한 파일 — 할 일은 error_observability.md에”)로 [error_observability 10절](error_observability.md#err-todo)로 옮겼다.
+- 같은 날 이어서(사용자 위임 “잘 생각해서 계속”) 관리자 화면의 남은 원문을 정리한 [RF-62](error_observability.md#err-todo-rules)(`520a91b`) — 오류 문서 3.1·3.2·5.4·6절과 10절의 규칙·완료 줄.
+- 이어서 예약 행에 복사되던 캘린더 비밀 주소를 막은 [RF-63](error_observability.md#err-todo-done)(`5bbf5fa`) — 오류 문서 5.4 iCal 줄, 운영 DB의 남은 26행도 같은 날 사용자 승인으로 정리.
 
 ---
 
@@ -222,7 +222,7 @@
 | 대조한 코드 | `5bbf5fa` · 2026-12-06 (DP-12 — API 오류 경계·code 목록·로그 가리기 `c5f6b7b`, 관리자 원문 정리 RF-62 `520a91b`, 예약 행의 캘린더 주소 RF-63 `5bbf5fa`. 이전 기준 `6a7f7e0`, DP-11) |
 | 검증일 | 2026-12-06 (Asia/Seoul) — 바꾼 문서 4개(`error_observability.md`·`documentation_traceability.md`·`docs/refactoring.md`·이 계획)와 `design_overview.md`의 링크·앵커 0건 깨짐, `verify:trace` 통과 |
 | Markdown 인벤토리 | DP-08 값(DP-09에서 다시 세지 않음) 45개 · `.git`, `node_modules`, 보조 도구 `venv`, 생성·시험 디렉터리 제외 (11-17 이후 `refactoring_TC.md`·`docs/runbooks/pi-watcher-rollout.md` 추가) |
-| 변경 범위 | DP-12: `error_observability.md` 2·3·5~9절, `documentation_traceability.md` 실행 보조 줄·닿는 시험, `docs/refactoring.md` DEC-30·RF-62·RF-63·4절 두 줄, 이 계획. DP-11 범위는 위 [DP-11 기록](#dp-11--2026-12-06) |
+| 변경 범위 | DP-12: `error_observability.md` 2·3·5~9절, `documentation_traceability.md` 실행 보조 줄·닿는 시험, `error_observability.md` 10절(할 일·정한 것·끝난 일), `docs/refactoring.md` 다음 번호 줄, 이 계획. DP-11 범위는 위 [DP-11 기록](#dp-11--2026-12-06) |
 
 실제 배포 환경값·외부 계정·실기 수신 상태는 별도 운영 근거 없이는 확정하지 않는다.
 
@@ -232,6 +232,6 @@
 
 ## 7. 다음 작업
 
-통합 문서 내부 중복 제거(DP-07), 2026-11-26까지의 동기화(DP-08), 분야별 문서 중복 정리(DP-09), 시험 구조 반영(DP-10), 기기 유지보수 반영(DP-11), 오류 경계 반영(DP-12)은 완료됐다. 열린 문서 갭은 없다. 문서 밖에 남은 일은 `docs/refactoring.md`에 있다 — 예약 행의 캘린더 주소 운영 DB 정리(RF-63, 사용자 결정), Pi 감지기 반영 확인(3절 4번, 사람 몫), v1 데모 메시지 시각(RF-61, v1 유지가 정해질 때), 오류·관측 8절 6·7번(4절, 필요해지면). 기기 유지보수 일은 `docs/device_maintenance.md` 12절에만 있다.
+통합 문서 내부 중복 제거(DP-07), 2026-11-26까지의 동기화(DP-08), 분야별 문서 중복 정리(DP-09), 시험 구조 반영(DP-10), 기기 유지보수 반영(DP-11), 오류 경계 반영(DP-12)은 완료됐다. 열린 문서 갭은 없다. 문서 밖에 남은 일은 `docs/refactoring.md`에 있다 — Pi 감지기 반영 확인(3절 4번, 사람 몫), v1 데모 메시지 시각(RF-61, v1 유지가 정해질 때). 기기 유지보수 일은 `docs/device_maintenance.md` 12절에만, 오류·관측 일(8절 6·7번, 5xx 실물 검증)은 `error_observability.md` 10절에만 있다.
 
 새 코드·정책 변경이 생기면 [5. 이후 유지보수 순서](#maintenance-flow)에 따라 상세 소유 문서 하나부터 갱신한다.
