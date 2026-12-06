@@ -632,7 +632,7 @@ async function handleDecline(req, res, token) {
 // 레포트 [예정] 섹션(FutureMatrixPanel)의 청소 배정 4분류·드릴다운에 사용
 
 async function getCleaningStats(req, res, scope) {
-  if (req.method !== "GET") return res.status(405).end();
+  if (req.method !== "GET") return sendJson(res, 405, { error: "Method Not Allowed" });
   const period    = req.query?.period;
   const withItems = req.query?.items === "true";
   // 예정 구간: 미래 기간은 전체, 진행 중 기간(this_week/this_month)은 지금 ~ 기간 끝
@@ -969,7 +969,7 @@ async function repairCalendarAssignments(propertyId) {
 }
 
 async function handleIcalSync(req, res, scope) {
-  if (req.method !== "POST") return res.status(405).end();
+  if (req.method !== "POST") return sendJson(res, 405, { error: "Method Not Allowed" });
   const b = await readBody(req);
   const { property_id } = b;
   // D-034: 운영자는 자기 숙소만 동기화한다 (숙소 지정 없는 "전체 동기화"는 관리자 전용)
@@ -1031,7 +1031,7 @@ async function listBlockers(req, res) {
 // ── 부트스트랩: 현재 달(또는 지정 월) 블로커 일괄 생성 ────────────
 
 async function bootstrapBlockers(req, res) {
-  if (req.method !== "POST") return res.status(405).end();
+  if (req.method !== "POST") return sendJson(res, 405, { error: "Method Not Allowed" });
   const b = await readBody(req);
   const { property_id, month, force } = b; // month: "YYYY-MM" (없으면 현재 달)
 
@@ -1125,7 +1125,7 @@ async function bootstrapBlockers(req, res) {
 // ── 예약 취소: 상태 CANCELLED + 블로커 재생성 ────────────────────
 
 async function cancelJob(req, res, jobId, scope) {
-  if (req.method !== "PATCH") return res.status(405).end();
+  if (req.method !== "PATCH") return sendJson(res, 405, { error: "Method Not Allowed" });
   const { rows: [job] } = await db.query(
     `SELECT j.*, p.google_calendar_id, p.checkout_hour, p.cleaning_duration_hours
      FROM cleaning_jobs j
@@ -1251,7 +1251,7 @@ async function registerCalendarWatch(req, res) {
       return sendJson(res, 200, { ok: true, status: "unknown" });
     }
   }
-  if (req.method !== "POST") return res.status(405).end();
+  if (req.method !== "POST") return sendJson(res, 405, { error: "Method Not Allowed" });
   const body = await readBody(req);
   const calendarId = body.calendar_id;
   if (!calendarId) return sendJson(res, 400, { error: "calendar_id 필수" });
@@ -1291,7 +1291,7 @@ async function registerCalendarWatch(req, res) {
 // force bootstrap 이전에 생성된 이벤트가 남아있을 때 사용.
 
 async function handleBlockerCleanup(req, res) {
-  if (req.method !== "POST") return res.status(405).end();
+  if (req.method !== "POST") return sendJson(res, 405, { error: "Method Not Allowed" });
   const { calendar_id, month } = await readBody(req);
   if (!calendar_id) return sendJson(res, 400, { error: "calendar_id 필수" });
   let gToken;
@@ -1387,7 +1387,7 @@ async function registerGmailWatch(req, res) {
       return sendJson(res, 200, { ok: true, status: "unknown" });
     }
   }
-  if (req.method !== "POST") return res.status(405).end();
+  if (req.method !== "POST") return sendJson(res, 405, { error: "Method Not Allowed" });
   const topicName = process.env.GOOGLE_PUBSUB_TOPIC;
   if (!topicName) return sendJson(res, 500, { error: "GOOGLE_PUBSUB_TOPIC 환경변수 없음", code: "CONFIG_MISSING" });
   let token;

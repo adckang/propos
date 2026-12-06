@@ -317,6 +317,17 @@ describe('TC-RUNTIME-ERROR-BOUNDARY: 실제 API', () => {
     assert.deepEqual(res.json, { error: 'Method Not Allowed', code: 'METHOD_NOT_ALLOWED' });
     assert.match(res.headers['x-request-id'], REQUEST_ID_PATTERN);
   });
+  test('cleaning: 화면·관리 창이 부르는 경로의 405 도 JSON(빈 본문 아님)', async () => {
+    const { default: cleaningHandler } = await import('../../api/cleaning/[...slug].js');
+    for (const [resource, method] of [
+      ['stats', 'POST'], ['bootstrap', 'GET'], ['ical-sync', 'GET'],
+      ['gmail-watch', 'DELETE'], ['calendar-watch', 'DELETE'], ['blocker-cleanup', 'GET'],
+    ]) {
+      const res = await callHandler(cleaningHandler, `/api/cleaning/${resource}`, { method, query: { slug: [resource] } });
+      assert.equal(res.status, 405, resource);
+      assert.deepEqual(res.json, { error: 'Method Not Allowed', code: 'METHOD_NOT_ALLOWED' }, resource);
+    }
+  });
   test('stats: DB 오류의 500 은 고정 문장만 — SQL 오류 문장·제약 이름은 응답에 없고 로그에만', async t => {
     const logs = captureLogs(t);
     t.mock.method(Pool.prototype, 'query', async () => {
