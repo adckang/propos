@@ -113,13 +113,14 @@ describe('TC-RUNTIME-ERROR-CATALOG: 목록에는 실제로 쓰는 code 만', () 
 });
 
 describe('TC-RUNTIME-ERROR-CATALOG: 5xx 응답에 오류 원문을 싣지 않는다', () => {
-  // 응답을 만드는 세 모양 — res.status(5xx).json({ error: X.message …), sendJson(res, 5xx, { error: X.message …),
-  // res.statusCode = 5xx … res.end(JSON.stringify({ error: X.message …)) — 를 찾는다. 원인은 sendInternalError 로 로그에만.
+  // 응답을 만드는 세 모양 — res.status(5xx).json({ … }), sendJson(res, 5xx, { … }), res.statusCode = 5xx … res.end(JSON.stringify({ … }))
+  // — 의 본문 객체 안 어디에든 오류 원문(X.message, 조건식 뒤도)이나 외부 응답 본문(detail:)이 있으면 찾는다(RF-62 포함).
+  // 본문은 문장 끝(;)까지 본다 — `}` 에서 끊으면 `${id}` 같은 템플릿 뒤의 원문을 놓친다. 원인은 sendInternalError·sendWatcherFailure 로 로그에만.
+  const BODY = '\\{[^;]{0,400}?';
   const RAW_5XX = [
-    /status\(5\d\d\)\.json\(\{\s*error:\s*[\w?.]*\.message/g,
-    /sendJson\(res,\s*5\d\d,\s*\{\s*error:\s*[\w?.]*\.message/g,
-    /sendJson\(res,\s*5\d\d,\s*\{\s*error:\s*`[^`]*\$\{[\w?.]*\.message/g,
-    /statusCode\s*=\s*5\d\d[\s\S]{0,200}?end\(JSON\.stringify\(\{\s*error:\s*[\w?.]*\.message/g,
+    new RegExp(`status\\(5\\d\\d\\)\\.json\\(${BODY}\\.message\\b`, 'g'),
+    new RegExp(`sendJson\\(res,\\s*5\\d\\d,\\s*${BODY}(?:\\.message\\b|\\bdetail:)`, 'g'),
+    new RegExp(`statusCode\\s*=\\s*5\\d\\d[\\s\\S]{0,200}?end\\(JSON\\.stringify\\(${BODY}\\.message\\b`, 'g'),
   ];
   test('api/·server/*ApiHandlers·server/auth·server/cleaning', () => {
     const found = [];
@@ -134,9 +135,16 @@ describe('TC-RUNTIME-ERROR-CATALOG: 5xx 응답에 오류 원문을 싣지 않는
       'return res.status(500).json({ error: err.message });',
       'sendJson(res, 500, { error: error.message })',
       'sendJson(res, 502, { error: `실패: ${e.message}` })',
+      'sendJson(res, 502, { error: !isAdminScope(scope) ? "워처에 연결할 수 없어요" : err.message });',
+      'sendJson(res, 502, { error: "Calendar Watch 등록 실패", detail: result });',
+      'sendJson(res, 502, { error: `Watch 실패 (${calendarId})`, detail: result });',
+      'return res.status(500).json({ error: `실패 ${id}`, reason: e.message });',
       'res.statusCode = 500;\n  res.setHeader("Content-Type", "application/json");\n  res.end(JSON.stringify({ error: error.message }));',
     ];
     for (const sample of samples) assert.ok(RAW_5XX.some(re => { re.lastIndex = 0; return re.test(sample); }), sample);
-    assert.equal(RAW_5XX.some(re => { re.lastIndex = 0; return re.test('sendJson(res, 404, { error: error.message })'); }), false, '4xx 문장은 그대로 둔다');
+    for (const kept of ['sendJson(res, 404, { error: error.message })', 'sendJson(res, 502, WATCHER_AUTH_REJECTED)',
+      'sendJson(res, 503, { error: "PROPOS_WATCHER_URL not configured" })']) {
+      assert.equal(RAW_5XX.some(re => { re.lastIndex = 0; return re.test(kept); }), false, `${kept} — 4xx 문장·고정 문장은 그대로 둔다`);
+    }
   });
 });

@@ -10,7 +10,7 @@ import { DATA_PROFILE, resolveServerDataProfile } from "../../src/config/dataPro
 
 import { requireAdminSession, requireScope } from "../../server/auth/operatorAuth.js";
 import { ADMIN_SCOPE, isAdminScope } from "../../server/auth/operatorAccounts.js";
-import { createWatcherPropertyLookup, operatorMayUseWatcher, resolveWatcherUrl, watcherRequestHeaders, watcherRejectedServer, WATCHER_AUTH_REJECTED } from "../../server/auth/watcherScope.js";
+import { createWatcherPropertyLookup, operatorMayUseWatcher, resolveWatcherUrl, sendWatcherFailure, sendWatcherUnreachable, watcherRequestHeaders, watcherRejectedServer, watcherResponseError, WATCHER_AUTH_REJECTED } from "../../server/auth/watcherScope.js";
 import { _setAuthDbForTest, getAuthDb } from "../../server/auth/authDb.js";
 import { withErrorBoundary } from "../../server/observability/httpBoundary.js";
 
@@ -91,6 +91,8 @@ async function handler(req, res) {
       });
       if (watcherRejectedServer(r.status)) { sendJson(res, 502, WATCHER_AUTH_REJECTED); return; }
       const result = await r.json().catch(() => ({}));
+      // 워처의 5xx 는 원문을 넘기지 않는다(RF-62) — 4xx 는 워처가 정한 입력 오류 문장이라 그대로
+      if (r.status >= 500) return sendWatcherFailure(res, "워처가 요청을 처리하지 못했어요", watcherResponseError(r.status, result), r.status);
       sendJson(res, r.status, result);
       return;
     }
@@ -103,9 +105,12 @@ async function handler(req, res) {
         options.body = JSON.stringify(await readBody(req));
       }
       const r = await fetch(upstream, options);
-      if (watcherRejectedServer(r.status)) { sendJson(res, 502, isAdminScope(scope) ? WATCHER_AUTH_REJECTED : { error: "워처에서 상태를 가져오지 못했어요" }); return; }
+      if (watcherRejectedServer(r.status) && isAdminScope(scope)) { sendJson(res, 502, WATCHER_AUTH_REJECTED); return; }
       const body = await r.json().catch(() => ({}));
-      if (!isAdminScope(scope) && !r.ok) { sendJson(res, 502, { error: "워처에서 상태를 가져오지 못했어요" }); return; } // 운영자에게 워처의 오류 내용을 그대로 주지 않는다
+      // 워처의 오류 문장은 넘기지 않는다 — 운영자에게는 어떤 실패든, 관리자에게는 5xx(RF-62). 원인은 서버 로그에만
+      if (!r.ok && (r.status >= 500 || !isAdminScope(scope))) {
+        return sendWatcherFailure(res, "워처에서 상태를 가져오지 못했어요", watcherResponseError(r.status, body), r.status);
+      }
       if (!wantsDoorObservation && body && typeof body === "object") delete body.doorObservation;
       sendJson(res, r.status, body);
       return;
@@ -113,7 +118,8 @@ async function handler(req, res) {
 
     sendJson(res, 404, { error: "Not found" });
   } catch (err) {
-    sendJson(res, 502, { error: !isAdminScope(scope) ? "워처에 연결할 수 없어요" : err.message });
+    // 연결 오류 문장에는 워처 주소가 섞일 수 있다 — 관리자에게도 고정 문장 + 요청 번호(503), 원인은 서버 로그에만(RF-62)
+    sendWatcherUnreachable(res, err);
   }
 }
 

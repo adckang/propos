@@ -23,6 +23,18 @@ export function googleOAuthReason(body) {
   return error || description || "알 수 없는 응답";
 }
 
+/**
+ * 구글 API(Calendar·Gmail) 오류 응답에서 정해진 칸만 — error.status·첫 errors[].reason, OAuth 식이면 error 문자열.
+ * error.message 는 싣지 않는다(캘린더 주소·웹훅 주소가 섞인다, error_observability.md 7.4). 서버 로그용.
+ */
+export function googleApiReason(body) {
+  const pick = value => (typeof value === "string" ? value.replace(/\s+/g, " ").trim().slice(0, 100) : "");
+  const error = body?.error;
+  if (typeof error === "string") return pick(error) || "알 수 없는 응답";
+  const parts = [...new Set([pick(error?.status), pick(error?.errors?.[0]?.reason)].filter(Boolean))];
+  return parts.length ? parts.join(" · ") : "알 수 없는 응답";
+}
+
 async function fetchGoogleToken(refreshToken) {
   const r = await fetch(GOOGLE_TOKEN_URL, {
     method: "POST",
@@ -106,8 +118,9 @@ export async function createBlockerEvent(calendarId, date, startHour, durationHo
     }
   );
   if (!r.ok) {
-    const txt = await r.text().catch(() => "");
-    throw new Error(`Blocker 생성 실패 (${date}): ${r.status} ${txt}`);
+    // 구글 응답 본문은 통째로 싣지 않는다 — 정해진 칸만(7.4). 이 문장은 서버 로그에만 간다
+    const body = await r.json().catch(() => null);
+    throw new Error(`Blocker 생성 실패 (${date}): ${r.status} ${googleApiReason(body)}`);
   }
   const evt = await r.json();
   return evt.id;

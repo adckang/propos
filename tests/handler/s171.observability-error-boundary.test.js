@@ -15,12 +15,13 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Pool } from 'pg';
 import {
-  decorateErrorBody, internalErrorMessage, newRequestId, operationOf, sendInternalError, withErrorBoundary,
+  decorateErrorBody, internalErrorMessage, logHandledError, newRequestId, operationOf, sendInternalError, withErrorBoundary,
 } from '../../server/observability/httpBoundary.js';
 import { DependencyError, PersistenceError, ValidationError } from '../../src/domain/appError.js';
 import { REQUEST_ID_PATTERN, internalErrorBody, takeRequestId } from '../helpers/errorEnvelope.js';
 import { callHandler } from '../helpers/apiHandler.js';
 import { useEnv, useFetch } from '../helpers/sandbox.js';
+import { extractFunction } from '../helpers/sourceCode.js';
 
 const ROOT = path.resolve(fileURLToPath(new URL('../..', import.meta.url)));
 
@@ -200,6 +201,81 @@ describe('TC-RUNTIME-ERROR-BOUNDARY: 5xx 는 고정 문장 + 요청 번호, 원�
     assert.notEqual(newRequestId(), id);
     assert.equal(internalErrorMessage('req_0123456789ab'), '서버에서 처리하지 못했어요 (요청 번호 req_0123456789ab)');
     assert.equal(internalErrorMessage('req_0123456789ab', '구글 연결에 실패했어요'), '구글 연결에 실패했어요 (요청 번호 req_0123456789ab)');
+  });
+});
+
+describe('TC-RUNTIME-ERROR-BOUNDARY: 업무 결과 안의 실패는 응답 대신 로그만(logHandledError, RF-62)', () => {
+  test('경계 안 — 그 요청의 번호를 돌려주고, 가린 원인·업무 칸을 ERROR 한 줄로. 응답은 핸들러가 정한 200 그대로', async t => {
+    const logs = captureLogs(t);
+    const res = vercelRes();
+    let returned;
+    await withErrorBoundary('cleaning', (req, r) => {
+      returned = logHandledError(r, new Error('Google OAuth 실패: invalid_grant owner@example.com'), {
+        operation: 'cleaning.ical-sync.assignment-repair', fields: { propertyId: '파주201', service: 'spoofed' },
+      });
+      r.status(200).json({ ok: true, assignmentRepair: { error: internalErrorMessage(returned), requestId: returned } });
+    })({ method: 'POST', url: '/api/cleaning/ical-sync', query: { slug: ['ical-sync'] } }, res);
+    assert.equal(returned, res.headers['x-request-id']);
+    const body = JSON.parse(res.body);
+    assert.equal(res.statusCode, 200);
+    assert.deepEqual(body, { ok: true, assignmentRepair: { error: internalErrorMessage(returned), requestId: returned } }, '200 본문은 꾸미지 않는다');
+    const entries = parsedLogs(logs);
+    assert.equal(entries.length, 1);
+    const [{ method, entry }] = entries;
+    assert.equal(method, 'error');
+    assert.equal(entry.level, 'ERROR');
+    assert.equal(entry.requestId, returned);
+    assert.equal(entry.service, 'cleaning', '업무 칸이 고정 칸을 덮지 못한다');
+    assert.equal(entry.operation, 'cleaning.ical-sync.assignment-repair');
+    assert.equal(entry.errorCode, 'INTERNAL_ERROR');
+    assert.equal(entry.propertyId, '파주201');
+    assert.equal(entry.error.message, 'Google OAuth 실패: invalid_grant o***@example.com');
+  });
+  test('경계 밖 — 새 번호를 만든다. 로그를 남겨도 뒤이은 5xx 응답의 기록을 막지 않는다', async t => {
+    const logs = captureLogs(t);
+    const outside = logHandledError(nodeRes(), new Error('boom'), { service: 'cron' });
+    assert.match(outside, REQUEST_ID_PATTERN);
+    assert.equal(parsedLogs(logs)[0].entry.service, 'cron');
+    const res = vercelRes();
+    await withErrorBoundary('cleaning', (req, r) => {
+      logHandledError(r, new Error('first'));
+      r.status(502).json({ error: '워처에 연결할 수 없어요' });
+    })({ method: 'GET', url: '/api/cleaning/x', query: {} }, res);
+    assert.deepEqual(parsedLogs(logs).slice(1).map(({ entry }) => entry.level), ['ERROR', 'WARN'], '뒤의 5xx 도 한 줄');
+  });
+  test('관리자 일괄 칸 막기(bootstrap)의 firstError — 날짜와 고정 문장 + 요청 번호, 원문은 로그에만(실제 함수)', async t => {
+    const logs = captureLogs(t);
+    const dates = Array.from({ length: 31 }, (_, i) => `2026-12-${String(i + 1).padStart(2, '0')}`);
+    const queries = [];
+    const bootstrap = extractFunction('api/cleaning/[...slug].js', 'bootstrapBlockers', {
+      readBody: async req => req.body, kv: {}, GOOGLE_AUTH_FAILED: {},
+      db: { query: async (sql, params) => {
+        queries.push(sql);
+        if (/FROM property_cleaning_config/.test(sql)) return { rows: [{ property_id: '파주201', google_calendar_id: 'cal-owner@example.com', checkout_hour: 11, cleaning_duration_hours: 4 }] };
+        return { rows: [] };
+      } },
+      getGoogleToken: async () => 'fixture-token',
+      cleaningDaysToKeepOpen: async () => new Set(dates.filter(date => date !== '2026-12-01')),
+      createBlockerEvent: async () => {
+        throw Object.assign(new Error('duplicate key value violates unique constraint "x" for cal-owner@example.com'), { code: '23505', severity: 'ERROR' });
+      },
+      deleteBlockerEvent: async () => {},
+      sendJson: (res, code, body) => res.status(code).json(body),
+      sendInternalError, logHandledError, internalErrorMessage,
+    });
+    const res = vercelRes();
+    await withErrorBoundary('cleaning', bootstrap)({ method: 'POST', url: '/api/cleaning/bootstrap', query: { slug: ['bootstrap'] }, body: { property_id: '파주201', month: '2026-12' } }, res);
+    const requestId = res.headers['x-request-id'];
+    assert.equal(res.statusCode, 200);
+    assert.deepEqual(JSON.parse(res.body), {
+      ok: false, created: 0, skipped: 31, firstError: `블로커 생성 실패 (2026-12-01) — ${internalErrorMessage(requestId)}`,
+    });
+    const [{ entry }] = parsedLogs(logs);
+    assert.equal(parsedLogs(logs).length, 1);
+    assert.deepEqual([entry.level, entry.requestId, entry.operation, entry.propertyId, entry.date],
+      ['ERROR', requestId, 'cleaning.bootstrap.blocker', '파주201', '2026-12-01']);
+    assert.equal(entry.error.message, 'duplicate key value violates unique constraint "x" for c***@example.com');
+    assert.equal(entry.error.sqlstate, '23505');
   });
 });
 

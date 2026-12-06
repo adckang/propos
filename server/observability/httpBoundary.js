@@ -127,6 +127,32 @@ function writeJson(res, status, body) {
   return res.end?.(JSON.stringify(body));
 }
 
+function contextFor(res, options) {
+  return requestContextOf(res) ?? {
+    requestId: newRequestId(), service: options.service ?? 'server', operation: options.operation, startedAt: Date.now(),
+  };
+}
+
+function logError(ctx, error, { status, code, operation, fields }) {
+  logStructured('error', {
+    ...(fields && typeof fields === 'object' ? fields : {}),
+    service: ctx.service, operation: operation ?? ctx.operation, requestId: ctx.requestId, method: ctx.method,
+    status, durationMs: Date.now() - ctx.startedAt, errorCode: code, error,
+  });
+}
+
+/**
+ * 응답은 핸들러가 정하고(업무 결과 200 안의 실패 등) 원인만 가린 로그 한 줄로 남긴다 — 그 요청 번호를 돌려준다.
+ * 응답 문장은 internalErrorMessage(요청 번호)로 만든다(RF-62: 원문은 화면에 싣지 않는다).
+ * @param {{ code?: string, operation?: string, service?: string, fields?: object }} [options]
+ *   fields: 숙소 이름 같은 업무 칸(가린 뒤 남는다)
+ */
+export function logHandledError(res, error, options = {}) {
+  const ctx = contextFor(res, options);
+  logError(ctx, error, { code: options.code ?? 'INTERNAL_ERROR', operation: options.operation, fields: options.fields });
+  return ctx.requestId;
+}
+
 /**
  * 잡힌 오류를 응답으로 — 경계 안팎(로컬 개발 서버의 공용 핸들러)에서 모두 쓴다.
  * - AppError 4xx: 그 상태·code·문장 그대로(로그 없음)
@@ -137,18 +163,13 @@ function writeJson(res, status, body) {
  *   AppError 가 아닌 오류에 code·안내 문장을 붙일 때(예: 구글 토큰 실패)
  */
 export function sendInternalError(res, error, options = {}) {
-  const ctx = requestContextOf(res) ?? {
-    requestId: newRequestId(), service: options.service ?? 'server', operation: options.operation, startedAt: Date.now(),
-  };
+  const ctx = contextFor(res, options);
   const app = isAppError(error) ? error : null;
   const status = app?.status ?? 500;
   const code = app?.code ?? options.code ?? 'INTERNAL_ERROR';
   if (status >= 500) {
     ctx.logged = true;
-    logStructured('error', {
-      service: ctx.service, operation: options.operation ?? ctx.operation, requestId: ctx.requestId, method: ctx.method,
-      status, durationMs: Date.now() - ctx.startedAt, errorCode: code, error,
-    });
+    logError(ctx, error, { status, code, operation: options.operation });
   }
   if (res?.headersSent || ctx.responded) return undefined;
   const lead = app?.publicMessage ?? options.publicMessage;

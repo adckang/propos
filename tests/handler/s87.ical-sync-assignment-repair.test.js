@@ -7,6 +7,7 @@ import { parse } from "@babel/parser";
 import { attendeeEmailsForCleaner, matchCleanerAttendee, calendarCleaningTimes } from "../../src/domain/calendarAssignmentDomain.js";
 import { toKstDateKey } from "../../server/cleaning/_dispatch.js";
 import { toMonitoringReservation } from "../../src/domain/monitoringReservationDomain.js";
+import { internalErrorMessage } from "../../server/observability/httpBoundary.js";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 
@@ -71,9 +72,9 @@ describe("실제 복구 함수 — Google 이벤트와 DB 담당자 연결", () 
     assert.deepEqual(writes, []);
   });
 
-  test("담당자 복구 오류를 HTTP 200 응답 안에서도 잃지 않는다", async () => {
+  test("담당자 복구 오류를 HTTP 200 응답 안에서도 잃지 않는다 — 화면에는 고정 문장 + 요청 번호, 원인은 서버 로그에(RF-62)", async () => {
     let status, body;
-    const calls = [];
+    const calls = [], logged = [];
     const handler = loadFunction("api/cleaning/[...slug].js", "handleIcalSync", {
       readBody: async () => ({ property_id: "fixture-property" }),
       isAdminScope: () => true, canAccessProperty: () => true,
@@ -84,15 +85,19 @@ describe("실제 복구 함수 — Google 이벤트와 DB 담당자 연결", () 
         throw new Error("fixture OAuth failure");
       },
       sendJson: (_res, code, value) => { status = code; body = value; },
-      console: { error() {} },
+      logHandledError: (_res, error, options) => { logged.push([error.message, options]); return "req_0123456789ab"; },
+      internalErrorMessage,
     });
     await handler({ method: "POST" }, {}, {});
     assert.deepEqual(calls, [["sync", "fixture-property"], ["repair", "fixture-property"]]);
     assert.equal(status, 200);
     assert.deepEqual(body, {
       ok: true, property_id: "fixture-property", created: 0,
-      assignmentRepair: { scanned: 0, repaired: 0, error: "fixture OAuth failure" },
+      assignmentRepair: { scanned: 0, repaired: 0, error: "서버에서 처리하지 못했어요 (요청 번호 req_0123456789ab)", requestId: "req_0123456789ab" },
     });
+    assert.deepEqual(logged, [["fixture OAuth failure", {
+      operation: "cleaning.ical-sync.assignment-repair", fields: { propertyId: "fixture-property" },
+    }]]);
   });
 });
 

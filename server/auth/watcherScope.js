@@ -7,6 +7,8 @@
  */
 import { canAccessProperty } from './operatorAccounts.js';
 import { WATCHER_SECRET_HEADER } from '../watcherAuth.js';
+import { DependencyError } from '../../src/domain/appError.js';
+import { sendInternalError } from '../observability/httpBoundary.js';
 
 export function parseWatcherUrls(env = process.env) {
   let byId = {};
@@ -34,6 +36,32 @@ export function watcherRequestHeaders(extra = {}, env = process.env) {
 export const WATCHER_AUTH_REJECTED = { error: '워처가 서버 요청을 거절했어요 — 서버와 Pi 의 공유키를 확인하세요', code: 'WATCHER_AUTH' };
 export function watcherRejectedServer(status) {
   return status === 401 || status === 403;
+}
+
+const WATCHER_NOT_READY = '워처가 아직 준비 중이에요 — 잠시 후 다시 시도해 주세요';
+
+/**
+ * 워처가 처리하지 못했을 때(RF-62) — 관리자·운영자 모두 고정 문장 + 요청 번호.
+ * 원인(워처가 준 오류 문장)은 가린 서버 로그 한 줄에만 — Pi 의 파일 경로·주소가 화면에 가지 않게.
+ * 워처가 503(시작·재처리·종료 중, 잠깐)이면 503 "준비 중 — 잠시 후 다시", 그 밖은 502.
+ * @param {number} [upstreamStatus] 워처가 준 상태
+ */
+export function sendWatcherFailure(res, publicMessage, cause, upstreamStatus) {
+  if (upstreamStatus === 503) {
+    return sendInternalError(res, new DependencyError('DEPENDENCY_UNAVAILABLE', 'watcher not ready', { publicMessage: WATCHER_NOT_READY, cause }));
+  }
+  return sendInternalError(res, new DependencyError('UPSTREAM_BAD_RESPONSE', 'watcher request failed', { status: 502, publicMessage, cause }));
+}
+
+/** 워처에 닿지 못했을 때(연결 실패·시간 초과) — 503 "워처에 연결할 수 없어요" + 요청 번호. 연결 오류 문장(주소가 섞인다)은 로그에만 */
+export function sendWatcherUnreachable(res, cause) {
+  return sendInternalError(res, new DependencyError('DEPENDENCY_UNAVAILABLE', 'watcher unreachable', { publicMessage: '워처에 연결할 수 없어요', cause }));
+}
+
+/** 워처가 오류 상태로 답했을 때 로그에 남길 원인 — 상태와 워처의 오류 문장(있으면) */
+export function watcherResponseError(status, body) {
+  const said = typeof body?.error === 'string' && body.error ? `: ${body.error}` : '';
+  return new Error(`watcher responded ${status}${said}`);
 }
 
 /** watcherId → 실제로 호출할 주소. (주소 맵에 없는 이름은 기본 워처로 폴백 — 기존 동작. 그래서 운영자 검사는 이 결과 주소를 쓴다) */

@@ -307,11 +307,14 @@ describe('actual job cancellation — real blocker creation with fake Google', (
   });
   test('both steps failing still answers 200 with the cancellation kept, both logged', async t => {
     const f = await actualCancellation(t, { responses: [[ASSIGNED_JOB], [{ id: CANCEL_JOB.id }], []],
-      google: [new Response('fixture denied', { status: 403 }), new Response('fixture rejected', { status: 403 })], expectedErrors: 2, expectedSlack: DELETE_FAILED_SLACK });
+      google: [new Response('fixture denied', { status: 403 }), new Response(JSON.stringify({ error: { code: 403, status: 'PERMISSION_DENIED',
+        message: 'fixture rejected owner@example.com', errors: [{ reason: 'forbidden', message: 'fixture rejected owner@example.com' }] } }), { status: 403 })],
+      expectedErrors: 2, expectedSlack: DELETE_FAILED_SLACK });
     assertCancelReply(await f.send()); assertCancelWrite(f, CANCEL_JOB.id, { status: 'ASSIGNED' }); assertNoProblemRecord(f);
     assert.deepEqual(f.errors, [
       [`[cancelJob] 캘린더 이벤트 삭제 실패 (${CANCEL_JOB.id}):`, 'HTTP 403'],
-      [`[cancelJob] 블로커 재생성 실패 (${CANCEL_JOB.id}):`, 'Blocker 생성 실패 (2026-11-20): 403 fixture rejected'],
+      // 구글 응답 본문은 통째로 싣지 않는다 — 정해진 칸(status·reason)만, 오류 문장 속 주소는 버린다(7.4)
+      [`[cancelJob] 블로커 재생성 실패 (${CANCEL_JOB.id}):`, 'Blocker 생성 실패 (2026-11-20): 403 PERMISSION_DENIED · forbidden'],
     ]);
     assert.deepEqual(f.slackCalls, DELETE_FAILED_SLACK);
   });

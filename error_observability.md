@@ -3,7 +3,7 @@
 > 목적: 현재 코드가 실패를 어떻게 표현·전파·응답·재시도·기록하는지 설명하고, 앞으로의 권장 규칙은 별도 구역에서 명확히 분리한다.  
 > 대상 독자: 개발자, 운영 담당자, 보안·개인정보 검토자, 테스트 담당자  
 > 읽는 순서: [1. 실패 분류](#failure-taxonomy) → [2. 현재 구현](#current-error-model) → [4. 재시도·개입](#retry-intervention) → [5. 현재 로그](#current-observability) → [7. 권장 목표](#target-model)  
-> 마지막 동기화: 2026-12-06 (Asia/Seoul) — DP-11(기기 유지보수 1~4단계 `d46f420`~`5178805`, RF-59 반영), DP-12(8절 1~5번 구현: API 오류 경계·응답 code 목록·요청 번호·구조화 로그·가리기·공통 오류 타입 — 운영 반영), 검증 기준은 [doc_plan.md](doc_plan.md#validation)  
+> 마지막 동기화: 2026-12-06 (Asia/Seoul) — DP-11(기기 유지보수 1~4단계 `d46f420`~`5178805`, RF-59 반영), DP-12(8절 1~5번 구현: API 오류 경계·응답 code 목록·요청 번호·구조화 로그·가리기·공통 오류 타입 — 운영 반영, 관리자 화면의 남은 원문 3곳 RF-62), 검증 기준은 [doc_plan.md](doc_plan.md#validation)  
 > 사실 범위: `현재 구현`과 `권장 목표·미구현`을 절대 섞지 않는다. 이 문서는 코드 변경을 수행하지 않는다.  
 > 선행 문서: [runtime_interfaces_and_collaboration.md](runtime_interfaces_and_collaboration.md) · 상위 문서: [design_overview.md](design_overview.md)  
 > 검색 키워드: `[ERR-]` `[CURRENT]` `[TARGET]` `[RETRY]` `[LOG]` `[PII]` `[SLACK]`
@@ -153,8 +153,8 @@ stateDiagram-v2
 | 422 | Pi 기기 점검 실행의 숙소가 DB에 없음 | `{error}` | Pi가 그 실행을 버리고 다음 실행을 보냄(이벤트 대기열도 400·422는 버림) |
 | 429 | 로그인 과다 시도·provider rate limit | 로그인 `{error}`; provider는 `RETRYABLE` result | 로그인 대기; delivery는 `retryAfterMs` 고려 |
 | 500 | 내부 오류·설정 오류·DB 오류 | `{error:"서버에서 처리하지 못했어요 (요청 번호 req_…)", code, requestId}` — 원인은 서버 로그에만. 구글 토큰 실패는 안내 문장 "구글 연결에 실패했어요 — 구글 연결 상태를 확인해 주세요" + 요청 번호 | UI 오류(문장에 요청 번호가 보인다)·cron 실패 로그 |
-| 502 | watcher/Google/iCal/날씨 upstream 실패 | `{error,code,requestId}`, 빈 body. 관리자에게는 워처 연결 오류 원문·구글 Watch 등록 실패 응답(`detail`)이 그대로 간다(D-035, [3.2](#response-shapes)) | 외부 의존성 장애로 표시 |
-| 503 | auth 설정·DB·HA·watcher 미설정/불가 | `{error,code?}`·빈 body | 잠시 후 재시도 또는 운영 설정 확인 |
+| 502 | watcher/Google/iCal/날씨 upstream 실패 | `{error,code,requestId}`, 빈 body. 워처가 처리하지 못함·구글 Watch 거절은 관리자·운영자 모두 고정 문장 + 요청 번호, 원인은 서버 로그에만(RF-62, [3.2](#response-shapes)) | 외부 의존성 장애로 표시 |
+| 503 | auth 설정·DB·HA·watcher 미설정/불가 | `{error,code?}`·빈 body. 워처에 닿지 못함·워처가 준비 중(워처 503)은 `DEPENDENCY_UNAVAILABLE` + 고정 문장 + 요청 번호(RF-62) | 잠시 후 재시도 또는 운영 설정 확인 |
 
 <a id="response-shapes"></a>
 
@@ -176,8 +176,8 @@ binary body                   camera snapshot 성공
 
 - `code`의 정본은 [errorCatalog.js](server/observability/errorCatalog.js)다. 경로가 새 code를 쓰고 목록에 올리지 않으면 [TC-RUNTIME-ERROR-CATALOG](tests/unit/s171.error-catalog.test.js)가 실패한다.
 - `error`는 지금처럼 사람이 읽는 문자열이다 — 화면과 이미 설치된 담당자 앱이 `body.error`를 문자열로 읽기 때문에 객체로 바꾸지 않았다(2026-12-06 사용자 결정 "덧붙이기").
-- 4xx 문장은 경로가 정한 안전한 문장 그대로다. 5xx는 고정 문장 + 요청 번호만 싣고, 원인은 가린 구조화 로그 한 줄에만 남긴다(사용자 결정). `api/`·`server/*ApiHandlers`·`server/auth`·`server/cleaning`에서 5xx 응답에 `err.message`를 싣는 모양은 위 시험이 막는다.
-- 남은 예외(관리자 전용·업무 결과): 관리자에게는 워처 연결 실패 원문(monitoring·properties 502)과 구글 Calendar·Gmail Watch 등록 실패 응답(`detail`)이 그대로 간다(D-035는 운영자에게만 일반 문장을 주도록 정했다). iCal 동기화 결과(200)의 `assignmentRepair.error`는 화면이 그대로 보여 준다. 바꿀지는 사용자 결정 대기 [RF-62](docs/refactoring.md#rf-62).
+- 4xx 문장은 경로가 정한 안전한 문장 그대로다. 5xx는 고정 문장 + 요청 번호만 싣고, 원인은 가린 구조화 로그 한 줄에만 남긴다(사용자 결정). `api/`·`server/*ApiHandlers`·`server/auth`·`server/cleaning`에서 5xx 응답 본문에 `err.message`(조건식 뒤 포함)나 외부 응답 본문(`detail`)을 싣는 모양은 위 시험이 막는다.
+- 관리자에게도 같다(RF-62, 2026-12-06 사용자 위임). 워처(monitoring·properties): 닿지 못함은 503 "워처에 연결할 수 없어요"(`sendWatcherUnreachable`), 워처가 준비 중(503)이면 503 "잠시 후 다시", 그 밖의 5xx는 502(`sendWatcherFailure`) — 모두 고정 문장 + 요청 번호이고 워처가 준 4xx 입력 오류 문장만 관리자에게 그대로 간다. 구글 Calendar·Gmail Watch 등록 거절은 502 "구글에서 등록하지 못했어요"이고 구글 응답은 `error.status`·`reason`만 로그에 남는다. 업무 결과 200 안의 실패 — iCal 동기화의 `assignmentRepair.error`, 관리자 일괄 칸 막기의 `firstError`(날짜는 남긴다) — 도 고정 문장 + 요청 번호이고 원인은 `logHandledError`로 로그에만 남긴다.
 
 <a id="ui-error-map"></a>
 
@@ -323,7 +323,7 @@ flowchart LR
 | 담당자를 가리키는 Slack | 이름만 싣는다 — 첫 연결은 2026-11-26(RF-57), 앱 삭제 감지·FCM 토큰 오류·장기 미접속은 2026-12-04(RF-60). 이름이 비면 `이름 없음`. 배정 완료·취소 안내를 보낼 때도 담당자 이름을 읽어 넘긴다 | 해소 — 전에는 이름이 없으면 전화번호를 대신 썼다 |
 | FCM token | Worker API body/query/Bearer에 사용 | URL·body dump·오류 detail에 남으면 자격정보 노출 |
 | iCal URL | 환경·DB에 저장, `/api/config`·proxy에서 사용 | URL 자체가 비밀 토큰을 포함할 수 있음 |
-| Google OAuth 오류 | 토큰 실패 사유는 구글 응답의 `error`·`error_description` 두 칸만(각 200자, `googleOAuthReason`). OAuth 실패 응답은 안내 문장 + 요청 번호(`GOOGLE_AUTH_FAILED`), 사유는 구조화 로그에만(2026-12-06) | 해소 — 전에는 응답 원문 전체를 오류 문장에 넣었다. Watch 등록 실패의 `detail`(관리자 응답)은 [3.2](#response-shapes) 남은 예외 |
+| Google OAuth 오류 | 토큰 실패 사유는 구글 응답의 `error`·`error_description` 두 칸만(각 200자, `googleOAuthReason`). OAuth 실패 응답은 안내 문장 + 요청 번호(`GOOGLE_AUTH_FAILED`), 사유는 구조화 로그에만(2026-12-06) | 해소 — 전에는 응답 원문 전체를 오류 문장에 넣었다. Watch 등록 거절·청소 칸(블로커) 생성 실패도 구글 응답의 `error.status`·`reason`만(`googleApiReason`, RF-62) |
 | DB 상세 오류 | 초기 delivery는 PostgreSQL DETAIL을 safe error로 치환. API 5xx 구조화 로그는 오류 요약에 SQLSTATE·제약 이름만 싣고 DETAIL·WHERE는 버린다. 청소 API 상위 catch는 전에 거절 토큰이 든 경로를 로그에 남겼다 — 지금은 `operation`만 | 보호 있음 |
 | API 5xx 응답·로그 | 응답에는 고정 문장 + 요청 번호, 로그의 오류 문장·호출 위치는 URL 출처만·전화 끝 4자리·이메일 첫 글자·`Bearer` 값 제거, 비밀 이름 칸(`token`·`cookie`·`password`·`webhook` 등)은 `[REDACTED]` | 보호 있음 — 그 밖의 `console.*` 로그는 아직 이 함수를 거치지 않는다 |
 | 하트비트 주소 | 주소 안에 비밀 토큰이 있어 로그에 찍지 않는다. https가 아니면 주소 없이 경고 한 줄 | 보호 있음 |
@@ -340,13 +340,13 @@ flowchart LR
 | ID | 한계 | 영향 | 현재 완화 |
 | --- | --- | --- | --- |
 | ERR-L01 | ~~공통 오류 class·code catalog 없음~~ | 같은 실패가 route마다 다른 status/body | 해소(운영 반영 2026-12-06): [errorCatalog.js](server/observability/errorCatalog.js)·[appError.js](src/domain/appError.js) + 목록 시험. 문장은 여전히 route마다 다르다 |
-| ERR-L02 | ~~중앙 error middleware 없음~~ | `err.message` 노출과 고정 메시지가 공존 | 해소(운영 반영 2026-12-06): 오류 경계가 12개 진입 파일 전부. 관리자 502 원문은 남은 예외([3.2](#response-shapes)) |
+| ERR-L02 | ~~중앙 error middleware 없음~~ | `err.message` 노출과 고정 메시지가 공존 | 해소(운영 반영 2026-12-06): 오류 경계가 12개 진입 파일 전부. 관리자 502 원문도 RF-62로 고정 문장([3.2](#response-shapes)) |
 | ERR-L03 | JSON·HTML·빈 body 혼재 | client 공통 처리 어려움 | UI별 parser·fallback |
 | ERR-L04 | correlation ID 없음 (request ID는 있음) | cron→DB→FCM→webhook 한 흐름 검색 어려움 | 요청 번호로 한 HTTP 요청의 응답·5xx 로그를 잇는다(운영 반영 2026-12-06). 흐름 전체는 업무 ID를 개별 로그에 포함 — correlation ID는 8절 6번 보류 |
 | ERR-L05 | 구조화 로그가 API 5xx에만 | 검색·집계·alert 기준 불일치 | [logger.js](server/observability/logger.js)(운영 반영 2026-12-06) — 나머지는 문자열 prefix(병행) |
 | ERR-L06 | 마스킹 공통 함수를 일부 로그만 거침 | phone/email/iCal URL/token 노출 위험 | [redact.js](server/observability/redact.js)(운영 반영 2026-12-06) — API 경계 로그·SMS·구글 토큰 실패에 적용, 나머지 `console.*`는 고칠 때마다 |
 | ERR-L07 | Slack 책임 범위가 중앙 정의되지 않음 | 상세 로그와 사람 알림이 섞일 수 있음 | 업무별 관례 |
-| ERR-L08 | 일부 UI가 서버 `error.message`를 직접 표시 | 내부 문구·provider detail 노출 가능 | 5xx는 고정 문장 + 요청 번호(운영 반영 2026-12-06), 4xx는 route가 정한 안전한 문장. 관리자 502 원문·iCal `assignmentRepair.error`는 남은 예외 |
+| ERR-L08 | 일부 UI가 서버 `error.message`를 직접 표시 | 내부 문구·provider detail 노출 가능 | 5xx는 고정 문장 + 요청 번호(운영 반영 2026-12-06), 4xx는 route가 정한 안전한 문장. 관리자 502 원문·iCal `assignmentRepair.error`도 고정 문장 + 요청 번호(RF-62) |
 | ERR-L09 | retry가 delivery·SMS·cron·polling·Pi 대기열에 분산 | 중첩 retry·중복 외부 효과 검토 필요 | 최초 delivery는 내구성 상태·선점 구현, 기기 알림은 항목 이력 표시 |
 | ERR-L10 | 서버가 Pi 멈춤을 하루 두 번(아침·저녁 정기 작업)만 확인 | 밤에 Pi가 멈추면 최대 약 14시간 늦게 안다 | 외부 하트비트(코드 있음, Pi 반영·서비스 가입 전 — 2026-12-06 기준) |
 

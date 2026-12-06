@@ -16,7 +16,7 @@ import { canAccessProperty, isAdminScope } from '../server/auth/operatorAccounts
 
 import { _setAuthDbForTest, getAuthDb } from '../server/auth/authDb.js';
 export { _setAuthDbForTest };
-import { resolveWatcherUrl, watcherRequestHeaders, watcherRejectedServer, WATCHER_AUTH_REJECTED } from '../server/auth/watcherScope.js';
+import { resolveWatcherUrl, sendWatcherFailure, sendWatcherUnreachable, watcherRequestHeaders, watcherRejectedServer, watcherResponseError, WATCHER_AUTH_REJECTED } from '../server/auth/watcherScope.js';
 import { withErrorBoundary } from "../server/observability/httpBoundary.js";
 
 function sendJson(res, status, body) {
@@ -87,10 +87,12 @@ async function handler(req, res) {
       const mine = r.ok && Array.isArray(body) ? body.filter((p) => p && canAccessProperty(scope, p.id)) : [];
       return sendJson(res, 200, mine);
     }
+    // 워처의 5xx 는 원문을 넘기지 않는다(RF-62) — 4xx 는 워처가 정한 입력 오류 문장이라 그대로
+    if (r.status >= 500) return sendWatcherFailure(res, '워처가 숙소 정보를 처리하지 못했어요', watcherResponseError(r.status, body), r.status);
     sendJson(res, r.status, body);
   } catch (err) {
-    // 운영자에게는 워처 주소가 담길 수 있는 오류 메시지를 내려주지 않는다
-    sendJson(res, 502, { error: scope && !isAdminScope(scope) ? '워처에 연결할 수 없어요' : err.message });
+    // 연결 오류 문장에는 워처 주소가 섞일 수 있다 — 관리자에게도 고정 문장 + 요청 번호(503), 원인은 서버 로그에만(RF-62)
+    sendWatcherUnreachable(res, err);
   }
 }
 

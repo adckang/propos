@@ -24,6 +24,7 @@ import {
   openCleaningSlot,
   cleaningDaysToKeepOpen,
   saveCalendarWatchExpiration,
+  googleApiReason,
 } from "../../server/cleaning/_calendar.js";
 import { notify } from "../../server/cleaning/_notify.js";
 import { APP_REQUEST_SQL, CAN_DECLINE_REQUEST_SQL } from "../../server/cleaning/_workerRequests.js";
@@ -47,10 +48,17 @@ import { requireAdminSession, requireScope } from "../../server/auth/operatorAut
 import { createOperator, listOperators, updateOperator } from "../../server/auth/operatorAdmin.js";
 import { canAccessProperty, isAdminScope, scopeQueryIds } from "../../server/auth/operatorAccounts.js";
 import { secretMatches } from "../../server/auth/secretMatch.js";
-import { sendInternalError, withErrorBoundary } from "../../server/observability/httpBoundary.js";
+import { internalErrorMessage, logHandledError, sendInternalError, withErrorBoundary } from "../../server/observability/httpBoundary.js";
+import { DependencyError } from "../../src/domain/appError.js";
 
 // 구글 토큰 발급 실패 — 응답에는 운영자가 할 일만, 구글이 준 사유는 서버 로그와 토큰 상태 Slack(_tokenHealth)에만
 const GOOGLE_AUTH_FAILED = Object.freeze({ code: "GOOGLE_AUTH_FAILED", publicMessage: "구글 연결에 실패했어요 — 구글 연결 상태를 확인해 주세요" });
+/** 구글이 Watch 등록을 받아 주지 않았을 때(RF-62) — 화면에는 고정 문장 + 요청 번호, 구글 응답은 정해진 칸만 서버 로그에 */
+function googleRejection(what, status, body) {
+  return new DependencyError("UPSTREAM_BAD_RESPONSE", undefined, {
+    status: 502, publicMessage: "구글에서 등록하지 못했어요", cause: new Error(`${what} ${status}: ${googleApiReason(body)}`),
+  });
+}
 let db = new Pool({ connectionString: process.env.POSTGRES_URL });
 /** 테스트 전용: 핸들러를 가짜 DB 로 실행해 숙소 범위 제한을 검증한다 */
 export function _setDbForTest(fake) { db = fake; }
@@ -991,8 +999,10 @@ async function handleIcalSync(req, res, scope) {
     try {
       assignmentRepair = await repairCalendarAssignments(property_id);
     } catch (e) {
-      console.error(`[ical-sync] Calendar 담당자 복구 실패 (${property_id}):`, e.message);
-      assignmentRepair = { scanned: 0, repaired: 0, error: e.message };
+      // 동기화 자체는 됐으므로 200 — 실패 원인(구글·DB 오류 문장, 캘린더 주소가 섞일 수 있다)은 가린 서버 로그에만,
+      // 화면에는 고정 문장 + 요청 번호(RF-62)
+      const requestId = logHandledError(res, e, { operation: "cleaning.ical-sync.assignment-repair", fields: { propertyId: property_id } });
+      assignmentRepair = { scanned: 0, repaired: 0, error: internalErrorMessage(requestId), requestId };
     }
   }
   return sendJson(res, 200, { ok: true, property_id: property_id ?? "all", created, assignmentRepair });
@@ -1098,8 +1108,9 @@ async function bootstrapBlockers(req, res) {
         );
         created++;
       } catch (e) {
-        console.error(`[bootstrap] 블로커 생성 실패 (${prop.property_id}/${date}):`, e.message);
-        if (!errors.length) errors.push(e.message); // 첫 번째 에러만 응답에 포함
+        // 원인(구글·DB 오류 문장)은 가린 서버 로그에만 — 응답에는 날짜와 고정 문장 + 요청 번호(RF-62). 첫 번째 실패만 응답에
+        const requestId = logHandledError(res, e, { operation: "cleaning.bootstrap.blocker", fields: { propertyId: prop.property_id, date } });
+        if (!errors.length) errors.push(`블로커 생성 실패 (${date}) — ${internalErrorMessage(requestId)}`);
         skipped++;
       }
     }
@@ -1261,7 +1272,7 @@ async function registerCalendarWatch(req, res) {
     }
   );
   const result = await r.json();
-  if (!r.ok) return sendJson(res, 502, { error: "Calendar Watch 등록 실패", detail: result });
+  if (!r.ok) return sendInternalError(res, googleRejection("Google Calendar watch", r.status, result));
   // 만료 시각 기록 — 6일마다 아침 자동 갱신과 같은 함수(절차 점검이 이 기록으로 자동 배정 구독 상태를 본다)
   await saveCalendarWatchExpiration(kv, calendarId, result.expiration);
   // 수동 재등록도 "성공 갱신"으로 기록 — 안 하면 자동 갱신(isRenewalDue)이 몇 주 끊겨 있던 동안의
@@ -1383,7 +1394,7 @@ async function registerGmailWatch(req, res) {
     body: JSON.stringify({ topicName, labelIds: ["INBOX"], labelFilterBehavior: "INCLUDE" }),
   });
   const result = await r.json();
-  if (!r.ok) return sendJson(res, 502, { error: "Gmail Watch 등록 실패", detail: result });
+  if (!r.ok) return sendInternalError(res, googleRejection("Gmail watch", r.status, result));
   // 만료일 KV에 저장 (7일 + 1시간 여유로 TTL 설정)
   if (result.expiration) {
     const ttlSec = Math.floor((Number(result.expiration) - Date.now()) / 1000) + 3600;

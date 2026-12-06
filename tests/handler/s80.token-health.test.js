@@ -342,10 +342,23 @@ for (const [fnName, name, label] of [['getGoogleToken', 'google_calendar', 'Goog
 const gmailStarts = [];
 describe('관리자 Watch 재등록(calendar-watch·gmail-watch) — 실제 함수 실행', async () => {
   const { extractFunction } = await import('../helpers/sourceCode.js');
-  const { saveCalendarWatchExpiration } = await import('../../server/cleaning/_calendar.js');
+  const { saveCalendarWatchExpiration, googleApiReason } = await import('../../server/cleaning/_calendar.js');
+  const { sendInternalError } = await import('../../server/observability/httpBoundary.js');
+  const { DependencyError } = await import('../../src/domain/appError.js');
+  const { takeRequestId, internalErrorBody } = await import('../helpers/errorEnvelope.js');
   const API = 'api/cleaning/[...slug].js';
+  const googleRejection = extractFunction(API, 'googleRejection', { DependencyError, googleApiReason });
+  /** 실제 sendInternalError 가 쓰는 Vercel 방식 res — 응답을 { code, body } 로 돌려준다 */
+  const recordingRes = () => {
+    const headers = {};
+    return {
+      setHeader(k, v) { headers[k] = v; },
+      status(code) { this.code = code; return this; },
+      json(body) { return { code: this.code, body: takeRequestId(body, headers) }; },
+    };
+  };
   const deps = {
-    kv, markRenewed, reportTokenSuccess, saveCalendarWatchExpiration,
+    kv, markRenewed, reportTokenSuccess, saveCalendarWatchExpiration, sendInternalError, googleRejection,
     getGoogleToken: async () => 'fixture-token', getGmailToken: async () => 'fixture-gmail-token',
     sendJson: (_res, code, body) => ({ code, body }),
     readBody: async (req) => req.body ?? {},
@@ -397,14 +410,33 @@ describe('관리자 Watch 재등록(calendar-watch·gmail-watch) — 실제 함�
 
   test('구글이 캘린더 재등록을 거절하면 502 — 만료 시각·갱신 기록·장애 상태를 건드리지 않는다', async (t) => {
     kvStore.set('token_health:calendar_watch:failing_since', Date.now() - DAY_MS);
-    withGoogle(t, () => ({ status: 403, body: { error: 'forbidden' } }));
-    const r = await registerCalendarWatch({ method: 'POST', body: { calendar_id: 'cal-A' } }, {});
-    assert.deepEqual(r, { code: 502, body: { error: 'Calendar Watch 등록 실패', detail: { error: 'forbidden' } } });
+    const logs = [];
+    t.mock.method(console, 'error', line => logs.push(String(line)));
+    withGoogle(t, () => ({ status: 403, body: { error: { code: 403, status: 'PERMISSION_DENIED', message: 'No access to cal-owner@example.com',
+      errors: [{ reason: 'forbidden', message: 'No access to cal-owner@example.com' }] } } }));
+    const r = await registerCalendarWatch({ method: 'POST', body: { calendar_id: 'cal-A' } }, recordingRes());
+    // RF-62: 구글 응답 본문(detail)을 화면에 싣지 않는다 — 고정 문장 + 요청 번호, 정해진 칸만 서버 로그에
+    assert.deepEqual(r, { code: 502, body: internalErrorBody('UPSTREAM_BAD_RESPONSE', '구글에서 등록하지 못했어요') });
+    assert.equal(logs.length, 1);
+    assert.match(logs[0], /Google Calendar watch 403: PERMISSION_DENIED · forbidden/);
+    assert.doesNotMatch(logs[0], /cal-owner|example\.com/, '구글 오류 문장(캘린더 주소)은 로그에도 싣지 않는다');
     assert.equal(kvStore.has('calendar_watch_expiration:cal-A'), false);
     assert.equal(kvStore.has('token_health:calendar_watch:last_renewed_at'), false);
     assert.ok(kvStore.has('token_health:calendar_watch:failing_since'));
     assert.deepEqual(slackMessages, []);
     assert.equal((await registerCalendarWatch({ method: 'POST', body: {} }, {})).code, 400, 'calendar_id 없으면 400');
+  });
+
+  test('구글이 Gmail 재등록을 거절하면 502 — 고정 문장 + 요청 번호, 갱신 기록 없음(RF-62)', async (t) => {
+    useEnv(t, { GOOGLE_PUBSUB_TOPIC: 'projects/fixture/topics/gmail' });
+    const logs = [];
+    t.mock.method(console, 'error', line => logs.push(String(line)));
+    withGoogle(t, () => ({ status: 400, body: { error: { code: 400, status: 'FAILED_PRECONDITION', message: 'topic projects/x denied' } } }));
+    const r = await registerGmailWatch({ method: 'POST' }, recordingRes());
+    assert.deepEqual(r, { code: 502, body: internalErrorBody('UPSTREAM_BAD_RESPONSE', '구글에서 등록하지 못했어요') });
+    assert.match(logs.join('\n'), /Gmail watch 400: FAILED_PRECONDITION/);
+    assert.equal(kvStore.has('token_health:gmail_watch:last_renewed_at'), false);
+    assert.deepEqual(gmailStarts, []);
   });
 
   test('Gmail 재등록이 되면 갱신으로 기록하고 장애를 풀어 복구를 알린다', async (t) => {
