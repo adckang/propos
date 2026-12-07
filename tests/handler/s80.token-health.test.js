@@ -27,7 +27,7 @@
  *      kv를 인자로 주입받도록 전면 수정, getGoogleToken/getGmailToken도 kv를 받아 전달.
  *
  * 레이어:
- *   L1 — _tokenHealth.js의 실제 동작(throttle, 복구 알림, staleness 판정, TTL 갱신)을
+ *   L1 — _tokenHealth.js의 실제 동작(끊긴 동안 한 번, 복구 알림, 브리핑 한 줄, staleness 판정, TTL 갱신)을
  *        @vercel/kv가 내부적으로 쓰는 fetch를 가짜로 바꿔 진짜로 실행해서 검증.
  *   L2 — 실제 호출부를 실행해 이 레이어를 거치는지 확인(TCR-05, 예전엔 소스 글자 검사):
  *        토큰 함수(getGoogleToken/getGmailToken)는 가짜 구글로, 관리자 재등록(calendar-watch·
@@ -74,7 +74,10 @@ function installFetchMock(t) {
       const results = body.map(([cmd, ...args]) => {
         kvCommands.push([cmd, ...args]);
         if (cmd === 'get') return { result: kvStore.has(args[0]) ? kvStore.get(args[0]) : null };
-        if (cmd === 'set') { kvStore.set(args[0], args[1]); return { result: 'OK' }; }
+        if (cmd === 'set') {
+          if (args.includes('nx') && kvStore.has(args[0])) return { result: null };
+          kvStore.set(args[0], args[1]); return { result: 'OK' };
+        }
         if (cmd === 'del') { const had = kvStore.has(args[0]); kvStore.delete(args[0]); return { result: had ? 1 : 0 }; }
         return { result: null };
       });
@@ -191,6 +194,29 @@ describe('_tokenHealth — reportTokenFailure: 끊긴 동안 처음 한 번만 �
     assert.deepEqual(slackMessages.slice(1), [failureMessage('T1 토큰', 'boom 3')]);
   });
 
+  for (const broken of ['get', 'set']) {
+    test(`처음 끊길 때 KV ${broken} 이 한 번 흔들려도 다음 날 같은 장애를 또 알리지 않고 브리핑에도 나온다`, async t => {
+      let blips = 1, clock = NOW;
+      useGlobal(t, Date, 'now', () => clock);
+      const shaky = { get: key => kv.get(key), set: (...args) => kv.set(...args),
+        [broken]: async (...args) => { if (blips-- > 0) throw new Error('kv blip'); return kv[broken](...args); } };
+      await reportTokenFailure(shaky, 'gmail_watch', 'Gmail Watch 갱신', new Error('boom'));
+      clock = NOW + DAY_MS;
+      await reportTokenFailure(shaky, 'gmail_watch', 'Gmail Watch 갱신', new Error('boom again'));
+      assert.deepEqual(slackMessages, [failureMessage('Gmail Watch 갱신', 'boom')]);
+      assert.deepEqual(await googleBriefingLines(kv), ['🔌 구글 연결 실패 중 — Gmail Watch 갱신(2026-11-17부터)']);
+    });
+  }
+
+  test('이미 남아 있는 끊긴 시각은 KV 가 흔들려도 덮어쓰지 않는다', async () => {
+    kvStore.set('token_health:t1:failing_since', NOW - DAY_MS);
+    let reads = 0;
+    const shaky = { get: key => { if (++reads === 3) throw new Error('kv blip'); return kv.get(key); }, set: (...args) => kv.set(...args) };
+    await reportTokenFailure(shaky, 't1', 'T1 토큰', new Error('boom'));
+    assert.equal(slackMessages.length, 1);
+    assert.equal(kvStore.get('token_health:t1:failing_since'), NOW - DAY_MS);
+  });
+
   test('문장을 따로 주면 그 문장으로 한 번만 보낸다(캘린더 전부 갱신 실패)', async () => {
     for (let i = 0; i < 2; i += 1) await reportTokenFailure(kv, 't1', 'T1 갱신', null, { text: 'fixture 0/2 모두 실패' });
     assert.deepEqual(slackMessages, ['fixture 0/2 모두 실패']);
@@ -204,9 +230,9 @@ describe('_tokenHealth — reportTokenFailure: 끊긴 동안 처음 한 번만 �
     const options = ['set', 'token_health:t3:failing_since', NOW, 'ex', STATE_TTL];
     assert.deepEqual(setsFor('token_health:t3:failing_since'), [options]);
 
-    kvStore.set('token_health:t3:last_alert_at', Date.now() - 4 * 3600_000); // throttle 통과시켜 재호출
     await reportTokenFailure(kv, 't3', 'T3 토큰', new Error('boom again'));
     assert.deepEqual(setsFor('token_health:t3:failing_since'), [options, options]);
+    assert.equal(slackMessages.length, 1);
   });
 });
 
@@ -648,17 +674,17 @@ describe('아침 정기 작업 — Calendar Watch 자동 갱신 (실제 핸들�
         address: 'https://propos.test/api/cleaning/calendar-webhook', token: 'fixture-webhook-secret', params: { ttl: '604800' },
       }]));
     assert.deepEqual(named('saveCalendarWatchExpiration').map(a => a.slice(1)), [['cal-A', '1800000000000']]);
-    assert.deepEqual(named('markRenewed').map(a => a[1]), ['calendar_watch'], '전부 성공일 때만 기록하면 하나가 계속 깨질 때 매일 지연 경고가 남는다');
+    assert.deepEqual(named('markRenewed').map(a => a[1]), ['calendar_watch'], '전부 성공일 때만 기록하면 하나만 깨져도 전체가 끊긴 것으로 남는다');
     assert.deepEqual(named('reportTokenSuccess').map(a => a.slice(1, 3)), [['calendar_watch', 'Calendar Watch 갱신']]);
     assert.ok(named('postSlack').some(a => a[0] === '[PROPOS] 📅 Calendar Watch 자동 갱신 완료 (1/2개 캘린더)'));
     assert.deepEqual(named('reportTokenFailure'), []);
     assert.ok(res.body.ran.includes('calendar-watch-renewed'));
   });
 
-  // RF-59(2026-12-04 사용자 결정 A): 하나도 갱신하지 못한 날은 갱신으로 기록하지 않는다 — 그래야 6일째부터 지연 경고가 간다
+  // RF-59(2026-12-04 사용자 결정 A): 하나도 갱신하지 못한 날은 갱신으로 기록하지 않는다 — 그래야 다음 날 다시 시도하고 끊긴 것으로 남는다(DEC-33)
   test('모든 캘린더가 실패하면 갱신 기록을 남기지 않고, 복구나 완료로 알리지 않는다', async (t) => {
     const { res, named, requests } = await morning(t, { reply: () => ({ status: 500, body: {} }) });
-    assert.deepEqual(named('markRenewed'), [], '0개 성공을 갱신으로 기록하면 7일 만료 전 경고가 영영 안 나간다');
+    assert.deepEqual(named('markRenewed'), [], '0개 성공을 갱신으로 기록하면 다시 시도하지도, 끊긴 것으로 보이지도 않는다');
     assert.deepEqual(named('reportTokenSuccess'), []);
     assert.deepEqual(named('saveCalendarWatchExpiration'), []);
     assert.deepEqual(named('postSlack').flat().filter(line => line.includes('Calendar Watch')), [], '아침마다 다시 보내지 않게 공용 레이어로 한 번만');
@@ -688,10 +714,8 @@ describe('아침 정기 작업 — Calendar Watch 자동 갱신 (실제 핸들�
     const recheck = named('googleBriefingLines')[0][1];
     assert.deepEqual(Object.keys(recheck).sort(), ['google_calendar', 'google_gmail']);
     await recheck.google_calendar(); await recheck.google_gmail();
-    for (const name of ['getGoogleToken', 'getGmailToken']) assert.deepEqual(named(name).map(a => a[1]), [{ fresh: true }], name);
-    for (const check of Object.values(recheck)) await check();
     for (const name of ['getGoogleToken', 'getGmailToken']) {
-      assert.deepEqual(named(name).at(-1)[1], { fresh: true }, `${name}: 기억해 둔 토큰으로는 지금도 되는지 알 수 없다`);
+      assert.deepEqual(named(name).map(a => a[1]), [{ fresh: true }], `${name}: 기억해 둔 토큰으로는 지금도 되는지 알 수 없다`);
     }
   });
 

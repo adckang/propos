@@ -30,6 +30,7 @@ export async function actualCronModule() {
         export const reservationUidOf = (...args) => globalThis.__cronHandlerIO.invoke('reservationUidOf', args);`,
       '../../server/cleaning/_calendar.js': `
         const call = (name, args) => globalThis.__cronHandlerIO.invoke(name, args);
+        export const googleApiReason = body => body?.error?.status ?? '알 수 없는 응답';
         export const getGoogleToken = (...args) => call('getGoogleToken', args);
         export const getGmailToken = (...args) => call('getGmailToken', args);
         export const createBlockerEvent = (...args) => call('createBlockerEvent', args);

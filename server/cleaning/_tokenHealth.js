@@ -42,7 +42,7 @@ async function outageSince(kv, name, renewedName = name) {
   return since && Number(since) > Number(renewed) ? Number(since) : null;
 }
 
-// KV 가 안 되는 동안 알린 이름 — 한 실행이 토큰을 여러 번 부르므로 같은 서버 인스턴스에서는 한 번만 알린다
+// 알렸지만 KV 에 기록을 남기지 못한 이름 — 한 실행이 토큰을 여러 번 부르므로 같은 서버 인스턴스에서는 한 번만 알린다
 const alertedWithoutRecord = new Set();
 
 /**
@@ -52,12 +52,13 @@ const alertedWithoutRecord = new Set();
  */
 export async function reportTokenFailure(kv, name, label, error, { text } = {}) {
   const { failingSince, lastAlertAt } = stateKeys(name);
+  const startedAt = Date.now();
   let alerted = false, unrecorded = false;
   try {
     // failingSince 값은 유지하되, 실패가 계속되는 한 TTL은 매번 갱신한다.
     // (한 번만 set하면 장애가 STATE_TTL_SEC보다 길어질 때 키가 사라져 "장애 지속 시간"이
     //  복구 시 잘못 계산된다 — 이 기능이 막으려는 사고 자체가 장기 침묵 장애라 특히 중요)
-    const since = await outageSince(kv, name) ?? Date.now();
+    const since = await outageSince(kv, name) ?? startedAt;
     await kv.set(failingSince, since, { ex: STATE_TTL_SEC });
 
     const lastAlert = await kv.get(lastAlertAt);
@@ -75,12 +76,15 @@ export async function reportTokenFailure(kv, name, label, error, { text } = {}) 
     `🚨 [PROPOS] ${label} 실패\n` +
     `사유: ${error?.message ?? error}\n` +
     `→ 자동 갱신이 안 되는 종류면 수동 갱신 필요(scripts/get-refresh-token.mjs 등)`)) return;
-  if (unrecorded) alertedWithoutRecord.add(name);
   try {
+    // KV 가 잠깐 흔들렸어도 끊긴 시각을 남긴다 — 없으면 다음 실패가 새 장애로 보여 또 알리고, 브리핑에서도 빠진다
+    if (unrecorded) await kv.set(failingSince, startedAt, { ex: STATE_TTL_SEC, nx: true });
     // 보낸 뒤의 시각 — 동시에 실패한 다른 요청이 시작 시각을 조금 늦게 덮어써도 그보다 앞서지 않는다
     await kv.set(lastAlertAt, Date.now(), { ex: STATE_TTL_SEC });
+    alertedWithoutRecord.delete(name);
   } catch (e) {
     console.error(`[token-health] ${name} 알린 기록 저장 실패:`, e.message);
+    alertedWithoutRecord.add(name);
   }
 }
 

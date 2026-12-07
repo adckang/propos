@@ -40,6 +40,7 @@ import {
   cleaningDaysToKeepOpen,
   listBlockedCleaningDays,
   saveCalendarWatchExpiration,
+  googleApiReason,
 } from "../../server/cleaning/_calendar.js";
 import { getStatsForPeriod } from "../../src/application/reportingService.js";
 import { countPeriodEvents } from "../../src/domain/reportingDomain.js";
@@ -714,12 +715,12 @@ async function handler(req, res) {
                 const watched = await r.json().catch(() => null);
                 await saveCalendarWatchExpiration(kv, calId, watched?.expiration);
               } else {
-                console.error("[morning] Calendar Watch 갱신 거절: HTTP", r.status);
+                console.error("[morning] Calendar Watch 갱신 거절:", `HTTP ${r.status} ${googleApiReason(await r.json().catch(() => null))}`);
               }
             }
-            // 하나라도 성공한 날만 갱신으로 기록한다(RF-59). 전부 성공을 요구하면 캘린더 하나만 계속
-            // 깨져도 지연 경고가 매일 오탐으로 남고, 0개 성공까지 기록하면 구글이 모두 거절해도
-            // 경고 없이 7일 뒤 알림이 끊긴다. 캘린더별 성공률은 아래 Slack 비율로 드러난다.
+            // 하나라도 성공한 날만 갱신으로 기록한다(RF-59). 전부 성공을 요구하면 캘린더 하나만 깨져도 전체가
+            // 끊긴 것으로 남고, 0개 성공까지 기록하면 구글이 모두 거절해도 다음 날 다시 시도하지 않아
+            // 7일 뒤 알림이 끊긴다. 캘린더별 성공률은 아래 Slack 비율로 드러난다.
             if (calWatchCount > 0) {
               await markRenewed(kv, "calendar_watch");
               await reportTokenSuccess(kv, "calendar_watch", "Calendar Watch 갱신");
@@ -737,8 +738,8 @@ async function handler(req, res) {
         }
       }
 
-      // 매일: Watch 갱신이 몇 주 전부터 조용히 계속 실패해도 7일 만료 전에 미리 알리기
-      // (위 블록의 갱신 성공 시각과 별개로 경과 시간을 확인해, 만료 전 경고가 빠지지 않게 한다)
+      // 매일: 위 블록이 갱신을 시도조차 못 한 채(설정 빠짐 등) 6일이 지났으면 7일 만료 전에 미리 알리기.
+      // 시도했다가 실패한 것은 위의 갱신 실패 알림과 브리핑 한 줄이 맡는다(DEC-33)
       await checkStaleness(kv, "gmail_watch", "Gmail Watch", WATCH_STALE_MS);
       await checkStaleness(kv, "calendar_watch", "Calendar Watch", WATCH_STALE_MS);
 

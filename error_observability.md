@@ -174,7 +174,7 @@ HTML 오류/완료 페이지          /api/cleaning/c, /d의 브라우저 모드
 binary body                   camera snapshot 성공
 ```
 
-- 화면이 부르는 JSON API는 오류도 모두 JSON이다(2026-12-07 점검 — 청소 API 6곳의 405 빈 body를 JSON으로 바꿨다). JSON이 아닌 응답은 사람이 아닌 호출자(정기 작업·구글)나 사람용 페이지(담당자 링크)·이미지(CCTV 사진)가 받는 곳뿐이다. 우리 서버가 아니라 Vercel이 직접 답하는 오류(함수 시간 초과 등)는 JSON이 아니다 — 화면은 원문 대신 `서버가 응답하지 못했어요 (HTTP 504)`를 띄운다([apiResponse.js](src/infrastructure/apiResponse.js), DEC-34).
+- 화면이 부르는 JSON API는 오류도 모두 JSON이다(2026-12-07 점검 — 청소 API 6곳의 405 빈 body를 JSON으로 바꿨다). JSON이 아닌 응답은 사람이 아닌 호출자(정기 작업·구글)나 사람용 페이지(담당자 링크)·이미지(CCTV 사진)가 받는 곳뿐이다. 우리 서버가 아니라 Vercel이 직접 답하는 오류(함수 시간 초과 등)는 JSON이 아니다 — 청소 관리·기기 관리·모니터링 버튼·스마트홈 호출은 원문 대신 `서버가 응답하지 못했어요 (HTTP 504)`를 띄운다([apiResponse.js](src/infrastructure/apiResponse.js), DEC-34). 운영자 관리(`요청 실패 (504)`)와 숙소 설정 저장(`청소 DB 동기화 실패: 504`)은 원래 원문을 띄우지 않아 자기 문장을 그대로 쓴다.
 - `code`의 정본은 [errorCatalog.js](server/observability/errorCatalog.js)다. 경로가 새 code를 쓰고 목록에 올리지 않으면 [TC-RUNTIME-ERROR-CATALOG](tests/unit/s171.error-catalog.test.js)가 실패한다.
 - `error`는 지금처럼 사람이 읽는 문자열이다 — 화면과 이미 설치된 담당자 앱이 `body.error`를 문자열로 읽기 때문에 객체로 바꾸지 않았다(2026-12-06 사용자 결정 "덧붙이기").
 - 4xx 문장은 경로가 정한 안전한 문장 그대로다. 5xx는 고정 문장 + 요청 번호만 싣고, 원인은 가린 구조화 로그 한 줄에만 남긴다(사용자 결정). `api/`·`server/*ApiHandlers`·`server/auth`·`server/cleaning`에서 5xx 응답 본문에 `err.message`(조건식 뒤 포함)나 외부 응답 본문(`detail`)을 싣는 모양은 위 시험이 막는다.
@@ -363,7 +363,7 @@ flowchart LR
 | --- | --- | --- | --- |
 | ERR-L01 | ~~공통 오류 class·code catalog 없음~~ | 같은 실패가 route마다 다른 status/body | 해소(운영 반영 2026-12-06): [errorCatalog.js](server/observability/errorCatalog.js)·[appError.js](src/domain/appError.js) + 목록 시험. 문장은 여전히 route마다 다르다 |
 | ERR-L02 | ~~중앙 error middleware 없음~~ | `err.message` 노출과 고정 메시지가 공존 | 해소(운영 반영 2026-12-06): 오류 경계가 12개 진입 파일 전부. 관리자 502 원문도 RF-62로 고정 문장([3.2](#response-shapes)) |
-| ERR-L03 | JSON·HTML·빈 body 혼재 | client 공통 처리 어려움 | 화면이 부르는 API는 오류도 모두 JSON(청소 API 405 정리, 2026-12-07 — [3.2](#response-shapes)). 남은 JSON 아닌 응답은 정기 작업·구글 웹훅·담당자 링크·CCTV 사진처럼 화면이 글을 읽지 않는 곳. Vercel이 직접 답하는 오류는 화면 공용 함수 하나가 같은 문장으로 바꾼다(DEC-34) |
+| ERR-L03 | JSON·HTML·빈 body 혼재 | client 공통 처리 어려움 | 화면이 부르는 API는 오류도 모두 JSON(청소 API 405 정리, 2026-12-07 — [3.2](#response-shapes)). 남은 JSON 아닌 응답은 정기 작업·구글 웹훅·담당자 링크·CCTV 사진처럼 화면이 글을 읽지 않는 곳. Vercel이 직접 답하는 오류도 원문을 띄우지 않는다(DEC-34, 네 곳이 공용 함수) |
 | ERR-L04 | 실행을 넘는 correlation ID 없음 | 예약→청소 일정→다음 크론의 요청→webhook 한 흐름 검색 어려움 | 요청 번호가 한 실행(HTTP 요청·크론 한 번) 안의 응답과 모든 서버 로그를 잇는다(운영 반영 2026-12-06, [10.3](#err-todo-done)). 실행을 넘는 흐름은 업무 ID로 — DB 칸은 만들지 않는다(DEC-30) |
 | ERR-L05 | ~~구조화 로그가 API 5xx에만~~ | 검색·집계·alert 기준 불일치 | 서버 전용 파일의 `console.*` 전부가 한 줄 JSON(운영 반영 2026-12-06, [console.js](server/observability/console.js)). 남은 문자열 로그: Pi 공유 파일·`src/` 공유 코드·`scripts/`([5.1](#current-log-inventory)) |
 | ERR-L06 | 마스킹 공통 함수를 일부 로그만 거침 | phone/email/iCal URL/token 노출 위험 | [redact.js](server/observability/redact.js) — 서버 전용 파일의 모든 `console.*`가 거친다(운영 반영 2026-12-06). 남은 곳: L05와 같은 문자열 로그 |
@@ -618,6 +618,7 @@ flowchart TD
 | --- | --- | --- |
 | **운영에서 서버 오류(5xx)가 실제로 한 번 난다.** | 화면에 고정 문장과 요청 번호가 보이는지, Vercel 로그에서 그 요청 번호로 가린 ERROR 한 줄이 찾아지는지 본다 — DEC-30·RF-62의 실물 검증 | 12-06 운영 확인은 401 응답의 `code`·요청 번호까지다. 일부러 5xx를 일으키지 않는다 |
 | **같은 일로 운영자 알림이 여러 번 오거나, 한 오류를 서버 로그·Slack·DB 기록에서 이어 찾아야 하는 일이 생긴다.** | [8절](#implementation-path) 6번을 그때 설계한다: 업무 하나를 잇는 번호(correlationId), 오류 건수 지표, 알림 중복 억제. 저장 위치(DB·KV)와 비용부터 정한다 | 12-06 사용자 결정으로 1~5번만 했다. 요청 번호는 로그·응답에만 있고 DB에는 남기지 않는다. 기기 정비 알림은 이미 정비 항목 이력으로 같은 알림을 한 번만 보낸다 |
+| **구글 캘린더를 연결한 숙소가 두 곳이 된다.** | 캘린더 알림 구독(Calendar Watch)의 실패·복구를 캘린더마다 따로 기록한다. 지금은 묶어서 보기 때문에, 둘 다 끊긴 뒤 하나만 다시 등록해도 "복구됨"이 가고 나머지 하나는 브리핑에서 사라진다 | 2026-12-07 기준 연결된 캘린더는 하나다. 일부만 갱신돼도 성공으로 보는 것은 정한 규칙이라(RF-59) 그때 다시 묻는다 |
 | **`pg` 라이브러리를 9 버전으로 올린다.** | 먼저 운영 DB 접속 주소의 `sslmode`를 `verify-full`로 적는다. 지금 버전은 `require`도 인증서를 끝까지 확인하지만 9부터는 확인하지 않는다 | 2026-12-07 아침 정기 작업 로그에 라이브러리가 이 경고를 남겼다. 지금 버전에서는 안전하고, 환경변수를 바꾸는 일이라 올릴 때 함께 한다 |
 | **담당자가 같은 앱 알림을 두 번 받았다고 한다.** | 앱 알림에 청소·단계마다 같은 이름표(`android.notification.tag`)를 붙인다 — 두 번 가도 휴대폰에는 하나로 보인다 | `firebase-admin`이 응답을 잃었을 때 스스로 다시 보내서 생길 수 있다([4.2](#retry-matrix)). 실제로 일어났다는 기록이 없고, 두 번 가도 같은 요청이라 배정은 하나다 |
 | **문자(SMS)를 다시 쓰기로 한다(ACT-11을 바꾼다).** | 옛 알림 경로(단체 요청·재안내·배정 완료·취소·하루 전 알림)의 문자 함수가 안에서 3회 다시 보내는 것을 없앤다 — 최초 요청처럼 응답 불명(5xx·네트워크)은 다시 보내지 않고, 다시 보내도 되는 429만 다시 보낸다. 같은 경로에서 앱 알림이 실패하면 무조건 문자로 넘기는 것도 최초 요청처럼 확정 실패(`UNREGISTERED`·`INVALID_ARGUMENT`)만으로 좁힌다 — 안 그러면 응답만 잃은 알림이 앱과 문자로 두 번 간다([4.2](#retry-matrix)) | 운영에는 문자 설정이 없어 지금은 돌지 않는다. 담당자에게 나가는 발송 동작이 바뀌는 일이라 문자를 다시 켤 때 함께 정한다 |
