@@ -1,6 +1,6 @@
 # 청소 자동화 시스템 설계
 
-> 작성: 2026-08-09 | 최종 확정: **2026-08-29** | 상태: **아키텍처 확정, 구현 진행 중**
+> 작성: 2026-08-09 | 최종 확정: **2026-08-29** | 상태: **구현·운영 중** (2026-12-10 문서 대조) — 진행 중인 일은 이 문서가 아니라 그 일을 다루는 주제 문서의 할 일 절에 있다
 > 수정/삭제 로직은 이 문서 범위 제외 — 별도 문서로 추후 수립
 > 알림 운영 기준 보완: **2026-11-09 사용자 확인 — 앱 푸시(FCM)를 우선 사용하며 문자는 실제로 사용하지 않는다.** 문자 인터페이스·폴백 코드는 남아 있으나, 문자 설정·발송용 휴대폰 확보를 운영 반영의 필수 조건으로 삼지 않는다. 이번 명세 정정으로 폴백 코드를 제거하거나 실제 문자 발송을 활성화하지 않는다.
 
@@ -323,7 +323,7 @@ Worker App 설치 시 `POST /api/workers/register` → `fcm_status = 'active'` �
 ### 인터페이스
 
 ```javascript
-// api/cleaning/_notify.js (유일한 공개 함수)
+// server/cleaning/_notify.js (유일한 공개 함수)
 export async function notify(db, cleaner, {
   title,       // FCM 제목
   body,        // FCM 본문
@@ -339,35 +339,16 @@ export async function notify(db, cleaner, {
 ### 파일 구조
 
 ```
-api/cleaning/
+server/cleaning/
   _notify.js    ← NotificationService (채널 결정 + 발송 + cleaning_notifs.channel 기록)
   _push.js      ← FCM 발송 유틸 (Firebase Admin SDK)
   _sms.js       ← SMS 발송 유틸 (android-sms-gateway)
   _dispatch.js  ← notify() 호출만. 채널 로직 없음.
 ```
 
-### ⚠️ `_notify.js` 구현 시 반드시 함께 수정해야 하는 DB 쿼리
+### 담당자 선발 조건 (현재 코드)
 
-현재 `_dispatch.js`의 `getAvailableVip`와 `dispatchBulk` SQL에는 아래 조건이 있다:
-
-```sql
-AND fcm_token IS NOT NULL AND fcm_status='active'
-```
-
-이 조건은 **SMS 전용 청소자(앱 미설치, `fcm_token = NULL`)를 선발 대상에서 완전히 제외**한다.  
-`_notify.js` 설계 의도(앱 없어도 SMS로 알림 가능)와 충돌한다.
-
-**`_notify.js` 구현 시 함께 수정**:
-```sql
--- 변경 전 (FCM-only)
-WHERE tier=$1 AND active=true AND fcm_token IS NOT NULL AND fcm_status='active'
-
--- 변경 후 (FCM + SMS 듀얼 모드)
--- phone 또는 fcm_token 중 하나라도 있으면 선발, 채널 결정은 _notify.js가 담당
-WHERE tier=$1 AND active=true AND (fcm_token IS NOT NULL OR phone IS NOT NULL)
-```
-
-`dispatchBulk`의 BULK 조회 쿼리(`FROM cleaners c WHERE c.active = true AND c.tier = 'BULK' ...`)도 동일하게 수정 필요.
+`server/cleaning/_dispatch.js`의 VIP·BULK 조회는 `fcm_token` 또는 `phone`이 있는 활동 담당자를 후보로 뽑는다. 실제로 보낼 수 있는지는 `_notify.js`의 `canReachInitially()`가 정한다 — 앱 알림(활성 토큰)이 가능하거나, 문자 경로이면서 문자 설정이 있을 때만 보낸다. 운영에는 문자 설정이 없으므로(ACT-11) 앱 알림을 받을 수 없는 담당자는 건너뛰고 다음 담당자로 간다(RF-56 (c)). 문자 쪽으로 선발을 넓히는 방향으로 고치지 않는다.
 
 ---
 
@@ -512,7 +493,7 @@ extendedProperties.shared["goo.createdByAvailId"] = "6l42efisiehi77mscb5qoh295f"
 이 값은 Appointment Schedule 단위가 아닌 **캘린더(Google 계정) 단위 ID**로, 같은 계정의 다른 숙소 Appointment Schedule에도 동일하게 사용된다. (파주201 Appointment Schedule에 동패동 ID를 적용해 정상 동작 실증.)
 
 현재 `bnb.paju@gmail.com` 계정의 `createdByAvailId`: `6l42efisiehi77mscb5qoh295f`
-→ `api/cleaning/_calendar.js`의 `AVAIL_ID` 상수에 하드코딩됨.
+→ `server/cleaning/_calendar.js`의 `AVAIL_ID` 상수에 하드코딩됨.
 
 #### 파주201 Appointment Schedule 식별 정보 (2026-08-29 확정)
 
@@ -587,7 +568,7 @@ Calendar API: 해당 날짜 블로커 삭제 (슬롯 즉시 오픈 — 먼 퇴�
 ### 블로커 이벤트 스펙
 
 ```javascript
-// api/cleaning/_calendar.js — createBlockerEvent()
+// server/cleaning/_calendar.js — createBlockerEvent()
 // ⚠️ goo.createdByAvailId 없으면 Appointment Schedule 슬롯 점유 안 됨 (2026-08-29 실증)
 const AVAIL_ID = "6l42efisiehi77mscb5qoh295f"; // bnb.paju@gmail.com 캘린더의 appointment 내부 ID
 
@@ -760,54 +741,10 @@ Calendar API 블로커 이벤트 생성/삭제, Calendar Webhook 등록, Gmail W
 
 ---
 
-## 14. 미구현 항목 (다음 단계)
+## 14. 남은 항목
 
 | 항목 | 우선순위 | 비고 |
 |------|---------|------|
-| ~~Google OAuth 자격증명 Vercel 설정~~ | — | ✅ `GOOGLE_CLIENT_ID` `GOOGLE_CLIENT_SECRET` `GOOGLE_REFRESH_TOKEN` `GOOGLE_PUBSUB_TOPIC` `GOOGLE_WEBHOOK_SECRET` 모두 설정(웹훅 비밀값은 2026-11-19 RF-38) |
-| ~~Gmail Watch 실제 등록~~ | — | ✅ 2026-11-19 등록(RF-38·RF-40). 이후 갱신은 아침 정기 작업이 한다(13-1) |
-| ~~CRON_SECRET Vercel 환경변수 설정~~ | — | ✅ Production·Preview에 설정돼 있음(2026-11-19 이름 확인) |
 | cleaning-followup 크론 주기 | LOW | 현재 아침·저녁 정기 작업 안에서 하루 2회 + 관리자가 청소 일정 목록을 열어 둔 동안 1분마다(2026-11-18 `vercel.json`·코드 확인). 그래서 VIP 1시간·재안내 1시간·에스컬레이션 3시간은 그 시간이 지난 뒤 다음 실행 때 처리된다. Vercel Pro 업그레이드 시 `*/30 * * * *` 변경 권장 |
 
-### 완료된 항목 (2026-08-23)
-
-| 항목 | 완료일 | 비고 |
-|------|--------|------|
-| `_notify.js` NotificationService 구현 | 2026-08-23 | FCM primary + SMS fallback. SQL 쿼리 동시 수정 완료 |
-| `_sms.js` 복원 (android-sms-gateway) | 2026-08-23 | 3-retry, Basic auth |
-| `_calendar.js` 블로커 이벤트 생성/삭제 | 2026-08-23 | `createBlockerEvent`, `deleteBlockerEvent`, `getNextMonthDates`, `parseCheckoutsFromIcal` |
-| `property_calendar_blockers` 테이블 | 2026-08-23 | `data/schema-cleaning.sql` + `migrate-cleaning-v2.sql` |
-| `cleaning_notifs.channel` 컬럼 | 2026-08-23 | `migrate-cleaning-v2.sql` |
-| 월간 배치 블로커 일괄 생성 + iCal 폴링 | 2026-08-23 | `handleMonthlyClean` 재구성. `property_cleaning_config.ical_url` 컬럼 추가 |
-| `syncJobs` 블로커 자동 삭제 | 2026-08-23 | 예약 확정 시 해당 날짜 블로커 삭제 + 슬롯 오픈 |
-| Calendar Webhook 등록 및 수신 | 2026-08-23 | `handleCalendarWebhook` 구현 완료 |
-| 거절 API JSON 응답 (`?format=api`) | 2026-08-23 | `handleDecline` — JSON / HTML 이중 응답 |
-| 청소자 헬스체크 크론 (30일 미접속 → inactive) | 2026-08-23 | `handleWorkerHealthCheck` 구현 완료 |
-| Worker App FCM 등록 + fcm_status 관리 | 2026-08-23 | `worker-app/` 구현 완료 |
-| Calendar Webhook `updatedMin` 버그 수정 | 2026-08-23 | `timeMin` → `updatedMin` 변경. `[PROPOS-BLOCK]` 이벤트 건너뜀 추가 |
-| Gmail Webhook iCal 재폴링 구현 | 2026-08-23 | 예약 이메일 감지 시 전체 숙소 iCal 폴링 → SHORT_NOTICE 즉시 발동 |
-| `CANCELLED` 상태 추가 | 2026-08-23 | schema + migration CHECK 제약 수정 |
-| 예약 취소 엔드포인트 | 2026-08-23 | `PATCH /api/cleaning/jobs?id=:id` `{status:"CANCELLED"}` + 블로커 재생성 |
-| 부트스트랩 블로커 엔드포인트 | 2026-08-23 | `POST /api/cleaning/bootstrap` — 당월/지정월 블로커 일괄 생성 |
-| Gmail Watch 등록 엔드포인트 | 2026-08-23 | `POST /api/gmail/watch` → `handleRegisterGmailWatch` |
-| `parseAllFutureCheckouts` 추가 | 2026-08-23 | `_calendar.js` — 월 필터 없이 오늘 이후 전체 체크아웃 추출 |
-| `sendCompletionSmsToRest` → `notify()` 교체 | 2026-08-23 | `_dispatch.js` — SMS 미설치 청소자에게도 완료 알림 전달. `sendJobPush` 제거 |
-| `handleFcmFailure` → `_notify.js` 이동 | 2026-08-23 | FCM UNREGISTERED/INVALID 시 `fcm_status` DB 업데이트 + Slack 단일 진입점으로 통합 |
-| Calendar Webhook job 조회 PENDING 추가 | 2026-08-23 | 블로커 삭제 후 followup 크론 전 PENDING 상태에서 직접 예약하는 경우 처리 |
-| BULK 리마인드 FCM data payload 수정 | 2026-08-23 | `api/cron/[...slug].js` — `data: {}` → `{ jobId, token, calendarUrl, hostPhone }` (Worker App 수락/거절 처리 가능하도록) |
-| Worker App cold-start 알림 처리 | 2026-08-23 | `NavigationContainerRef` + `onReady` 콜백으로 앱 완전 종료 후 알림 탭 시 JobScreen 이동 |
-| Worker App `HomeScreen.tsx` import 버그 수정 | 2026-08-23 | `sendHeartbeat`를 `fcm.ts` 대신 `api.ts`에서 import (fcm.ts에 미존재) |
-| Worker App `declineJob` 반환 타입 개선 | 2026-08-23 | `boolean` → `{ ok, message }`, `format=api` 쿼리 추가. `JobScreen.tsx`에서 실패 메시지 표시 |
-| 라우터 slug UUID 폴백 (UI 경로 파라미터 호환) | 2026-08-23 | `slug[1]`이 UUID 형식이면 `?id=` 없어도 id로 인식. PATCH/DELETE cleaners 등 UI 호환성 확보 |
-| 통합 테스트 — API 라우터 E2E 시뮬레이션 | 2026-08-23 | `tests/integration/s32.cleaning-api-routing.test.js` 43개 테스트 (parseSlug/resolveId/dispatch 분기) |
-| Webhook 보안 검증 테스트 | 2026-08-23 | s29에 Gmail/Calendar webhook secret 검증 로직 + Google OAuth env var 목록 테스트 추가 |
-| 설계 문서 오류 수정 (섹션 13) | 2026-08-23 | `GOOGLE_SERVICE_ACCOUNT_JSON` → OAuth2 refresh token 방식으로 정정. 실제 구현과 일치시킴 |
-| `upsertProperty` ical_url 지원 추가 | 2026-08-23 | 서버 폴링(Gmail Webhook + 월간 배치)에 필요. COALESCE로 미전송 시 기존 값 유지 |
-| `PropertyPanel` UI — host_phone + ical_url 필드 추가 | 2026-08-23 | 숙소 설정 폼에서 직접 입력 가능. ical_url은 이미 설정된 경우 "(유지됨)" 표시 |
-| `migrate-cleaning-v2.sql` — google_event_id 컬럼 누락 수정 | 2026-08-23 | 기존 DB에서 Calendar Webhook ASSIGNED UPDATE 쿼리 실패 버그 수정 |
-| 블로커 이벤트 `goo.createdByAvailId` 추가 | 2026-08-29 | Appointment Schedule 슬롯 점유를 위한 필수 속성 발견 + 적용. 기존 `[PROPOS-BLOCK]` 이벤트 삭제 후 `예약됨` 형식으로 재생성. `AVAIL_ID = 6l42efisiehi77mscb5qoh295f` (bnb.paju@gmail.com 계정, 기존 예약 이벤트 extendedProperties에서 추출) |
-| bootstrapBlockers `force` 옵션 추가 | 2026-08-29 | DB 레코드 초기화 후 실제 캘린더에 재생성 가능 |
-| Calendar Watch 등록 엔드포인트 | 2026-08-29 | `POST /api/cleaning/calendar-watch` — 지정 캘린더에 webhook 등록. 파주201 등록 완료 (만료: 7일) |
-| 숙소 설정 저장 시 기존 값 보존 | 2026-08-29 | upsert COALESCE 전면 적용 (name/checkout_hour/cleaning_duration_hours 포함). handleSave에서 빈 문자열 null 변환 |
-| `JobsPanel` — 취소 버튼 추가 | 2026-08-23 | PENDING~ESCALATED 상태 잡에 취소 버튼 UI 추가. `PATCH /api/cleaning/jobs?id=` 호출 |
-| followup 크론 타이밍 테스트 | 2026-08-23 | s30에 1시간 리마인드, 3시간 에스컬레이션 타이밍 로직 검증 9개 테스트 추가 |
+2026-08-23~29에 끝낸 구현 항목 목록과 설정 완료 기록은 `git show 2373f4f:docs/cleaning-automation-design.md`의 14절에 있다(MD-R22 — 끝난 일은 git으로).

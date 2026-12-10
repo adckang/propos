@@ -1,6 +1,6 @@
 # PROPOS Reporting Feature 설계
-> 버전 v1.2.4 | 작성 2026-08-04 | 업데이트 2026-12-04 · 네비게이션·KPI 타일 표 사본을 report-architecture 링크로, 요약 문장 규칙을 지금 코드 문장으로, 12절의 미구현 기준 표시(MD-R20), 관련 문서 관계 표를 그 이동에 맞춤
-> 구현 기준 문서 — 이 파일과 data-storage-design.md를 축으로 삼아 reporting 코드를 작성·수정한다.
+> 버전 v1.2.5 | 작성 2026-08-04 | 업데이트 2026-12-10
+> 레포트를 "어떻게 보여줄지"의 설계 문서 — 요약 문장(4절)·Slack 포맷(11절)·통합 감지(12절)의 의도를 정한다. 코드 구조·API·시험의 지금 정본은 코드와 [documentation_traceability.md](../documentation_traceability.md)·[runtime_interfaces_and_collaboration.md](../runtime_interfaces_and_collaboration.md)·`tests/tc-registry.yaml`이다(2026-12-10 대조).
 > 저장소 설계: `data-storage-design.md` / 이벤트 감지: `event-detection-design.md` / 상태 기계: `room-state-machine.md`
 
 ---
@@ -198,7 +198,7 @@ Detail View (한눈에 = 하루)
 
 ```
 api/
-  events.js            HTTP 핸들러 (얇게 — 검증 후 서비스 위임)
+  events/[...slug].js  HTTP 핸들러 (얇게 — 검증 후 서비스 위임). Pi 수신은 POST /api/events/write
   stats.js             HTTP 핸들러 (기간 파싱 후 서비스 위임)
 
 src/
@@ -209,7 +209,7 @@ src/
     reportingDomain.js 기간 계산, 상태 분류 (순수 함수)
 
   application/
-    eventService.js    이벤트 수신 파이프라인 오케스트레이션
+    eventService.js    최초 설계의 이벤트 수신 파이프라인 — 운영에서 닿지 않는 기본 주소만 부른다(data-storage-design 5절)
     reportingService.js KPI 계산, 요약 문장 생성
 
   infrastructure/
@@ -218,9 +218,7 @@ src/
 
 server/
   slackNotifier.js     Slack webhook 발송 (env 없으면 no-op)
-
-scripts/ (Pi)
-  outbox.mjs           NDJSON 큐 읽기/쓰기/재전송 로직
+  occupancyWatcher.js  Pi 워처 — 보낼 이벤트 대기열은 워처 상태 파일 안에 둔다
 ```
 
 ### 의존 방향 (단방향, 역방향 금지)
@@ -232,7 +230,7 @@ application → infrastructure
 ```
 
 `domain`은 외부 의존 없음 (순수 함수만).
-`infrastructure`는 DB/KV/Blob/Slack만 알고, domain/application을 모름.
+`infrastructure`는 DB/KV/Slack만 알고, domain/application을 모름(Blob은 구현하지 않았다 — D-014).
 
 ---
 
@@ -289,7 +287,7 @@ export const UNIMPLEMENTED_EVENT_TYPES = new Set([
 
 ## 7. 테스트 전략
 
-D-006: node:test 내장 러너 사용. 외부 테스트 라이브러리 금지.
+D-006: 단위·핸들러·통합 시험은 node:test 내장 러너, 화면 시험만 Playwright(`tests/browser`). 시험 파일 목록·수준의 정본은 `tests/tc-registry.yaml`이다.
 
 ### 단위 테스트 (mock 사용, DB 불필요)
 
@@ -300,7 +298,7 @@ D-006: node:test 내장 러너 사용. 외부 테스트 라이브러리 금지.
 | `s19.period-calculation.test.js` | 기간 날짜 경계값 (월 초/말, 주 경계) |
 | `s20.kpi-calculation.test.js` | 상태별 카운팅, 우선순위 정렬 |
 | `s21.summary-sentence.test.js` | 기간별 문장 생성, content-guide 규칙 준수 |
-| `s22.outbox-ndjson.test.js` | append, parse, atomic rename, deadLetter 이동 |
+| `s22.outbox-ndjson.test.js` | 옛 Pi 큐 `scripts/outbox.mjs`의 시험 — 지금 워처는 이 파일을 쓰지 않는다 |
 
 mock 주입 방식:
 ```js
@@ -308,14 +306,9 @@ mock 주입 방식:
 async function processEvent(event, { insertEvent, updateEventStatus }) { ... }
 ```
 
-### 통합 테스트 (실 DB 필요 — npm run test:integration)
+### 통합 테스트 (`npm run test:integration`)
 
-| 파일 | 검증 내용 |
-|------|-----------|
-| `i01.event-pipeline.test.js` | POST /api/events → Postgres 저장 확인 |
-| `i02.stats-api.test.js` | GET /api/stats 기간별 수치 정합성 |
-
-환경변수 `POSTGRES_URL` 없으면 테스트 skip.
+운영 DB가 아니라 PGlite 연습 DB에서 실제 SQL을 실행하고, 운영 주소로 나가는 요청을 막는다. 운영에 닿는 시험은 `tests/live`에 따로 있고 명시적 허락 변수 없이는 돌지 않는다. 목록은 `tests/tc-registry.yaml`.
 
 ### Slack 격리
 
@@ -326,9 +319,11 @@ async function processEvent(event, { insertEvent, updateEventStatus }) { ... }
 
 ## 8. API 엔드포인트 목록
 
+> 레포트 관련 경로만 적는다. 전체 API 계약의 정본은 [runtime_interfaces_and_collaboration.md](../runtime_interfaces_and_collaboration.md)다.
+
 | 메서드 | 경로 | 용도 |
 |--------|------|------|
-| POST | `/api/events` | Pi watcher 이벤트 수신 |
+| POST | `/api/events/write` | Pi watcher 이벤트 수신(`x-pi-secret` 공유키). 기본 주소 `/api/events`는 운영에서 함수에 닿지 않는다 |
 | GET | `/api/stats` | 기간별 KPI 수치 조회 |
 | GET | `/api/events/history` | 히스토리 목록 조회 |
 | GET | `/api/events/:id` | 단일 이벤트 상세 (Slack 링크 목적지) |
@@ -345,68 +340,12 @@ async function processEvent(event, { insertEvent, updateEventStatus }) { ... }
 
 ## 9. UI 통합 위치
 
-`src/components/v2/PropertyListView.jsx` 상단:
-```
-TimelineFilter     ← period 선택
-KpiTiles           ← 4개 타일, period에 따라 전환
-SummaryBanner      ← 요약 문장 1줄
-─────────────────────────────────
-기존 목록 ...      ← 변경 없음
-```
-
-`src/components/v2/PropertyDetailView.jsx` 상단:
-```
-TimelineFilter     ← period 선택 (단일 숙소 범위)
-KpiTiles           ← 4개 타일
-SummaryBanner      ← 요약 문장 1줄
-─────────────────────────────────
-기존 상세 ...      ← 변경 없음
-```
-
-v1 파일 (`src/components/v1/*`) 수정 금지 — D-013.
+화면 위치별로 어떤 레포트 패널이 보이는지는 [report-architecture.md 11절](report-architecture.md#navigation-drives-content)·13절이 정본이다. 2026-08 최초 설계의 `TimelineFilter`·`KpiTiles` 배치(목록·상세 화면 상단)는 지금 화면과 다르다 — 세 화면이 `PeriodReport.jsx`를 같이 쓴다.
 
 ---
 
 ## 10. 구현 순서 (Phase 1 → 4)
-> **이 장은 최초 설계(2026-08) 시점의 구현 계획이다.** 체크 표시는 현재 구현 상태를 뜻하지 않으며 최신화하지 않았다(2026-11-18 `GET /api/events/history` 한 줄만 갱신). 현재 작업 상태의 정본은 [refactoring.md](refactoring.md)다.
-### Phase 1 — 기반 (이 단계 완료 후 Phase 2 시작)
-- [ ] `src/config/eventTypes.js` 생성 (섹션 6)
-- [ ] Vercel Postgres 생성 + 프로젝트 연결
-- [ ] Postgres 스키마 적용 (data-storage-design.md 섹션 3)
-- [ ] Vercel KV 생성 + 프로젝트 연결
-- [ ] Vercel Blob 생성 + 프로젝트 연결
-- [ ] `PROPOS_SLACK_WEBHOOK` Vercel 환경변수 추가
-- [ ] `npm install zod @vercel/postgres @vercel/kv @vercel/blob`
-- [ ] `src/infrastructure/eventRepository.js` 구현
-- [ ] `src/infrastructure/kvStore.js` 구현
-- [ ] `server/slackNotifier.js` 구현 (env 없으면 no-op)
-- [ ] `src/application/eventService.js` 구현
-- [ ] `POST /api/events` 구현
-- [ ] Pi `scripts/outbox.mjs` 구현
-- [ ] 단위 테스트 s17~s22 작성 및 통과
-
-### Phase 2 — 조회 API
-- [ ] `src/domain/reportingDomain.js` 구현 (기간 계산, 상태 분류)
-- [ ] `src/application/reportingService.js` 구현 (KPI 계산, 요약 문장)
-- [ ] `GET /api/stats` 구현
-- [x] `GET /api/events/history` 구현 (기간은 `/api/stats`와 같은 규칙 — 2026-11-18 ACT-08 수정 제안 2)
-- [ ] `GET /api/events/:id` 구현
-- [ ] `api/cron/archive-events.js` 구현
-- [ ] 단위 테스트 s19~s21 완성
-
-### Phase 3 — UI
-- [ ] `TimelineFilter` 컴포넌트
-- [ ] `KpiTiles` 컴포넌트 (기간별 전환)
-- [ ] `SummaryBanner` 컴포넌트
-- [ ] PropertyListView 상단 통합
-- [ ] PropertyDetailView 상단 통합
-
-### Phase 4 — 알림
-- [ ] `slackNotifier.js` 이벤트 발생 시 호출 (POST /api/events 파이프라인에 포함)
-- [ ] 일일 계획 레포트 Cron (오전 8시)
-- [ ] 일일 결과 레포트 Cron (저녁 10시)
-- [ ] 주간 안심 결산 Cron (일요일 22시)
-- [ ] 월간 현장 보고서 Cron (매월 1일 08시)
+2026-08 최초 설계 때의 Phase 1~4 체크리스트(Vercel 저장소 생성·패키지 설치·파일 생성 순서)는 끝났거나 다른 방식으로 바뀌어 지웠다 — `git show 2373f4f:docs/reporting-feature-design.md`의 10절. 지금 구현 상태는 코드와 [documentation_traceability.md](../documentation_traceability.md), 진행 중인 일은 그 일을 다루는 주제 문서의 할 일 절에 있다.
 
 ---
 
@@ -553,7 +492,7 @@ const displayName = property.name || property.id;
 
 > **절약 추정 시간은 계산 기준을 항상 명시한다.** (예: 건당 15분 기준)
 > **수동 개입 소요 시간은 앱 처리 기준으로만 표기.** 실제 통화·이동 시간은 시스템이 측정 불가.
-> **청소 소요시간은 레포트에 포함하지 않는다.** 청소 속도는 청소팀 역량. PROPOS 성과가 아님. "체크인 전 완료율"로 대체.
+> **이 주간 결산에는 청소 소요시간(속도)을 넣지 않는다.** 청소 속도는 청소팀 역량이지 PROPOS 성과가 아니다. 화면 레포트의 "청소시간 준수"(기준 3시간 안에 끝났는가 — D-018·D-026, `operationalMetricsDomain.js`의 `cleaning_time`)는 별개 지표이고 그대로 둔다.
 
 **데이터 소스:**
 | 항목 | 소스 |
@@ -702,16 +641,3 @@ ALTER TABLE events ADD COLUMN IF NOT EXISTS
 이 필드들이 채워져야 통합 감지 레포트 생성 가능.
 
 > **폐기 이력 (2026-11-17, RF-25):** 이 자리에 있던 `resolution_type`·`resolution_seconds` 칸 추가안은 폐기했다. 자동화 개선율의 데이터 계약은 [report-architecture 6-1-1](report-architecture.md#automation-rate)이 정본이다.
-
----
-
-## 14. 수정 금지 파일 (이 기능 구현 중)
-
-```
-src/components/v1/*
-src/components/App.jsx
-docs/scenarios.yaml
-docs/room-state-machine.md
-docs/event-detection-design.md
-dist/
-```

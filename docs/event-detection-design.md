@@ -1,6 +1,6 @@
 # PROPOS 이벤트 감지 설계
 > 버전: v1.0 | 작성: 2026-07-13
-> 구현 기준 문서 — 이 파일을 축으로 삼아 코드를 작성·수정한다.
+> 감지 규칙의 설계 의도를 적은 문서. 숫자(기준 시간)의 정본은 `src/config/monitoringThresholds.js`이고, 이 문서와 다르면 코드가 맞다(2026-12-10 대조).
 
 ---
 
@@ -25,7 +25,7 @@
 ## 2. 3계층 파이프라인
 
 ```
-Raw Sensor (30초 폴링)
+Raw Sensor (HA WebSocket 상태 변경)
         │  snap: { doorOpen, motionDetected, presenceEvidence, acPower, noiseLevel, ... }
         ▼
 [Layer 1: SensorEventGenerator]
@@ -60,7 +60,7 @@ Raw Sensor (30초 폴링)
   ③ 문 닫힌 후 N분간 모션 없음          (돌아오지 않았다)
 
 파라미터:
-  EXIT_LOOKBACK_MIN   = 5   (①: 모션이 얼마나 최근이어야 하는가)
+  EXIT_LOOKBACK_MIN   = 10  (①: 모션이 얼마나 최근이어야 하는가)
   EXIT_NO_MOTION_MIN  = 5   (③: 모션 없음 지속 시간)
 ```
 
@@ -278,7 +278,7 @@ Pi가 운영자에게 넘기는 것 — `sensor_precheck_failed`·`late_checkout
 
 ```javascript
 // EXIT/ENTRY 감지
-EXIT_LOOKBACK_MIN:      5   // EXIT 조건①: 모션이 얼마나 최근이어야 하는가
+EXIT_LOOKBACK_MIN:     10   // EXIT 조건①: 모션이 얼마나 최근이어야 하는가
 EXIT_NO_MOTION_MIN:     5   // EXIT 조건③: 문닫힘 후 모션없음 지속
 ENTRY_SUSTAINED_MIN:    3   // ENTRY 조건③: 모션 지속 시간
 
@@ -300,24 +300,21 @@ NO_SHOW_WINDOW_MIN:     60  // 입실 미감지 판정 = max(입실 + 60분, 그
 
 ```
 src/application/
-  occupancyMonitor.js        기존 유지 + SensorEventGenerator/SuspicionTracker 통합
-  sensorEventGenerator.js    NEW: EXIT/ENTRY 감지
-  suspicionTracker.js        NEW: 의심→확신 상태 관리
+  occupancyMonitor.js        SensorEventGenerator/SuspicionTracker를 묶는 판정
+  sensorEventGenerator.js    EXIT/ENTRY 감지
+  suspicionTracker.js        의심→확신 상태 관리
 src/config/
-  monitoringThresholds.js    기존 + 새 파라미터 추가
+  monitoringThresholds.js    기준 시간(정본)
 server/
-  occupancyWatcher.js        reservation에 checkIn 추가
+  occupancyWatcher.js        Pi 워처 — HA WebSocket 수신, 예약 일정과 함께 판정 실행
 tests/unit/
-  s14.occupancy-monitor.test.js  업데이트
-  s15.sensor-event.test.js   NEW
-  s16.suspicion-tracker.test.js  NEW
+  s14.occupancy-monitor.test.js
+  s15.sensor-event.test.js
+  s16.suspicion-tracker.test.js
 ```
 
 ---
 
-## 8. 폴링 모델 한계 (알려진 제약)
+## 8. 감지 입력
 
-30초 폴링이므로:
-- 도어가 30초 이내에 열렸다 닫히면 transition 미감지 가능
-- ENTRY_SUSTAINED_MIN을 최소 60초 이상으로 설정해야 단일 폴링 노이즈를 방지
-- 해결책: HA WebSocket push 이벤트로 전환 시 정밀도 대폭 향상 (미래 과제)
+2026-07 설계 때는 30초 폴링이라 30초 안에 열렸다 닫힌 문을 놓칠 수 있었다. 지금 워처는 HA WebSocket으로 상태 변경을 받으므로 이 한계는 해당하지 않는다. 연결이 끊겼다 다시 붙을 때 놓친 기록을 다시 처리하는 방식은 `server/occupancyWatcher.js`가 정본이다.

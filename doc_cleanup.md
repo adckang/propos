@@ -27,13 +27,13 @@
 
 | ID | 위치 | LLM이 믿으면 생기는 일 | 근거 | 처리 | 상태 |
 | --- | --- | --- | --- | --- | --- |
-| DC-10 | `docs/cleaning-automation-design.md` 7절 "⚠️ 반드시 함께 수정" | 이미 끝난 쿼리 수정을 다시 하고, 문자 담당자 쪽으로 넓힌다 | 확인 — `server/cleaning/_dispatch.js`에 이미 적용, 경로는 `server/cleaning/`, 방향이 ACT-11(문자 안 씀)과 반대 | 바로 정정 | 대기 |
-| DC-11 | `docs/reporting-feature-design.md` 14절 "수정 금지 파일(구현 중)" | 필요한 수정(`App.jsx`·상태 문서 등)을 거부한다 | 확인 — 8월 구현 중 임시 규칙 | 바로 정정 | 대기 |
-| DC-12 | `docs/data-storage-design.md` 머리말 "구현 기준"·5·6·10~13절 | Pi 전송을 `POST /api/events`·파일 큐 3회 후 deadLetter로 고치고 `@vercel/postgres`·`@vercel/blob`을 설치한다 | 확인 — 실제는 `/api/events/write`, 워처 상태 파일의 `preparationOutbox`, 400·422만 `eventDeliveryRejected`, `pg`, Blob 없음 | 정정(범위가 크면 확인) | 대기 |
-| DC-13 | `docs/event-detection-design.md` 머리말 "구현 기준"·6·8절 | 움직임 기준 5분, 30초 폴링 한계를 전제로 고친다 | 확인 — `src/config/monitoringThresholds.js`는 10분, 감시는 WebSocket | 바로 정정 | 대기 |
-| DC-14 | `docs/ha-integration-test-setup.md` E2E-003 | 운영 Pi의 감시 영역을 경고 없이 바꾼다 | 확인 — `RUN_LIVE_HA=1 LIVE_WRITE_CONFIRM=yes` 절차 | 경고 추가 | 대기 |
+| DC-10 | `docs/cleaning-automation-design.md` 7절 "⚠️ 반드시 함께 수정" | 이미 끝난 쿼리 수정을 다시 하고, 문자 담당자 쪽으로 넓힌다 | 확인 — `server/cleaning/_dispatch.js`에 이미 적용, 경로는 `server/cleaning/`, 방향이 ACT-11(문자 안 씀)과 반대 | 바로 정정 | 완료 |
+| DC-11 | `docs/reporting-feature-design.md` 14절 "수정 금지 파일(구현 중)" | 필요한 수정(`App.jsx`·상태 문서 등)을 거부한다 | 확인 — 8월 구현 중 임시 규칙 | 바로 정정 | 완료 |
+| DC-12 | `docs/data-storage-design.md` 머리말 "구현 기준"·5·6·10~13절 | Pi 전송을 `POST /api/events`·파일 큐 3회 후 deadLetter로 고치고 `@vercel/postgres`·`@vercel/blob`을 설치한다 | 확인 — 실제는 `/api/events/write`, 워처 상태 파일의 `preparationOutbox`, 400·422만 `eventDeliveryRejected`, `pg`, Blob 없음 | 정정(범위가 크면 확인) | 완료 |
+| DC-13 | `docs/event-detection-design.md` 머리말 "구현 기준"·6·8절 | 움직임 기준 5분, 30초 폴링 한계를 전제로 고친다 | 확인 — `src/config/monitoringThresholds.js`는 10분, 감시는 WebSocket | 바로 정정 | 완료 |
+| DC-14 | `docs/ha-integration-test-setup.md` E2E-003 | 운영 Pi의 감시 영역을 경고 없이 바꾼다 | 확인 — `RUN_LIVE_HA=1 LIVE_WRITE_CONFIRM=yes` 절차 | 경고 추가 | 완료 |
 | DC-15 | 문서 전체의 "반드시·금지·절대·하지 말 것" 문장과 명령어 블록 | 위와 같은 종류가 더 있을 수 있다 | V-1에서 검사 — 결과는 DC-05·07·16·17·47 | — | 완료 |
-| DC-16 | `docs/reporting-feature-design.md` 레포트 규칙 | "청소 소요시간은 레포트에 넣지 않는다"를 따라 청소시간 지표를 지운다. 없는 상태 `PENDING_URGENT`·`PENDING_SCHEDULED`·`ASSIGNMENT_ERROR`를 만든다. "v1 수정 금지 — D-013", "외부 테스트 라이브러리 금지"로 필요한 수정·Playwright 시험을 거부한다 | 확인 — `operationalMetricsDomain.js`의 `cleaning_time`(D-026), 세 상태는 코드에 없음, D-013은 수정 금지를 정하지 않음, 화면 시험은 Playwright | 바로 정정 | 대기 |
+| DC-16 | `docs/reporting-feature-design.md` 레포트 규칙 | "청소 소요시간은 레포트에 넣지 않는다"를 따라 청소시간 지표를 지운다. "v1 수정 금지 — D-013", "외부 테스트 라이브러리 금지"로 필요한 수정·Playwright 시험을 거부한다 | 확인 — `operationalMetricsDomain.js`의 `cleaning_time`(D-026), `PENDING_URGENT` 등 세 상태 이름은 이미 "코드에 없다" 주석이 있어 철회, D-013은 수정 금지를 정하지 않음, 화면 시험은 Playwright | 바로 정정 | 완료 |
 | DC-17 | `docs/cleaning-automation-design.md` "`notify()`에 `smsText`를 반드시 함께 전달" | — | 코드(`server/cleaning/_dispatch.js`)가 모든 호출에 넘기고, 문서 머리말이 폴백 코드를 남긴다고 밝힘 — 지금과 맞음 | — | 철회 |
 
 ## C. 사실 정정
@@ -45,8 +45,8 @@
 | DC-22 | `design_overview.md` 6절·5.0절 | 기기 유지보수 "1단계만 완료" (실제 1~4단계 로컬 완료), 요약 ERD 그림이 10-15판(그 뒤 표 14개 없음) | 확인 | 대기(그림은 다시 그릴지 확인) |
 | DC-23 | `docs/data-architecture-and-simulator.md` | 표 21개 중 7개만, "로컬이 같은 API 코드를 실행"(11-06 `e638e65`부터 운영 주소로 프록시, DEMO만 로컬), 숙박·청소 의무 단계(DEC-22) 없음 | 확인 | 대기 |
 | DC-24 | `docs/room-state-machine.md` 3·9절 | 입실 준비 시작이 "1시간 고정·메시지로 재설정", "센서 폴링 30초" | 확인 — `preparationLeadMs`(60/90/120분), `docs/pre-stay-optimization.md`가 맞음 | 대기 |
-| DC-25 | `docs/cleaning-automation-design.md` | 머리말 "구현 진행 중(08-29)", 경로 `api/cleaning/` → `server/cleaning/`, 14절 완료 이력(MD-R22), s32 시험 경로 | 확인 | 대기 |
-| DC-26 | `docs/reporting-feature-design.md` | 5절 `api/events.js`·`outbox.mjs`, 8절 "Pi 수신 = `POST /api/events`", 10절 체크리스트 대부분 `[ ]` | 확인 | 대기 |
+| DC-25 | `docs/cleaning-automation-design.md` | 머리말 "구현 진행 중(08-29)", 경로 `api/cleaning/` → `server/cleaning/`, 14절 완료 이력(MD-R22), s32 시험 경로 | 확인 | 완료 |
+| DC-26 | `docs/reporting-feature-design.md` | 5절 `api/events.js`·`outbox.mjs`, 8절 "Pi 수신 = `POST /api/events`", 10절 체크리스트 대부분 `[ ]` | 확인 | 완료 |
 | DC-27 | `README.md` | `scenarios.yaml`을 전체 정본 지도로 소개(실제는 v1 데모만, 지금 지도는 `documentation_traceability.md`), GLOBAL_CSS 규칙 | 확인 | 대기 |
 | DC-28 | `docs/report-architecture.md` 12-3절 | `api/stats/drilldown.js` (지금은 `api/stats.js` + rewrite) | 확인 | 대기 |
 | DC-29 | `refactoring_TC.md` 12.3~12.79절 | 진행 기록(MD-R22 → git) | 판단 | 확인 대기(구조 변경) |
@@ -62,7 +62,7 @@
 | DC-44 | `public/images/README.txt` | 끝난 이미지 저장 안내 | 판단 | 확인 대기 |
 | DC-45 | git 밖: `docs/UI_Tree_*.txt` 2개, `docs/handoff-to-claude.md`, `etc_files/trace-versions/` | 옛 화면 트리·스냅샷·옛 지도 판 | 지우면 복구 불가 | 확인 대기 |
 | DC-46 | `scripts/outbox.mjs`(코드) | 시험 s22만 쓰는 옛 큐 | 코드 삭제는 이 계획 범위 밖 — 따로 확인 | 확인 대기 |
-| DC-47 | `api/events/[...slug].js`의 기본 주소 `POST /api/events` 분기와 머리 주석 "Pi watcher → 이벤트 수신"(코드) | 운영에서 이 주소는 함수에 닿지 않는다(2026-12-10 GET 확인: `/api/events` 404 `NOT_FOUND`, `/api/events/history` 401). 워처는 `/api/events/write`만 쓴다 | 코드 정리는 범위 밖 — 따로 확인 | 확인 대기 |
+| DC-47 | `api/events/[...slug].js`의 기본 주소 `POST /api/events` 분기와 머리 주석 "Pi watcher → 이벤트 수신"(코드) | 운영에서 이 주소는 함수에 닿지 않는다(2026-12-10 GET 확인: `/api/events` 404 `NOT_FOUND`, `/api/events/history` 401). 워처는 `/api/events/write`만 쓴다. 그래서 이 분기만 부르는 `src/application/eventService.js`(Postgres → KV → Slack)와 KV `state:` 쓰기도 운영에서 돌지 않는다 | 코드 정리는 범위 밖 — 따로 확인 | 확인 대기 |
 
 ## E. 사용자 결정
 
