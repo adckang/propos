@@ -18,7 +18,7 @@
 | DC-01 | 상위 폴더 `CLAUDE.md`(저장소 밖) | 단일 HTML·Babel CDN·빌드 없음·CSP 제거를 "변경 금지"로 따른다 | 확인 — D-001·002·003·008로 폐기 | 사용자 결정(지우기/옮기기 — git 밖이라 지우면 복구 불가) | 완료 · `Downloads/CLAUDE.v1-archive.md`로 이름 바꿔 보관(자동으로 안 읽힘. ProposWorker·RentLedger·propos-ui-work에도 잘못 적용되고 있었다) |
 | DC-02 | `CLAUDE.md` 머리말·작업 방식, `docs/refactoring.md` 기록 규칙, `design_overview.md` 1·6절, `doc_plan.md` 3·5·7절 | 새 할 일·결정을 닫힌 `docs/refactoring.md`에 다시 쌓는다 | 확인 — 2026-12-05·12-06 사용자 지시(새 일은 주제 문서에: 기기 → `docs/device_maintenance.md` 12절, 오류·관측 → `error_observability.md` 10절) | 바로 정정 | 완료 |
 | DC-03 | `CLAUDE.md` 머리말 날짜·API catch-all 목록 | 없는 경로로 판단하거나 새 함수 파일을 만든다 | 확인 — events에 write·device-health·device-registry·device-maintenance, monitoring에 event, workers에 requests 누락 | 바로 정정 | 완료 |
-| DC-04 | `.claude/rules/decisions.md` D-019~029 | 지운 `SelectedPropertyReport.jsx`, 없어진 `vite.config.mjs` 개발 스텁을 고치려 한다 | 확인 — `eda0f13`(11-04)에서 `PeriodReport.jsx`로 대체, 스텁은 DEMO(`src/application/demoReportingService.js`)로 이동 | 사실 정정은 바로, 구현·검증 기록 덜어내기는 확인 | 머리말 정정 완료 · 기록 덜어내기 확인 대기 |
+| DC-04 | `.claude/rules/decisions.md` D-019~029 | 지운 `SelectedPropertyReport.jsx`, 없어진 `vite.config.mjs` 개발 스텁을 고치려 한다 | 확인 — `eda0f13`(11-04)에서 `PeriodReport.jsx`로 대체, 스텁은 DEMO(`src/application/demoReportingService.js`)로 이동 | 사실 정정은 바로, 구현·검증 기록 덜어내기는 확인 | 완료 · 구현·검증·코드 리뷰 기록 덜어냄(155KB → 85KB). 결정을 바꾼 후속 수정은 "현재 규칙"·"보완" 줄로(D-020·026·027·032), 끝난 재검토 표시(D-025·029). 원문 `git show 50b2ee8:.claude/rules/decisions.md` |
 | DC-05 | `CLAUDE.md` 명령어 표, `README.md`, `docs/ui-test-guide.md`("데모 환경에서"라면서 `npm run dev`), 로컬 스킬 `dev-tunnel`(git 밖, 사본 2개 동일) | `npm run dev`로 띄운 화면이 운영 API·DB·HA에 붙는 줄 모르고 연다 | 확인 — 기본 프로필 HYBRID → `/api`를 운영 주소로 프록시. `PROPOS_DATA_PROFILE=demo`면 HA·모니터링·쓰기를 로컬에서 403으로 막는다(`vite.config.mjs`) | 바로 정정(스킬은 로컬만) | 완료(스킬은 로컬만) |
 | DC-07 | `CLAUDE.md` 코드 규칙 "`innerHTML` 금지 → `textContent` 또는 `escapeHtml()`" | 없는 `escapeHtml()`을 찾거나 새로 만든다 | 확인 — 코드 어디에도 없음(시험 s166 주석에만) | 바로 정정 | 완료 |
 | DC-06 | `CLAUDE.md` | 기기 제어 금지가 메모리에만 있어 다른 도구·세션은 모른다 | 확인 — 2026-12-05 지시(손님 체류 중 조건부) | 사용자 결정(상시 규칙으로 넣을지) | 완료 · `CLAUDE.md` 작업 방식에 상시 규칙으로 |
@@ -49,7 +49,7 @@
 | DC-26 | `docs/reporting-feature-design.md` | 5절 `api/events.js`·`outbox.mjs`, 8절 "Pi 수신 = `POST /api/events`", 10절 체크리스트 대부분 `[ ]` | 확인 | 완료 |
 | DC-27 | `README.md` | `scenarios.yaml`을 전체 정본 지도로 소개(실제는 v1 데모만, 지금 지도는 `documentation_traceability.md`), GLOBAL_CSS 규칙 | 확인 | 완료 |
 | DC-28 | `docs/report-architecture.md` 12-3절 | `api/stats/drilldown.js` (지금은 `api/stats.js` + rewrite) | 확인 | 완료 |
-| DC-29 | `refactoring_TC.md` 12.3~12.79절 | 진행 기록(MD-R22 → git) | 판단 | 확인 대기(구조 변경) |
+| DC-29 | `refactoring_TC.md` 12.3~12.79절 | 진행 기록(MD-R22 → git) | 판단 | 완료 · 12.3~12.122 묶음별 기록을 결과 요약(12.3)으로, 두 곳이 링크하는 도어 판정은 12.4로 남김(239KB → 84KB). 원문 `git show 50b2ee8:refactoring_TC.md` |
 
 ## D. 삭제 후보 (확인 후 삭제)
 
