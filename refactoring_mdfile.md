@@ -7,7 +7,7 @@
 > API·외부 협업: [runtime_interfaces_and_collaboration.md](runtime_interfaces_and_collaboration.md)  
 > 오류·재시도·로그: [error_observability.md](error_observability.md)  
 > 정책→문서→코드→데이터→테스트 연결: [documentation_traceability.md](documentation_traceability.md)  
-> 원칙: 이 문서는 정리 제안이지 새 제품 정본이 아니다. 분야별 Markdown의 정정은 [doc_plan.md](doc_plan.md#phases)의 단계(DP)로 하고, 코드를 고쳐야 하는 일은 `docs/refactoring.md`로 넘긴다([design_overview 1.2](design_overview.md) — 세 리팩터링 문서는 서로 복제하지 않는다). 여기에는 판정과 상태만 둔다.  
+> 원칙: 이 문서는 정리 제안이지 새 제품 정본이 아니다. 분야별 Markdown의 정정은 [doc_plan.md](doc_plan.md#phases)의 단계(DP)로 하고, 코드를 고쳐야 하는 일은 그 일을 다루는 주제 문서의 할 일로 넘긴다 — `docs/refactoring.md`는 2026-12-06부터 닫힌 문서([design_overview 1.2](design_overview.md) — 세 리팩터링 문서는 서로 복제하지 않는다). 여기에는 판정과 상태만 둔다.  
 > 검색 키워드: `[CONFLICT]` `[DUPLICATE]` `[STALE]` `[TERM]` `[FORMAT]` `[ACTION]`
 
 <a id="review-summary"></a>
@@ -391,7 +391,7 @@
 
 1. 기존 문서를 고치지 않고 `design_overview.md`의 중앙 목록에서 역할·유형·주의사항을 관리한다.
 2. 이 문서의 각 항목을 `정정 준비 / 결정 필요 / 운영 확인 필요`로 나누고 [documentation_traceability.md](documentation_traceability.md)의 근거 연결을 유지한다.
-3. 사용자 결정이나 실제 작업이 필요한 항목은 `docs/refactoring.md`의 DEC/RF/ACT에 연결하고 여기에서 작업 상태를 복제하지 않는다.
+3. 사용자 결정이나 실제 작업이 필요한 항목은 그 일을 다루는 주제 문서의 할 일·정할 것(이미 있는 항목은 `docs/refactoring.md`의 DEC/RF/ACT)에 연결하고 여기에서 작업 상태를 복제하지 않는다.
 4. 승인된 항목만 기존 문서에서 최소 정정하고 링크·앵커 회귀를 확인한다.
 5. 상태 목록과 cron처럼 반복 비용이 큰 표는 생성 또는 계약 테스트 대상으로 검토한다.
 6. 폴더 이동과 큰 문서 분리는 모든 링크 전략을 정한 뒤 마지막에 검토한다.

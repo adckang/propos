@@ -1,7 +1,8 @@
 # Design Decisions
 
 > 이미 검토하고 버린 선택지를 Claude가 다시 제안하는 것을 방지.
-> D-035 이후의 결정은 `docs/refactoring.md`의 "정해진 규칙", 작업 상태는 같은 문서의 할 일·완료 표를 참고.
+> D-035 이후의 결정은 `docs/refactoring.md`의 "정해진 규칙"(DEC)과 주제 문서의 정한 것(오류·관측 `error_observability.md` 10.2, 기기 `docs/device_maintenance.md` 13절). 작업 상태는 그 일을 다루는 주제 문서의 할 일 절이다 — `docs/refactoring.md`는 2026-12-06부터 닫힌 문서.
+> **각 결정의 "구현"·"검증" 칸은 결정 당시 기록이다.** 그 뒤 바뀐 것: `src/components/v2/reporting/SelectedPropertyReport.jsx`는 2026-11-04(`eda0f13`)에 지웠다 — 세 화면이 `PeriodReport.jsx`·`usePropertySelection`을 같이 쓴다. `vite.config.mjs`의 개발용 가짜 응답(`mockMonthlyInsights`·`mockWeeklyInsights`·`ACTIVE_STATS`·`/api/cleaning/stats` 목업 등)은 없어졌다 — 로컬 화면 확인용 데이터는 DEMO 프로필(`PROPOS_DATA_PROFILE=demo`, `src/application/demoReportingService.js`와 API 핸들러의 DEMO 분기)이고, 기본 `npm run dev`는 운영 API로 넘긴다. 지금 코드 위치는 `documentation_traceability.md`에서 찾는다.
 
 ---
 

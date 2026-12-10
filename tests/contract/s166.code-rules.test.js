@@ -1,6 +1,6 @@
 // s166 — CLAUDE.md 코드 규칙을 저장소 전체에서 지킨다(TCR-05).
 //   · 다크 테마 색 재사용 금지(#02080d #030f18 #0a1f2e #00d4ff #00ff88, D-005)
-//   · innerHTML 금지 → textContent 또는 escapeHtml(). 같은 일을 하는 outerHTML·insertAdjacentHTML·
+//   · innerHTML 금지 → React 텍스트 렌더링 또는 textContent(escapeHtml 같은 함수는 없다). 같은 일을 하는 outerHTML·insertAdjacentHTML·
 //     React 의 dangerouslySetInnerHTML 도 막는다(지금 쓰는 곳 없음)
 //   · 브라우저 alert() / confirm() 금지 → Toast.show() 또는 확인 팝업
 // 예전에는 화면 파일 7곳이 "이 파일엔 다크 색이 없다"를 각자 검사해, 검사가 없는 새 파일은 규칙을 어겨도 통과했다.

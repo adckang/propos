@@ -16,10 +16,11 @@
 | ID | 위치 | LLM이 믿으면 생기는 일 | 근거 | 처리 | 상태 |
 | --- | --- | --- | --- | --- | --- |
 | DC-01 | 상위 폴더 `CLAUDE.md`(저장소 밖) | 단일 HTML·Babel CDN·빌드 없음·CSP 제거를 "변경 금지"로 따른다 | 확인 — D-001·002·003·008로 폐기 | 사용자 결정(지우기/옮기기 — git 밖이라 지우면 복구 불가) | 결정 대기 |
-| DC-02 | `CLAUDE.md` 머리말·작업 방식, `docs/refactoring.md` 기록 규칙, `design_overview.md` 1·6절, `doc_plan.md` 3·5·7절 | 새 할 일·결정을 닫힌 `docs/refactoring.md`에 다시 쌓는다 | 확인 — 2026-12-05·12-06 사용자 지시(새 일은 주제 문서에: 기기 → `docs/device_maintenance.md` 12절, 오류·관측 → `error_observability.md` 10절) | 바로 정정 | 대기 |
-| DC-03 | `CLAUDE.md` 머리말 날짜·API catch-all 목록 | 없는 경로로 판단하거나 새 함수 파일을 만든다 | 확인 — events에 write·device-health·device-registry·device-maintenance, monitoring에 event, workers에 requests 누락 | 바로 정정 | 대기 |
-| DC-04 | `.claude/rules/decisions.md` D-019~029 | 지운 `SelectedPropertyReport.jsx`, 없어진 `vite.config.mjs` 개발 스텁을 고치려 한다 | 확인 — `eda0f13`(11-04)에서 `PeriodReport.jsx`로 대체, 스텁은 DEMO(`src/application/demoReportingService.js`)로 이동 | 사실 정정은 바로, 구현·검증 기록 덜어내기는 확인 | 대기 |
-| DC-05 | 로컬 스킬 `dev-tunnel`(git 밖, 사본 2개 동일) | `npm run dev`로 띄운 화면이 운영 API·DB·HA에 붙는 줄 모르고 연다 | 확인 — `npm run dev` 기본 프로필 HYBRID → `/api`를 운영 주소로 프록시 | 바로 정정(로컬) | 대기 |
+| DC-02 | `CLAUDE.md` 머리말·작업 방식, `docs/refactoring.md` 기록 규칙, `design_overview.md` 1·6절, `doc_plan.md` 3·5·7절 | 새 할 일·결정을 닫힌 `docs/refactoring.md`에 다시 쌓는다 | 확인 — 2026-12-05·12-06 사용자 지시(새 일은 주제 문서에: 기기 → `docs/device_maintenance.md` 12절, 오류·관측 → `error_observability.md` 10절) | 바로 정정 | 완료 |
+| DC-03 | `CLAUDE.md` 머리말 날짜·API catch-all 목록 | 없는 경로로 판단하거나 새 함수 파일을 만든다 | 확인 — events에 write·device-health·device-registry·device-maintenance, monitoring에 event, workers에 requests 누락 | 바로 정정 | 완료 |
+| DC-04 | `.claude/rules/decisions.md` D-019~029 | 지운 `SelectedPropertyReport.jsx`, 없어진 `vite.config.mjs` 개발 스텁을 고치려 한다 | 확인 — `eda0f13`(11-04)에서 `PeriodReport.jsx`로 대체, 스텁은 DEMO(`src/application/demoReportingService.js`)로 이동 | 사실 정정은 바로, 구현·검증 기록 덜어내기는 확인 | 머리말 정정 완료 · 기록 덜어내기 확인 대기 |
+| DC-05 | `CLAUDE.md` 명령어 표, `README.md`, `docs/ui-test-guide.md`("데모 환경에서"라면서 `npm run dev`), 로컬 스킬 `dev-tunnel`(git 밖, 사본 2개 동일) | `npm run dev`로 띄운 화면이 운영 API·DB·HA에 붙는 줄 모르고 연다 | 확인 — 기본 프로필 HYBRID → `/api`를 운영 주소로 프록시. `PROPOS_DATA_PROFILE=demo`면 HA·모니터링·쓰기를 로컬에서 403으로 막는다(`vite.config.mjs`) | 바로 정정(스킬은 로컬만) | 완료(스킬은 로컬만) |
+| DC-07 | `CLAUDE.md` 코드 규칙 "`innerHTML` 금지 → `textContent` 또는 `escapeHtml()`" | 없는 `escapeHtml()`을 찾거나 새로 만든다 | 확인 — 코드 어디에도 없음(시험 s166 주석에만) | 바로 정정 | 완료 |
 | DC-06 | `CLAUDE.md` | 기기 제어 금지가 메모리에만 있어 다른 도구·세션은 모른다 | 확인 — 2026-12-05 지시(손님 체류 중 조건부) | 사용자 결정(상시 규칙으로 넣을지) | 결정 대기 |
 
 ## B. 따라 하면 사고가 나는 명령·절차
@@ -31,7 +32,9 @@
 | DC-12 | `docs/data-storage-design.md` 머리말 "구현 기준"·5·6·10~13절 | Pi 전송을 `POST /api/events`·파일 큐 3회 후 deadLetter로 고치고 `@vercel/postgres`·`@vercel/blob`을 설치한다 | 확인 — 실제는 `/api/events/write`, 워처 상태 파일의 `preparationOutbox`, 400·422만 `eventDeliveryRejected`, `pg`, Blob 없음 | 정정(범위가 크면 확인) | 대기 |
 | DC-13 | `docs/event-detection-design.md` 머리말 "구현 기준"·6·8절 | 움직임 기준 5분, 30초 폴링 한계를 전제로 고친다 | 확인 — `src/config/monitoringThresholds.js`는 10분, 감시는 WebSocket | 바로 정정 | 대기 |
 | DC-14 | `docs/ha-integration-test-setup.md` E2E-003 | 운영 Pi의 감시 영역을 경고 없이 바꾼다 | 확인 — `RUN_LIVE_HA=1 LIVE_WRITE_CONFIRM=yes` 절차 | 경고 추가 | 대기 |
-| DC-15 | 문서 전체의 "반드시·금지·절대·하지 말 것" 문장과 명령어 블록 | 위와 같은 종류가 더 있을 수 있다 | 미검토 | V-1 검사 결과를 이 표에 추가 | 대기 |
+| DC-15 | 문서 전체의 "반드시·금지·절대·하지 말 것" 문장과 명령어 블록 | 위와 같은 종류가 더 있을 수 있다 | V-1에서 검사 — 결과는 DC-05·07·16·17·47 | — | 완료 |
+| DC-16 | `docs/reporting-feature-design.md` 레포트 규칙 | "청소 소요시간은 레포트에 넣지 않는다"를 따라 청소시간 지표를 지운다. 없는 상태 `PENDING_URGENT`·`PENDING_SCHEDULED`·`ASSIGNMENT_ERROR`를 만든다. "v1 수정 금지 — D-013", "외부 테스트 라이브러리 금지"로 필요한 수정·Playwright 시험을 거부한다 | 확인 — `operationalMetricsDomain.js`의 `cleaning_time`(D-026), 세 상태는 코드에 없음, D-013은 수정 금지를 정하지 않음, 화면 시험은 Playwright | 바로 정정 | 대기 |
+| DC-17 | `docs/cleaning-automation-design.md` "`notify()`에 `smsText`를 반드시 함께 전달" | — | 코드(`server/cleaning/_dispatch.js`)가 모든 호출에 넘기고, 문서 머리말이 폴백 코드를 남긴다고 밝힘 — 지금과 맞음 | — | 철회 |
 
 ## C. 사실 정정
 
@@ -59,6 +62,7 @@
 | DC-44 | `public/images/README.txt` | 끝난 이미지 저장 안내 | 판단 | 확인 대기 |
 | DC-45 | git 밖: `docs/UI_Tree_*.txt` 2개, `docs/handoff-to-claude.md`, `etc_files/trace-versions/` | 옛 화면 트리·스냅샷·옛 지도 판 | 지우면 복구 불가 | 확인 대기 |
 | DC-46 | `scripts/outbox.mjs`(코드) | 시험 s22만 쓰는 옛 큐 | 코드 삭제는 이 계획 범위 밖 — 따로 확인 | 확인 대기 |
+| DC-47 | `api/events/[...slug].js`의 기본 주소 `POST /api/events` 분기와 머리 주석 "Pi watcher → 이벤트 수신"(코드) | 운영에서 이 주소는 함수에 닿지 않는다(2026-12-10 GET 확인: `/api/events` 404 `NOT_FOUND`, `/api/events/history` 401). 워처는 `/api/events/write`만 쓴다 | 코드 정리는 범위 밖 — 따로 확인 | 확인 대기 |
 
 ## E. 사용자 결정
 
@@ -73,7 +77,7 @@
 
 | ID | 내용 | 상태 |
 | --- | --- | --- |
-| V-1 | 명령문·절차 전수 검사(읽기만) — 결과를 B표에 추가 | 대기 |
+| V-1 | 명령문·절차 전수 검사(읽기만) — 결과를 B표에 추가 | 완료 · 2026-12-10 |
 | V-2 | 각 행을 고치기 직전 코드로 다시 확인 | 각 행에서 |
 | V-3 | 정리 후 기억 없는 새 세션에 실제 작업 요청을 주고 어느 문서를 따라가는지 시험(실행 전 확인) | 대기 |
 | V-4 | 마무리 — `design_overview.md` 1.2·6·7·10절 대조, 링크·`verify:trace`, 이 파일 삭제, DP-13 완료 | 대기 |

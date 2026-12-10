@@ -26,7 +26,7 @@ v1 수동 절차는 데모 환경에서 커맨드 센터의 화면 버전을 v1�
 ```bash
 cd /Users/kimjinsol/Downloads/propos-project-v2
 npm install
-npm run dev
+PROPOS_DATA_PROFILE=demo npm run dev   # 데모 데이터. 그냥 npm run dev 는 운영 API·DB·HA에 연결된다
 # 브라우저: http://localhost:5173
 ```
 

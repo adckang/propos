@@ -1,10 +1,11 @@
 # PROPOS
 > Airbnb 숙소 관리 시스템. Vite + React 18. Vercel + 라즈베리파이 + Tailscale.
-> 업데이트: 2026-08-06
-> 리팩토링 할 일·완료 여부·미결 결정은 `docs/refactoring.md` (목록만 둔다 — 진행 경위는 커밋 메시지에)
+> 업데이트: 2026-12-10
+> 할 일·정할 것·끝난 일은 그 일을 다루는 주제 문서에 둔다 — 기기는 `docs/device_maintenance.md` 12절, 오류·관측은 `error_observability.md` 10절, 문서 정리는 `doc_plan.md`. 진행 경위는 커밋 메시지에.
+> `docs/refactoring.md`는 닫힌 문서다(2026-12-05·12-06 사용자 지시) — 이미 있는 항목·정해진 규칙(DEC)·ID 다음 번호 줄만 두고 새 일을 올리지 않는다. 맞는 주제 문서가 없으면 어디에 둘지 먼저 묻는다.
 
 ## 코드 규칙 (절대)
-- `innerHTML` 금지 → `textContent` 또는 `escapeHtml()`
+- `innerHTML`(같은 일을 하는 `outerHTML`·`insertAdjacentHTML`·`dangerouslySetInnerHTML` 포함) 금지 → React 텍스트 렌더링 또는 `textContent` (`escapeHtml()` 같은 함수는 코드에 없다)
 - `alert()` / `confirm()` 금지 → `Toast.show()`
 - `dist/` 직접 수정 금지 → `npm run build`
 - HA 토큰 브라우저 번들 포함 금지 → `/api/ha/*` 프록시만
@@ -23,7 +24,7 @@
 - 단순하게: 사람이 기억할 수 있는 규칙으로. 과하게 해석해 새 개념(예: "뒤처리")을 만들지 않는다.
 
 ## 작업 방식
-- **작은 수정은 발견 즉시 고친다** (2026-11-18 사용자 지시). 감사·테스트 정리 중 찾은 운영 결함이라도 ① 작고(한 함수 안 몇 줄) ② 이미 정해진 규칙·결정과 같은 방향으로 맞추며(새 정책 없음) ③ DB 스키마·운영 데이터·환경변수·외부 발송·장치 제어·화면 문구를 바꾸지 않으면, 기록만 하지 말고 바로 고친다 — 실패 시험 먼저 → 최소 수정 → 테스트·리뷰 → 푸시 → `docs/refactoring.md` 표의 한 줄 갱신(경위는 커밋 메시지에). 하나라도 벗어나면(정책 결정·큰 변경·DB·외부 영향) 기록하고 확인받는다.
+- **작은 수정은 발견 즉시 고친다** (2026-11-18 사용자 지시). 감사·테스트 정리 중 찾은 운영 결함이라도 ① 작고(한 함수 안 몇 줄) ② 이미 정해진 규칙·결정과 같은 방향으로 맞추며(새 정책 없음) ③ DB 스키마·운영 데이터·환경변수·외부 발송·장치 제어·화면 문구를 바꾸지 않으면, 기록만 하지 말고 바로 고친다 — 실패 시험 먼저 → 최소 수정 → 테스트·리뷰 → 푸시. 할 일 표에 올리지 않고 경위는 커밋 메시지에 쓴다(2026-11-26 사용자 지시). 하나라도 벗어나면(정책 결정·큰 변경·DB·외부 영향) 그 주제 문서의 정할 것에 시나리오로 적고 확인받는다.
 
 ## UI 원칙
 - 라이트 테마. 한 화면에 최소 정보, 점진적 공개.
@@ -39,7 +40,9 @@
 
 ## 명령어
 ```
-npm run dev          개발 서버 (port 5173)
+npm run dev          개발 서버 (port 5173) — 기본(HYBRID)은 /api 를 운영(www.proposonline.com)으로 넘긴다.
+                     화면에서 누른 쓰기·화면 자동화가 운영 DB·HA에 그대로 반영된다
+PROPOS_DATA_PROFILE=demo npm run dev   화면만 볼 때 — 데모 데이터, HA·모니터링·쓰기 요청은 로컬에서 403
 npm test             정적 계약·유닛·핸들러·기능 테스트 (폴더별: test:contract·test:unit·test:handler·test:functional)
 npm run test:integration  통합 테스트 (PGlite 연습 DB, 운영 주소 차단)
 npm run build        빌드 (dist/ 생성)
@@ -57,12 +60,12 @@ npm run trace:tests  매니저 지도(documentation_traceability.md)의 "닿는 
 - **중복 프로젝트 `propos` (propos-henna.vercel.app)는 2026-11-16 삭제함** — 로그인 없이 운영 DB·HA에 연결된 채 공개돼 있었다(`docs/refactoring.md` RF-24). Vercel 프로젝트는 `propos-project-v2` 하나만 둔다
 - **API 함수: 12개 — Hobby 한도(12)에 꽉 참** (2026-11-19 확인). 새 Vercel API 진입점(`api/` 아래 `_`로 시작하지 않는 파일)을 하나라도 추가하면 배포가 실패한다 → 기존 catch-all에 경로를 붙인다
 - **API catch-all 구조**:
-  - `api/ha/[...slug].js` — state/states/service/history/template
+  - `api/ha/[...slug].js` — state/states/all-states/service/history/template
   - `api/cron/[...slug].js` — morning/evening(정기 작업 2개) + daily-plan/daily-result/monthly-cleaning/cleaning-followup/worker-health-check
-  - `api/monitoring/[...slug].js` — config/state
-  - `api/events/[...slug].js` — history/:uuid
+  - `api/monitoring/[...slug].js` — config/state/event(청소·정비 전환을 Pi로)
+  - `api/events/[...slug].js` — write(Pi 이벤트 수신)/device-health/device-registry(Pi 기기 점검)/device-maintenance(기기 관리 화면)/history/:uuid
   - `api/cleaning/[...slug].js` — 청소 일정·숙소·담당자·통계·웹훅·거절 링크 등
-  - `api/workers/[...slug].js` — 담당자 앱 register/heartbeat/token/profile
+  - `api/workers/[...slug].js` — 담당자 앱 register/heartbeat/token/profile/requests
 - **환경변수** (`propos-project-v2`에 모두 설정 완료):
   - `POSTGRES_URL` — Neon Postgres (`neon-violet-park`)
   - `KV_REST_API_URL` + `KV_REST_API_TOKEN` — Upstash KV (`upstash-kv-coral-ridge`)

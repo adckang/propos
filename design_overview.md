@@ -24,7 +24,7 @@
 | API·외부 시스템 계약과 cron 구조 | [API 계약](runtime_interfaces_and_collaboration.md#api-contracts) | [cron 하이어라키](runtime_interfaces_and_collaboration.md#cron-hierarchy) |
 | 오류·재시도·로그·Slack 책임 | [오류·관측](error_observability.md) | [현재 구현](error_observability.md#current-error-model), [권장 목표](error_observability.md#target-model) |
 | 프로젝트를 실행하고 검증하는 법 | [9. 실행·검증 명령](#commands) | [README.md](README.md), [package.json](package.json) |
-| 현재 완료·진행·대기 작업 | [docs/refactoring.md](docs/refactoring.md#sec-02). 기기 유지보수는 [docs/device_maintenance.md 12절](docs/device_maintenance.md#todo) | 커밋 메시지(경위·검증) |
+| 현재 완료·진행·대기 작업 | 그 일을 다루는 주제 문서 — 기기 [docs/device_maintenance.md 12절](docs/device_maintenance.md#todo), 오류·관측 [error_observability.md 10절](error_observability.md#err-todo), 문서 정리 [doc_plan.md](doc_plan.md#phases). 2026-12-06까지의 소스 작업은 [docs/refactoring.md](docs/refactoring.md#sec-02)(닫힌 문서 — 새 일을 올리지 않는다) | 커밋 메시지(경위·검증) |
 | 시험 폴더·수준·검증 단계와 판정 검토 | [현재 TC 구조](refactoring_TC.md#current-inventory) | [시험 목록](tests/tc-registry.yaml), [판정 충실도 검토](refactoring_TC.md#tc-verdict-review) |
 | 전체 Markdown 문서 목록 | [7. 전체 Markdown 가이드](#markdown-guide) | [6. 정본과 근거](#source-of-truth) |
 | 전체 파일·폴더 구조 | [3. 저장소 아키텍처](#repository-architecture) | [4. 계층별 파일 가이드](#folder-guide) |
@@ -64,10 +64,10 @@ design_overview.md                         ← 모든 독자의 단일 시작점
 ├─ refactoring_mdfile.md                   Markdown 중복·충돌·모호성·정리 순서
 ├─ refactoring_TC.md                       시험 구조(정리 완료)·판정 충실도 검토·중복·폐기 후보
 ├─ doc_plan.md                             통합 문서 소유권·유지보수 계획
-└─ docs/refactoring.md                     실제 소스 리팩터링의 할 일·완료·정해진 규칙(DEC) 목록
+└─ docs/refactoring.md                     소스 리팩터링의 할 일·완료·정해진 규칙(DEC) 목록 — 닫힌 문서, 새 일은 주제 문서에
 ```
 
-세 리팩터링 문서의 책임은 다르다. `docs/refactoring.md`는 실제 소스 작업, `refactoring_mdfile.md`는 Markdown 품질, `refactoring_TC.md`는 시험 구조와 판정 검토를 관리한다(시험 파일별 정보는 `tests/tc-registry.yaml`). 서로의 진행 상태나 상세 내용을 복제하지 않고 링크로만 연결한다.
+세 리팩터링 문서의 책임은 다르다. `docs/refactoring.md`는 2026-12-06까지의 소스 작업(닫힌 문서 — 새 일은 그 일을 다루는 주제 문서에), `refactoring_mdfile.md`는 Markdown 품질, `refactoring_TC.md`는 시험 구조와 판정 검토를 관리한다(시험 파일별 정보는 `tests/tc-registry.yaml`). 서로의 진행 상태나 상세 내용을 복제하지 않고 링크로만 연결한다.
 
 ### 구조 요약
 
@@ -409,12 +409,12 @@ flowchart LR
 
 | 종류 | 기준 | 의미 |
 | --- | --- | --- |
-| 제품 정책·결정 | `CLAUDE.md` 운영 원칙, [.claude/rules/decisions.md](.claude/rules/decisions.md), `docs/refactoring.md`의 후속 DEC, 기기 유지보수는 [docs/device_maintenance.md 13절](docs/device_maintenance.md#decisions) | 승인된 의도·선택·폐기안 |
+| 제품 정책·결정 | `CLAUDE.md` 운영 원칙, [.claude/rules/decisions.md](.claude/rules/decisions.md), `docs/refactoring.md`의 후속 DEC, 오류·관측은 [error_observability.md 10.2](error_observability.md#err-todo-rules), 기기 유지보수는 [docs/device_maintenance.md 13절](docs/device_maintenance.md#decisions) | 승인된 의도·선택·폐기안 |
 | 저장소 구현 | `src/`, `api/`, `server/`, 스키마·`vercel.json` | 현재 작업 트리가 구현한 동작과 설정. 배포·활성 상태를 자동으로 뜻하지 않음 |
 | 배포·운영 관측 | 날짜가 붙은 audit, 배포·DB·환경·실기 확인 | 특정 시점과 범위에서 관측한 상태. 이후 현재 상태로 일반화하지 않음 |
 | 외부 원천 | Airbnb iCal, Google Calendar/Gmail, Home Assistant | 예약·청소 확정·물리 센서 관측의 외부 입력 |
 | 내부 운영 원장 | Postgres의 숙소·예약·청소·이벤트 테이블 | 화면·레포트가 재구성하는 내부 업무 기록 |
-| 현재 작업 상태 | [docs/refactoring.md](docs/refactoring.md#sec-02). 기기 유지보수는 [docs/device_maintenance.md 12절](docs/device_maintenance.md#todo) | 완료·진행·대기·다음 실행 |
+| 현재 작업 상태 | 그 일을 다루는 주제 문서 — 기기 [docs/device_maintenance.md 12절](docs/device_maintenance.md#todo), 오류·관측 [error_observability.md 10절](error_observability.md#err-todo), 문서 정리 [doc_plan.md](doc_plan.md#phases). 2026-12-06까지의 소스 작업은 [docs/refactoring.md](docs/refactoring.md#sec-02)(닫힌 문서) | 완료·진행·대기·다음 실행 |
 | 통합 탐색 | [design_overview.md](design_overview.md) | 전체 문서의 단일 메뉴·읽기 순서 |
 | 액터·UI 해설 | [actor_ui_scenarios.md](actor_ui_scenarios.md) | 인증/업무 역할·화면·사용 시나리오의 코드 근거 연결 |
 | 런타임 해설 | [runtime_interfaces_and_collaboration.md](runtime_interfaces_and_collaboration.md) | API·외부 인터페이스·sequence·cron의 코드 근거 연결 |
@@ -448,7 +448,7 @@ flowchart LR
 | [actor_ui_scenarios.md](actor_ui_scenarios.md) | 액터·권한·웹/Worker UI·사용 시나리오 | 인증 역할과 업무 역할을 구분 |
 | [runtime_interfaces_and_collaboration.md](runtime_interfaces_and_collaboration.md) | API·외부 인터페이스·sequence·cron | 저장소 계약과 실제 배포 상태를 구분 |
 | [error_observability.md](error_observability.md) | 예외·업무 실패·HTTP·재시도·로그·Slack | `CURRENT`와 `TARGET · 미구현`을 구분 |
-| [docs/refactoring.md](docs/refactoring.md) | 할 일·사용자 결정·현장 확인·완료·정해진 규칙(DEC) 목록. 기기 유지보수 일은 올리지 않는다(device_maintenance.md 12절) | 목록만 둔다. 경위는 커밋 메시지, 2026-11-19 이전 상세는 `git show ca41eb4:docs/refactoring.md` |
+| [docs/refactoring.md](docs/refactoring.md) | 2026-12-06까지의 할 일·사용자 결정·현장 확인·완료·정해진 규칙(DEC) 목록. 닫힌 문서 — 새 일은 그 주제 문서에(기기 device_maintenance.md 12절, 오류·관측 error_observability.md 10절, 문서 정리 doc_plan.md) | 목록만 둔다. 경위는 커밋 메시지, 2026-11-19 이전 상세는 `git show ca41eb4:docs/refactoring.md` |
 | [docs/runbooks/pi-watcher-rollout.md](docs/runbooks/pi-watcher-rollout.md) | Pi 워처 런타임 파일 교체·확인·되돌리기 절차(사람용) | Git/Vercel 배포로 바뀌지 않는 Pi만 다룸 |
 | [documentation_traceability.md](documentation_traceability.md) | 정책·설계·코드·데이터·테스트 연결 | 작업 상태나 새 제품 정본으로 사용하지 않음 |
 | [refactoring_mdfile.md](refactoring_mdfile.md) | Markdown 충돌·중복·용어·정리 순서 | 실제 구현 작업 상태는 `docs/refactoring.md`에서 확인 |
@@ -462,7 +462,7 @@ flowchart LR
 
 | 문서 | 역할 |
 | --- | --- |
-| [.claude/rules/decisions.md](.claude/rules/decisions.md) | D-001~D-035 활성·폐기 결정. 그 뒤 결정은 [docs/refactoring.md 6절](docs/refactoring.md#rules)의 DEC |
+| [.claude/rules/decisions.md](.claude/rules/decisions.md) | D-001~D-035 활성·폐기 결정. 그 뒤 결정은 [docs/refactoring.md 6절](docs/refactoring.md#rules)의 DEC와 주제 문서의 정한 것(오류·관측 [10.2](error_observability.md#err-todo-rules), 기기 [13절](docs/device_maintenance.md#decisions)) |
 | [docs/content-guide.md](docs/content-guide.md) | 운영 UI 제목·버튼·상태·오류 문구 |
 | `docs/scenarios.yaml` | Markdown은 아니지만 S01~S05와 코드·테스트의 매핑 정본 |
 

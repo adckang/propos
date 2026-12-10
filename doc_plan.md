@@ -39,7 +39,7 @@
 | 시험 구조(폴더·수준·검증 단계)·판정 충실도 검토 | [refactoring_TC.md](refactoring_TC.md) | TC-R·TCR ID와 링크만 제공 |
 | 시험 파일별 id·주인 매니저·수준·검증 단계 | [tests/tc-registry.yaml](tests/tc-registry.yaml) | 시험 id와 링크만 제공 |
 | 문서 작업 단계·검증 이력 | [doc_plan.md](doc_plan.md) | 진행 상태를 다른 문서에 복제하지 않음 |
-| 소스 리팩터링 작업 상태 | `docs/refactoring.md` | 통합 문서는 링크만 제공 |
+| 소스 작업 상태 | 그 일을 다루는 주제 문서의 할 일 절(기기 `docs/device_maintenance.md` 12절, 오류·관측 `error_observability.md` 10절). 2026-12-06까지의 목록은 `docs/refactoring.md`(닫힌 문서) | 통합 문서는 링크만 제공 |
 
 ### 중복 판정 기준
 
@@ -74,7 +74,7 @@
 ### 수정 금지
 
 - 제품 소스·테스트·설정·DB
-- Claude가 작업하는 `docs/refactoring.md`
+- `docs/refactoring.md` — 닫힌 문서. DP-13에서 머리말의 기록 규칙만 2026-12-05·12-06 사용자 지시에 맞췄다
 - 기존 분야별 Markdown의 구조 변경·중복 정리 — 확인받고 한다(MD-R17~20은 2026-12-04 사용자 진행 지시로 DP-09에서 정리). 작고 사실을 맞추는 정정은 바로 고치고 경위는 커밋 메시지에 남긴다(2026-11-26 사용자 지시 — 예: `ef5d5bf`). 단, git에 없는 파일은 고쳐도 저장소에 올리기 전에 확인받는다
 - 제품 동작·정책·UI 문구
 
@@ -198,7 +198,7 @@
 - 완료 체크리스트는 이 계획의 단계 기록에만 둔다.
 - 구현·배포·운영 관측·제안을 서로 다른 근거로 표시한다. “완료”는 로컬 완료 / 운영 반영 / 실물 검증 세 단계로만 쓴다([MD-R15](refactoring_mdfile.md#md-r15)).
 - 링크: 문서→문서는 절 제목 앵커나 `<a id>`로 걸고 줄 번호(`#L12`)를 쓰지 않는다. 설계·계약 문서→코드는 파일 링크와 함수·상수 이름으로 건다. 줄 번호 링크는 날짜가 붙은 감사 문서의 그 시점 근거에만 쓴다([MD-R24](refactoring_mdfile.md#md-r24)).
-- 시험 개수·커밋·배포 ID 같은 시점 값은 관측 날짜와 함께만 쓴다. 지금 상태 요약은 `docs/refactoring.md` 한 곳이다([MD-R23](refactoring_mdfile.md#md-r23)).
+- 시험 개수·커밋·배포 ID 같은 시점 값은 관측 날짜와 함께만 쓴다. 지금 상태 요약은 그 일을 다루는 주제 문서의 할 일 절 한 곳이다([MD-R23](refactoring_mdfile.md#md-r23)) — `docs/refactoring.md`는 2026-12-06부터 닫힌 문서.
 - 끝난 항목·구현 파일 목록 같은 이력은 계약 문서에 쌓지 않는다 — 커밋 메시지와 `git show <커밋>:<파일>`로 보낸다([MD-R22](refactoring_mdfile.md#md-r22)).
 
 ---
