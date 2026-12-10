@@ -15,13 +15,13 @@
 
 | ID | 위치 | LLM이 믿으면 생기는 일 | 근거 | 처리 | 상태 |
 | --- | --- | --- | --- | --- | --- |
-| DC-01 | 상위 폴더 `CLAUDE.md`(저장소 밖) | 단일 HTML·Babel CDN·빌드 없음·CSP 제거를 "변경 금지"로 따른다 | 확인 — D-001·002·003·008로 폐기 | 사용자 결정(지우기/옮기기 — git 밖이라 지우면 복구 불가) | 결정 대기 |
+| DC-01 | 상위 폴더 `CLAUDE.md`(저장소 밖) | 단일 HTML·Babel CDN·빌드 없음·CSP 제거를 "변경 금지"로 따른다 | 확인 — D-001·002·003·008로 폐기 | 사용자 결정(지우기/옮기기 — git 밖이라 지우면 복구 불가) | 완료 · `Downloads/CLAUDE.v1-archive.md`로 이름 바꿔 보관(자동으로 안 읽힘. ProposWorker·RentLedger·propos-ui-work에도 잘못 적용되고 있었다) |
 | DC-02 | `CLAUDE.md` 머리말·작업 방식, `docs/refactoring.md` 기록 규칙, `design_overview.md` 1·6절, `doc_plan.md` 3·5·7절 | 새 할 일·결정을 닫힌 `docs/refactoring.md`에 다시 쌓는다 | 확인 — 2026-12-05·12-06 사용자 지시(새 일은 주제 문서에: 기기 → `docs/device_maintenance.md` 12절, 오류·관측 → `error_observability.md` 10절) | 바로 정정 | 완료 |
 | DC-03 | `CLAUDE.md` 머리말 날짜·API catch-all 목록 | 없는 경로로 판단하거나 새 함수 파일을 만든다 | 확인 — events에 write·device-health·device-registry·device-maintenance, monitoring에 event, workers에 requests 누락 | 바로 정정 | 완료 |
 | DC-04 | `.claude/rules/decisions.md` D-019~029 | 지운 `SelectedPropertyReport.jsx`, 없어진 `vite.config.mjs` 개발 스텁을 고치려 한다 | 확인 — `eda0f13`(11-04)에서 `PeriodReport.jsx`로 대체, 스텁은 DEMO(`src/application/demoReportingService.js`)로 이동 | 사실 정정은 바로, 구현·검증 기록 덜어내기는 확인 | 머리말 정정 완료 · 기록 덜어내기 확인 대기 |
 | DC-05 | `CLAUDE.md` 명령어 표, `README.md`, `docs/ui-test-guide.md`("데모 환경에서"라면서 `npm run dev`), 로컬 스킬 `dev-tunnel`(git 밖, 사본 2개 동일) | `npm run dev`로 띄운 화면이 운영 API·DB·HA에 붙는 줄 모르고 연다 | 확인 — 기본 프로필 HYBRID → `/api`를 운영 주소로 프록시. `PROPOS_DATA_PROFILE=demo`면 HA·모니터링·쓰기를 로컬에서 403으로 막는다(`vite.config.mjs`) | 바로 정정(스킬은 로컬만) | 완료(스킬은 로컬만) |
 | DC-07 | `CLAUDE.md` 코드 규칙 "`innerHTML` 금지 → `textContent` 또는 `escapeHtml()`" | 없는 `escapeHtml()`을 찾거나 새로 만든다 | 확인 — 코드 어디에도 없음(시험 s166 주석에만) | 바로 정정 | 완료 |
-| DC-06 | `CLAUDE.md` | 기기 제어 금지가 메모리에만 있어 다른 도구·세션은 모른다 | 확인 — 2026-12-05 지시(손님 체류 중 조건부) | 사용자 결정(상시 규칙으로 넣을지) | 결정 대기 |
+| DC-06 | `CLAUDE.md` | 기기 제어 금지가 메모리에만 있어 다른 도구·세션은 모른다 | 확인 — 2026-12-05 지시(손님 체류 중 조건부) | 사용자 결정(상시 규칙으로 넣을지) | 완료 · `CLAUDE.md` 작업 방식에 상시 규칙으로 |
 
 ## B. 따라 하면 사고가 나는 명령·절차
 
@@ -55,12 +55,12 @@
 
 | ID | 파일 | 이유 | 주의 | 상태 |
 | --- | --- | --- | --- | --- |
-| DC-40 | `docs/current-task.md`, `docs/handoff-to-codex.md` | 11-04·09-29 스냅샷이 현재 상태처럼 읽힘 | git에 남음 | 확인 대기 |
-| DC-41 | `docs/ha-websocket-migration.md` | 7월 전환 설계, 구현 끝남. 시간으로 준비 완료를 넘기는 부분이 지금 규칙과 반대 | `tests/handler/s20.occupancy-watcher.test.js` 주석이 "검증 대상"으로 가리킴 — 지우면 주석도 고쳐야 함 | 확인 대기 |
-| DC-42 | `docs/room-state-machine.html` | 7월판, 참조 없음 | 판단 — 사람이 직접 여는지 모름 | 확인 대기 |
-| DC-43 | `docs/image.png`, `myPlantUML/propos-usecase.uml` | 4월 유스케이스 그림, 참조 없음 | 판단 | 확인 대기 |
-| DC-44 | `public/images/README.txt` | 끝난 이미지 저장 안내 | 판단 | 확인 대기 |
-| DC-45 | git 밖: `docs/UI_Tree_*.txt` 2개, `docs/handoff-to-claude.md`, `etc_files/trace-versions/` | 옛 화면 트리·스냅샷·옛 지도 판 | 지우면 복구 불가 | 확인 대기 |
+| DC-40 | `docs/current-task.md`, `docs/handoff-to-codex.md` | 11-04·09-29 스냅샷이 현재 상태처럼 읽힘 | git에 남음 | 완료(삭제) |
+| DC-41 | `docs/ha-websocket-migration.md` | 7월 전환 설계, 구현 끝남. 시간으로 준비 완료를 넘기는 부분이 지금 규칙과 반대 | `tests/handler/s20.occupancy-watcher.test.js` 주석이 "검증 대상"으로 가리킴 — 지우면 주석도 고쳐야 함 | 완료(삭제, s20 머리 주석 고침) |
+| DC-42 | `docs/room-state-machine.html` | 7월판, 참조 없음 | 판단 — 사람이 직접 여는지 모름 | 완료(삭제) |
+| DC-43 | `docs/image.png`, `myPlantUML/propos-usecase.uml` | 4월 유스케이스 그림, 참조 없음 | 판단 | 완료(삭제) |
+| DC-44 | `public/images/README.txt` | 끝난 이미지 저장 안내 | 판단 | 완료(삭제 — `.jpg`로 저장하라는 옛 안내, 실제 그림은 `.png`) |
+| DC-45 | git 밖: `docs/UI_Tree_*.txt` 2개, `docs/handoff-to-claude.md`, `etc_files/trace-versions/` | 옛 화면 트리·스냅샷·옛 지도 판 | 지우면 복구 불가 | 그대로 둠 — git 밖이라 지우면 되살릴 수 없어 사용자 몫 |
 | DC-46 | `scripts/outbox.mjs`(코드) | 시험 s22만 쓰는 옛 큐 | 코드 삭제는 이 계획 범위 밖 — 따로 확인 | 확인 대기 |
 | DC-47 | `api/events/[...slug].js`의 기본 주소 `POST /api/events` 분기와 머리 주석 "Pi watcher → 이벤트 수신"(코드) | 운영에서 이 주소는 함수에 닿지 않는다(2026-12-10 GET 확인: `/api/events` 404 `NOT_FOUND`, `/api/events/history` 401). 워처는 `/api/events/write`만 쓴다. 그래서 이 분기만 부르는 `src/application/eventService.js`(Postgres → KV → Slack)와 KV `state:` 쓰기도 운영에서 돌지 않는다 | 코드 정리는 범위 밖 — 따로 확인 | 확인 대기 |
 
@@ -68,10 +68,10 @@
 
 | ID | 질문 | 걸린 문서 | 상태 |
 | --- | --- | --- | --- |
-| DE-1 | v1 데모 화면을 계속 두나(D-013 미결) | `docs/scenarios.yaml`, myPlantUML 시나리오 그림, `docs/ui-test-guide.md` 수동 절차, `docs/content-guide.md` v1 줄, `verify:scenarios` | 결정 대기 |
-| DE-2 | `docs/analytics-strategy.md` 보류 표시 또는 삭제 | 랜딩 분석 이벤트가 지금 운영 화면에서 나갈 길이 없음(판단) | 결정 대기 |
-| DE-3 | git 밖 `docs/*.docx` 4개 | Pi워처·Cloudflared 가이드는 낡음, CCTV·신규숙소는 현장 절차 | 결정 대기 |
-| DE-4 | DC-01·DC-06 | 위 A표 | 결정 대기 |
+| DE-1 | v1 데모 화면을 계속 두나(D-013 미결) | `docs/scenarios.yaml`, myPlantUML 시나리오 그림, `docs/ui-test-guide.md` 수동 절차, `docs/content-guide.md` v1 줄, `verify:scenarios` | 결정 미룸 · `scenarios.yaml`·시나리오 그림 5개·`content-guide.md`·`CLAUDE.md` 명령어 줄에 "v1 데모 전용" 표시 |
+| DE-2 | `docs/analytics-strategy.md` 보류 표시 또는 삭제 | 랜딩 분석 이벤트가 지금 운영 화면에서 나갈 길이 없음(판단) | 완료 · 보류 표시(맞춤 이벤트는 안 나가고 Clarity·Vercel 페이지뷰는 동작) |
+| DE-3 | git 밖 `docs/*.docx` 4개 | Pi워처·Cloudflared 가이드는 낡음, CCTV·신규숙소는 현장 절차 | 그대로 둠 — git 밖, 사용자 몫 |
+| DE-4 | DC-01·DC-06 | 위 A표 | 완료 · DC-01·DC-06 |
 
 ## V. 검증
 

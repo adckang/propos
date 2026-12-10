@@ -1,4 +1,5 @@
 @startuml PROPOS_S04_Sequence
+' v1 데모 화면 전용 그림 — 지금 운영 화면(v2)이 아니다. v1을 계속 둘지는 미결(D-013).
 
 title PROPOS — S04 체크아웃 & 청소 (퇴실 감지)\nPIN 즉시 만료 · 청소팀 자동 배정 · 체크리스트
 

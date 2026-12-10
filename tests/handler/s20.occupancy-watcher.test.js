@@ -1,12 +1,13 @@
 /**
  * S20 단위 테스트 — OccupancyWatcher (WebSocket 방식)
- * 검증 대상: docs/ha-websocket-migration.md 테스트 포인트 6개
+ * 검증 대상: Pi 워처(server/occupancyWatcher.js)의 HA WebSocket 처리 6가지
+ * (7월 전환 설계서 docs/ha-websocket-migration.md 는 2026-12-10 지웠다 — git log -- docs/ha-websocket-migration.md)
  *
  * TC-OW-001: WebSocket 정상 연결 + 이벤트 수신
  * TC-OW-002: 끊김 감지 + 재연결 + 히스토리 재처리
  * TC-OW-003: debounce — 마지막 이벤트 500ms 후 정확히 1회만 처리
  * TC-OW-004: OccupancyMonitor 직렬 처리 사이클 안정성
- * TC-OW-005: 캘린더 이벤트 — 체크인 1시간/30분 전 발동
+ * TC-OW-005: 캘린더 이벤트 — 입실 준비 시작 시간(preparationLeadMs) 안이면 발동
  * TC-OW-006: 과거 checkIn → 캘린더 이벤트 무시
  */
 

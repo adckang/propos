@@ -25,6 +25,7 @@
 
 ## 작업 방식
 - **작은 수정은 발견 즉시 고친다** (2026-11-18 사용자 지시). 감사·테스트 정리 중 찾은 운영 결함이라도 ① 작고(한 함수 안 몇 줄) ② 이미 정해진 규칙·결정과 같은 방향으로 맞추며(새 정책 없음) ③ DB 스키마·운영 데이터·환경변수·외부 발송·장치 제어·화면 문구를 바꾸지 않으면, 기록만 하지 말고 바로 고친다 — 실패 시험 먼저 → 최소 수정 → 테스트·리뷰 → 푸시. 할 일 표에 올리지 않고 경위는 커밋 메시지에 쓴다(2026-11-26 사용자 지시). 하나라도 벗어나면(정책 결정·큰 변경·DB·외부 영향) 그 주제 문서의 정할 것에 시나리오로 적고 확인받는다.
+- **작업 중 기기 제어 금지** (2026-12-05 사용자 지시). HA 기기를 켜고 끄거나 값을 바꾸지 않는다 — `/api/ha/service`·장면·스크립트 호출, 실제 HA를 바꾸는 live 시험(`RUN_LIVE_HA=1 LIVE_WRITE_CONFIRM=yes`) 모두. HA 조회는 읽기만. 기본 `npm run dev` 화면은 운영 HA에 붙고 화면 자동화가 숙소 전체 기기를 켜고 끄므로, 화면 확인은 `PROPOS_DATA_PROFILE=demo`나 가짜 API(smoke)로만 한다. 손님이 없더라도 제어가 필요하면 먼저 사용자에게 묻는다. Pi 워처 재시작·파일 교체도 사람 몫이다.
 
 ## UI 원칙
 - 라이트 테마. 한 화면에 최소 정보, 점진적 공개.
@@ -48,7 +49,7 @@ npm run test:integration  통합 테스트 (PGlite 연습 DB, 운영 주소 차�
 npm run build        빌드 (dist/ 생성)
 npm run verify:pr    빠른 격리 검증 (유닛·기능·시나리오·배포·dist·smoke) + 로그
 npm run verify:full  전체 격리 검증 (pr + 통합 + 화면 E2E) + 로그 — verify:all 과 같음
-npm run verify:scenarios  시나리오 드리프트 확인
+npm run verify:scenarios  시나리오 드리프트 확인 (v1 데모 S01~S05만 — 지금 운영 화면 지도는 documentation_traceability.md)
 npm run verify:tc    시험 목록 검사 — 새 시험 파일은 tests/tc-registry.yaml 에 한 줄 추가
                      (시험 안에서 fetch·환경변수를 바꿀 때는 tests/helpers/sandbox.js — 안 되돌리면 npm test 가 실패)
 npm run trace:tests  매니저 지도(documentation_traceability.md)의 "닿는 시험" 다시 계산 — 시험이 불러오는 코드가 바뀌면

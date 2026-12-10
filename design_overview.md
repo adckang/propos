@@ -452,12 +452,10 @@ flowchart LR
 | [docs/refactoring.md](docs/refactoring.md) | 2026-12-06까지의 할 일·사용자 결정·현장 확인·완료·정해진 규칙(DEC) 목록. 닫힌 문서 — 새 일은 그 주제 문서에(기기 device_maintenance.md 12절, 오류·관측 error_observability.md 10절, 문서 정리 doc_plan.md) | 목록만 둔다. 경위는 커밋 메시지, 2026-11-19 이전 상세는 `git show ca41eb4:docs/refactoring.md` |
 | [docs/runbooks/pi-watcher-rollout.md](docs/runbooks/pi-watcher-rollout.md) | Pi 워처 런타임 파일 교체·확인·되돌리기 절차(사람용) | Git/Vercel 배포로 바뀌지 않는 Pi만 다룸 |
 | [documentation_traceability.md](documentation_traceability.md) | 정책·설계·코드·데이터·테스트 연결 | 작업 상태나 새 제품 정본으로 사용하지 않음 |
-| [refactoring_mdfile.md](refactoring_mdfile.md) | Markdown 충돌·중복·용어·정리 순서 | 실제 구현 작업 상태는 `docs/refactoring.md`에서 확인 |
+| [refactoring_mdfile.md](refactoring_mdfile.md) | Markdown 충돌·중복·용어·정리 순서 | 실제 작업 상태는 각 주제 문서의 할 일 절에서 확인 |
 | [refactoring_TC.md](refactoring_TC.md) | 시험 구조(폴더·수준·검증 단계)와 판정 충실도 검토·중복·폐기 후보 | 구조 정리는 2026-12-02 완료. 시험 파일별 정보는 [시험 목록](tests/tc-registry.yaml)이 정본 |
 | [doc_plan.md](doc_plan.md) | 통합 문서 작업 단계·검증 기준 | 제품 설계 정본이 아니라 작업 계획 |
-| [docs/current-task.md](docs/current-task.md) | 2026-11-04 청소 시각·담당자 작업 기록 | 현재 할 일이 아니라 스냅샷 |
-| `docs/handoff-to-claude.md` (로컬 파일, git에 없음) | 2026-11-10 인수인계 스냅샷 | 배포 ID·로컬 경로가 있어 공개 저장소에 올리지 않는다. 현재 상태는 refactoring 문서 |
-| [docs/handoff-to-codex.md](docs/handoff-to-codex.md) | 2026-09-29 과거 인수인계 | 최신 사실로 사용하지 않음 |
+| `docs/handoff-to-claude.md` (로컬 파일, git에 없음) | 2026-11-10 인수인계 스냅샷 | 배포 ID·로컬 경로가 있어 공개 저장소에 올리지 않는다. 현재 상태는 각 주제 문서의 할 일 절 |
 
 ### 7.2 결정·콘텐츠·시나리오
 
@@ -492,7 +490,6 @@ flowchart LR
 | --- | --- |
 | [docs/pre-stay-optimization.md](docs/pre-stay-optimization.md) | 센서 기반 입실 준비 요구사항 정본 |
 | [docs/pre-stay-field-review.md](docs/pre-stay-field-review.md) | 실제 센서·IR·날씨·인증·기초 시험 조사 |
-| [docs/ha-websocket-migration.md](docs/ha-websocket-migration.md) | HA 폴링→WebSocket 전환 설계 |
 | [docs/ha-integration-test-setup.md](docs/ha-integration-test-setup.md) | HA 통합/E2E 시험 환경 설정 |
 | [docs/device_maintenance.md](docs/device_maintenance.md) | 기기 건강 점검·원인 추정·배터리 예측·정비 목록·감시의 감시·기기 레포트 설계 정본. 기기 관련 할 일·정할 것·끝난 일도 12절에만 둔다 |
 
@@ -502,7 +499,7 @@ flowchart LR
 | --- | --- |
 | [docs/report-architecture.md](docs/report-architecture.md) | 레포트 데이터 모델·3-Axis·템플릿·집계, 화면 위치별 패널·KPI 타일([11절](docs/report-architecture.md#navigation-drives-content)) |
 | [docs/reporting-feature-design.md](docs/reporting-feature-design.md) | 레포트 원칙·뷰 계층·요약 문장 규칙([4절](docs/reporting-feature-design.md#summary-sentences))·Slack 포맷·API 설계 |
-| [docs/analytics-strategy.md](docs/analytics-strategy.md) | 랜딩페이지 퍼널·행동 분석 전략 |
+| [docs/analytics-strategy.md](docs/analytics-strategy.md) | 랜딩페이지 퍼널·행동 분석 전략 — 보류(지금 앱에서 랜딩페이지로 가는 길이 없어 맞춤 이벤트가 안 나간다) |
 
 ### 7.7 UI·에셋·개발 도구
 

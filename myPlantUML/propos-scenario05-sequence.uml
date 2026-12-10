@@ -1,4 +1,5 @@
 @startuml PROPOS_S05_Sequence
+' v1 데모 화면 전용 그림 — 지금 운영 화면(v2)이 아니다. v1을 계속 둘지는 미결(D-013).
 
 title PROPOS — S05 수익 정산 (월말 자동화)\n멀티플랫폼 통합 · AI 가격 최적화 · 세금 리포트
 

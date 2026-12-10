@@ -3,6 +3,8 @@
 > 작성일: 2026-08-31  
 > 도구: Microsoft Clarity (주력) + Vercel Analytics 무료 (보조)  
 > 대상 페이지: `www.proposonline.com` (랜딩페이지)
+>
+> **보류 (2026-12-10 코드 확인)**: 이 문서의 랜딩페이지 맞춤 이벤트(`trackEvent`)는 `src/components/LandingPageV1.jsx`만 보낸다. 그런데 지금 앱(`src/components/App.jsx`)은 처음부터 운영 화면(`RoomStateApp`)을 열고, 어느 화면에서도 랜딩페이지로 가는 길이 없어 이 이벤트는 실제로 나가지 않는다. Clarity 스크립트(`initClarity`, `VITE_CLARITY_PROJECT_ID`가 있을 때)와 Vercel Analytics 페이지뷰는 지금도 앱 전체에서 동작한다. 랜딩페이지를 다시 열 때 이 문서를 다시 본다.
 
 ---
 

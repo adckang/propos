@@ -1,4 +1,5 @@
 @startuml PROPOS_S03_Sequence
+' v1 데모 화면 전용 그림 — 지금 운영 화면(v2)이 아니다. v1을 계속 둘지는 미결(D-013).
 
 title PROPOS — S03 체류 중 (실시간 모니터링)\n센서 LIVE 센싱 · 이상 감지 알림 · AI 답장 초안
 
