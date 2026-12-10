@@ -194,6 +194,8 @@ API마다 오류 body가 완전히 통일돼 있지 않다. 현재 계약에는 
 | Method · Path | 호출자 | 인증 | 핵심 요청 → 성공 응답 | 오류·멱등성 |
 | --- | --- | --- | --- | --- | --- |
 | `POST /api/events/write` | Pi watcher | `x-pi-secret` | 상태전환 event → repository 결과 | 필수값 400, 검증 400, 500 · repository 중복 규칙에 의존 |
+| `POST /api/events/device-health` | Pi `deviceHealthRunner`(매시 빠른 점검·매일 07:30 전체 점검) | `x-pi-secret` | 점검 실행 결과·건강 기록 → 저장·정비 항목 갱신·알림 1회 → 201 | 같은 실행 재전송은 200 `duplicate`; 형식 오류 400, 없는 숙소 422 — Pi는 400·422를 버린다 |
+| `GET /api/events/device-registry?property_id=` | Pi `deviceHealthRunner` | `x-pi-secret` | → `{propertyId,entries,humanCheckDates,openItems}`(기기 대장·사람 점검 날짜·사전 점검에 합류할 할 일) | `property_id` 없음 400 · 읽기 |
 | `POST /api/events` (기본 주소) | 현재 사용하는 곳 없음 | — | 운영에서 404 — catch-all 진입점이 기본 주소를 받지 않는다. 코드에는 옛 수신 분기가 남아 있다 | 다시 쓸 일이 생길 때만 복구(RF-06.4) |
 
 Pi는 환경파일에 적은 전체 `/api/events/write` 주소로만 보낸다. 코드 기본값은 없다(RF-55). DEMO profile에서는 쓰기가 403이다. ingest 성공은 DB 저장·처리 결과를 의미하며, Slack 등 후속 전달 성공 범위는 event service의 결과와 별도로 확인해야 한다.
@@ -222,6 +224,8 @@ Pi는 환경파일에 적은 전체 `/api/events/write` 주소로만 보낸다. 
 | `POST /api/cleaning/dispatch/:id` | 청소 관리 | ADMIN / OPERATOR scope | PENDING job 첫 요청 → `{ok}` 또는 `202 SENDING` | 상태·delivery 선점 기반 조건부 멱등; 잘못된 상태 409 |
 | `GET /api/cleaning/stats` | 미래 보고 | scope | `period`, `items`, `property_ids` → 배정 집계·items | 읽기 |
 | `POST /api/cleaning/ical-sync` | RoomState·cron과 별도 수동 흐름 | ADMIN 전체 / OPERATOR 자기 숙소 | `{property_id?}` → 생성 수·assignment repair | upsert/unique 기반 조건부 멱등; OP 전체 sync 금지 |
+| `GET /api/cleaning/anomaly-policy?property_id=` | 청소 관리(이상 감지 기준) | ADMIN | → 공통 기준·숙소별 기준 | 읽기; 숙소 없음 404 |
+| `POST /api/cleaning/anomaly-policy` | 청소 관리(이상 감지 기준) | ADMIN | `{property_id,master_values,property_values}` → 저장된 기준 | 같은 값 반복은 안정; 입력 오류 400 |
 
 #### Google·복구·공개 링크
 
@@ -255,6 +259,7 @@ Pi는 환경파일에 적은 전체 `/api/events/write` 주소로만 보낸다. 
 | `POST /api/workers/token` | old/new token + 선택 `worker_id` | token 교체 또는 lost-ACK 확인 → `{ok:true}` | advisory lock·row lock·소유권 검사 · 조건부 멱등 | `cleaners` |
 | `GET /api/workers/profile` | query `fcm_token` | worker profile | 읽기; token 노출 방식 주의 | `cleaners` |
 | `PATCH /api/workers/profile` | body `fcm_token` | 이름만 갱신. 번호·이메일은 관리자만 — 저장값과 다르면 403, 아무것도 안 바뀜(ACT-11) | same body 안정 | `cleaners` |
+| `GET /api/workers/requests` | `Bearer <current token>` | 그 담당자가 받은 실제 숙소의 청소 요청 목록 → `{ok,requests}` | 읽기·`no-store`; 토큰 없음 401, 미등록 404, 비활성 403, 한 토큰이 여러 담당자에 걸리면 409 | `cleaners`·`cleaning_notifs`·`cleaning_jobs` |
 
 현재 Worker API는 운영 웹 session 역할을 사용하지 않는다. FCM token이 실질적인 식별자·자격정보처럼 사용되는 경로가 있으므로 URL·로그·문서 예시에 실제 token을 남기면 안 된다.
 
@@ -275,6 +280,8 @@ Pi는 환경파일에 적은 전체 `/api/events/write` 주소로만 보낸다. 
 | `GET /api/monitoring/state?doorEntityId=binary_sensor.…` | 실연동 시험 E2E-003 | 서명된 ADMIN 세션만(인증 모드 off·log에서도). Pi에는 유효한 공유키가 있어야 한다 | 위 상태 + `doorObservation{ready,lastProcessed}` — 워처가 그 도어 변경을 실제로 처리했는지 | 읽기; `Cache-Control: private, no-store`; 형식 오류 400. 관측값은 이 요청에만 붙고 일반 조회에서는 빠진다 |
 | `POST·PUT /api/monitoring/state` | 관리자 도구 | ADMIN | watcher state relay | method별 의미는 watcher 계약에 의존 |
 | `POST /api/monitoring/event` | RoomState operation | ADMIN | 청소·정비 전환 event relay | 상태전이 규칙에 의존; 중복 의미 확인 필요 |
+| `GET /api/events/device-maintenance` | 기기 관리 화면(`DeviceMaintenanceView`) | session scope(자기 숙소만) | → `{properties,generatedAt}`(안심 줄·정비 목록·기기 목록). `?view=monthly&month=YYYY-MM`은 월간 기기 점검(달 생략 시 지난달) | 읽기; 앞으로의 달 400 |
+| `POST /api/events/device-maintenance/:id` | 기기 관리 화면 | session scope(자기 숙소만) | `{action,input}`(예정·조치함·보류) → 정비 항목 기록 갱신. 기기를 켜고 끄지 않는다 | 범위 밖·허브 항목(운영자) 404 |
 | `GET /api/properties` | RoomState | ADMIN / OPERATOR scope | watcher metadata 목록 | 읽기; OPERATOR는 허용 watcher만 필터 |
 | `PUT /api/properties` | RoomState settings | ADMIN | watcher metadata 목록 저장 | 동일 body 반복은 대체로 안정 |
 | `GET /api/camera/snapshot` | 숙소 상세 | ADMIN / OPERATOR 자기 watcher | 안전한 snapshot path → image bytes | 읽기; path 검증·private cache |
@@ -658,7 +665,7 @@ sequenceDiagram
 
 ## 7. 데이터 흐름 찾기
 
-상위 데이터 계보는 [design_overview.md](design_overview.md#core-flows)가 소유한다. 이 문서에서는 각 API 계약 표의 `데이터·효과` 열과 SEQ-01~06으로 실제 읽기·쓰기 순서만 설명한다. 테이블 관계는 [요약 ERD](myPlantUML/PROPOS_DB_ERD_summary.png)를 본다.
+상위 데이터 계보는 [design_overview.md](design_overview.md#core-flows)가 소유한다. 이 문서에서는 각 API 계약 표의 `데이터·효과` 열과 SEQ-01~06으로 실제 읽기·쓰기 순서만 설명한다. 테이블 관계는 [요약 ERD 구조](myPlantUML/propos-db-erd.uml)(그림 [PNG](myPlantUML/PROPOS_DB_ERD_summary.png)는 2026-10-15판이라 그 뒤 생긴 표가 없다 — `npm run erd -- --png`로 다시 그린다)를 본다.
 
 ---
 

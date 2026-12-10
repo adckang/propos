@@ -1,8 +1,10 @@
 # PROPOS 데이터 아키텍처와 검수 시뮬레이터
 
+> 이 문서는 예약·청소의 핵심 표 7개와 그것을 검사하는 시뮬레이터(`src/data/dataSimulator.js`)를 다룬다. DB 표 전체(운영자·기기·자동화 이상·숙박·청소 의무 등 21개)와 관계는 [ERD](../myPlantUML/propos-db-erd.uml)와 `npm run erd`가 정본이다. 문서와 코드가 다르면 코드가 맞다.
+
 ## 운영 기준
 
-운영 주소는 `https://proposonline.com`이다. 로컬 Vite와 Vercel 운영은 서로 다른 데이터 모드가 아니라 같은 `HYBRID` 계약을 사용한다.
+운영 주소는 `https://www.proposonline.com`이다. 로컬 Vite와 Vercel 운영은 서로 다른 데이터 모드가 아니라 같은 `HYBRID` 계약을 사용한다 — 기본 `npm run dev`는 `/api`를 운영 주소로 넘기므로(`vite.config.mjs`, 2026-11-06 `e638e65`부터) 로컬 화면도 운영 API·DB·HA를 그대로 쓴다. 로컬에서 API 핸들러를 직접 실행하는 것은 `PROPOS_DATA_PROFILE=demo`일 때 데모 응답뿐이다.
 
 - `REAL`: 현재는 숙소 `파주201` 하나. Airbnb iCal 예약 원본과 Google Calendar 연결을 사용한다.
 - `SIMULATED`: 가상 숙소. REAL과 같은 테이블·키·관계·추적 필드를 사용하고, 숙소 설정의 `data_origin`으로만 구분한다.
@@ -20,7 +22,7 @@
 | 센서/자동화 이벤트 | Postgres `events` | 이벤트 원장 |
 | 청소자 | Postgres `cleaners` | 전역 작업자 마스터 |
 | 화면 캐시 | 브라우저 localStorage / Pi 설정 | 정본 아님 |
-| 로컬 API | Vite가 동일한 Vercel handler를 동적 호출 | DB 어댑터 |
+| 로컬 API | 기본(HYBRID)은 Vite가 `/api`를 운영 주소로 프록시. DEMO만 핸들러의 데모 분기를 로컬에서 실행 | 정본 아님 |
 | 운영 API | Vercel serverless `/api/*` | Postgres 조회·갱신 |
 
 ## 실제 데이터 입력·조회 경로
@@ -43,12 +45,12 @@ Gmail Watch와 Google Calendar 연동은 신규 예약 감지·블로커 보조 
 Pi의 `/api/properties`와 `data/properties-config.json`은 Home Assistant 워처용 `id`, `name`, `district`, `watcherId`, `devices`만 저장한다. 예약, iCal URL, 청소작업은 저장하지 않는다.
 
 - 운영 Vercel의 `/api/properties`는 Pi 워처 메타데이터 프록시다.
-- 로컬 Vite도 같은 `api/properties.js` 핸들러를 사용하므로 라우팅 의미가 다르지 않다.
+- 로컬 Vite는 이 요청을 운영 주소로 넘기므로 라우팅 의미가 다르지 않다(DEMO에서는 같은 `api/properties.js` 핸들러의 데모 분기가 답한다).
 - 운영·로컬의 실제 예약 조회는 항상 Postgres `/api/cleaning/*`를 사용한다.
 - Pi 워처 설정(`data/monitoring-config.json`)에는 입·퇴실 판단용 "지금 예약" 하나만 복사돼 있다(정본은 Postgres). 대시보드(열 때·15분마다)와 서버 정기 작업(08:00·22:00 KST iCal 동기화 직후, RF-27)이 같은 규칙(`src/domain/monitoringReservationDomain.js`)으로 골라 보낸다. 서버는 빈 예약을 보내지 않고 예약 하나만 보낸다.
 - Pi가 연결되지 않아도 DB의 파주201 예약과 청소 배정은 화면에 표시되어야 하며, Pi 메타데이터가 없을 때는 HA 제어/센서 기능만 제한된다.
 
-환경별 `POSTGRES_URL`이 같은 DB를 가리키면 로컬·운영은 동일한 행을 본다. `.env.local`과 Vercel 환경변수는 저장소에 커밋하지 않는다.
+로컬 화면은 운영 API를 거쳐 운영 DB의 같은 행을 본다. 로컬에서 DB를 직접 여는 것은 `npm run data:check:db`·seed 같은 스크립트뿐이고, 이때 `.env.local`의 `POSTGRES_URL`을 쓴다. `.env.local`과 Vercel 환경변수는 저장소에 커밋하지 않는다.
 
 ## 관계 모델
 
@@ -63,6 +65,8 @@ property_cleaning_config (property_id, data_origin)
 cleaners (id) ─┬─< cleaning_jobs.assigned_cleaner_id
                └─< cleaning_notifs.cleaner_id
 ```
+
+2026-11-24(DEC-22)부터 예약과 청소 사이에 PROPOS 내부 개체 두 개가 더 있다 — `property_stays`(숙박, 외부 iCal UID는 그 별칭)와 `cleaning_obligations`(청소 의무, `cleaning_jobs`는 그 실행 기록). 서버 예약 동기화(`server/cleaning/_reservationIdentity.js`)가 처음 받아들일 때 ID를 만든다. **시뮬레이터·seed는 아직 이 두 표를 만들거나 검사하지 않는다** — 아래 검수 결과의 PASS에 숙박·청소 의무 관계는 들어 있지 않다.
 
 핵심 키와 무결성 규칙:
 

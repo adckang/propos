@@ -859,7 +859,7 @@ PAST 기간 레포트(Template-P)에서 지표 실패 건수를 탭하면 해당
 ```
 EventMatrixPanel.jsx       — MetricRow 탭 이벤트 → DrilldownSheet 열기
 DrilldownSheet.jsx         — /api/stats/drilldown 호출 → 실패 건 목록 → 숙소 탭 → onSelectRoom 콜백
-api/stats/drilldown.js     — GET ?period=&metric= → reportingService.getDrilldownForMetric()
+api/stats.js               — GET /api/stats/drilldown?period=&metric= (vercel.json rewrite → ?slug=drilldown) → reportingService.getDrilldownForMetric()
 reportingService.js        — METRIC_DETECTORS 맵 → domain 함수 호출
 metricDrilldownDomain.js   — 지표별 실패 감지·앞뒤 이벤트 연결 순수 함수
 ```

@@ -188,12 +188,15 @@ flowchart TD
       │  │  ├─ 상태 카드/필터 → list
       │  │  ├─ 월간 캘린더 숙소 선택 → detail
       │  │  ├─ 동기화·설정 → SettingsModal
-      │  │  └─ 청소 관리 → cleaning
+      │  │  ├─ 청소 관리 → cleaning
+      │  │  └─ 기기 관리 → devices
       │  ├─ list → PropertyListView
       │  │  └─ 숙소 선택 → detail
       │  ├─ detail → PropertyDetailView
       │  │  └─ 뒤로 → list
-      │  └─ cleaning → CleaningManager
+      │  ├─ cleaning → CleaningManager
+      │  │  └─ 뒤로 → dashboard
+      │  └─ devices → DeviceMaintenanceView
       │     └─ 뒤로 → dashboard
       ├─ landing → v1 운영 랜딩 또는 v2 OperationsPortal
       │  ├─ Command Center → cc
@@ -263,6 +266,7 @@ flowchart TD
   RSM --> List[PropertyListView · list]
   RSM --> Detail[PropertyDetailView · detail]
   RSM --> Cleaning[CleaningManager · cleaning]
+  RSM --> Devices[DeviceMaintenanceView · devices]
   RSM --> Settings[SettingsModal]
 
   Monthly --> Period[PeriodReport]
@@ -291,6 +295,7 @@ flowchart TD
 | 숙소 목록 | `usePropertySelection`, 로컬 Gantt window | 통계는 `PeriodReport` 하위 hook 사용 | 여러 숙소의 상태·예약 시간축 | [PropertyListView.jsx](src/components/v2/PropertyListView.jsx) |
 | 숙소 상세 | `useMonthlyCalendar`, local timeline·operation callbacks | 상위 `RoomStateApp`의 monitoring event, 하위 보고 API | 단일 숙소 센서·기기·체류·청소·보고 | [PropertyDetailView.jsx](src/components/v2/PropertyDetailView.jsx) |
 | 청소 관리 | `CleaningManager` local state·`apiFetch` | `/api/cleaning/*` | 담당자·작업·숙소·배정·처리 상태 | [CleaningManager.jsx](src/components/v2/CleaningManager.jsx) |
+| 기기 관리 | `DeviceMaintenanceView` local state | `/api/events/device-maintenance` | 숙소별 기기 안심 줄·정비 목록·기기 목록·월간 점검. 기기를 켜고 끄지 않는다 | [DeviceMaintenanceView.jsx](src/components/v2/DeviceMaintenanceView.jsx) |
 | Worker 등록 | `PhoneAuthScreen`, FCM service | `/api/workers/register` | 관리자가 저장한 전화번호·이메일 확인 후 FCM 기기 연결 | [Worker API client](worker-app/src/services/api.ts) |
 | Worker 대기 | `HomeScreen`, FCM listener | `/api/workers/heartbeat` | 앱 활동·푸시 수신 대기 | [HomeScreen](worker-app/src/screens/HomeScreen.tsx) |
 | Worker 작업 | `JobScreen` | `/api/cleaning/d?token=…&format=api`, Google Calendar URL | 거절 처리·외부 예약·host 협의 | [JobScreen](worker-app/src/screens/JobScreen.tsx) |

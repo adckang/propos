@@ -238,6 +238,7 @@ flowchart TD
     RSM --> LIST[PropertyListView<br/>list]
     RSM --> DETAIL[PropertyDetailView<br/>detail]
     RSM --> CLEAN[CleaningManager<br/>cleaning]
+    RSM --> DEVICES[DeviceMaintenanceView<br/>devices]
     RSM --> SETTINGS[SettingsModal]
 ```
 
@@ -389,7 +390,7 @@ flowchart LR
     Cleaning -.-> Pi
 ```
 
-숙소 상태(공실·입실전·체류중·청소대기·청소중)는 예약·청소 일정이 정한다. 이벤트는 그 일정 구간에서 기대한 일이 실제로 일어났는지와, 일어나지 않았을 때의 문제를 보여줄 뿐 상태를 바꾸지 않는다(DEC-10, [room-state-machine.md 0절](docs/room-state-machine.md)). 내부 숙박·청소 의무는 예약을 처음 받아들일 때 PROPOS가 붙이는 자체 번호다(외부 iCal UID는 별칭, DEC-22). 배정 이력은 추가만 하는 기록이고(DEC-24), 이상 기록은 이상의 열림·안정화·해결을 남겨 자동화 개선율의 근거가 된다(DEC-23). 그 비율을 계산해 레포트·Slack에 보이는 코드는 아직 없다(RF-58). Pi의 watcher 상태·snapshot과 HA live sensor는 화면에 합쳐질 수 있지만 예약·청소 원장과 같은 데이터는 아니다. 상세 데이터 협업은 [런타임 데이터 흐름](runtime_interfaces_and_collaboration.md#data-collaboration), 테이블 관계는 [요약 ERD](myPlantUML/PROPOS_DB_ERD_summary.png)를 본다.
+숙소 상태(공실·입실전·체류중·청소대기·청소중)는 예약·청소 일정이 정한다. 이벤트는 그 일정 구간에서 기대한 일이 실제로 일어났는지와, 일어나지 않았을 때의 문제를 보여줄 뿐 상태를 바꾸지 않는다(DEC-10, [room-state-machine.md 0절](docs/room-state-machine.md)). 내부 숙박·청소 의무는 예약을 처음 받아들일 때 PROPOS가 붙이는 자체 번호다(외부 iCal UID는 별칭, DEC-22). 배정 이력은 추가만 하는 기록이고(DEC-24), 이상 기록은 이상의 열림·안정화·해결을 남겨 자동화 개선율의 근거가 된다(DEC-23). 그 비율을 계산해 레포트·Slack에 보이는 코드는 아직 없다(RF-58). Pi의 watcher 상태·snapshot과 HA live sensor는 화면에 합쳐질 수 있지만 예약·청소 원장과 같은 데이터는 아니다. 상세 데이터 협업은 [런타임 데이터 흐름](runtime_interfaces_and_collaboration.md#data-collaboration), 테이블 관계는 [요약 ERD 구조](myPlantUML/propos-db-erd.uml)(그림 [PNG](myPlantUML/PROPOS_DB_ERD_summary.png)는 2026-10-15판이라 그 뒤 생긴 표가 없다 — `npm run erd -- --png`로 다시 그린다)를 본다.
 
 ### 5.1 상세 흐름의 소유 문서
 
@@ -428,7 +429,7 @@ flowchart LR
 | 데이터 관계 | [docs/data-architecture-and-simulator.md](docs/data-architecture-and-simulator.md) | REAL/SIMULATED/DEMO와 저장 책임 |
 | 레포트 모델 | [docs/report-architecture.md](docs/report-architecture.md) | 기간·템플릿·지표 계산 |
 | 입실 준비 정책 | [docs/pre-stay-optimization.md](docs/pre-stay-optimization.md)와 코드 `PREPARATION_POLICY` | 센서·목표·완료·실패 계약 |
-| 기기 유지보수 | [docs/device_maintenance.md](docs/device_maintenance.md) | 기기 대장·건강 점검 목록(DM-)·원인 추정(DMC-)·배터리 규칙·정비 목록·기기 레포트(1단계 규칙 코드 로컬 완료, 2단계부터 미구현). 기기 관련 할 일·정할 것·끝난 일도 이 문서 12절에만 둔다 |
+| 기기 유지보수 | [docs/device_maintenance.md](docs/device_maintenance.md) | 기기 대장·건강 점검 목록(DM-)·원인 추정(DMC-)·배터리 규칙·정비 목록·기기 레포트(1~4단계 로컬 완료, 2단계 DB는 운영 반영 — Pi 반영·실물 검증은 남음, 2026-12-10 기준). 기기 관련 할 일·정할 것·끝난 일도 이 문서 12절에만 둔다 |
 
 - “완료”는 세 단계로만 나눠 쓴다 — **로컬 완료**(저장소 코드·시험 통과) / **운영 반영**(배포·운영 DB·환경) / **실물 검증**(현장 기기·실제 수신 확인). 어디까지인지 날짜와 함께 적는다([작업 원칙](docs/refactoring.md#sec-13), [MD-R15](refactoring_mdfile.md#md-r15)).
 - 알려진 불일치는 [refactoring_mdfile.md](refactoring_mdfile.md#review-findings)에 정리돼 있다.

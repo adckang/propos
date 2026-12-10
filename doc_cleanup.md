@@ -40,15 +40,15 @@
 
 | ID | 위치 | 틀린 내용 | 근거 | 상태 |
 | --- | --- | --- | --- | --- |
-| DC-20 | `runtime_interfaces_and_collaboration.md` | API 계약에 `POST /api/events/device-health`, `GET /api/events/device-registry`, `GET·POST /api/events/device-maintenance`, `GET /api/workers/requests`, `/api/cleaning/anomaly-policy` 없음 | 확인 | 대기 |
-| DC-21 | `actor_ui_scenarios.md` 4.1, `design_overview.md` 4.1 그림 | 화면 트리에 `devices → DeviceMaintenanceView` 없음 | 확인 — `RoomStateApp.jsx`의 `view === 'devices'` | 대기 |
-| DC-22 | `design_overview.md` 6절·5.0절 | 기기 유지보수 "1단계만 완료" (실제 1~4단계 로컬 완료), 요약 ERD 그림이 10-15판(그 뒤 표 14개 없음) | 확인 | 대기(그림은 다시 그릴지 확인) |
-| DC-23 | `docs/data-architecture-and-simulator.md` | 표 21개 중 7개만, "로컬이 같은 API 코드를 실행"(11-06 `e638e65`부터 운영 주소로 프록시, DEMO만 로컬), 숙박·청소 의무 단계(DEC-22) 없음 | 확인 | 대기 |
-| DC-24 | `docs/room-state-machine.md` 3·9절 | 입실 준비 시작이 "1시간 고정·메시지로 재설정", "센서 폴링 30초" | 확인 — `preparationLeadMs`(60/90/120분), `docs/pre-stay-optimization.md`가 맞음 | 대기 |
+| DC-20 | `runtime_interfaces_and_collaboration.md` | API 계약에 `POST /api/events/device-health`, `GET /api/events/device-registry`, `GET·POST /api/events/device-maintenance`, `GET /api/workers/requests`, `/api/cleaning/anomaly-policy` 없음 | 확인 | 완료 |
+| DC-21 | `actor_ui_scenarios.md` 4.1, `design_overview.md` 4.1 그림 | 화면 트리에 `devices → DeviceMaintenanceView` 없음 | 확인 — `RoomStateApp.jsx`의 `view === 'devices'` | 완료 |
+| DC-22 | `design_overview.md` 6절·5.0절 | 기기 유지보수 "1단계만 완료" (실제 1~4단계 로컬 완료), 요약 ERD 그림이 10-15판(그 뒤 표 14개 없음) | 확인 | 완료 · 그림 링크는 `.uml`로 돌리고 PNG에 판 표시(다시 그리려면 PlantUML 필요 — 확인 대기) |
+| DC-23 | `docs/data-architecture-and-simulator.md` | 표 21개 중 7개만, "로컬이 같은 API 코드를 실행"(11-06 `e638e65`부터 운영 주소로 프록시, DEMO만 로컬), 숙박·청소 의무 단계(DEC-22) 없음 | 확인 | 완료 · 시뮬레이터·seed가 숙박·청소 의무 표를 안 다루는 것은 문서에 적음(코드 보완은 별도 확인) |
+| DC-24 | `docs/room-state-machine.md` 3·9절 | 입실 준비 시작이 "1시간 고정·메시지로 재설정", "센서 폴링 30초" | 확인 — `preparationLeadMs`(60/90/120분), `docs/pre-stay-optimization.md`가 맞음 | 완료 · 9절 에너지 3분/5분·처리 시점, 8절 Stale 검사는 코드에 없음 표시 |
 | DC-25 | `docs/cleaning-automation-design.md` | 머리말 "구현 진행 중(08-29)", 경로 `api/cleaning/` → `server/cleaning/`, 14절 완료 이력(MD-R22), s32 시험 경로 | 확인 | 완료 |
 | DC-26 | `docs/reporting-feature-design.md` | 5절 `api/events.js`·`outbox.mjs`, 8절 "Pi 수신 = `POST /api/events`", 10절 체크리스트 대부분 `[ ]` | 확인 | 완료 |
-| DC-27 | `README.md` | `scenarios.yaml`을 전체 정본 지도로 소개(실제는 v1 데모만, 지금 지도는 `documentation_traceability.md`), GLOBAL_CSS 규칙 | 확인 | 대기 |
-| DC-28 | `docs/report-architecture.md` 12-3절 | `api/stats/drilldown.js` (지금은 `api/stats.js` + rewrite) | 확인 | 대기 |
+| DC-27 | `README.md` | `scenarios.yaml`을 전체 정본 지도로 소개(실제는 v1 데모만, 지금 지도는 `documentation_traceability.md`), GLOBAL_CSS 규칙 | 확인 | 완료 |
+| DC-28 | `docs/report-architecture.md` 12-3절 | `api/stats/drilldown.js` (지금은 `api/stats.js` + rewrite) | 확인 | 완료 |
 | DC-29 | `refactoring_TC.md` 12.3~12.79절 | 진행 기록(MD-R22 → git) | 판단 | 확인 대기(구조 변경) |
 
 ## D. 삭제 후보 (확인 후 삭제)

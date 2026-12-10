@@ -85,6 +85,8 @@ Airbnb iCal·Google Calendar는 지난 일정을 내보내지 않지만 PROPOS�
 | 체크인 ~ 퇴실 | `OCCUPIED / GOOD_CONDITION` |
 | 퇴실 ~ 청소 종료 | 위 청소 구간 규칙과 동일 |
 
+> 1시간·30분은 화면 그림의 고정값이다(`src/domain/reservationHistoryDomain.js`). 실제 입실 준비를 언제 시작하는지는 10절·[pre-stay-optimization.md](pre-stay-optimization.md)가 정한다.
+
 - 숙소 상세·리스트 타임라인(`deriveTimeline`)과 대시보드 캘린더(숙소 1곳 선택 시)가 같은 함수를 쓴다. 숙박 한 번의 순서(`appendStayCycle`)는 미래 예측과도 같은 함수다.
 - 지금을 포함하는 구간이 현재 상태다(경계 판정은 `deriveCurrentState`와 같다: 청소 종료 정각이면 청소중이 아니라 공실).
 - 첫 예약 이전처럼 기록이 없는 기간은 그리지 않는다. 기간이 겹치는 예약(중복 행, 날짜가 바뀐 예약의 옛 행)은 하나의 숙박으로 합친다(가장 이른 체크인 ~ 가장 늦은 체크아웃, 청소는 가장 늦게 퇴실하는 예약 기준).
@@ -131,20 +133,9 @@ Airbnb iCal·Google Calendar는 지난 일정을 내보내지 않지만 PROPOS�
 | `cleaning_started` | 청소 시작됨 |
 | `cleaning_finished` | 청소 완료됨 |
 
-### `checkin_prep_time_reached` 발생 규칙 (스케줄러 담당)
+### `checkin_prep_time_reached` 발생 규칙
 
-```
-기본값:
-  체크인 1시간 전에 발생
-  기본 체크인 시간 = 15:00 → 14:00에 발생
-
-게스트 도착 시간이 메시지로 확인된 경우:
-  해당 시간 기준 1시간 전으로 재설정
-
-청소 완료 시점에 체크인까지 1시간 미만 남은 경우:
-  cleaning_finished 전환 즉시 발생
-  (스케줄러가 cleaning_finished 시점에 잔여 시간 재계산)
-```
+Pi 워처의 입실 준비 제어기(`src/application/preStayOptimizationController.js`)가 예약 입실 시각까지 남은 시간이 준비 시작 시간(`preparationLeadMs`, `src/domain/preStayOptimizationDomain.js`) 안으로 들어오면 낸다. 기본은 입실 60분 전이고, 목표와 실내 차이가 크면 90분, 매우 크거나 실외가 0°C 이하·35°C 이상이면 120분 전이다. 청소가 늦게 끝나도 실제 입실 전이면 준비할 수 있다. 정본은 [pre-stay-optimization.md](pre-stay-optimization.md). 게스트 메시지로 도착 시각을 받아 다시 정하는 기능은 없다.
 
 ---
 
@@ -405,6 +396,8 @@ IoT 센서 / 외부 시스템
 
 ### Stale Threshold 기본값
 
+> 2026-12-10 확인: 아래 Stale Check(①)와 그룹별 기준값은 설계만 있고 코드에 없다. 지금 코드에 있는 것은 ② `isValidTransition`(`src/domain/room-state/roomStateDomain.js`)뿐이다.
+
 | 이벤트 그룹 | STALE_THRESHOLD |
 |---|---|
 | checkin_prep_time_reached | 10분 |
@@ -427,8 +420,9 @@ IoT 센서 / 외부 시스템
 원칙: 임계값을 N분 이상 연속으로 유지했을 때만 이벤트 발생
       중간에 값이 잠깐 내려가면 측정 타이머 리셋
 
-SUSTAIN_DETECT  = 5분   (5분 연속 초과 → energy_waste_detected)
-SUSTAIN_RESOLVE = 10분  (10분 연속 이하 → energy_waste_resolved)
+SUSTAIN_DETECT  = 3분   (3분 연속 초과 → energy_waste_detected)   ENERGY_DETECT_MIN
+SUSTAIN_RESOLVE = 5분   (5분 연속 이하 → energy_waste_resolved)    ENERGY_RESOLVE_MIN
+(정본: src/config/monitoringThresholds.js — 값이 다르면 그 파일이 맞다)
 
 SUSTAIN_RESOLVE > SUSTAIN_DETECT 이유:
   감지는 빨리, 해소는 확실하게 확인
@@ -436,9 +430,9 @@ SUSTAIN_RESOLVE > SUSTAIN_DETECT 이유:
 
 실제 의미:
 ```
-에어컨·주요 가전이 5분 내내 고전력 상태  → 감지
+에어컨·주요 가전이 3분 내내 고전력 상태  → 감지
 잠깐 꺼졌다가 바로 켜진 수준            → 미감지
-정상 전력이 10분 내내 유지됨             → 해소
+정상 전력이 5분 내내 유지됨              → 해소
 ```
 
 ### 소음 민원 — 빈도 × 심각도 기반 모델 (슬라이딩 윈도우)
@@ -480,12 +474,12 @@ severity는 UI 표시·알림 발송 레이어에서만 사용한다.
 }
 ```
 
-### 폴링 주기
+### 처리 시점
 
 ```
-센서 폴링: 30초
-→ 10분 윈도우 = 최대 20회 폴링
-→ WARN 8회 이상 = 10분 중 40% 이상 소음 상태
+Pi 워처(server/occupancyWatcher.js)는 HA WebSocket의 state_changed를 받을 때마다(500ms 묶음) 처리하고,
+값이 안 바뀌어도 30초마다 한 번 더 처리한다(PREPARATION_POLICY.pollMs).
+→ 소음 값은 처리할 때마다 10분 창에 하나씩 쌓이므로, 10분 동안의 표본 수는 정해져 있지 않다(30초 처리만 있으면 20회).
 ```
 
 ### 상태 변경 로그 (별도 함수)
