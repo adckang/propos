@@ -176,11 +176,12 @@ describe('운영자에게 넘기는 문구 (DEC-11)', () => {
 });
 
 describe('Pi 입구 — 넘기는 것만 처음 저장될 때 Slack (DEC-16)', () => {
-  test('넘기는 종류는 사전 점검·퇴실 지연·입실 미감지·청소 미감지·확인 불가 — 옛 30분 꺼짐은 아니다', () => {
+  test('넘기는 종류는 사전 점검·퇴실 지연·입실 미감지·청소 미감지·확인 불가·입실 준비 실패 — 옛 30분 꺼짐은 아니다', () => {
     assert.deepEqual([...OPERATOR_ALERT_EVENT_TYPES].sort(),
-      ['checkin_not_detected', 'cleaning_not_detected', 'detection_unconfirmable', 'late_checkout_detected', 'sensor_precheck_failed']);
+      ['checkin_not_detected', 'cleaning_not_detected', 'detection_unconfirmable', 'late_checkout_detected', 'optimization_failed', 'sensor_precheck_failed']);
   });
-  for (const type of ['late_checkout_detected', 'checkin_not_detected', 'detection_unconfirmable', 'sensor_precheck_failed']) {
+  // PREP-07 ③: 입실 준비 실패(optimization_failed)는 Pi에서 실행마다 한 번 오고(같은 실행 번호는 DB 중복), 처음 저장될 때 Slack 한 번
+  for (const type of ['late_checkout_detected', 'checkin_not_detected', 'detection_unconfirmable', 'sensor_precheck_failed', 'optimization_failed']) {
     test(`${type}: 처음 저장될 때 한 번, 재전송(DB 중복)에는 다시 보내지 않는다`, async () => {
       const payload = { ...apiEvent, type, is_soft: type === 'sensor_precheck_failed' };
       const sent = await request('write', payload);
@@ -197,8 +198,8 @@ describe('Pi 입구 — 넘기는 것만 처음 저장될 때 Slack (DEC-16)', (
       assert.deepEqual(duplicate.notices, []);
     });
   }
-  test('다른 종류(전환·옛 센서 끊김)는 보내지 않는다', async () => {
-    for (const type of ['scheduled_checkout_reached', 'scheduled_checkin_reached', 'sensor_offline_detected']) {
+  test('다른 종류(전환·옛 센서 끊김·입실 준비 시작·끝·취소)는 보내지 않는다', async () => {
+    for (const type of ['scheduled_checkout_reached', 'scheduled_checkin_reached', 'sensor_offline_detected', 'checkin_prep_time_reached', 'optimization_finished', 'optimization_cancelled']) {
       const result = await request('write', { ...apiEvent, type });
       const inserts = result.calls.filter(call => call.sql.includes('INSERT INTO events'));
       assert.equal(inserts.length, 1, type);

@@ -308,6 +308,47 @@ describe('Sensor preparation — actual controller, no external device writes', 
     assert.deepEqual(f.calls, [stopLiving]);
   });
 
+  // PREP-07 ②: Pi가 직접 보내는 실패 알림은 실행 하나에 3번까지만 — 30초마다 끝없이 다시 보내지 않는다.
+  // 확실한 알림은 서버가 optimization_failed 기록을 처음 저장할 때 보내는 Slack 한 번이다(③).
+  test('operator alert delivery is attempted at most 3 times per run, also across a restart', async () => {
+    const f = fixture();
+    const attempts = [];
+    f.controller.deps.alert = async data => { attempts.push(data); throw new Error('fixture push failure'); };
+    f.controller.deps.checkOperatorChannel = async () => false;
+    for (let minute = 0; minute < 6; minute++) await f.tick(minute);
+    assertFailure(f, 'operator_notification_channel_unavailable');
+    assert.equal(attempts.length, 3);
+    assert.equal(f.controller.snapshot().run.alerted, false);
+    const restarted = fixture({ restored: f.controller.snapshot() });
+    restarted.controller.deps.alert = async data => { attempts.push(data); throw new Error('fixture push failure'); };
+    await restarted.tick(7); await restarted.tick(8);
+    assert.equal(attempts.length, 3);
+  });
+
+  // PREP-07 ①: 방이 하나도 연결돼 있지 않으면 입실 준비는 꺼져 있다(겨울엔 켜지 않는다, DEC-19).
+  // 시작 기록·실패 기록·알림·기기 호출이 하나도 없다. 방이 있는데 잘못 적힌 설정은 켠 것으로 보고 실패를 알린다.
+  test('preparation stays off when no room is configured; a wrong room mapping still fails loudly', async () => {
+    for (const optimization of [undefined, null, {}, { rooms: [] }, { operatorNotifyService: 'notify.mobile_app_operator' }]) {
+      const f = fixture();
+      const cfg = config();
+      if (optimization === undefined) delete cfg.optimization; else cfg.optimization = optimization;
+      f.cfg = cfg;
+      await f.tick(); await f.tick(1);
+      // 꺼진 준비는 "준비 전에 손님이 왔다"(optimization_skipped)도 남기지 않는다 — 준비할 일이 없었다
+      await f.controller.onLifecycleEvent('check_in_detected', { config: cfg, now: start + 60 * MIN });
+      const label = JSON.stringify(optimization);
+      assert.deepEqual(f.events, [], label);
+      assert.deepEqual(f.alerts, [], label);
+      assert.deepEqual(f.calls, [], label);
+      assert.equal(f.controller.snapshot().run, null, label);
+    }
+    const wrong = fixture();
+    wrong.cfg.optimization.rooms = [{ id: 'living' }];
+    await wrong.tick();
+    assertFailure(wrong, 'room_sensor_mapping_missing_or_invalid');
+    assert.equal(wrong.alerts.length, 1);
+  });
+
   test('a device already on is stopped if preflight discovers a broken critical sensor', async () => {
     const f = fixture();
     f.put(room.climateEntity, 'heat', { hvac_modes: ['off', 'heat'] });

@@ -121,6 +121,8 @@ export const OPERATOR_ALERT_LABELS = Object.freeze({
   detection_unconfirmable: "확인 불가 — 감지 센서가 꺼져 있거나 감시가 멈춰 있어 퇴실·입실·청소를 확인할 수 없어요. 직접 확인하고 처리해 주세요",
   cleaning_not_detected: "청소 미감지 — 청소 시간 동안 담당자가 들어온 것이 보이지 않았어요. 청소가 됐는지 직접 확인해 주세요",
   sensor_precheck_failed: "사전 점검 — 퇴실·입실 전에 감지 센서가 꺼져 있거나 기기 정비가 남아 있어요. 그 전에 확인해 주세요",
+  // 입실 준비 실행마다 한 번 온다(같은 실행은 DB 중복). 방 연결이 없는 숙소는 준비를 시작하지 않아 오지 않는다(PREP-07)
+  optimization_failed: "입실 준비 실패 — 자동 준비를 멈췄어요. 냉난방·센서 상태를 직접 확인해 주세요",
 });
 export const OPERATOR_ALERT_EVENT_TYPES = new Set(Object.keys(OPERATOR_ALERT_LABELS));
 

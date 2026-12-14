@@ -1,6 +1,6 @@
 import {
   PREPARATION_POLICY as POLICY, deriveOptimizationTargets, evaluatePreparationEnvironment,
-  preparationEntityIds, preparationLeadMs, preparationReservationKey,
+  preparationEnabled, preparationEntityIds, preparationLeadMs, preparationReservationKey,
 } from '../domain/preStayOptimizationDomain.js';
 
 /** Closed-loop controller. All effects are injected and tested against fake HA. */
@@ -37,7 +37,8 @@ export class PreStayOptimizationController {
   }
   async _alert() {
     const run = this.state.run;
-    if (run.alerted) return;
+    if (run.alerted || (run.alertAttempts ?? 0) >= POLICY.maxAlertAttempts) return;
+    run.alertAttempts = (run.alertAttempts ?? 0) + 1;
     try {
       await this.deps.alert({ runId: run.id, reason: run.reason, stopUnconfirmed: run.pendingOff.length > 0 || this._hasUnconfirmedToggle(run),
         propertyId: run.propertyId, operatorNotifyService: run.operatorNotifyService });
@@ -189,6 +190,7 @@ export class PreStayOptimizationController {
     if (!key || config?.dataOrigin === 'SIMULATED' || (run?.reservationKey === key && run.status !== 'PREPARING')) return;
     const settings = config.optimization ?? {};
     if (!run || run.reservationKey !== key) {
+      if (!preparationEnabled(settings)) return; // 방 연결이 없으면 꺼짐 — 시작·실패 기록과 알림을 만들지 않는다(PREP-07)
       // 입실 시각이 지나 체류(스케줄)여도 손님을 기다리는 중(arrivalPending)이면 준비한다(DEC-10) — 상태는 바꾸지 않는다
       const roomReady = roomState.mainStatus === 'VACANT' ? roomState.subStatus !== 'MAINTENANCE' : roomState.mainStatus === 'OCCUPIED' && arrivalPending;
       if (!roomReady) return;
@@ -196,7 +198,7 @@ export class PreStayOptimizationController {
       // A missed scheduled time does not prove arrival. If cleaning ended late,
       // a still-current reservation may be prepared until actual entry is seen.
       const checkOut = Date.parse(config.reservation.checkOut ?? '');
-      if (checkIn - now > 120 * 60_000 || (now >= checkIn && (!Number.isFinite(checkOut) || now >= checkOut))) return;
+      if (checkIn - now > POLICY.maxLeadMs || (now >= checkIn && (!Number.isFinite(checkOut) || now >= checkOut))) return;
       let weather = null, states = {};
       const scope = await this._scope(settings, config.areaName);
       try { weather = await this.deps.getWeather?.(config); } catch { /* weather is advisory, indoor sensors are mandatory */ }
@@ -309,6 +311,7 @@ export class PreStayOptimizationController {
       if (run?.reservationKey === preparationReservationKey(config)) { run.arrivedAt = now; this._save(); return; }
       if (run?.status === 'PREPARING') await this._end('CANCELLED', 'next_guest_arrived');
       if (run?.pendingOff?.length) { await this._alert(); return; }
+      if (!preparationEnabled(config?.optimization)) return; // 준비가 꺼져 있으면 "준비 전에 도착"도 아니다(PREP-07)
       this.state.run = { id: this.deps.createId(), propertyId: config?.areaName, reservationKey: preparationReservationKey(config), status: 'SKIPPED',
         reason: 'guest_arrived_before_preparation', targets: null, controlled: [], pendingOff: [], arrivedAt: now };
       this._save();

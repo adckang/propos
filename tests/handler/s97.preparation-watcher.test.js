@@ -20,6 +20,32 @@ function completedTick(t, uid) {
   return promise;
 }
 
+// 방 하나 — 센서는 HA 영역에서 확인되지 않는다(가짜 HA가 빈 영역을 돌려준다)
+const unverifiableRooms = { rooms: [{ id: 'living', temperatureEntity: 'sensor.fixture_living_temp', humidityEntity: 'sensor.fixture_living_hum' }] };
+
+// PREP-07: 방 연결이 없는 숙소(입실 준비 꺼짐)는 준비를 시작하지 않는다 — 실제 워처에서도 기록·상태 전환·제어가 없다
+test('preparation that is switched off (no room) starts nothing in the actual watcher', { timeout: 6000 }, async t => {
+  const previous = global.fetch;
+  const control = [];
+  global.fetch = async (url, options) => {
+    if (/\/api\/services\//.test(url)) control.push({ url, method: options.method });
+    return { ok: true, text: async () => '[]', json: async () => ({ inserted: true }) };
+  };
+  try {
+    setRoomState({ mainStatus: 'VACANT', subStatus: 'CLEANING_FINISHED' });
+    const reservation = { uid: 'switched-off-preparation', checkIn: new Date(Date.now() + 20 * 60_000).toISOString() };
+    const key = JSON.stringify(['test-property', reservation.uid, Date.parse(reservation.checkIn)]);
+    const completed = completedTick(t, reservation.uid);
+    setMonitoringConfig({ areaName: 'test-property', reservation });
+    await completed;
+    const state = getMonitoringState();
+    assert.notEqual(state.preparation.run?.reservationKey, key);
+    assert.deepEqual(state.roomState, { mainStatus: 'VACANT', subStatus: 'CLEANING_FINISHED' });
+    assert.deepEqual(state.eventLog.filter(event => event.data?.reservationKey === key), []);
+    assert.deepEqual(control, []);
+  } finally { stopWatcher(); global.fetch = previous; }
+});
+
 test('DEC-01 regression: reaching T−20 minutes with no sensor/configuration cannot emit completion', { timeout: 6000 }, async t => {
   const previous = global.fetch;
   const control = [];
@@ -31,7 +57,7 @@ test('DEC-01 regression: reaching T−20 minutes with no sensor/configuration ca
     setRoomState({ mainStatus: 'VACANT', subStatus: 'CLEANING_FINISHED' });
     const reservation = { uid: 'unconfigured-preparation', checkIn: new Date(Date.now() + 20 * 60_000).toISOString() };
     const completed = completedTick(t, reservation.uid);
-    setMonitoringConfig({ areaName: 'test-property', reservation });
+    setMonitoringConfig({ areaName: 'test-property', reservation, optimization: unverifiableRooms });
     await completed;
     const state = getMonitoringState();
     const { run } = state.preparation;
@@ -133,7 +159,7 @@ test('sensor preparation delivery retries preserve occurrence timestamps and pro
     return { ok: true, text: async () => '[]', json: async () => ({}) };
   };
   try {
-    const cfg = { areaName: 'fixture-delivery-property', optimization: {}, reservation: {
+    const cfg = { areaName: 'fixture-delivery-property', optimization: unverifiableRooms, reservation: {
       uid: 'delivery-reservation', checkIn: new Date(firstAt + 20 * 60_000).toISOString(),
     } };
     deliveryWatcher.setRoomState({ mainStatus: 'VACANT', subStatus: 'CLEANING_FINISHED' });

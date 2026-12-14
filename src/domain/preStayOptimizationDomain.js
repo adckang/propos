@@ -4,7 +4,16 @@ export const PREPARATION_POLICY = Object.freeze({
   maxObservationGapMs: 90_000, maxRunMs: 120 * 60_000, noProgressMs: 20 * 60_000,
   pollMs: 30_000, requestTimeoutMs: 10_000,
   minimumOffMs: 5 * 60_000,
+  // 입실 준비는 입실 이 시간 전보다 일찍 시작하지 않는다 — 시작 시각 계산(preparationLeadMs)과 컨트롤러가 같이 쓴다(PREP-07)
+  maxLeadMs: 120 * 60_000,
+  // Pi가 직접 보내는 실패 알림은 실행 하나에 이 횟수까지만 시도한다 — 확실한 알림은 서버 Slack 한 번(PREP-07)
+  maxAlertAttempts: 3,
 });
+
+/** 방이 하나라도 연결돼 있어야 입실 준비가 켜진 것이다 — 비어 있으면 꺼짐(겨울엔 켜지 않는다, DEC-19·PREP-07). */
+export function preparationEnabled(settings) {
+  return Array.isArray(settings?.rooms) && settings.rooms.length > 0;
+}
 
 /** Operational defaults, not a claim of an ASHRAE comfort calculation. */
 export function deriveOptimizationTargets(weather) {
@@ -126,7 +135,7 @@ export function evaluatePreparationEnvironment(settings, states, targets, now) {
 
 export function preparationLeadMs(targets, assessment) {
   const outdoor = targets.weather.temp;
-  if ((outdoor != null && (outdoor <= 0 || outdoor >= 35)) || (Number.isFinite(assessment.score) && assessment.score >= 6)) return 120 * 60_000;
+  if ((outdoor != null && (outdoor <= 0 || outdoor >= 35)) || (Number.isFinite(assessment.score) && assessment.score >= 6)) return PREPARATION_POLICY.maxLeadMs;
   return (assessment.score >= 3 ? 90 : 60) * 60_000;
 }
 
