@@ -247,17 +247,6 @@ async function listProperties(res, scope, req) {
   return sendJson(res, 200, visible);
 }
 
-// 이전한 숙소의 KV 캐시(상태·일별 리포트)는 이전 이름 키로 남아 있으므로 정리 — 새 이름으로 재생성된다
-async function clearPropertyCache(propertyId) {
-  try {
-    await kv.del(`state:${propertyId}`);
-    const keys = await kv.keys(`report:daily:${propertyId}:*`);
-    await Promise.all(keys.map((k) => kv.del(k)));
-  } catch (e) {
-    console.error("[properties] KV 캐시 정리 실패:", e.message);
-  }
-}
-
 async function upsertProperty(req, res) {
   const b = await readBody(req);
   const { property_id, name, previous_property_id, dry_run, checkout_hour, cleaning_duration_hours, google_calendar_id, google_calendar_booking_url, host_phone, ical_url } = b;
@@ -295,7 +284,6 @@ async function upsertProperty(req, res) {
       throw err;
     }
     if (dry_run === true) return sendJson(res, 200, migration);
-    if (!migration.alreadyMigrated) await clearPropertyCache(previous_property_id);
   } else if (dry_run === true) {
     return sendJson(res, 400, { error: "dry_run 은 previous_property_id 와 함께 사용해요" });
   }

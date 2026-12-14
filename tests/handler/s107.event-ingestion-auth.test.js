@@ -43,66 +43,51 @@ async function assertVercelWriteAuth(t) {
   assert.equal(query.mock.callCount(), 0);
 }
 
-describe('RF-06.1: both actual machine-ingestion branches require the existing Pi secret', () => {
-  for (const action of ['', 'write']) {
-    for (const [label, options] of [
-      ['missing request secret', { secret: null }],
-      ['wrong request secret', { secret: 'wrong-fixture-key' }],
-      ['unconfigured server secret', { serverSecret: null }],
-    ]) {
-      test(`${action || 'root'} rejects ${label} before SQL or side effects`, async () => {
-        const result = await request(action, event, options);
-        assert.equal(result.res.code, 401);
-        assert.deepEqual(result.res.body, { error: 'Unauthorized' });
-        assertNoEffects(result);
-      });
-    }
-    test(`${action || 'root'} rejects unauthenticated malformed input before validation`, async () => {
-      const result = await request(action, null, { secret: null, raw: '{' });
+describe('RF-06.1: the Pi ingestion path (/write) requires the existing Pi secret', () => {
+  // 뿌리 주소 POST /api/events 의 옛 수신 경로는 2026-12-14에 지웠다 — 그 주소는 s105가 "아무것도 하지 않는다"로 지킨다.
+  for (const [label, options] of [
+    ['missing request secret', { secret: null }],
+    ['wrong request secret', { secret: 'wrong-fixture-key' }],
+    ['unconfigured server secret', { serverSecret: null }],
+  ]) {
+    test(`write rejects ${label} before SQL or side effects`, async () => {
+      const result = await request('write', event, options);
       assert.equal(result.res.code, 401);
       assert.deepEqual(result.res.body, { error: 'Unauthorized' });
       assertNoEffects(result);
     });
-    test(`${action || 'root'} keeps authenticated processing and DEMO behavior`, async t => {
-      const valid = await request(action, event);
-      assert.equal(valid.res.code, action ? 200 : 201);
-      const inserts = valid.calls.filter(({ sql }) => /INSERT INTO events\b/.test(sql));
-      assert.equal(inserts.length, 1);
-      const [id, ...values] = inserts[0].params;
-      assert.deepEqual(values, [
-        'fixture-ingestion-property', 'check_in_detected', false,
-        action ? new Date('2026-11-09T03:00:00.000Z') : '2026-11-09T03:00:00.000Z',
-        null, 'HA_WATCHER', `ingest:event:${id}`,
-      ]);
-      const updates = valid.calls.filter(({ sql }) => /UPDATE events\b/.test(sql));
-      if (action) {
-        assert.match(id, /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i);
-        assert.deepEqual(valid.res.body, { inserted: true, id });
-        assert.deepEqual(updates, []);
-        assert.deepEqual(valid.notices, []);
-        assert.deepEqual(valid.cache, []);
-      } else {
-        assert.equal(id, '123e4567-e89b-42d3-a456-426614174000');
-        assert.deepEqual(valid.res.body, { status: 'inserted', id });
-        assert.deepEqual(valid.notices, [[id, 'fixture-ingestion-property', 'check_in_detected']]);
-        assert.deepEqual(valid.cache, [[
-          'state:fixture-ingestion-property', '{"mainStatus":"OCCUPIED","subStatus":"GOOD_CONDITION"}', { ex: 300 },
-        ]]);
-        assert.equal(updates.length, 1);
-        const [status, notifiedAt, updatedId] = updates[0].params;
-        assert.equal(status, 'complete');
-        assert.ok(Number.isFinite(Date.parse(notifiedAt)), 'successful notification sets notified_at');
-        assert.equal(updatedId, id);
-      }
-      const invalid = await request(action, {});
-      assert.equal(invalid.res.code, 400);
-      assertNoEffects(invalid);
-      const demo = await request(action, event, { demo: true });
-      assert.equal(demo.res.code, 403);
-      assert.deepEqual(demo.res.body, { error: 'demo profile is read-only', dataProfile: 'demo' });
-      assert.equal(demo.allocations, 0);
-      assertNoEffects(demo);
-      if (action === 'write') await assertVercelWriteAuth(t);
-    });
   }
+  test('write rejects unauthenticated malformed input before validation', async () => {
+    const result = await request('write', null, { secret: null, raw: '{' });
+    assert.equal(result.res.code, 401);
+    assert.deepEqual(result.res.body, { error: 'Unauthorized' });
+    assertNoEffects(result);
+  });
+  test('write keeps authenticated processing and DEMO behavior', async t => {
+    const valid = await request('write', event);
+    assert.equal(valid.res.code, 200);
+    const inserts = valid.calls.filter(({ sql }) => /INSERT INTO events\b/.test(sql));
+    assert.equal(inserts.length, 1);
+    const [id, ...values] = inserts[0].params;
+    assert.deepEqual(values, [
+      'fixture-ingestion-property', 'check_in_detected', false,
+      new Date('2026-11-09T03:00:00.000Z'),
+      null, 'HA_WATCHER', `ingest:event:${id}`,
+    ]);
+    const updates = valid.calls.filter(({ sql }) => /UPDATE events\b/.test(sql));
+    assert.match(id, /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i);
+    assert.deepEqual(valid.res.body, { inserted: true, id });
+    assert.deepEqual(updates, []);
+    assert.deepEqual(valid.notices, []);
+    assert.deepEqual(valid.cache, []);
+    const invalid = await request('write', {});
+    assert.equal(invalid.res.code, 400);
+    assertNoEffects(invalid);
+    const demo = await request('write', event, { demo: true });
+    assert.equal(demo.res.code, 403);
+    assert.deepEqual(demo.res.body, { error: 'demo profile is read-only', dataProfile: 'demo' });
+    assert.equal(demo.allocations, 0);
+    assertNoEffects(demo);
+    await assertVercelWriteAuth(t);
+  });
 });

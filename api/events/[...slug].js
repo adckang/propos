@@ -1,9 +1,8 @@
 /**
  * /api/events/* — 이벤트 전체 API
  *
- * POST /api/events           옛 수신 경로(eventService → Postgres·KV). 워처는 쓰지 않고, 운영에선 이 주소가
- *                            이 파일에 닿지 않는다(catch-all은 한 칸 이상만 받음 → 404)
- * POST /api/events/write     Pi watcher → 모든 이벤트 저장(워처가 쓰는 유일한 경로, Postgres만 — KV 없음)
+ * POST /api/events/write     Pi watcher → 모든 이벤트 저장(워처가 쓰는 유일한 수신 경로, Postgres만 — KV 없음)
+ *                            뿌리 주소 POST /api/events 의 옛 수신 경로(eventService → Postgres·KV)는 2026-12-14에 지웠다
  * GET  /api/events/history   기간별 이벤트 조회
  * GET  /api/events/:uuid     단일 이벤트 상세
  * POST /api/events/device-health    Pi watcher → 기기 점검 실행 저장 (docs/device_maintenance.md 11.3)
@@ -15,13 +14,11 @@
 
 import { console } from "../../server/observability/console.js"; // 가린 구조화 로그 한 줄(error_observability 10절)
 import { Pool } from "pg";
-import { kv } from "@vercel/kv";
 import { randomUUID } from "node:crypto";
 import { getPeriodRange } from "../../src/domain/reportingDomain.js";
 import { periodCapabilities } from "../../src/domain/periodDomain.js";
 import { queryEvents, insertEvent } from "../../src/infrastructure/eventRepository.js";
-import { validateEvent, validateWriteEvent } from "../../src/domain/eventValidation.js";
-import { processEvent } from "../../src/application/eventService.js";
+import { validateWriteEvent } from "../../src/domain/eventValidation.js";
 import { notifyDeviceAlert, notifyEvent } from "../../server/slackNotifier.js";
 import { hasWatcherSecret } from "../../server/watcherAuth.js";
 import { DATA_PROFILE, resolveServerDataProfile } from "../../src/config/dataProfile.js";
@@ -111,9 +108,9 @@ async function handler(req, res) {
   const db = new Pool({ connectionString: process.env.POSTGRES_URL });
 
   try {
-    // Both machine-ingestion branches use the same credential; GET keeps its
-    // existing operator/session scope below. Do not expose a new root route.
-    const machineRoute = (req.method === "POST" && (!action || action === "write" || action === "device-health"))
+    // Pi machine routes share one credential; GET keeps its existing
+    // operator/session scope below. Do not expose a new root route.
+    const machineRoute = (req.method === "POST" && (action === "write" || action === "device-health"))
       || (req.method === "GET" && action === "device-registry");
     if (machineRoute) {
       // 워처와 같은 확인(RF-21) — 서버 값이 비면 거절, 비교 시간으로 키가 새지 않게 해시 비교
@@ -148,21 +145,6 @@ async function handler(req, res) {
         listPrecheckItems(db, propertyId),
       ]);
       return sendJson(res, 200, { propertyId, entries, humanCheckDates, openItems });
-    }
-
-    // POST /api/events — 옛 수신 경로. 워처는 /write만 쓰고 운영에선 여기 닿지 않는다(머리말)
-    if (!action && req.method === "POST") {
-      const body = await readBody(req);
-      const validation = validateEvent(body);
-      if (!validation.success) {
-        return sendJson(res, 400, {
-          error: "Invalid event",
-          issues: validation.error.issues.map((i) => i.message),
-        });
-      }
-      const result = await processEvent(validation.data, { db, kv, notify: notifyEvent });
-      if (result.status === "duplicate") return sendJson(res, 409, { status: "duplicate" });
-      return sendJson(res, 201, { status: result.status, id: result.id });
     }
 
     // POST /api/events/write — Pi 워처의 모든 이벤트 저장

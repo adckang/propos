@@ -209,12 +209,10 @@ src/
     reportingDomain.js 기간 계산, 상태 분류 (순수 함수)
 
   application/
-    eventService.js    최초 설계의 이벤트 수신 파이프라인 — 운영에서 닿지 않는 기본 주소만 부른다(data-storage-design 5절)
     reportingService.js KPI 계산, 요약 문장 생성
 
   infrastructure/
     eventRepository.js Postgres 쿼리 (함수 인자로 주입 → mock 교체 가능)
-    kvStore.js         KV 읽기/쓰기 (함수 인자로 주입 → mock 교체 가능)
 
 server/
   slackNotifier.js     Slack webhook 발송 (env 없으면 no-op)
@@ -281,7 +279,7 @@ export const UNIMPLEMENTED_EVENT_TYPES = new Set([
 ]);
 ```
 
-`UNIMPLEMENTED_EVENT_TYPES`는 구형 `POST /api/events`의 후처리 생략 분기에 쓰인다. 현재 수동 정비는 공통 운영 API → Pi → `/api/events/write` → DB로 처리한다. 정비 시작·완료의 상태 복원과 집계 범위는 `room-state-machine.md` 3A·5A와 `report-architecture.md` 3-2를 따른다.
+`UNIMPLEMENTED_EVENT_TYPES`는 구형 `POST /api/events`의 후처리 생략 분기에 쓰였고, 그 분기를 지운 2026-12-14부터 쓰는 코드가 없다(`src/config/eventTypes.js`는 Pi와 같이 쓰는 파일이라 다음 Pi 반영 때 함께 정리한다). 현재 수동 정비는 공통 운영 API → Pi → `/api/events/write` → DB로 처리한다. 정비 시작·완료의 상태 복원과 집계 범위는 `room-state-machine.md` 3A·5A와 `report-architecture.md` 3-2를 따른다.
 
 ---
 
@@ -298,7 +296,6 @@ D-006: 단위·핸들러·통합 시험은 node:test 내장 러너, 화면 시�
 | `s19.period-calculation.test.js` | 기간 날짜 경계값 (월 초/말, 주 경계) |
 | `s20.kpi-calculation.test.js` | 상태별 카운팅, 우선순위 정렬 |
 | `s21.summary-sentence.test.js` | 기간별 문장 생성, content-guide 규칙 준수 |
-| `s22.outbox-ndjson.test.js` | 옛 Pi 큐 `scripts/outbox.mjs`의 시험 — 지금 워처는 이 파일을 쓰지 않는다 |
 
 mock 주입 방식:
 ```js

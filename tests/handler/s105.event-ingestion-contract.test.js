@@ -63,46 +63,32 @@ describe('RF-06: existing Pi contracts and per-path effects stay distinct', () =
       assert.equal(result.calls.find(call => call.sql.includes('INSERT INTO events')).params[3], flag ?? false);
     }
   });
-  test('ordinary root event still runs its cache, notification and completion exactly once', async t => {
-    const notifiedAt = '2026-12-03T04:31:00.000Z';
-    t.mock.timers.enable({ apis: ['Date'], now: new Date(notifiedAt) });
+  test('root POST /api/events is not an ingestion path — the Pi uses /write; nothing is stored, cached or sent', async () => {
+    // 옛 수신 경로(eventService → Postgres·KV)는 2026-12-14에 지웠다. 운영에서는 이 주소가 함수에 닿지도 않는다(404).
     const result = await request('', event);
-    assert.equal(result.res.code, 201);
-    assert.deepEqual(result.res.body, { status: 'inserted', id: event.id });
-    assert.deepEqual(result.notices, [[event.id, 'fixture-ingestion-property', 'check_in_detected']]);
-    assert.equal(result.cache.length, 1);
-    const [[key, state, ttl]] = result.cache;
-    assert.equal(key, 'state:fixture-ingestion-property');
-    assert.deepEqual(JSON.parse(state), { mainStatus: 'OCCUPIED', subStatus: 'GOOD_CONDITION' });
-    assert.deepEqual(ttl, { ex: 300 });
-    const updates = result.calls.filter(call => call.sql.includes('UPDATE events'));
-    assert.deepEqual(updates.map(call => call.params), [['complete', notifiedAt, event.id]]);
+    assert.equal(result.res.code, 405);
+    assert.deepEqual(result.calls, []);
+    assert.deepEqual(result.notices, []);
+    assert.deepEqual(result.cache, []);
   });
-  for (const action of ['', 'write']) {
-    test(`${action || 'root'} retains its duplicate acknowledgement and suppresses downstream effects`, async () => {
-      const result = await request(action, event, { duplicate: true });
-      assert.equal(result.res.code, action ? 200 : 409);
-      assert.deepEqual(result.res.body, action ? { inserted: false, id: null } : { status: 'duplicate' });
-      assert.deepEqual(result.notices, []);
-      assert.deepEqual(result.cache, []);
-      assert.ok(!result.calls.some(call => call.sql.includes('UPDATE events')));
-    });
-    test(`${action || 'root'} rejects malformed JSON without SQL and blocks DEMO before Pool creation`, async () => {
-      const malformed = await request(action, {}, { raw: '{' });
-      assert.equal(malformed.res.code, 400);
-      if (action) {
-        assert.deepEqual(malformed.res.body, { error: 'Missing required fields: type, property_id, device_time' });
-      } else {
-        assert.equal(malformed.res.body.error, 'Invalid event');
-        assert.ok(malformed.res.body.issues.length > 0);
-      }
-      assert.deepEqual(malformed.calls, []);
-      const demo = await request(action, event, { demo: true });
-      assert.equal(demo.res.code, 403);
-      assert.deepEqual(demo.res.body, { error: 'demo profile is read-only', dataProfile: 'demo' });
-      assert.equal(demo.allocations, 0);
-    });
-  }
+  test('write retains its duplicate acknowledgement and suppresses downstream effects', async () => {
+    const result = await request('write', event, { duplicate: true });
+    assert.equal(result.res.code, 200);
+    assert.deepEqual(result.res.body, { inserted: false, id: null });
+    assert.deepEqual(result.notices, []);
+    assert.deepEqual(result.cache, []);
+    assert.ok(!result.calls.some(call => call.sql.includes('UPDATE events')));
+  });
+  test('write rejects malformed JSON without SQL and blocks DEMO before Pool creation', async () => {
+    const malformed = await request('write', {}, { raw: '{' });
+    assert.equal(malformed.res.code, 400);
+    assert.deepEqual(malformed.res.body, { error: 'Missing required fields: type, property_id, device_time' });
+    assert.deepEqual(malformed.calls, []);
+    const demo = await request('write', event, { demo: true });
+    assert.equal(demo.res.code, 403);
+    assert.deepEqual(demo.res.body, { error: 'demo profile is read-only', dataProfile: 'demo' });
+    assert.equal(demo.allocations, 0);
+  });
   test('write secret is checked before input validation and SQL', async () => {
     const result = await request('write', null, { secret: 'wrong-fixture-key' });
     assert.equal(result.res.code, 401);

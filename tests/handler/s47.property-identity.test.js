@@ -328,7 +328,7 @@ describe('api/cleaning — 숙소 등록 핸들러 (실제 함수 실행)', () =
   const API = 'api/cleaning/[...slug].js';
 
   function harness({ taken = null, savedName = null, rename = async () => ({ alreadyMigrated: false, moved: { events: 3 } }) } = {}) {
-    const calls = { rename: [], cleared: [], inserts: [], nameChecks: [] };
+    const calls = { rename: [], inserts: [], nameChecks: [] };
     const db = {
       async query(sql, params) {
         if (/WHERE name = \$1 AND property_id <> ALL/.test(sql)) {
@@ -347,26 +347,23 @@ describe('api/cleaning — 숙소 등록 핸들러 (실제 함수 실행)', () =
       readBody: async (req) => req.body,
       sendJson: (_res, code, body) => ({ code, body }),
       renamePropertyId: async (...args) => { calls.rename.push(args.slice(1)); return rename(...args); },
-      clearPropertyCache: async (id) => { calls.cleared.push(id); },
       followSlotChange: async () => null,
     });
     return { calls, save: (body) => upsertProperty({ body }, {}) };
   }
 
-  test('이름을 바꿔 저장하면 이력을 새 이름으로 옮기고, 옛 이름의 캐시를 지우고, 새 이름으로 저장한다', async () => {
+  test('이름을 바꿔 저장하면 이력을 새 이름으로 옮기고 새 이름으로 저장한다 — 지울 KV 캐시는 없다(쓰는 곳이 없어 2026-12-14 정리)', async () => {
     const h = harness();
     const r = await h.save({ property_id: '파주 201', name: '파주 201', previous_property_id: 'prop_1' });
     assert.equal(r.code, 200);
     assert.deepEqual(h.calls.rename, [['prop_1', '파주 201', { dryRun: false }]]);
-    assert.deepEqual(h.calls.cleared, ['prop_1']);
     assert.deepEqual(h.calls.inserts, [['파주 201', '파주 201', null, null, null, null, null, null]]);
     assert.deepEqual(r.body, { property_id: '파주 201', name: '파주 201', migrated: { events: 3 } });
   });
 
-  test('이미 옮겨진 이름이면 캐시를 다시 지우지 않는다', async () => {
+  test('이미 옮겨진 이름이면 이전 없이 설정만 저장한다', async () => {
     const h = harness({ rename: async () => ({ alreadyMigrated: true, moved: {} }) });
     const r = await h.save({ property_id: '파주 201', name: '파주 201', previous_property_id: 'prop_1', checkout_hour: 10 });
-    assert.deepEqual(h.calls.cleared, []);
     assert.deepEqual(h.calls.inserts, [['파주 201', '파주 201', 10, null, null, null, null, null]]);
     assert.deepEqual(r, { code: 200, body: { property_id: '파주 201', name: '파주 201' } });
   });
@@ -397,7 +394,6 @@ describe('api/cleaning — 숙소 등록 핸들러 (실제 함수 실행)', () =
       const r = await h.save({ property_id: '파주 201', name: '파주 201', previous_property_id: 'prop_1' });
       assert.equal(r.code, status, code);
       assert.deepEqual(r.body, { error: reason, code }, code);
-      assert.deepEqual(h.calls.cleared, [], code);
       assert.deepEqual(h.calls.inserts, [], code);
     }
   });
@@ -412,13 +408,6 @@ describe('api/cleaning — 숙소 등록 핸들러 (실제 함수 실행)', () =
     assert.deepEqual(fresh.calls.inserts, []);
   });
 
-  test('옛 이름의 캐시 정리 — 상태(state:)와 일일 레포트(report:daily:) 키를 지운다', async () => {
-    const deleted = [];
-    const kv = { del: async (key) => { deleted.push(key); }, keys: async (pattern) => (pattern === 'report:daily:prop_1:*' ? ['report:daily:prop_1:2026-11-30'] : []) };
-    const clearPropertyCache = extractFunction(API, 'clearPropertyCache', { kv, console });
-    await clearPropertyCache('prop_1');
-    assert.deepEqual(deleted, ['state:prop_1', 'report:daily:prop_1:2026-11-30']);
-  });
 });
 
 describe('RoomStateApp — 클라이언트 식별자', () => {

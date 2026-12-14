@@ -6,7 +6,6 @@ import { randomUUID } from 'node:crypto';
 import { parse } from '@babel/parser';
 import { validateEvent, validateWriteEvent } from '../../src/domain/eventValidation.js';
 import { insertEvent } from '../../src/infrastructure/eventRepository.js';
-import { processEvent } from '../../src/application/eventService.js';
 import { DATA_PROFILE } from '../../src/config/dataProfile.js';
 import { hasWatcherSecret } from '../../server/watcherAuth.js';
 import {
@@ -70,10 +69,10 @@ async function request(action, body, { duplicate = false, authorized = true } = 
     process: { env: { PROPOS_PI_SECRET: 'test-secret' } },
     DATA_PROFILE, resolveServerDataProfile: () => DATA_PROFILE.HYBRID,
     readBody: load('readBody'), sendJson: load('sendJson'), ensureTable: load('ensureTable'),
-    randomUUID, validateEvent, validateWriteEvent, processEvent, insertEvent, hasWatcherSecret,
+    randomUUID, validateWriteEvent, insertEvent, hasWatcherSecret,
     NOISE_ANOMALY_EVENT_TYPES, VACANT_ENERGY_ANOMALY_EVENT_TYPES, DEVICE_OFFLINE_ANOMALY_EVENT_TYPES,
     GUEST_COMPLAINT_SENSOR_EVENT_TYPES,
-    OPERATOR_ALERT_EVENT_TYPES, kv: {},
+    OPERATOR_ALERT_EVENT_TYPES,
     reconcileNoiseSignal: () => { throw new Error('Unexpected noise anomaly signal'); },
     reconcileVacantEnergySignal: () => { throw new Error('Unexpected vacant energy anomaly signal'); },
     reconcileDeviceOfflineSignal: () => { throw new Error('Unexpected device offline anomaly signal'); },
@@ -127,50 +126,47 @@ describe('Event provenance — validation and actual INSERT', () => {
   });
 });
 
-describe('Event provenance — both actual Pi API paths', () => {
-  for (const action of ['', 'write']) {
-    test(`${action || 'root'} preserves explicit trace fields`, async () => {
-      const { db, res, notices } = await request(action, {
-        ...event,
-        source_system: 'SENSOR_GATEWAY',
-        source_ref: 'sensor:context:source-1',
-      });
-      assert.equal(res.code, action ? 200 : 201);
-      assert.equal(storedColumn(db, 'source_ref'), 'sensor:context:source-1');
-      assert.equal(storedColumn(db, 'source_system'), 'SENSOR_GATEWAY');
-      assert.deepEqual(notices, []);
+describe('Event provenance — the actual Pi API path (/write)', () => {
+  test('write preserves explicit trace fields', async () => {
+    const { db, res, notices } = await request('write', {
+      ...event,
+      source_system: 'SENSOR_GATEWAY',
+      source_ref: 'sensor:context:source-1',
     });
+    assert.equal(res.code, 200);
+    assert.equal(storedColumn(db, 'source_ref'), 'sensor:context:source-1');
+    assert.equal(storedColumn(db, 'source_system'), 'SENSOR_GATEWAY');
+    assert.deepEqual(notices, []);
+  });
 
-    test(`${action || 'root'} still accepts the legacy Pi payload without source fields`, async () => {
-      const body = { ...event, ...(action ? { device_time: Date.parse(event.device_time), is_soft: false } : {}) };
-      const { db, res } = await request(action, body);
-      assert.equal(res.code, action ? 200 : 201);
-      const id = storedColumn(db, 'id');
-      if (!action) assert.equal(id, event.id);
-      assert.equal(storedColumn(db, 'source_ref'), `ingest:event:${id}`);
-      assert.equal(new Date(storedColumn(db, 'device_time')).toISOString(), event.device_time);
-      assert.equal(storedColumn(db, 'is_soft'), false);
-    });
+  test('write still accepts the legacy Pi payload without source fields', async () => {
+    const body = { ...event, device_time: Date.parse(event.device_time), is_soft: false };
+    const { db, res } = await request('write', body);
+    assert.equal(res.code, 200);
+    const id = storedColumn(db, 'id');
+    assert.equal(storedColumn(db, 'source_ref'), `ingest:event:${id}`);
+    assert.equal(new Date(storedColumn(db, 'device_time')).toISOString(), event.device_time);
+    assert.equal(storedColumn(db, 'is_soft'), false);
+  });
 
-    test(`${action || 'root'} duplicate keeps the original response and suppresses side effects`, async () => {
-      const { db, res, notices } = await request(action, event, { duplicate: true });
-      assert.equal(res.code, action ? 200 : 409);
-      assert.deepEqual(res.body, action ? { inserted: false, id: null } : { status: 'duplicate' });
-      const insert = db.calls.find(({ sql }) => sql.includes('INSERT INTO events'));
-      assert.match(insert.sql, /ON CONFLICT \(property_id, type, device_time\) DO NOTHING/);
-      assert.ok(!db.calls.some(({ sql }) => sql.includes('UPDATE events')));
-      assert.deepEqual(notices, []);
-    });
+  test('write duplicate keeps the original response and suppresses side effects', async () => {
+    const { db, res, notices } = await request('write', event, { duplicate: true });
+    assert.equal(res.code, 200);
+    assert.deepEqual(res.body, { inserted: false, id: null });
+    const insert = db.calls.find(({ sql }) => sql.includes('INSERT INTO events'));
+    assert.match(insert.sql, /ON CONFLICT \(property_id, type, device_time\) DO NOTHING/);
+    assert.ok(!db.calls.some(({ sql }) => sql.includes('UPDATE events')));
+    assert.deepEqual(notices, []);
+  });
 
-    test(`${action || 'root'} null or blank source metadata remains compatible with legacy defaults`, async () => {
-      for (const value of [null, '', '   ']) {
-        const { db, res } = await request(action, { ...event, source_system: value, source_ref: value });
-        assert.equal(res.code, action ? 200 : 201);
-        assert.equal(storedColumn(db, 'source_system'), 'HA_WATCHER');
-        assert.equal(storedColumn(db, 'source_ref'), `ingest:event:${storedColumn(db, 'id')}`);
-      }
-    });
-  }
+  test('write null or blank source metadata remains compatible with legacy defaults', async () => {
+    for (const value of [null, '', '   ']) {
+      const { db, res } = await request('write', { ...event, source_system: value, source_ref: value });
+      assert.equal(res.code, 200);
+      assert.equal(storedColumn(db, 'source_system'), 'HA_WATCHER');
+      assert.equal(storedColumn(db, 'source_ref'), `ingest:event:${storedColumn(db, 'id')}`);
+    }
+  });
 
   test('write continues to reject an incorrect Pi secret before any DB query', async () => {
     const { db, res } = await request('write', event, { authorized: false });

@@ -4,7 +4,7 @@
  * Vercel 함수 수에 포함되지 않도록 server/ 아래에 둔다.
  *
  * kv는 호출부가 인자로 주입한다(CLAUDE.md: @vercel/kv는 api/ 폴더에서만 import — 이 파일은
- * server/에 있으므로 직접 import하지 않고 src/infrastructure/kvStore.js와 같은 방식을 따른다).
+ * server/에 있으므로 직접 import하지 않고 함수 인자로 받는다).
  *
  * 설계:
  *  - 호출부마다 try/catch + Slack 코드를 반복하지 않도록, 토큰을 "발급하는 함수" 자신이

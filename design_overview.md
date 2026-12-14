@@ -269,7 +269,7 @@ flowchart LR
 
 | 경로 | 책임 | 예시 |
 | --- | --- | --- |
-| `src/application/` | 여러 도메인 규칙과 I/O를 한 유스케이스로 조합 | `reportingService.js`, `eventService.js`, `preStayOptimizationController.js` |
+| `src/application/` | 여러 도메인 규칙과 I/O를 한 유스케이스로 조합 | `reportingService.js`, `occupancyMonitor.js`, `preStayOptimizationController.js` |
 | `src/domain/` | 기간·상태·예약·청소·지표의 순수 계산 | `room-state/roomStateDomain.js`, `periodDomain.js`, `reservationHistoryDomain.js` |
 | `src/infrastructure/` | Postgres 쿼리, HA, KV, 날씨, Pi 모니터링 어댑터 | `eventRepository.js`, `cleaningJobRepository.js`, `haClient.js` |
 | `src/config/` | 이벤트 타입, 모니터링 임계값, 운영 모델, 공개/비공개 설정 경계 | `eventTypes.js`, `monitoringThresholds.js`, `publicConfig.js` |

@@ -38,15 +38,13 @@ describe('secretMatches — 공용 비밀값 비교', () => {
 const NEAR_MISSES = expected => [expected.slice(0, -1), `${expected}X`, expected.toUpperCase()];
 
 describe('실제 핸들러는 거의 맞는 비밀값을 처리하지 않는다', () => {
-  test('Pi 이벤트 수신(/api/events, /write) — 401, DB·알림 없음', async () => {
-    for (const action of ['', 'write']) {
-      for (const secret of NEAR_MISSES('fixture-key')) {
-        const result = await eventRequest(action, event, { secret });
-        assert.equal(result.res.code, 401, `${action || 'root'} ${secret}`);
-        assert.deepEqual(result.res.body, { error: 'Unauthorized' });
-        assert.deepEqual(result.calls, []);
-        assert.deepEqual(result.notices, []);
-      }
+  test('Pi 이벤트 수신(/api/events/write) — 401, DB·알림 없음', async () => {
+    for (const secret of NEAR_MISSES('fixture-key')) {
+      const result = await eventRequest('write', event, { secret });
+      assert.equal(result.res.code, 401, secret);
+      assert.deepEqual(result.res.body, { error: 'Unauthorized' });
+      assert.deepEqual(result.calls, []);
+      assert.deepEqual(result.notices, []);
     }
   });
 

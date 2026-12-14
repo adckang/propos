@@ -172,13 +172,13 @@ test('이름을 바꾸며 체크아웃 시각도 바꾸면 바꾸기 전 이름�
     const cacheCleared = [];
     const { res, slack } = await h.saveSettings({ checkout_hour: 12, cleaning_duration_hours: 3, previous_property_id: PROPERTY }, {
       propertyId: 'Renamed Property',
-      fixture: { calendar: { kv: { del: async key => { cacheCleared.push(key); return 1; }, keys: async () => [] } } }, // 이름을 바꾸면 옛 이름의 캐시를 지운다
+      fixture: { calendar: { kv: { del: async key => { cacheCleared.push(key); return 1; }, keys: async () => [] } } }, // 지울 KV 캐시가 없다 — 옛 상태 캐시 코드는 2026-12-14에 지웠다
     });
     assert.equal(res.code, 200, JSON.stringify(res.body));
     assert.deepEqual(res.body.slot_change, { moved: 3, kept: 0 });
     assert.equal(new Date((await h.jobsOn(40, 'Renamed Property'))[0].checkout_at).toISOString(), at(40, 12));
     assert.equal(slack.length, 1);
-    assert.deepEqual(cacheCleared, [`state:${PROPERTY}`]);
+    assert.deepEqual(cacheCleared, []);
   } finally { await h.close(); }
 });
 

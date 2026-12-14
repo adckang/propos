@@ -3,7 +3,7 @@
 > 이벤트 저장 설계 문서(2026-08 최초 설계). 2026-12-10에 지금 코드와 대조해 5·6·8~13절을 고쳤다 — 이 문서와 코드가 다르면 코드가 맞다.
 > 이벤트 타입 정의는 `event-detection-design.md`가 정본. 이 파일은 저장 방식만 다룬다.
 >
-> **현재 상태(2026-12-10 대조):** 운영에서 Pi 이벤트는 `POST /api/events/write`(공유키 `x-pi-secret`)로만 들어온다 — 검증 → Postgres 저장 → 이상 기록 → 운영자 알림이 필요한 것만 처음 저장될 때 한 번 Slack(5절). 이 경로는 KV를 쓰지 않는다. `src/application/eventService.js`의 Postgres → KV → Slack 순서는 기본 주소 `POST /api/events`에서만 부르는데, 운영에서 이 주소는 함수에 닿지 않는다(2026-12-10 확인: 404 `NOT_FOUND`). Blob 계층은 구현되지 않았다 — 1·2장의 Blob과 `blob_url`은 최초 설계다. CCTV 사진은 HA의 `/config/www/snapshots`에 있고 Pi 워처와 `/api/camera/snapshot`이 중계한다(D-035). DB 접속 라이브러리는 `@vercel/postgres`가 아니라 `pg`.
+> **현재 상태(2026-12-14 대조):** 운영에서 Pi 이벤트는 `POST /api/events/write`(공유키 `x-pi-secret`)로만 들어온다 — 검증 → Postgres 저장 → 이상 기록 → 운영자 알림이 필요한 것만 처음 저장될 때 한 번 Slack(5절). 이 경로는 KV를 쓰지 않는다. 옛 기본 주소 `POST /api/events`의 수신 경로(Postgres → KV → Slack, `eventService.js`)는 운영에서 닿지 않아(2026-12-10 확인: 404 `NOT_FOUND`) 2026-12-14에 지웠다. Blob 계층은 구현되지 않았다 — 1·2장의 Blob과 `blob_url`은 최초 설계다. CCTV 사진은 HA의 `/config/www/snapshots`에 있고 Pi 워처와 `/api/camera/snapshot`이 중계한다(D-035). DB 접속 라이브러리는 `@vercel/postgres`가 아니라 `pg`.
 
 ---
 
@@ -159,7 +159,7 @@ export const SOFT_EVENT_TYPES = new Set([
 - 그 밖(401·5xx·네트워크 오류·시간 초과) → 대기열 맨 앞에 그대로 두고 이번 보내기를 멈춘다 — **뒤 이벤트도 그동안 기다린다**(보낸 순서 유지). 워처의 다음 처리(새 이벤트·30초 주기)에 다시 보낸다. 횟수 제한은 없다
 - 보내는 주소는 Pi 비공개 환경파일의 `PROPOS_EVENT_API_URL`이고 `/api/events/write` 경로만 받아들인다
 
-`scripts/outbox.mjs`(NDJSON 파일 큐, 3회 실패 시 deadLetter)는 2026-08 설계의 옛 코드다. 지금 워처는 쓰지 않는다.
+2026-08 설계의 NDJSON 파일 큐(`scripts/outbox.mjs`, 3회 실패 시 deadLetter)는 쓰는 곳이 없어 2026-12-14에 지웠다.
 
 ---
 
@@ -167,10 +167,7 @@ export const SOFT_EVENT_TYPES = new Set([
 
 ### 7-1. 키 구조
 
-| 키 | 값 | TTL |
-|----|-----|-----|
-| `state:{property_id}` | `{roomState, temp, humidity, wsConnected, updatedAt}` | 5분 |
-| `report:daily:{property_id}:{YYYY-MM-DD}` | 일별 집계 캐시 | 1시간 |
+지금 KV는 숙소 상태 캐시가 아니라 구글 연동(Watch 만료·토큰 상태)과 같은 알림을 한 번만 보내기 위한 표시에만 쓴다 — 키는 `api/cleaning`·`api/cron`·`server/cleaning/`의 `kv.` 호출에서 찾는다. 최초 설계의 `state:{property_id}`(5분)·`report:daily:{property_id}:{YYYY-MM-DD}`(1시간) 키는 쓰는 코드가 운영에서 닿지 않아, 2026-12-14에 그 코드(`eventService.js`·`kvStore.js`)와 숙소 이름 변경 때의 키 정리를 함께 지웠다.
 
 ### 7-2. 읽기 전략
 
@@ -186,7 +183,6 @@ export const SOFT_EVENT_TYPES = new Set([
 민원·에너지 낭비 이벤트는 캐시를 삭제만 해서 "이상 N건"이 항상 0이었으며, 입실 준비는 저장 자체가 안 됐다.
 아침 브리핑(Slack)·현재 상태 화면이 모두 이 계산을 쓴다. 300숙소 × 6만 이벤트 기준 약 50ms(실제 Postgres 엔진 검증).
 
-`state:{property_id}`는 `eventService.js`(운영에서 닿지 않는 기본 주소)만 쓰고 청소 API가 지울 뿐, 읽는 곳이 없다 — 정리 후보.
 
 ### 7-3. 상태 재건 규칙
 

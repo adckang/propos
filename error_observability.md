@@ -269,7 +269,7 @@ flowchart TD
 - 요청 번호(`req_` + 16진수 12자리): API 요청마다 만들어 응답 헤더 `X-Request-Id`·JSON 오류 본문·5xx 문장에 싣는다. 오류 경계가 핸들러를 요청 맥락([requestContext.js](server/observability/requestContext.js)) 안에서 실행하므로, 그 요청이 부르는 모든 서버 함수의 로그 한 줄에 같은 번호·`service`·`operation`이 저절로 붙는다 — 크론 한 번(아침 브리핑)이 도는 예약 동기화·청소 요청·문자·구글 호출 로그가 한 번호로 이어진다. 여러 요청이 같이 기다리는 조회(워처 숙소 목록)와 공용 DB 연결의 오류는 처음 부른 요청의 것이 아니므로 번호 없이 남는다. DB에는 저장하지 않는다. 실행을 넘는 흐름(예약 → 청소 일정 → 다음 크론의 요청)을 잇는 번호는 없다 — 업무 ID(`jobId`·숙소)로 잇는다.
 - 호출자(`actorType`): 자격을 확인한 곳이 요청에 적는다 — 로그인 문지기(`admin`·`operator`·`anonymous`), 크론 키(`cron`), Pi 키(`pi`), 담당자 앱(`worker`), 구글 알림(`google`), 담당자 문자 링크(`cleaner-link`). 정해진 이름만 남고 계정 ID·사람 이름은 남지 않는다. 인증이 꺼져 있으면(`off`) 비어 있다.
 - `operation`은 경로 첫 칸만(`cleaning.d`, `cron.morning`) — 거절 토큰·숙소 이름·UUID·긴 숫자 ID가 든 칸은 `:param`으로 바꿔 남기지 않는다.
-- 문자열 로그로 남는 곳: Pi와 같이 쓰는 파일(Pi 워처 진입 파일에서 닿는 파일 — 워처·`server/slackNotifier.js`·`server/haProxy.js` 등), 서버와 화면이 같이 쓰는 `src/` 코드(예: `src/application/eventService.js`), `scripts/`. Pi 로그 형식을 바꾸지 않으려는 것이고, `src/`는 브라우저 번들에 들어가 Node 전용 모듈을 가져올 수 없다.
+- 문자열 로그로 남는 곳: Pi와 같이 쓰는 파일(Pi 워처 진입 파일에서 닿는 파일 — 워처·`server/slackNotifier.js`·`server/haProxy.js` 등), `src/` 코드(예: 서버에서 도는 `src/application/reportingService.js`), `scripts/`. Pi 로그 형식을 바꾸지 않으려는 것이고, `src/`는 브라우저 번들에 들어가 Node 전용 모듈을 가져올 수 없다.
 - 업무에 중요한 청소 최초 발송은 DB의 `initial_delivery_state`, `initial_delivery_data`, `initial_accepted_at`에 내구성 있는 상태를 저장한다.
 - watch 갱신 시각·중복 알림 억제 등 일부 운영 메타데이터는 Vercel KV에 저장한다.
 - Slack은 일일 브리핑·결산·배정 실패·watch 상태·앱 설치 등 운영 알림에 사용된다. Pi가 운영자에게 넘기는 문제(퇴실 지연·입실 미감지·확인 불가·청소 미감지·센서 점검)는 서버가 처음 저장할 때 한 번 Slack으로 알리고, Pi는 같은 내용을 HA 앱 알림으로도 보낸다(DEC-16).

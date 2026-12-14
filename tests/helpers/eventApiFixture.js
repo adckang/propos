@@ -5,7 +5,6 @@ import { randomUUID } from 'node:crypto';
 import { parse } from '@babel/parser';
 import * as validation from '../../src/domain/eventValidation.js';
 import { insertEvent } from '../../src/infrastructure/eventRepository.js';
-import { processEvent } from '../../src/application/eventService.js';
 import { DATA_PROFILE } from '../../src/config/dataProfile.js';
 import {
   DEVICE_OFFLINE_ANOMALY_EVENT_TYPES,
@@ -50,7 +49,7 @@ export async function request(action, body, { duplicate = false, secret = 'fixtu
     process: { env: serverSecret == null ? {} : { PROPOS_PI_SECRET: serverSecret } }, DATA_PROFILE,
     resolveServerDataProfile: () => demo ? DATA_PROFILE.DEMO : DATA_PROFILE.HYBRID,
     readBody: actual('readBody'), sendJson: actual('sendJson'), ensureTable: actual('ensureTable'), sendInternalError,
-    randomUUID, ...validation, insertEvent, processEvent, hasWatcherSecret, OPERATOR_ALERT_EVENT_TYPES,
+    randomUUID, ...validation, insertEvent, hasWatcherSecret, OPERATOR_ALERT_EVENT_TYPES,
     kv: { async set(...args) { cache.push(args); }, async del(...args) { cache.push(args); } },
     NOISE_ANOMALY_EVENT_TYPES, VACANT_ENERGY_ANOMALY_EVENT_TYPES, DEVICE_OFFLINE_ANOMALY_EVENT_TYPES, GUEST_COMPLAINT_SENSOR_EVENT_TYPES,
     reconcileNoiseSignal: async (...args) => {

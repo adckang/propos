@@ -314,16 +314,6 @@
   mode: [isolated]
   legacy_ids: [s22]
 
-- id: TC-REC-OUTBOX-NDJSON
-  file: tests/handler/s22.outbox-ndjson.test.js
-  title: "outbox.mjs — appendToQueue / readQueue"
-  domain: REC
-  levels: [T2]
-  runner: node-test
-  gate: pr
-  mode: [isolated]
-  legacy_ids: [s22]
-
 - id: TC-RPT-STATS-SERVICE
   file: tests/handler/s23.stats-service.test.js
   title: "기간별 통계 서비스"
@@ -333,16 +323,6 @@
   gate: pr
   mode: [isolated]
   legacy_ids: [s23]
-
-- id: TC-REC-EVENT-SERVICE
-  file: tests/handler/s24.event-service.test.js
-  title: "이벤트 처리 — 캐시(KV) 실패를 격리한다"
-  domain: REC
-  levels: [T2, T1]
-  runner: node-test
-  gate: pr
-  mode: [isolated]
-  legacy_ids: [s24]
 
 - id: TC-WRK-CLEANING-FCM-PUSH
   file: tests/handler/s25.cleaning-fcm-push.test.js

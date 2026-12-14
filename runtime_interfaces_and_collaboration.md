@@ -196,9 +196,9 @@ API마다 오류 body가 완전히 통일돼 있지 않다. 현재 계약에는 
 | `POST /api/events/write` | Pi watcher | `x-pi-secret` | 상태전환 event → repository 결과 | 필수값 400, 검증 400, 500 · repository 중복 규칙에 의존 |
 | `POST /api/events/device-health` | Pi `deviceHealthRunner`(매시 빠른 점검·매일 07:30 전체 점검) | `x-pi-secret` | 점검 실행 결과·건강 기록 → 저장·정비 항목 갱신·알림 1회 → 201 | 같은 실행 재전송은 200 `duplicate`; 형식 오류 400, 없는 숙소 422 — Pi는 400·422를 버린다 |
 | `GET /api/events/device-registry?property_id=` | Pi `deviceHealthRunner` | `x-pi-secret` | → `{propertyId,entries,humanCheckDates,openItems}`(기기 대장·사람 점검 날짜·사전 점검에 합류할 할 일) | `property_id` 없음 400 · 읽기 |
-| `POST /api/events` (기본 주소) | 현재 사용하는 곳 없음 | — | 운영에서 404 — catch-all 진입점이 기본 주소를 받지 않는다. 코드에는 옛 수신 분기가 남아 있다 | 다시 쓸 일이 생길 때만 복구(RF-06.4) |
+| `POST /api/events` (기본 주소) | 사용하는 곳 없음 | — | 운영에서 404 — catch-all 진입점이 기본 주소를 받지 않는다. 옛 수신 분기(`eventService`)는 2026-12-14에 지웠다(함수에 닿으면 405) | Pi 이벤트는 `/write`로만 |
 
-Pi는 환경파일에 적은 전체 `/api/events/write` 주소로만 보낸다. 코드 기본값은 없다(RF-55). DEMO profile에서는 쓰기가 403이다. ingest 성공은 DB 저장·처리 결과를 의미하며, Slack 등 후속 전달 성공 범위는 event service의 결과와 별도로 확인해야 한다.
+Pi는 환경파일에 적은 전체 `/api/events/write` 주소로만 보낸다. 코드 기본값은 없다(RF-55). DEMO profile에서는 쓰기가 403이다. ingest 성공은 DB 저장·처리 결과를 의미하며, Slack 등 후속 전달 성공은 저장 결과와 별개다(실패해도 응답은 200 — [data-storage-design 5-2](docs/data-storage-design.md)).
 
 <a id="cleaning-api"></a>
 

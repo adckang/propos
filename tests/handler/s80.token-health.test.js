@@ -23,7 +23,7 @@
  *      계속 갱신되는데 failingSince만 사라져 복구 시 "장애 지속 시간"이 축소 보고됨 → 실패마다
  *      TTL을 갱신(값은 유지).
  *   5. _tokenHealth.js가 @vercel/kv를 server/에서 직접 import해서 CLAUDE.md 규칙
- *      ("@vercel/kv는 api/ 폴더에서만 import")과 기존 DI 관례(kvStore.js)를 깨뜸 →
+ *      ("@vercel/kv는 api/ 폴더에서만 import")과 kv를 인자로 주입받던 기존 관례를 깨뜸 →
  *      kv를 인자로 주입받도록 전면 수정, getGoogleToken/getGmailToken도 kv를 받아 전달.
  *
  * 레이어:
