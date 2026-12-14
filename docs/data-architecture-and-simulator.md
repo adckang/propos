@@ -1,6 +1,6 @@
 # PROPOS 데이터 아키텍처와 검수 시뮬레이터
 
-> 이 문서는 예약·청소의 핵심 표 7개와 그것을 검사하는 시뮬레이터(`src/data/dataSimulator.js`)를 다룬다. DB 표 전체(운영자·기기·자동화 이상·숙박·청소 의무 등 21개)와 관계는 [ERD](../myPlantUML/propos-db-erd.uml)와 `npm run erd`가 정본이다. 문서와 코드가 다르면 코드가 맞다.
+> 이 문서는 예약·청소의 핵심 표 7개와 그것을 검사하는 시뮬레이터(`src/data/dataSimulator.js`)를 다룬다. DB 표 전체(운영자·기기·자동화 이상·숙박·청소 의무 등)와 관계는 [ERD](../myPlantUML/propos-db-erd.uml)와 `npm run erd`가 정본이다. 문서와 코드가 다르면 코드가 맞다.
 
 ## 운영 기준
 

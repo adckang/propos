@@ -1,7 +1,7 @@
 # PROPOS 통합 도큐멘테이션 유지보수 계획
 
-> 상태: DP-00~DP-13 완료  
-> 최초 작성: 2026-11-16 · 중복 제거 갱신: 2026-11-17 · 동기화(DP-08): 2026-11-26 · 분야별 문서 중복 정리(DP-09): 2026-12-04 · 시험 구조 반영(DP-10): 2026-12-05 · 기기 유지보수(DP-11)·오류 경계(DP-12) 반영: 2026-12-06 · 코드와 어긋난 문서 정리(DP-13): 2026-12-10~12-14 (Asia/Seoul)  
+> 상태: DP-00~DP-14 완료  
+> 최초 작성: 2026-11-16 · 중복 제거 갱신: 2026-11-17 · 동기화(DP-08): 2026-11-26 · 분야별 문서 중복 정리(DP-09): 2026-12-04 · 시험 구조 반영(DP-10): 2026-12-05 · 기기 유지보수(DP-11)·오류 경계(DP-12) 반영: 2026-12-06 · 코드와 어긋난 문서 정리(DP-13): 2026-12-10~12-14 · DP-13 뒤 코드 변경·ERD 반영(DP-14): 2026-12-14 (Asia/Seoul)  
 > 목적: 완성 문서의 내용을 복제하지 않고, 문서 소유권·작업 순서·검증 결과만 관리한다.  
 > 단일 시작점: [design_overview.md](design_overview.md)  
 > 문서 충돌·중복 대장: [refactoring_mdfile.md](refactoring_mdfile.md)  
@@ -39,7 +39,7 @@
 | 시험 구조(폴더·수준·검증 단계)·판정 충실도 검토 | [refactoring_TC.md](refactoring_TC.md) | TC-R·TCR ID와 링크만 제공 |
 | 시험 파일별 id·주인 매니저·수준·검증 단계 | [tests/tc-registry.yaml](tests/tc-registry.yaml) | 시험 id와 링크만 제공 |
 | 문서 작업 단계·검증 이력 | [doc_plan.md](doc_plan.md) | 진행 상태를 다른 문서에 복제하지 않음 |
-| 소스 작업 상태 | 그 일을 다루는 주제 문서의 할 일 절(기기 `docs/device_maintenance.md` 12절, 오류·관측 `error_observability.md` 10절). 2026-12-06까지의 목록은 `docs/refactoring.md`(닫힌 문서) | 통합 문서는 링크만 제공 |
+| 소스 작업 상태 | 그 일을 다루는 주제 문서의 할 일 절(기기 `docs/device_maintenance.md` 12절, 오류·관측 `error_observability.md` 10절, 입실 준비 `docs/pre-stay-optimization.md` PREP-07). 2026-12-06까지의 목록은 `docs/refactoring.md`(닫힌 문서) | 통합 문서는 링크만 제공 |
 
 ### 중복 판정 기준
 
@@ -102,6 +102,7 @@
 | DP-11 | 기기 유지보수 1~4단계·RF-59를 오류·관측 문서와 추적 문서 알림 출구에 반영 | 완료 · 2026-12-06 |
 | DP-12 | 오류·관측 문서 8절 1~5번 구현(DEC-30)을 그 문서의 현재 상태와 추적 문서에 반영 | 완료 · 2026-12-06 |
 | DP-13 | 코드와 어긋난 분야별 문서·매 세션 자동으로 읽히는 지시 파일 정리, 안 쓰는 문서 삭제 | 완료 · 2026-12-14 |
+| DP-14 | DP-13 뒤 코드 변경 3건을 통합 문서에 반영, ERD를 지금 DB로 다시 그림 | 완료 · 2026-12-14 |
 
 ### DP-07 · 2026-11-17
 
@@ -192,6 +193,15 @@
 - 검증: 기억 없는 새 세션에 실제 작업 요청을 주고 어느 문서를 따라가는지 시험했다 — 입실 준비 시각·함수 한도·데모 명령·D-026 현재 규칙은 맞게 찾았고, 이벤트 원장 줄(REC.1)·대기열 규칙·저장소 밖 링크 등 남은 어긋남은 `819629f`에서 고쳤다.
 - 실수 하나: `50b2ee8`에서 s20 머리 주석에 워처 파일 이름을 넣어, 격리 도우미 순서를 검사하는 s50이 실패했다. `819629f`까지 `npm test`가 실패했다(GitHub CI도 같은 시험을 돈다). 운영 배포는 빌드만 해서 영향이 없었다.
 
+<a id="dp-14"></a>
+
+### DP-14 · 2026-12-14
+
+사용자 지시("이 세션이 하려던 md 파일의 일을 묻지 말고 신중하게 끝까지"). DP-13까지 단계는 끝났으므로 [5절](#maintenance-flow) 순서대로 그 뒤 코드 변경을 통합 문서에 반영하고, 7절에 "필요할 때"로 남겼던 ERD를 확인했다.
+
+- DP-13 뒤 코드 변경 3건: 옛 이벤트 경로·KV 상태 삭제(`1559567`)는 분야별·통합 문서를 같은 커밋에서 고쳤다. smoke 시험 서버(`c45bf93`)는 문서에 적힌 곳이 없었다. 입실 준비 PREP-07(`2544d91` — 방 연결이 없으면 꺼짐, Pi 실패 알림 3번까지, 실패 Slack 한 번)은 분야별 문서를 `347a331`에서, 통합 문서를 이번에 고쳤다: [error_observability.md](error_observability.md) 4.2 재시도 표에 "입실 준비 실패 알림" 줄, [runtime_interfaces_and_collaboration.md](runtime_interfaces_and_collaboration.md) SEQ-07, [documentation_traceability.md](documentation_traceability.md) DEV.5.
+- ERD: 운영 DB 카탈로그(표 구조만, 데이터 행은 읽지 않음)와 비교하니 구조 파일(`.uml`)은 같았지만 표 9개(자동화 이상·숙박·청소 의무 등)에 설명·색·자리가 없었고, draw.io와 PNG는 2026-10-15판이라 그 뒤 생긴 표가 빠져 있었다. `scripts/erd.config.json`에 9개를 더하고 `npm run erd -- --force-drawio --png`로 다시 생성했다(표 22개). draw.io는 사람이 옮긴 기록이 없어 덮어썼다. `docs/data-architecture-and-simulator.md`의 표 개수(21개)는 빼고 ERD를 정본으로 가리키게 했다.
+
 ---
 
 <a id="maintenance-flow"></a>
@@ -234,10 +244,10 @@
 
 | 항목 | 값 |
 | --- | --- |
-| 대조한 코드 | `819629f` · 2026-12-14 (DP-13 — 문서와 코드 주석만 바꿨다. 이전 기준 `5bbf5fa`, DP-12) |
-| 검증일 | 2026-12-14 (Asia/Seoul) — git에 있는 Markdown 전체의 링크·앵커 0건 깨짐. git에 없는 곳을 가리키는 링크는 `refactoring_TC.md`의 `artifacts/` 8개뿐(이 컴퓨터에서만 열린다고 문서에 적음). `verify:trace`·`verify:tc`·`verify:scenarios`·`verify:deploy` 통과, `npm test` 3,932건 통과 |
+| 대조한 코드 | `347a331` · 2026-12-14 (DP-14 — 이전 기준 `819629f`, DP-13) |
+| 검증일 | 2026-12-14 (Asia/Seoul) — git에 있는 Markdown 전체의 링크·앵커 0건 깨짐. git에 없는 곳을 가리키는 링크는 `refactoring_TC.md`의 `artifacts/` 8개뿐(이 컴퓨터에서만 열린다고 문서에 적음). `verify:trace`·`verify:tc`·`verify:scenarios`·`verify:deploy`·`erd:check` 통과, `npm test` 3,912건·통합 247건 통과(DP-13 때 3,932건 — 옛 이벤트 경로 시험을 지우고 입실 준비 시험을 더했다) |
 | Markdown 인벤토리 | git에 있는 것 34개(빌드 생성본 `dist/icons/icon-style-guide.md` 포함) · 2026-12-14. DP-13에서 3개 지움(상태 스냅샷 2개·WebSocket 전환 설계). DP-08의 45개는 git 밖 파일까지 센 값이라 비교하지 않는다 |
-| 변경 범위 | DP-13: 위 [DP-13 기록](#dp-13). DP-12 범위는 [DP-12 기록](#dp-12--2026-12-06) |
+| 변경 범위 | DP-14: 위 [DP-14 기록](#dp-14). DP-13 범위는 [DP-13 기록](#dp-13) |
 
 실제 배포 환경값·외부 계정·실기 수신 상태는 별도 운영 근거 없이는 확정하지 않는다.
 
@@ -247,14 +257,14 @@
 
 ## 7. 다음 작업
 
-통합 문서 내부 중복 제거(DP-07), 2026-11-26까지의 동기화(DP-08), 분야별 문서 중복 정리(DP-09), 시험 구조 반영(DP-10), 기기 유지보수 반영(DP-11), 오류 경계 반영(DP-12), 코드와 어긋난 문서 정리(DP-13)는 완료됐다. 남은 일은 그 일을 다루는 주제 문서의 할 일 절에만 있다 — 기기는 `docs/device_maintenance.md` 12절, 오류·관측(8절 6·7번, 5xx 실물 검증)은 `error_observability.md` 10절. 닫힌 `docs/refactoring.md`에 남은 두 줄(Pi 감지기 반영 확인 3절 4번 — 사람 몫, v1 데모 메시지 시각 RF-61 — v1 유지가 정해질 때)은 그 문서에 그대로 있다.
+통합 문서 내부 중복 제거(DP-07), 2026-11-26까지의 동기화(DP-08), 분야별 문서 중복 정리(DP-09), 시험 구조 반영(DP-10), 기기 유지보수 반영(DP-11), 오류 경계 반영(DP-12), 코드와 어긋난 문서 정리(DP-13), 그 뒤 코드 변경·ERD 반영(DP-14)은 완료됐다. 남은 일은 그 일을 다루는 주제 문서의 할 일 절에만 있다 — 기기는 `docs/device_maintenance.md` 12절, 오류·관측(8절 6·7번, 5xx 실물 검증)은 `error_observability.md` 10절, 입실 준비(Pi 반영)는 `docs/pre-stay-optimization.md` PREP-07. 2026-12-14 기준 셋 다 사람 몫(현장·Pi 반영·계정)이거나 특정 상황이 생길 때 시작하는 일이다. 닫힌 `docs/refactoring.md`에 남은 두 줄(Pi 감지기 반영 확인 3절 4번 — 사람 몫, v1 데모 메시지 시각 RF-61 — v1 유지가 정해질 때)은 그 문서에 그대로 있다.
 
 DP-13에서 남겼던 것은 2026-12-14에 정했다(사용자 위임 "면밀히 검토해서 결정"):
 
 - **안 쓰는 이벤트 코드** — 지웠다(`1559567`): 운영에서 404였던 뿌리 `POST /api/events` 분기, 그것만 쓰던 `eventService.js`·`kvStore.js`, 부르는 곳 없던 `scripts/outbox.mjs`, 숙소 이름 변경 때 아무도 쓰지 않는 KV 키를 지우던 부분. 운영 동작은 그대로다.
 - **화면 smoke 시험** — 운영으로 새지는 않았다(브라우저가 `/api`를 전부 가로챈다). 이미 떠 있는 서버를 다시 쓰던 것만 E2E와 같은 규칙(전용 포트 4174·데모 서버·재사용 안 함)으로 바꿨다(`c45bf93`).
-- **입실 준비** — 할 일 자리를 [docs/pre-stay-optimization.md PREP-07](docs/pre-stay-optimization.md#prep-todo)로 만들고 거기 적었다. 확인하다 더 큰 문제를 찾았다: 설정이 없는 파주201에서 입실 준비가 매번 시작했다가 실패하고, 실패 알림은 Slack에 가지 않으며 Pi가 30초마다 다시 보낸다 — 알림 방식과 Pi 파일을 바꾸는 일이라 사용자 확인을 기다린다(PREP-07 1번).
+- **입실 준비** — 할 일 자리를 [docs/pre-stay-optimization.md PREP-07](docs/pre-stay-optimization.md#prep-todo)로 만들고 거기 적었다. 확인하다 더 큰 문제를 찾았다: 설정이 없는 파주201에서 입실 준비가 매번 시작했다가 실패하고, 실패 알림은 Slack에 가지 않으며 Pi가 30초마다 다시 보낸다. 사용자 확인을 받아 코드를 고쳤다(`2544d91`) — Pi 반영은 사람 몫(PREP-07 1번).
 - **git 밖 옛 파일** — `docs/handoff-to-claude.md`, `docs/UI_Tree_*.txt` 2개, `etc_files/trace-versions/`는 지우지 않고 프로젝트 폴더 밖(상위 폴더의 `propos-archive-2026-12-14/`, 안내 README 포함)으로 옮겼다. `docs/*.docx` 4개는 사람이 읽는 현장 안내라 그대로 둔다(Pi 워처·Cloudflared 안내는 2026-08-01판).
-- **그대로 남은 것**: v1 데모 화면을 계속 둘지(D-013) — 정해지면 `docs/scenarios.yaml`·시나리오 그림·`docs/ui-test-guide.md`·`verify:scenarios`를 함께 정리한다. 요약 ERD 그림(PNG)은 2026-10-15판 — 필요할 때 `npm run erd -- --png`.
+- **그대로 남은 것**: v1 데모 화면을 계속 둘지(D-013) — 정해지면 `docs/scenarios.yaml`·시나리오 그림·`docs/ui-test-guide.md`·`verify:scenarios`를 함께 정리한다. ERD 그림은 DP-14에서 다시 그렸다.
 
 새 코드·정책 변경이 생기면 [5. 이후 유지보수 순서](#maintenance-flow)에 따라 상세 소유 문서 하나부터 갱신한다.

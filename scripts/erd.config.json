@@ -79,6 +79,60 @@
       "color": "#ccfbf1",
       "row": 3,
       "col": 1
+    },
+    "property_stays": {
+      "label": "내부 숙박 (예약 UID와 분리)",
+      "color": "#ecfccb",
+      "row": 2,
+      "col": 2
+    },
+    "cleaning_obligations": {
+      "label": "청소 의무 (퇴실마다 하나)",
+      "color": "#fef3c7",
+      "row": 3,
+      "col": 2
+    },
+    "cleaning_assignment_history": {
+      "label": "청소 배정 상태 이력",
+      "color": "#fef3c7",
+      "row": 4,
+      "col": 2
+    },
+    "automation_anomalies": {
+      "label": "자동화 이상 기록",
+      "color": "#fee2e2",
+      "row": 4,
+      "col": 3
+    },
+    "automation_anomaly_history": {
+      "label": "이상 상태·개입·해결 이력",
+      "color": "#fee2e2",
+      "row": 5,
+      "col": 3
+    },
+    "automation_open_incidents": {
+      "label": "열린 이상 (사건당 하나)",
+      "color": "#fee2e2",
+      "row": 5,
+      "col": 4
+    },
+    "guest_complaint_signals": {
+      "label": "게스트 불만 신호 (Airbnb 답장 주제)",
+      "color": "#fee2e2",
+      "row": 4,
+      "col": 4
+    },
+    "automation_policy_versions": {
+      "label": "이상 안정화 정책 버전",
+      "color": "#f1f5f9",
+      "row": 4,
+      "col": 5
+    },
+    "automation_policy_values": {
+      "label": "이상 유형별 안정화 시간",
+      "color": "#f1f5f9",
+      "row": 5,
+      "col": 5
     }
   },
   "logicalRelations": []

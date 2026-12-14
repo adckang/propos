@@ -584,7 +584,7 @@ sequenceDiagram
   end
 ```
 
-- 보여주는 것: 상태는 일정 시각에 바뀌고 확인은 따로 한다. 확인하지 못하면 자동 제어 없이 사람에게 넘긴다(DEC-10·11·12·16). 입실(그날 자정까지 미확인이면 `입실 미감지`)과 청소(배정된 청소에 아무도 안 오면 `청소 미감지`)도 같은 모양이다.
+- 보여주는 것: 상태는 일정 시각에 바뀌고 확인은 따로 한다. 확인하지 못하면 자동 제어 없이 사람에게 넘긴다(DEC-10·11·12·16). 입실(그날 자정까지 미확인이면 `입실 미감지`)과 청소(배정된 청소에 아무도 안 오면 `청소 미감지`)도 같은 모양이다. 입실 준비 실패(`optimization_failed`)도 같은 길로 서버가 처음 저장할 때 Slack 한 번이고, HA 앱 알림은 Pi의 입실 준비 안전 알림이 실행 하나에 3번까지 시도한다. 방이 연결되지 않은 숙소는 입실 준비를 시작하지 않는다([PREP-07](docs/pre-stay-optimization.md#prep-todo)).
 - 정본: [room-state-machine.md 0절](docs/room-state-machine.md).
 - 관련 테스트: [s134 예정 퇴실](tests/handler/s134.rf29-scheduled-checkout.test.js), [s141 예정 입실](tests/unit/s141.scheduled-checkin.test.js), [s142 센서 사전 점검](tests/handler/s142.sensor-precheck.test.js), [s144 청소 일정](tests/handler/s144.scheduled-cleaning.test.js).
 
@@ -665,7 +665,7 @@ sequenceDiagram
 
 ## 7. 데이터 흐름 찾기
 
-상위 데이터 계보는 [design_overview.md](design_overview.md#core-flows)가 소유한다. 이 문서에서는 각 API 계약 표의 `데이터·효과` 열과 SEQ-01~06으로 실제 읽기·쓰기 순서만 설명한다. 테이블 관계는 [요약 ERD 구조](myPlantUML/propos-db-erd.uml)(그림 [PNG](myPlantUML/PROPOS_DB_ERD_summary.png)는 2026-10-15판이라 그 뒤 생긴 표가 없다 — `npm run erd -- --png`로 다시 그린다)를 본다.
+상위 데이터 계보는 [design_overview.md](design_overview.md#core-flows)가 소유한다. 이 문서에서는 각 API 계약 표의 `데이터·효과` 열과 SEQ-01~06으로 실제 읽기·쓰기 순서만 설명한다. 테이블 관계는 [요약 ERD 구조](myPlantUML/propos-db-erd.uml)(그림 [PNG](myPlantUML/PROPOS_DB_ERD_summary.png)는 2026-12-14에 다시 그렸다 — 표가 바뀌면 `npm run erd -- --png`, PlantUML jar 경로는 `PLANTUML_JAR`)를 본다.
 
 ---
 
