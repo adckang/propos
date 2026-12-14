@@ -251,6 +251,23 @@ test('Playwright E2E 서버는 기본으로 데모 프로필 전용 서버다 �
   assert.equal(e2eWebServer({ ...liveEnv, LIVE_WRITE_CONFIRM: 'yes' }).webServer.env.PROPOS_DATA_PROFILE, 'real');
 });
 
+test('Playwright smoke 서버도 전용 포트의 데모 서버다 — 이미 떠 있는 미리보기 서버(4173)를 재사용하지 않는다', () => {
+  // 브라우저가 /api 를 전부 가로채도, 재사용한 서버가 옛 빌드거나 운영 연결(hybrid) 미리보기면 엉뚱한 화면을 시험한다.
+  const script = "const { default: c } = await import('./playwright.config.mjs'); console.log(JSON.stringify({ webServer: c.webServer, baseURL: c.use.baseURL }));";
+  for (const env of [{}, { PROPOS_DATA_PROFILE: 'hybrid' }, { PROPOS_DATA_PROFILE: 'real' }]) {
+    const r = spawnSync(process.execPath, ['--input-type=module', '-e', script], {
+      cwd: ROOT, env: { PATH: process.env.PATH, HOME: process.env.HOME, ...env }, encoding: 'utf8', timeout: 30_000,
+    });
+    assert.equal(r.status, 0, r.stderr);
+    const { webServer, baseURL } = JSON.parse(r.stdout.trim().split('\n').pop());
+    assert.equal(webServer.env?.PROPOS_DATA_PROFILE, 'demo', `${JSON.stringify(env)} 에서 데모가 아닌 서버를 띄운다`);
+    assert.equal(webServer.reuseExistingServer, false, '이미 떠 있는 서버를 재사용하면 안 된다');
+    assert.doesNotMatch(webServer.command, /--port 4173\b/, '평소 미리보기 포트(4173)를 쓰면 안 된다');
+    assert.equal(baseURL, 'http://127.0.0.1:4174');
+    assert.equal(webServer.url, baseURL);
+  }
+});
+
 test('데모 화면 시험은 브라우저에서도 운영 주소·쓰기 요청을 막고, 실제 HA 시험 실행에서는 건너뛴다', () => {
   const dashboard = read('tests/browser/e2e/s40.dashboard.spec.js');
   const guard = dashboard.match(/test\.beforeEach\(async \(\{ page \}, testInfo\) => \{([\s\S]*?)\n\}\);/)?.[1] ?? '';
