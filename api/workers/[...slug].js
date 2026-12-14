@@ -9,6 +9,7 @@
 
 import { console } from "../../server/observability/console.js"; // 가린 구조화 로그 한 줄(error_observability 10절)
 import { Pool } from "pg";
+import { pgConnectionString } from "../../server/db/pgConnectionString.js"; // sslmode 를 verify-full 로(DEC-38)
 import { postSlack } from "../../server/cleaning/_dispatch.js";
 import { probeToken } from "../../server/cleaning/_push.js";
 import { listWorkerRequests } from "../../server/cleaning/_workerRequests.js";
@@ -19,7 +20,7 @@ import { PersistenceError, dbErrorDetails } from "../../src/domain/appError.js";
 // 담당자 앱 토큰 저장 실패(ERR-C04) — SQLSTATE·제약 이름만 남기고 DB DETAIL(행 값)은 버린다(7.4). 응답은 고정 문장 + 요청 번호
 const tokenStorageError = error => new PersistenceError('FCM_TOKEN_STORAGE_FAILED', undefined, { details: dbErrorDetails(error) });
 
-const db = new Pool({ connectionString: process.env.POSTGRES_URL });
+const db = new Pool({ connectionString: pgConnectionString() });
 
 function parseSlug(req) {
   const raw = req.query?.slug;

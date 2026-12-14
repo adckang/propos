@@ -17,10 +17,10 @@ function getAdminApp() {
 /**
  * FCM 푸시 발송
  * @param {string} fcmToken - 직원 기기 FCM 토큰
- * @param {{ title: string, body: string, data?: Record<string, string> }} payload
+ * @param {{ title: string, body: string, data?: Record<string, string>, tag?: string }} payload
  * @returns {{ success: boolean, errorCode?: string }}
  */
-export async function sendPush(fcmToken, { title, body, data = {} }, options = {}) {
+export async function sendPush(fcmToken, { title, body, data = {}, tag }, options = {}) {
   if (!fcmToken) return { success: false, errorCode: "NO_TOKEN", ...(options.detailed ? { outcome: 'FAILED', provider: 'FCM' } : {}) };
 
   let started = false, timer;
@@ -37,7 +37,7 @@ export async function sendPush(fcmToken, { title, body, data = {} }, options = {
       ),
       android: {
         priority: "high",
-        notification: { sound: "default" },
+        notification: { sound: "default", ...(tag ? { tag } : {}) },
       },
     });
 

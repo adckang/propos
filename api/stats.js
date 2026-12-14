@@ -4,6 +4,7 @@
  */
 
 import { Pool } from "pg";
+import { pgConnectionString } from "../server/db/pgConnectionString.js"; // sslmode 를 verify-full 로(DEC-38)
 import {
   getDrilldownForMetric,
   getMonthlyCalendarData,
@@ -80,7 +81,7 @@ async function handler(req, res) {
     return res.status(200).json(getDemoStats(req.query.period ?? "now", { propertyIds }));
   }
 
-  const db = new Pool({ connectionString: process.env.POSTGRES_URL });
+  const db = new Pool({ connectionString: pgConnectionString() });
 
   try {
     // D-033/D-034: 먼저 누구인지 확인하고, 볼 수 있는 숙소만 조회한다 (요청한 property_ids 와의 교집합)

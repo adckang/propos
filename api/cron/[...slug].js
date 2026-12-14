@@ -6,6 +6,7 @@
 import { console } from "../../server/observability/console.js"; // 가린 구조화 로그 한 줄(error_observability 10절)
 import { rememberGmailStart } from "../../server/cleaning/_gmailHistory.js";
 import { Pool } from "pg";
+import { pgConnectionString } from "../../server/db/pgConnectionString.js"; // sslmode 를 verify-full 로(DEC-38)
 import { kv } from "@vercel/kv";
 import {
   advanceJob,
@@ -19,6 +20,7 @@ import {
   getPropertyConfig,
 } from "../../server/cleaning/_dispatch.js";
 import { notify } from "../../server/cleaning/_notify.js";
+import { pushTag } from "../../server/cleaning/_pushTag.js";
 import { cleanerLabel } from "../../server/cleaning/_cleanerLabel.js";
 import { syncAllPropertiesIcal } from "../../server/cleaning/_icalSync.js";
 import { pushCurrentReservationsToWatchers } from "../../server/watcherReservationSync.js";
@@ -465,6 +467,7 @@ async function handleCleaningFollowup(db, res) {
       title: "[PROPOS] 청소 재안내",
       body: `${propName} 청소 일정 아직 미확정입니다`,
       data: { jobId: String(notif.job_id), token: notif.token, calendarUrl, hostPhone: cfg?.host_phone ?? "" },
+      tag: pushTag(notif.job_id, 'remind'),
       smsText,
       notifId: notif.id,
     }).catch((e) => console.error(`[followup] 리마인드 발송 실패 (${notif.cleaner_id}):`, e.message));
@@ -596,7 +599,7 @@ async function handler(req, res) {
     ? (Array.isArray(req.query.slug) ? req.query.slug[0] : req.query.slug)
     : (req.url || "").split("?")[0].split("/").filter(Boolean)[2]) || "";
 
-  const db = new Pool({ connectionString: process.env.POSTGRES_URL });
+  const db = new Pool({ connectionString: pgConnectionString() });
   try {
     if (action === "daily-plan")          return await handleDailyPlan(db, res);
     if (action === "daily-result")        return await handleDailyResult(db, res);

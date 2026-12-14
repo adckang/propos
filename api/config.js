@@ -1,10 +1,11 @@
 import { handleVercelConfig } from '../server/configApiHandlers.js';
 import { Pool } from 'pg';
+import { pgConnectionString } from '../server/db/pgConnectionString.js'; // sslmode 를 verify-full 로(DEC-38)
 import { guardAdmin, handleAuthRoute } from '../server/auth/operatorAuth.js';
 
 // 운영자 계정 조회용 (로그인·세션 확인). DB 가 없으면 관리자 로그인만 동작한다.
 let pool = null;
-const getDb = () => (pool ??= process.env.POSTGRES_URL ? new Pool({ connectionString: process.env.POSTGRES_URL }) : null);
+const getDb = () => (pool ??= process.env.POSTGRES_URL ? new Pool({ connectionString: pgConnectionString() }) : null);
 import { DATA_PROFILE, resolveServerDataProfile } from '../src/config/dataProfile.js';
 import { withErrorBoundary } from "../server/observability/httpBoundary.js";
 

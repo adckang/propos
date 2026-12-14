@@ -4,6 +4,7 @@
  */
 import { readFileSync } from 'node:fs';
 import pg from 'pg';
+import { pgConnectionString } from '../server/db/pgConnectionString.js'; // sslmode 를 verify-full 로(DEC-38)
 import { parseVEvents, airbnbEventsToReservations } from '../src/domain/room-state/icalParser.js';
 import { calcCleaningTimes, planJobDispatch, toKstDateKey } from '../server/cleaning/_dispatch.js';
 import { sameDayJobAtOtherTime } from '../server/cleaning/_slotChange.js';
@@ -14,7 +15,7 @@ for (const line of (() => { try { return readFileSync('.env.local', 'utf8').spli
 }
 if (!process.env.POSTGRES_URL) throw new Error('POSTGRES_URL 없음');
 
-const pool = new pg.Pool({ connectionString: process.env.POSTGRES_URL });
+const pool = new pg.Pool({ connectionString: pgConnectionString() });
 const iso = value => new Date(value).toISOString();
 let reservationCount = 0;
 let jobCount = 0;

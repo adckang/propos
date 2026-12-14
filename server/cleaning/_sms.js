@@ -18,6 +18,16 @@ export function toE164(phone) {
   return `+${digits}`;
 }
 
+// 게이트웨이가 알려 준 "이만큼 뒤에 다시"(초 또는 날짜) — 알 수 없으면 undefined
+function retryAfterMsOf(response) {
+  const retryHeader = response.headers?.get?.('retry-after');
+  if (retryHeader == null || String(retryHeader).trim() === '') return undefined;
+  const seconds = Number(retryHeader);
+  if (Number.isFinite(seconds) && seconds >= 0) return seconds * 1000;
+  const retryAt = Date.parse(retryHeader);
+  return Number.isFinite(retryAt) && retryAt > Date.now() ? retryAt - Date.now() : undefined;
+}
+
 async function sendInitialSms(phone, message, { timeoutMs = 10_000 } = {}) {
   const gwId = process.env.PROPOS_SMS_GW_ID, gwPwd = process.env.PROPOS_SMS_GW_PWD;
   const failed = errorCode => ({ outcome: 'FAILED', provider: 'SMS', errorCode });
@@ -38,15 +48,19 @@ async function sendInitialSms(phone, message, { timeoutMs = 10_000 } = {}) {
       const id = body?.id ?? body?.messageId;
       return { outcome: 'ACCEPTED', provider: 'SMS', providerMessageId: typeof id === 'string' ? id : null };
     }
-    const retryHeader = response.headers?.get?.('retry-after');
-    const seconds = retryHeader == null ? NaN : Number(retryHeader);
-    const retryAt = Number.isFinite(seconds) ? Date.now() + seconds * 1000 : Date.parse(retryHeader);
-    const retryAfterMs = Number.isFinite(retryAt) && Number.isFinite(new Date(retryAt).getTime()) && retryAt > Date.now() ? retryAt - Date.now() : undefined;
+    const retryAfterMs = retryAfterMsOf(response) || undefined;
     return { outcome: response.status === 429 ? 'RETRYABLE' : response.status >= 400 && response.status < 500 ? 'FAILED' : 'UNKNOWN',
       provider: 'SMS', errorCode: `SMS_HTTP_${response.status}`, ...(retryAfterMs ? { retryAfterMs } : {}) };
   } catch { return { outcome: 'UNKNOWN', provider: 'SMS', errorCode: 'SMS_RESPONSE_UNKNOWN' }; }
 }
 
+const LEGACY_ATTEMPTS = 3, LEGACY_RETRY_WAIT_MS = 2_000, LEGACY_RETRY_WAIT_CAP_MS = 10_000;
+
+/**
+ * 옛 알림 경로(단체 요청·재안내·배정 완료·취소·하루 전)의 문자 — 최초 요청과 같은 규칙(DEC-38):
+ * 게이트웨이가 "아직 안 보냈다"고 확실히 말하는 429만 다시 보낸다(최대 3번, Retry-After 또는 2초, 길어도 10초 기다림).
+ * 5xx·연결 끊김·시간 초과는 이미 보냈을 수 있어 다시 보내지 않고 실패로 돌린다 — 호출부가 운영자에게 넘긴다.
+ */
 export async function sendSms(phone, message, options = {}) {
   if (options.detailed) return sendInitialSms(phone, message, options);
   const gwId  = process.env.PROPOS_SMS_GW_ID;
@@ -56,28 +70,28 @@ export async function sendSms(phone, message, options = {}) {
     return false;
   }
   const e164 = toE164(phone);
-  let attempt = 0;
-  while (attempt < 3) {
-    attempt++;
+  for (let attempt = 1; ; attempt++) {
+    let r;
     try {
-      const r = await fetch(`${GW_BASE}/message`, {
-        method: "POST",
+      r = await fetch(`${GW_BASE}/message`, {
+        method: "POST", signal: AbortSignal.timeout(options.timeoutMs ?? 10_000),
         headers: {
           "Content-Type": "application/json",
           Authorization: `Basic ${Buffer.from(`${gwId}:${gwPwd}`).toString("base64")}`,
         },
         body: JSON.stringify({ phoneNumbers: [e164], message }),
       });
-      if (r.ok) return true;
-      if (attempt === 3) {
-        // 전화번호는 끝 4자리만, 게이트웨이 응답 본문은 남기지 않는다(error_observability.md 7.4)
-        console.error(`SMS 발송 실패 (${maskPhone(phone)}): ${r.status}`);
-        return false;
-      }
     } catch (err) {
-      if (attempt === 3) { console.error(`SMS 오류 (${maskPhone(phone)}):`, maskText(err.message)); return false; }
+      // 전화번호는 끝 4자리만, 게이트웨이 응답 본문은 남기지 않는다(error_observability.md 7.4)
+      console.error(`SMS 오류 (${maskPhone(phone)}):`, maskText(err.message));
+      return false;
     }
-    await new Promise((r) => setTimeout(r, 2_000));
+    if (r.ok) return true;
+    if (r.status !== 429 || attempt >= LEGACY_ATTEMPTS) {
+      console.error(`SMS 발송 실패 (${maskPhone(phone)}): ${r.status}`);
+      return false;
+    }
+    const waitMs = Math.min(retryAfterMsOf(r) ?? LEGACY_RETRY_WAIT_MS, LEGACY_RETRY_WAIT_CAP_MS);
+    await new Promise((resolve) => setTimeout(resolve, waitMs));
   }
-  return false;
 }

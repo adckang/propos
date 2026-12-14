@@ -15,6 +15,7 @@ import {
 } from '../../src/config/eventTypes.js';
 import { hasWatcherSecret } from '../../server/watcherAuth.js';
 import { sendInternalError } from '../../server/observability/httpBoundary.js';
+import { pgConnectionString } from '../../server/db/pgConnectionString.js';
 import { takeRequestId } from './errorEnvelope.js';
 
 const source = readFileSync(new URL('../../api/events/[...slug].js', import.meta.url), 'utf8');
@@ -45,7 +46,7 @@ export async function request(action, body, { duplicate = false, secret = 'fixtu
     async end() { this.ended = true; },
   };
   const handler = actual('handler', {
-    Pool: class { constructor() { allocations++; return db; } },
+    Pool: class { constructor() { allocations++; return db; } }, pgConnectionString,
     process: { env: serverSecret == null ? {} : { PROPOS_PI_SECRET: serverSecret } }, DATA_PROFILE,
     resolveServerDataProfile: () => demo ? DATA_PROFILE.DEMO : DATA_PROFILE.HYBRID,
     readBody: actual('readBody'), sendJson: actual('sendJson'), ensureTable: actual('ensureTable'), sendInternalError,

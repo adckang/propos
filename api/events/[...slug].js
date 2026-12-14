@@ -14,6 +14,7 @@
 
 import { console } from "../../server/observability/console.js"; // 가린 구조화 로그 한 줄(error_observability 10절)
 import { Pool } from "pg";
+import { pgConnectionString } from "../../server/db/pgConnectionString.js"; // sslmode 를 verify-full 로(DEC-38)
 import { randomUUID } from "node:crypto";
 import { getPeriodRange } from "../../src/domain/reportingDomain.js";
 import { periodCapabilities } from "../../src/domain/periodDomain.js";
@@ -105,7 +106,7 @@ async function handler(req, res) {
     return sendJson(res, 403, { error: "demo profile is read-only", dataProfile: "demo" });
   }
 
-  const db = new Pool({ connectionString: process.env.POSTGRES_URL });
+  const db = new Pool({ connectionString: pgConnectionString() });
 
   try {
     // Pi machine routes share one credential; GET keeps its existing

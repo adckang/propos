@@ -4,6 +4,7 @@
 
 import { console } from "../../server/observability/console.js"; // 가린 구조화 로그 한 줄(error_observability 10절)
 import { Pool } from "pg";
+import { pgConnectionString } from "../../server/db/pgConnectionString.js"; // sslmode 를 verify-full 로(DEC-38)
 import { kv } from "@vercel/kv";
 import {
   advanceJob,
@@ -28,6 +29,8 @@ import {
   googleApiReason,
 } from "../../server/cleaning/_calendar.js";
 import { notify } from "../../server/cleaning/_notify.js";
+import { pushTag } from "../../server/cleaning/_pushTag.js";
+import { cleanerLabel } from "../../server/cleaning/_cleanerLabel.js";
 import { APP_REQUEST_SQL, CAN_DECLINE_REQUEST_SQL } from "../../server/cleaning/_workerRequests.js";
 import { syncAllPropertiesIcal } from "../../server/cleaning/_icalSync.js";
 import { describeSlotChange, moveFutureJobsToSlot, sameDayJobAtOtherTime } from "../../server/cleaning/_slotChange.js";
@@ -60,7 +63,7 @@ function googleRejection(what, status, body) {
     status: 502, publicMessage: "구글에서 등록하지 못했어요", cause: new Error(`${what} ${status}: ${googleApiReason(body)}`),
   });
 }
-let db = new Pool({ connectionString: process.env.POSTGRES_URL });
+let db = new Pool({ connectionString: pgConnectionString() });
 /** 테스트 전용: 핸들러를 가짜 DB 로 실행해 숙소 범위 제한을 검증한다 */
 export function _setDbForTest(fake) { db = fake; }
 
@@ -1155,13 +1158,24 @@ async function cancelJob(req, res, jobId, scope) {
     const cfg = await getPropertyConfig(db, job.property_id);
     const propName = cfg?.name ?? job.property_id;
     const date = toKstDateKey(job.cleaning_start_at);
+    const unreached = [];
     for (const n of cancelNotifs) {
-      await notify(db, { id: n.cleaner_id, name: n.cleaner_name, fcm_token: n.fcm_token, fcm_status: n.fcm_status, phone: n.phone }, {
+      const cleaner = { id: n.cleaner_id, name: n.cleaner_name, fcm_token: n.fcm_token, fcm_status: n.fcm_status, phone: n.phone };
+      const result = await notify(db, cleaner, {
         title: "[PROPOS] 청소 일정 취소",
         body: `${propName} ${date} 청소가 취소됐습니다`,
         data: {},
+        tag: pushTag(job.id, 'cancelled'),
         smsText: `[PROPOS] ${propName} ${date} 청소 일정이 취소됐습니다.`,
-      }).catch((e) => console.error(`[cancelJob] 취소 알림 실패 (${n.cleaner_id}):`, e.message));
+      }).catch((e) => { console.error(`[cancelJob] 취소 알림 실패 (${n.cleaner_id}):`, e.message); return null; });
+      // 요청을 받았거나(channel) 받았을 수 있는(최초 요청의 응답 잃음) 사람만 이 청소를 안다 — 못 받은 사람은 연락할 필요가 없다
+      const knewAboutJob = n.channel != null || ["SENDING", "UNKNOWN"].includes(n.initial_delivery_state);
+      if (!result?.ok && knewAboutJob) unreached.push(cleaner);
+    }
+    // 취소 알림을 못 보낸 담당자는 운영자에게 한 번 넘긴다 — 담당자가 모르고 취소된 청소에 갈 수 있다(2026-12-14 사용자 결정,
+    // error_observability.md 10.2 DEC-38). 이름만 싣는다(RF-57·60)
+    if (unreached.length && !await postSlack(`[PROPOS] ⚠️ ${propName} ${date} 청소 취소 — 담당자 ${unreached.map(cleanerLabel).join(", ")}에게 취소 알림을 보내지 못했어요. 직접 연락해 주세요.`)) {
+      console.error(`[cancelJob] 운영자 Slack 실패 — 취소 알림 못 받은 담당자 ${unreached.length}명 (${job.id})`);
     }
   }
 

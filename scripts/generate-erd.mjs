@@ -12,6 +12,7 @@ import { execFileSync } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import pg from 'pg';
+import { pgConnectionString } from '../server/db/pgConnectionString.js'; // sslmode 를 verify-full 로(DEC-38)
 import { buildModel, renderPlantUml, renderDrawio, CATALOG_SQL } from './lib/erdModel.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -25,7 +26,7 @@ for (const line of (() => { try { return readFileSync(path.join(ROOT, '.env.loca
 if (!process.env.POSTGRES_URL) throw new Error('POSTGRES_URL 없음 (.env.local 또는 환경변수)');
 
 const config = JSON.parse(readFileSync(path.join(ROOT, 'scripts/erd.config.json'), 'utf8'));
-const pool = new pg.Pool({ connectionString: process.env.POSTGRES_URL });
+const pool = new pg.Pool({ connectionString: pgConnectionString() });
 let catalog;
 try {
   const q = async (sql) => (await pool.query(sql, [config.schema ?? 'public'])).rows;

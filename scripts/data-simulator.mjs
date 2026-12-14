@@ -19,6 +19,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { buildSimulatedDataset, generateSyntheticProperties, validateDataset } from '../src/data/dataSimulator.js';
 import { PROPERTIES } from '../src/data/roomStateMockData.js';
+import { pgConnectionString } from '../server/db/pgConnectionString.js'; // sslmode 를 verify-full 로(DEC-38)
 
 function loadLocalEnv() {
   try {
@@ -71,7 +72,7 @@ async function readDatabaseDataset() {
   loadLocalEnv();
   if (!process.env.POSTGRES_URL) throw new Error('POSTGRES_URL이 없습니다.');
   const { default: pg } = await import('pg');
-  const pool = new pg.Pool({ connectionString: process.env.POSTGRES_URL });
+  const pool = new pg.Pool({ connectionString: pgConnectionString() });
   try {
     const query = async table => (await pool.query(`SELECT * FROM ${table}`)).rows;
     return {

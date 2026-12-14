@@ -54,6 +54,7 @@ describe('actual cleaning-followup handler — reminder and escalation', () => {
         jobId: 'fixture-job', token: 'fixture-token',
         calendarUrl: 'http://localhost:5173/c/fixture-property', hostPhone: '',
       },
+      tag: 'propos-job-fixture-job-remind',
       smsText: 'fixture reminder',
       notifId: 'fixture-notif',
     });

@@ -72,9 +72,10 @@ function assertNoPushSdk(f) {
   assert.deepEqual(f.sdkCalls, { apps: [], cert: [], init: [], messaging: [] });
   assert.deepEqual(f.calls.push, []); assert.deepEqual(f.calls.sms, []); assert.deepEqual(f.calls.slack, []);
 }
-function assertPushMessage(f, notification, data = {}, index = 0) {
+// tag = 청소·단계마다 같은 이름표(DEC-38) — 같은 알림이 두 번 가도 안드로이드 알림 목록에는 하나로 보인다
+function assertPushMessage(f, notification, data = {}, { index = 0, tag } = {}) {
   assert.deepEqual(f.calls.push[index], { token: PUSH_CLEANER.fcm_token, notification, data,
-    android: { priority: 'high', notification: { sound: 'default' } } });
+    android: { priority: 'high', notification: { sound: 'default', ...(tag ? { tag } : {}) } } });
 }
 
 describe('actual FCM sender — input, payload and provider receipt', () => {
@@ -93,6 +94,11 @@ describe('actual FCM sender — input, payload and provider receipt', () => {
     assert.deepEqual(await f.sendPush(PUSH_CLEANER.fcm_token, { ...PUSH_PAYLOAD, data }), { success: true });
     assertPushMessage(f, PUSH_PAYLOAD, { count: '123', flag: 'false', enabled: 'true', nil: '', absent: '', text: 'ABC', empty: '', object: '[object Object]', list: '1,2' });
     assert.deepEqual(data, before); assert.equal(f.calls.push.length, 1);
+  });
+  for (const detailed of [false, true]) test(`a tag rides on the Android notification only (detailed=${detailed})`, async t => {
+    const f = await actualPush(t);
+    await f.sendPush(PUSH_CLEANER.fcm_token, { ...PUSH_PAYLOAD, tag: 'propos-job-fixture-job-request' }, { detailed });
+    assertPushMessage(f, PUSH_PAYLOAD, {}, { tag: 'propos-job-fixture-job-request' });
   });
   test('omitted data defaults to an empty object and FCM needs no SMS configuration', async t => {
     const f = await actualPush(t); delete process.env.PROPOS_SMS_GW_ID; delete process.env.PROPOS_SMS_GW_PWD;
@@ -270,18 +276,16 @@ describe('actual FCM notification — recipient state and channel boundaries', (
     assert.equal(f.calls.push.length, 1);
     assert.deepEqual(f.calls.slack, []); assert.deepEqual(f.calls.sms, []);
   });
-  for (const code of ['messaging/quota-exceeded', 'UNKNOWN']) test(`legacy ${code} preserves its SMS fallback without invalidating the recipient`, async t => {
-    const f = await actualPush(t, { responses: [[]], expectedErrors: 2,
+  // DEC-38: 앱 알림이 이미 갔을 수도 있는 실패(응답 잃음·한도)는 문자로 넘기지 않는다 — 최초 요청과 같은 규칙. 문자로 넘기는 것은
+  // 앱 삭제·잘못된 토큰처럼 앱으로 가지 않은 게 확실한 때(위 시험)만. 하루 전 알림처럼 결과를 보는 곳은 실패로 받아 운영자에게 넘긴다
+  for (const code of ['messaging/quota-exceeded', 'app/network-error', 'UNKNOWN']) test(`legacy ${code} sends no SMS (the push may have arrived) and leaves the recipient alone`, async t => {
+    const f = await actualPush(t, { expectedErrors: 2,
       push: async () => { throw Object.assign(new Error('fixture legacy error'), { code }); } });
     const { notify } = await actualCleaningModule('server/cleaning/_notify.js');
     assert.deepEqual(await notify(f.store.db, PUSH_CLEANER, { ...PUSH_PAYLOAD, smsText: 'Fixture SMS', notifId: 'fixture-notif' }),
-      { ok: true, channel: 'SMS_FALLBACK' });
-    assert.equal(f.store.queries.length, 1);
-    assert.match(f.store.queries[0].sql, /UPDATE cleaning_notifs SET channel=\$1/);
-    assert.deepEqual(f.store.queries[0].params, ['SMS_FALLBACK', 'fixture-notif']);
-    assert.deepEqual(f.calls.sms.map(({ body }) => body), [{
-      phoneNumbers: ['+821000000000'], message: 'Fixture SMS',
-    }]);
+      { ok: false, channel: 'NONE' });
+    assert.deepEqual(f.store.queries, []);
+    assert.deepEqual(f.calls.sms, []);
     assertPushMessage(f, PUSH_PAYLOAD);
     assert.equal(f.calls.push.length, 1);
     assert.deepEqual(f.calls.slack, []);
@@ -318,7 +322,8 @@ describe('actual FCM producers — VIP, BULK, reminder and completion', () => {
       const persisted = f.store.queries.find(q => /INSERT INTO cleaning_notifs/.test(q.sql));
       assert.equal(token, persisted.params[3], 'the message token must match the token saved for this request');
       assertPushMessage(f, { title: '[PROPOS] 청소 요청', body: 'Fixture Stay 2026-12-01 11:00' },
-        { jobId: PUSH_JOB.id, token, calendarUrl: property.google_calendar_booking_url ?? 'https://fixture.invalid/c/fixture-property', hostPhone: property.host_phone ?? '' });
+        { jobId: PUSH_JOB.id, token, calendarUrl: property.google_calendar_booking_url ?? 'https://fixture.invalid/c/fixture-property', hostPhone: property.host_phone ?? '' },
+        { tag: 'propos-job-fixture-job-request' });
       assert.equal(f.store.connects, 1); assert.deepEqual(f.store.releases, [undefined]);
     });
   }
@@ -329,7 +334,8 @@ describe('actual FCM producers — VIP, BULK, reminder and completion', () => {
     assert.deepEqual(await advanceJob(f.store.db, { ...PUSH_JOB, status: 'NOTIFYING_VIP_3' }), { ok: true });
     assert.equal(f.calls.push.length, 1);
     assertPushMessage(f, { title: '[PROPOS] 청소 아르바이트 안내', body: 'Fixture Stay 2026-12-01 11:00 선착순' },
-      { jobId: PUSH_JOB.id, token: 'ABC123', calendarUrl: PUSH_PROPERTY.google_calendar_booking_url, hostPhone: PUSH_PROPERTY.host_phone });
+      { jobId: PUSH_JOB.id, token: 'ABC123', calendarUrl: PUSH_PROPERTY.google_calendar_booking_url, hostPhone: PUSH_PROPERTY.host_phone },
+      { tag: 'propos-job-fixture-job-bulk' });
     assert.deepEqual(f.store.queries[4].params, ['FCM', 'fixture-notif']); assert.deepEqual(f.calls.sms, []);
   });
   for (const [job, body] of [[{ ...PUSH_JOB, prop_name: 'Fixture Stay' }, 'Fixture Stay 2026-12-01 건이 배정됐습니다. 감사합니다.'],
@@ -338,7 +344,7 @@ describe('actual FCM producers — VIP, BULK, reminder and completion', () => {
       const f = await actualPush(t, { responses: [[job], [{ cleaner_id: PUSH_CLEANER.id, ...PUSH_CLEANER }]] });
       const { sendCompletionSmsToRest } = await actualCleaningModule('server/cleaning/_dispatch.js');
       await sendCompletionSmsToRest(f.store.db, PUSH_JOB.id, 'fixture-assigned-cleaner');
-      assertPushMessage(f, { title: '[PROPOS] 청소 배정 완료', body });
+      assertPushMessage(f, { title: '[PROPOS] 청소 배정 완료', body }, {}, { tag: 'propos-job-fixture-job-assigned' });
       assert.equal(f.calls.push.length, 1);
       assert.deepEqual(f.store.queries[0].params, [PUSH_JOB.id]);
       assert.match(f.store.queries[1].sql, /n.cleaner_id != \$2 AND n.response IS NULL/);
@@ -372,7 +378,8 @@ describe('actual FCM producers — VIP, BULK, reminder and completion', () => {
     assert.equal(res.code, 200); assert.deepEqual(res.body, { ok: true, advanced: 0, reminded: 1, escalated: 0 });
     assert.equal(f.calls.push.length, 1);
     assertPushMessage(f, { title: '[PROPOS] 청소 재안내', body: 'Fixture Stay 청소 일정 아직 미확정입니다' },
-      { jobId: PUSH_JOB.id, token: 'ABC123', calendarUrl: PUSH_PROPERTY.google_calendar_booking_url, hostPhone: PUSH_PROPERTY.host_phone });
+      { jobId: PUSH_JOB.id, token: 'ABC123', calendarUrl: PUSH_PROPERTY.google_calendar_booking_url, hostPhone: PUSH_PROPERTY.host_phone },
+      { tag: 'propos-job-fixture-job-remind' });
     assert.equal(f.store.ends, 1); assert.deepEqual(f.calls.sms, []);
   });
 });

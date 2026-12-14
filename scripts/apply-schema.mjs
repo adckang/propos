@@ -3,11 +3,10 @@
  * 실행: node scripts/apply-schema.mjs
  * 전제: .env.local에 POSTGRES_URL이 있어야 함 (npx vercel env pull .env.local)
  */
-// 로컬 실행 시 Neon 인증서 체인 검증 우회 (스크립트 전용)
-process.env.NODE_TLS_REJECT_UNAUTHORIZED = "0";
 
 import { readFileSync } from "node:fs";
 import pg from "pg";
+import { pgConnectionString } from "../server/db/pgConnectionString.js"; // sslmode 를 verify-full 로(DEC-38)
 const { Pool: createPool } = pg;
 
 // .env.local 수동 파싱 (dotenv 의존성 없이)
@@ -25,7 +24,7 @@ if (!process.env.POSTGRES_URL) {
 }
 
 const sql = readFileSync("data/schema.sql", "utf8");
-const pool = new createPool({ connectionString: process.env.POSTGRES_URL });
+const pool = new createPool({ connectionString: pgConnectionString() });
 
 try {
   await pool.query(sql);

@@ -3,10 +3,10 @@
  * 실행: node scripts/migrate-cleaning.mjs
  * 전제: .env.local에 POSTGRES_URL (npx vercel env pull .env.local)
  */
-process.env.NODE_TLS_REJECT_UNAUTHORIZED = "0";
 
 import { readFileSync } from "node:fs";
 import pg from "pg";
+import { pgConnectionString } from "../server/db/pgConnectionString.js"; // sslmode 를 verify-full 로(DEC-38)
 const { Pool } = pg;
 
 try {
@@ -23,7 +23,7 @@ if (!process.env.POSTGRES_URL) {
 }
 
 const sql = readFileSync("data/schema-cleaning.sql", "utf8");
-const pool = new Pool({ connectionString: process.env.POSTGRES_URL });
+const pool = new Pool({ connectionString: pgConnectionString() });
 
 try {
   await pool.query(sql);

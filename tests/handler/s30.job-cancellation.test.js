@@ -18,7 +18,7 @@ const CANCEL_JOB = { id: '33333333-3333-4333-8333-333333333333', property_id: 'f
   cleaning_start_at: '2026-11-20T02:00:00.000Z', checkout_hour: 11, cleaning_duration_hours: 2.5 };
 const CANCEL_CALENDAR = 'fixture-calendar@group.calendar.google.com';
 const CANCEL_NOTIF = { cleaner_id: '44444444-4444-4444-8444-444444444444', cleaner_name: 'Fixture Cleaner', phone: '01000000000',
-  fcm_token: 'fixture-fcm-token', fcm_status: 'active' };
+  fcm_token: 'fixture-fcm-token', fcm_status: 'active', channel: 'FCM' }; // channel = 요청이 실제로 갔다
 const CANCEL_OPERATOR = { active: true, password_hash: 'fixture-password-hash', property_ids: [CANCEL_JOB.property_id] };
 function cancellationCookie(role = 'admin') {
   return 'propos_session=' + createSessionToken(process.env, Date.now(), role === 'operator'
@@ -198,17 +198,62 @@ describe('actual job cancellation — delivery boundary', () => {
       id: n.cleaner_id, name: n.cleaner_name, phone: n.phone, fcm_token: n.fcm_token, fcm_status: n.fcm_status,
     }, {
       title: '[PROPOS] 청소 일정 취소', body: `${name} 2026-11-20 청소가 취소됐습니다`, data: {},
-      smsText: `[PROPOS] ${name} 2026-11-20 청소 일정이 취소됐습니다.`,
+      smsText: `[PROPOS] ${name} 2026-11-20 청소 일정이 취소됐습니다.`, tag: `propos-job-${CANCEL_JOB.id}-cancelled`,
     }]));
     assert.deepEqual(f.tokenCalls, []);
   });
-  test('one notification rejection is logged and the next recipient is still attempted', async t => {
-    const other = { ...CANCEL_NOTIF, cleaner_id: 'fixture-other-cleaner' };
+  // 취소 알림을 못 보낸 담당자는 운영자에게 한 줄로 넘긴다 — 담당자 이름만, 전화번호 없이(RF-57·60), 취소 한 번에 한 번(2026-12-14 사용자 결정)
+  const cancelSlack = names => `[PROPOS] ⚠️ Fixture Property 2026-11-20 청소 취소 — 담당자 ${names}에게 취소 알림을 보내지 못했어요. 직접 연락해 주세요.`;
+  test('one notification rejection is logged, the next recipient is still attempted, and the operator is told once', async t => {
+    const other = { ...CANCEL_NOTIF, cleaner_id: 'fixture-other-cleaner', cleaner_name: 'Other Cleaner' };
     const f = await actualCancellation(t, { responses: [[CANCEL_JOB], [{ id: CANCEL_JOB.id }], [CANCEL_NOTIF, other], [{ name: 'Fixture Property' }]],
-      expectedErrors: 1, notify: async (_db, recipient) => { if (recipient.id === CANCEL_NOTIF.cleaner_id) throw new Error('fixture notification unavailable'); } });
+      expectedErrors: 1, expectedSlack: [[cancelSlack('Fixture Cleaner')]],
+      notify: async (_db, recipient) => {
+        if (recipient.id === CANCEL_NOTIF.cleaner_id) throw new Error('fixture notification unavailable');
+        return { ok: true, channel: 'FCM' };
+      } });
     assertCancelReply(await f.send());
     assert.deepEqual(f.notifyCalls.map(([, recipient]) => recipient.id), [CANCEL_NOTIF.cleaner_id, other.cleaner_id]);
     assert.equal(logText(f.errors[0]), `[cancelJob] 취소 알림 실패 (${CANCEL_NOTIF.cleaner_id}): fixture notification unavailable`);
+  });
+  test('push answered "not sent" (lost response, quota, no channel) for two recipients: one Slack naming both, no phone numbers', async t => {
+    const nameless = { ...CANCEL_NOTIF, cleaner_id: 'fixture-nameless', cleaner_name: '  ', phone: '01099998888' };
+    const fine = { ...CANCEL_NOTIF, cleaner_id: 'fixture-fine', cleaner_name: 'Fine Cleaner' };
+    const f = await actualCancellation(t, { responses: [[CANCEL_JOB], [{ id: CANCEL_JOB.id }], [CANCEL_NOTIF, nameless, fine], [{ name: 'Fixture Property' }]],
+      expectedSlack: [[cancelSlack('Fixture Cleaner, 이름 없음')]],
+      notify: async (_db, recipient) => (recipient.id === fine.cleaner_id ? { ok: true, channel: 'FCM' } : { ok: false, channel: 'NONE' }) });
+    assertCancelReply(await f.send());
+    assert.equal(f.notifyCalls.length, 3);
+    assert.doesNotMatch(f.slackCalls.flat().join(' '), /0100000000|01099998888/);
+  });
+  // 요청을 받은 적 없는 담당자(최초 요청 실패·준비 중, 단체 요청 실패 — channel 없음)는 이 청소를 모른다 — 연락할 필요가 없다.
+  // 응답을 잃은 최초 요청(UNKNOWN·SENDING)은 받았을 수 있어 넣는다
+  test('only cleaners who did or may have received the request are handed to the operator', async t => {
+    const rows = [
+      { ...CANCEL_NOTIF, cleaner_id: 'never-failed', cleaner_name: 'Never Failed', channel: null, initial_delivery_state: 'FAILED' },
+      { ...CANCEL_NOTIF, cleaner_id: 'never-ready', cleaner_name: 'Never Ready', channel: null, initial_delivery_state: 'READY' },
+      { ...CANCEL_NOTIF, cleaner_id: 'never-bulk', cleaner_name: 'Never Bulk', channel: null, initial_delivery_state: null },
+      { ...CANCEL_NOTIF, cleaner_id: 'maybe-unknown', cleaner_name: 'Maybe Unknown', channel: null, initial_delivery_state: 'UNKNOWN' },
+      { ...CANCEL_NOTIF, cleaner_id: 'maybe-sending', cleaner_name: 'Maybe Sending', channel: null, initial_delivery_state: 'SENDING' },
+      { ...CANCEL_NOTIF, cleaner_id: 'got-sms', cleaner_name: 'Got Sms', channel: 'SMS_FALLBACK' },
+    ];
+    const f = await actualCancellation(t, { responses: [[CANCEL_JOB], [{ id: CANCEL_JOB.id }], rows, [{ name: 'Fixture Property' }]],
+      expectedSlack: [[cancelSlack('Maybe Unknown, Maybe Sending, Got Sms')]], notify: async () => ({ ok: false, channel: 'NONE' }) });
+    assertCancelReply(await f.send());
+    assert.equal(f.notifyCalls.length, rows.length, '취소 알림 자체는 지금처럼 모두에게 시도한다');
+  });
+  test('nobody who knew about the job failed: no operator Slack', async t => {
+    const f = await actualCancellation(t, { responses: [[CANCEL_JOB], [{ id: CANCEL_JOB.id }], [{ ...CANCEL_NOTIF, channel: null }], [{ name: 'Fixture Property' }]],
+      notify: async () => ({ ok: false, channel: 'NONE' }) });
+    assertCancelReply(await f.send());
+  });
+  test('operator Slack that could not be sent is logged without names or phone numbers', async t => {
+    const f = await actualCancellation(t, { responses: [[CANCEL_JOB], [{ id: CANCEL_JOB.id }], [CANCEL_NOTIF], [{ name: 'Fixture Property' }]],
+      expectedSlack: [[cancelSlack('Fixture Cleaner')]], slack: async () => false, expectedErrors: 1,
+      notify: async () => ({ ok: false, channel: 'NONE' }) });
+    assertCancelReply(await f.send());
+    assert.match(logText(f.errors[0]), /^\[cancelJob\] 운영자 Slack 실패 — 취소 알림 못 받은 담당자 1명/);
+    assert.doesNotMatch(logText(f.errors[0]), /Fixture Cleaner|01000000000/);
   });
 });
 
@@ -248,7 +293,7 @@ describe('actual job cancellation — real blocker creation with fake Google', (
     const order = [];
     const f = await actualCancellation(t, { responses: [[{ ...CANCEL_JOB, google_calendar_id: CANCEL_CALENDAR }],
       () => { order.push('cancel-update'); return { rows: [{ id: CANCEL_JOB.id }] }; }, [CANCEL_NOTIF], [{ name: 'Fixture Property' }], [], []],
-      notify: async () => { order.push('notification'); }, google: [() => { order.push('google-create'); return blockerReply(); }] });
+      notify: async () => { order.push('notification'); return { ok: true, channel: 'FCM' }; }, google: [() => { order.push('google-create'); return blockerReply(); }] });
     assertCancelReply(await f.send(), 'fixture-new-blocker');
     assert.deepEqual(order, ['cancel-update', 'notification', 'google-create']); assertBlockerPersistence(f);
   });
@@ -259,6 +304,13 @@ describe('actual job cancellation — real blocker creation with fake Google', (
   const assertNoProblemRecord = f => assert.equal(f.queries.filter(q => /INSERT INTO events/.test(q.sql)).length, 0, '취소 말고 다른 문제를 기록하지 않는다');
   const DELETE_FAILED_SLACK = [['[PROPOS] ⚠️ fixture-cancel-property 2026-11-20 청소 취소 — 담당자 구글 일정을 지우지 못했어요. 담당자에게 직접 알려 주세요.']];
 
+  test('assigned cleaner missed both the cancel notice and the calendar delete: two operator lines, notice first', async t => {
+    const f = await actualCancellation(t, { responses: [[ASSIGNED_JOB], [{ id: CANCEL_JOB.id }], [CANCEL_NOTIF], [], [], []],
+      google: [new Error('fixture DELETE unavailable'), blockerReply()], expectedErrors: 1,
+      notify: async () => ({ ok: false, channel: 'NONE' }),
+      expectedSlack: [['[PROPOS] ⚠️ fixture-cancel-property 2026-11-20 청소 취소 — 담당자 Fixture Cleaner에게 취소 알림을 보내지 못했어요. 직접 연락해 주세요.'], ...DELETE_FAILED_SLACK] });
+    assertCancelReply(await f.send(), 'fixture-new-blocker'); assertBlockerPersistence(f); assertNoProblemRecord(f);
+  });
   test('DELETE transport failure is logged while blocker recreation still runs', async t => {
     const f = await actualCancellation(t, { responses: [[ASSIGNED_JOB], [{ id: CANCEL_JOB.id }], [], [], []],
       google: [new Error('fixture DELETE unavailable'), blockerReply()], expectedErrors: 1, expectedSlack: DELETE_FAILED_SLACK });

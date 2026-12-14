@@ -14,6 +14,7 @@
 
 import { readFileSync } from 'node:fs';
 import pg from 'pg';
+import { pgConnectionString } from '../server/db/pgConnectionString.js'; // sslmode 를 verify-full 로(DEC-38)
 import { PROPERTIES } from '../src/data/roomStateMockData.js';
 import { buildSimulatedDataset } from '../src/data/dataSimulator.js';
 
@@ -44,7 +45,7 @@ console.log(JSON.stringify({
 
 if (!APPLY) process.exit(0);
 
-const pool = new Pool({ connectionString: process.env.POSTGRES_URL });
+const pool = new Pool({ connectionString: pgConnectionString() });
 let db;
 let releaseError;
 try {

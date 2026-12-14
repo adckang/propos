@@ -70,11 +70,12 @@ describe('ACT-18 내일의 범위 — 한국 날짜', () => {
 describe('ACT-18 알림 내용 — 시작 시각과 무관하게 같은 규칙', () => {
   for (const [startAt, time] of [['2026-11-24T00:00:00.000Z', '09:00'], ['2026-11-24T02:00:00.000Z', '11:00'], ['2026-11-23T23:30:00.000Z', '08:30']]) {
     test(`${time} 청소`, () => {
-      assert.deepEqual(dayBeforeMessage('파주 201호', startAt), {
+      assert.deepEqual(dayBeforeMessage('파주 201호', startAt, 'j1'), {
         title: '[PROPOS] 내일 청소 안내',
         body: `파주 201호 내일 ${time} 청소가 있습니다`,
         data: {},
         smsText: `[PROPOS] 내일(2026-11-24) ${time} 파주 201호 청소가 있습니다.`,
+        tag: 'propos-job-j1-day-before', // 같은 알림이 두 번 가도(KV 장애 땐 한 번 더 보낸다) 알림 목록에는 하나로(DEC-38)
       });
     });
   }
@@ -88,7 +89,7 @@ describe('ACT-18 보내기', () => {
       cleaner: { id: 'cleaner-j1', name: '담당자', phone: '010-0000-0000', fcm_token: 'token', fcm_status: 'active' },
       message: {
         title: '[PROPOS] 내일 청소 안내', body: '파주 201호 내일 11:00 청소가 있습니다', data: {},
-        smsText: '[PROPOS] 내일(2026-11-24) 11:00 파주 201호 청소가 있습니다.',
+        smsText: '[PROPOS] 내일(2026-11-24) 11:00 파주 201호 청소가 있습니다.', tag: 'propos-job-j1-day-before',
       },
     }]);
     assert.deepEqual(h.slack, []);

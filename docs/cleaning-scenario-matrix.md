@@ -118,7 +118,7 @@ flowchart LR
 | # | 시나리오 | 트리거 | cleaning_jobs | property_calendar_blockers | cleaning_notifs | 기타 |
 |---|---------|--------|--------------|--------------------------|----------------|------|
 | S30 | PENDING~ESCALATED 취소 | 관리자 수동 PATCH | status=CANCELLED | INSERT (블로커 재생성) | - | ✅ 아직 응답하지 않은 요청 대상에게 "취소됐습니다" 알림 발송 (GAP-003 수정) |
-| S31 | ASSIGNED 취소 | 관리자 수동 PATCH | status=CANCELLED | INSERT (블로커 재생성) | - | ✅ 청소자 취소 알림 + 구글 캘린더 예약 이벤트 삭제 (GAP-003 수정) |
+| S31 | ASSIGNED 취소 | 관리자 수동 PATCH | status=CANCELLED | INSERT (블로커 재생성) | - | ✅ 청소자 취소 알림 + 구글 캘린더 예약 이벤트 삭제 (GAP-003 수정). 취소 알림을 못 보낸 담당자는 운영자 Slack 한 줄(2026-12-14) |
 | S32 | 에어비앤비 예약 취소 | 예약 동기화(하루 두 번·Gmail) | ✅ 예약은 연속 두 번 안 보이고 1시간 지나면 CANCELLED(RF-16). 그 퇴실의 청소 작업은 새 요청을 막고 그대로 둔다 | - | - | 운영자 Slack — 작업 취소는 운영자가 한다(SOP-03) |
 | S33 | 에어비앤비 예약 날짜 변경 | 예약 동기화 | ✅ 옛 퇴실의 작업은 "퇴실이 없어진 작업"으로 요청을 막고, 새 퇴실은 새 청소 의무·작업(RF-16, DEC-22) | - | - | 운영자 Slack |
 

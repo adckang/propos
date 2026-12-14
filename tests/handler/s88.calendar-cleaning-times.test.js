@@ -461,7 +461,7 @@ describe('RF-14 — 실제 배정 완료 알림의 날짜는 한국 날짜다', 
       assert.deepEqual(io.calls.push[0], {
         token: 'fixture-token', data: {},
         notification: { title: '[PROPOS] 청소 배정 완료', body: `검증숙소 ${expected} 건이 배정됐습니다. 감사합니다.` },
-        android: { priority: 'high', notification: { sound: 'default' } },
+        android: { priority: 'high', notification: { sound: 'default', tag: 'propos-job-fixture-job-assigned' } },
       });
       assert.equal(io.calls.sms.length, 0, '앱 경로의 시험이며 실제 문자 전송 없음');
     } finally { io.restore(); }

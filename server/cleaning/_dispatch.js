@@ -5,6 +5,7 @@
 
 import { console } from "../observability/console.js"; // 가린 구조화 로그 한 줄(error_observability 10절)
 import { notify, canReachInitially } from "./_notify.js";
+import { pushTag } from "./_pushTag.js";
 import { cleanerLabel } from "./_cleanerLabel.js";
 import { postSlack as sendSlack } from "./_slack.js";
 import { isCheckoutCancelled } from "./_reservationSync.js";
@@ -187,7 +188,7 @@ export async function advanceJob(db, job, { deleteBlocker, passedOver = [] } = {
     return recordInitialResult(db, notif, { outcome: 'CANCELLED', channel: 'NONE', errorCode: 'JOB_OR_RECIPIENT_CHANGED' });
   }
   let result;
-  try { result = await notify(db, saved.cleaner, { ...saved.payload, deliveryId: notif.id, deliveryFallbackCode: saved.result?.fcmFailureCode }); }
+  try { result = await notify(db, saved.cleaner, { ...saved.payload, tag: pushTag(job.id, 'request'), deliveryId: notif.id, deliveryFallbackCode: saved.result?.fcmFailureCode }); }
   catch { result = { ok: false, outcome: 'UNKNOWN', channel: 'NONE', errorCode: 'DELIVERY_OUTCOME_UNKNOWN' }; }
   const receipt = await recordInitialResult(db, notif, result);
   if (receipt.state === 'ACCEPTED') return projectAcceptedDelivery(db, receipt);
@@ -270,6 +271,7 @@ async function dispatchBulk(db, job, propertyName, propCfg) {
         title: "[PROPOS] 청소 아르바이트 안내",
         body: `${propertyName} ${dt} 선착순`,
         data: { jobId: String(job.id), token: notif.token, calendarUrl, hostPhone: propCfg?.host_phone ?? "" },
+        tag: pushTag(job.id, 'bulk'),
         smsText: buildSmsBulk(job, propertyName, notif.token),
         notifId: notif.id,
       });
@@ -331,6 +333,7 @@ export async function sendCompletionSmsToRest(db, jobId, assignedCleanerId) {
       title: "[PROPOS] 청소 배정 완료",
       body: `${propertyName} ${date} 건이 배정됐습니다. 감사합니다.`,
       data: {},
+      tag: pushTag(jobId, 'assigned'),
       smsText,
     }).catch((e) => console.error(`완료 알림 실패 (${n.cleaner_id}):`, e.message));
   }

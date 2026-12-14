@@ -1646,6 +1646,26 @@
   mode: [isolated]
   legacy_ids: [s174]
 
+- id: TC-RUNTIME-PG-SSLMODE
+  file: tests/unit/s175.pg-connection-string.test.js
+  title: "운영 DB 접속 주소의 sslmode 를 verify-full 로 — require·prefer·verify-ca 만 바꾸고(지금 pg 와 같은 확인), libpq 호환을 고른 주소와 다른 칸은 그대로. 서버·API·스크립트는 주소를 이 함수로만 넘긴다(DEC-38)"
+  domain: RUNTIME
+  levels: [T1]
+  runner: node-test
+  gate: pr
+  mode: [isolated]
+  legacy_ids: [s175]
+
+- id: TC-WRK-LEGACY-SMS-RETRY
+  file: tests/handler/s176.legacy-sms-retry.test.js
+  title: "옛 알림 경로의 문자는 429만 다시 보낸다(최대 3번, Retry-After 또는 2초, 길어도 10초) — 5xx·4xx·응답 없음은 한 번으로 끝내고 실패로 돌린다. 매번 시간 제한을 둔다(DEC-38)"
+  domain: WRK
+  levels: [T2]
+  runner: node-test
+  gate: pr
+  mode: [isolated]
+  legacy_ids: [s176]
+
 - id: TC-RPT-SCREEN-WORDING
   file: tests/contract/s143.dec17-screen-wording.test.js
   title: "화면 문구 (DEC-17)"

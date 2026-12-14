@@ -4,7 +4,8 @@
  *
  * 채널 결정 우선순위:
  *   1. fcm_status='active' + fcm_token 있음  → FCM
- *   2. FCM 실패(UNREGISTERED/INVALID)         → SMS 폴백 (channel='SMS_FALLBACK')
+ *   2. FCM 확정 실패(UNREGISTERED/INVALID)    → SMS 폴백 (channel='SMS_FALLBACK') — 그 밖의 실패(응답 잃음·한도)는 앱 알림이
+ *      이미 갔을 수 있어 문자로 넘기지 않는다(DEC-38, 최초 요청과 같은 규칙)
  *   3. 그 외 (uninstalled/inactive/invalid 등) → SMS 직접 발송 (channel='SMS')
  *   4. phone도 없음                            → NONE
  *
@@ -17,6 +18,8 @@ import { sendPush } from "./_push.js";
 import { sendSms, isSmsConfigured } from "./_sms.js";
 import { postSlack } from "./_slack.js";
 import { cleanerLabel } from "./_cleanerLabel.js";
+
+const DEFINITE_FCM_FAILURES = ['UNREGISTERED', 'INVALID_ARGUMENT']; // 앱으로 가지 않은 게 확실한 실패
 
 // 실패한 그 토큰일 때만 표시한다 — 그사이 앱이 토큰을 바꿨으면 새 토큰은 살아 있다. 이 표시는 앱 재등록(DEC-09)이
 // "옛 토큰이 죽었다"는 근거로 쓰므로, 남의 살아 있는 토큰을 죽었다고 적으면 그 번호를 가로챌 수 있게 된다
@@ -68,14 +71,14 @@ export function canReachInitially(cleaner, env = process.env) {
  * @param {string} [payload.notifId] - cleaning_notifs.id (channel 컬럼 업데이트용)
  * @returns {{ ok: boolean, channel: 'FCM'|'SMS'|'SMS_FALLBACK'|'NONE' }}
  */
-async function notifyInitial(db, cleaner, { title, body, data, smsText, deliveryFallbackCode }) {
-  let fallbackCode = ['UNREGISTERED','INVALID_ARGUMENT'].includes(deliveryFallbackCode) ? deliveryFallbackCode : null;
+async function notifyInitial(db, cleaner, { title, body, data, tag, smsText, deliveryFallbackCode }) {
+  let fallbackCode = DEFINITE_FCM_FAILURES.includes(deliveryFallbackCode) ? deliveryFallbackCode : null;
   const channel = fallbackCode && cleaner.phone ? 'SMS' : selectChannel(cleaner);
   let result, deliveredChannel = channel;
   if (channel === 'SMS' && fallbackCode) deliveredChannel = 'SMS_FALLBACK';
   if (channel === 'FCM') {
-    result = await sendPush(cleaner.fcm_token, { title, body, data }, { detailed: true });
-    if (result.outcome === 'FAILED' && ['UNREGISTERED','INVALID_ARGUMENT'].includes(result.errorCode)) {
+    result = await sendPush(cleaner.fcm_token, { title, body, data, tag }, { detailed: true });
+    if (result.outcome === 'FAILED' && DEFINITE_FCM_FAILURES.includes(result.errorCode)) {
       fallbackCode = result.errorCode;
       try { await handleFcmFailure(db, cleaner, result.errorCode); } catch { /* SMS remains safe after a definite rejection */ }
       if (smsText && cleaner.phone) {
@@ -94,19 +97,20 @@ async function notifyInitial(db, cleaner, { title, body, data, smsText, delivery
     ...(fallbackCode ? { fcmFailureCode: fallbackCode } : {}), channel: result.outcome === 'ACCEPTED' ? deliveredChannel : 'NONE' };
 }
 
-export async function notify(db, cleaner, { title, body, data = {}, smsText, notifId, deliveryId, deliveryFallbackCode }) {
-  if (deliveryId) return notifyInitial(db, cleaner, { title, body, data, smsText, deliveryFallbackCode });
+export async function notify(db, cleaner, { title, body, data = {}, tag, smsText, notifId, deliveryId, deliveryFallbackCode }) {
+  if (deliveryId) return notifyInitial(db, cleaner, { title, body, data, tag, smsText, deliveryFallbackCode });
   const channel = selectChannel(cleaner);
   let resultChannel = "NONE";
 
   if (channel === "FCM") {
-    const result = await sendPush(cleaner.fcm_token, { title, body, data });
+    const result = await sendPush(cleaner.fcm_token, { title, body, data, tag });
     if (result.success) {
       resultChannel = "FCM";
     } else {
       await handleFcmFailure(db, cleaner, result.errorCode);
-      // FCM 실패 → SMS 폴백 시도
-      if (smsText && cleaner.phone) {
+      // 확정 실패일 때만 문자로 — 응답을 잃은 알림은 이미 갔을 수 있어 앱·문자로 두 번 가지 않게. 못 보낸 것은
+      // { ok: false }로 돌려준다 — 하루 전 알림은 운영자에게 "직접 연락해 주세요"로 넘기고, 다른 호출부는 로그만 남긴다
+      if (DEFINITE_FCM_FAILURES.includes(result.errorCode) && smsText && cleaner.phone) {
         const ok = await sendSms(cleaner.phone, smsText);
         resultChannel = ok ? "SMS_FALLBACK" : "NONE";
       }

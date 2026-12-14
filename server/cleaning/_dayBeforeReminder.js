@@ -5,6 +5,7 @@
  */
 import { console } from "../observability/console.js"; // 가린 구조화 로그 한 줄(error_observability 10절)
 import { notify as defaultNotify } from "./_notify.js";
+import { pushTag } from "./_pushTag.js";
 import { postSlack as defaultPostSlack, toKstDateKey } from "./_dispatch.js";
 import { isCheckoutCancelled as defaultIsCheckoutCancelled } from "./_reservationSync.js";
 
@@ -23,13 +24,14 @@ export function tomorrowKstRange(now) {
   return { date, from, to: new Date(from.getTime() + DAY_MS) };
 }
 
-export function dayBeforeMessage(propertyName, cleaningStartAt) {
+export function dayBeforeMessage(propertyName, cleaningStartAt, jobId) {
   const time = kstTime(cleaningStartAt);
   return {
     title: "[PROPOS] 내일 청소 안내",
     body: `${propertyName} 내일 ${time} 청소가 있습니다`,
     data: {},
     smsText: `[PROPOS] 내일(${toKstDateKey(cleaningStartAt)}) ${time} ${propertyName} 청소가 있습니다.`,
+    tag: pushTag(jobId, 'day-before'), // 아래 KV 장애 땐 한 번 더 보낸다 — 알림 목록에는 하나로(DEC-38)
   };
 }
 
@@ -74,7 +76,7 @@ export async function remindTomorrowCleanings(db, {
         console.error(`[day-before] 담당자가 활동 중지 (${job.id})`);
       } else {
         const cleaner = { id: job.cleaner_id, name: job.cleaner_name, phone: job.phone, fcm_token: job.fcm_token, fcm_status: job.fcm_status };
-        const result = await notify(db, cleaner, dayBeforeMessage(name, job.cleaning_start_at));
+        const result = await notify(db, cleaner, dayBeforeMessage(name, job.cleaning_start_at, job.id));
         if (result?.ok) { sent++; await markSent(kv, job); continue; }
         console.error(`[day-before] 알림 실패 (${job.id}):`, result?.channel ?? "unknown");
       }

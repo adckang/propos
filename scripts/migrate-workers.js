@@ -7,8 +7,9 @@
  */
 
 import { Pool } from "pg";
+import { pgConnectionString } from "../server/db/pgConnectionString.js"; // sslmode 를 verify-full 로(DEC-38)
 
-const db = new Pool({ connectionString: process.env.POSTGRES_URL });
+const db = new Pool({ connectionString: pgConnectionString() });
 
 async function migrate() {
   console.log("🔧 Worker App DB 마이그레이션 시작...");

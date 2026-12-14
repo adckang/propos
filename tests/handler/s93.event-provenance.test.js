@@ -8,6 +8,7 @@ import { validateEvent, validateWriteEvent } from '../../src/domain/eventValidat
 import { insertEvent } from '../../src/infrastructure/eventRepository.js';
 import { DATA_PROFILE } from '../../src/config/dataProfile.js';
 import { hasWatcherSecret } from '../../server/watcherAuth.js';
+import { pgConnectionString } from '../../server/db/pgConnectionString.js';
 import {
   DEVICE_OFFLINE_ANOMALY_EVENT_TYPES,
   GUEST_COMPLAINT_SENSOR_EVENT_TYPES,
@@ -65,7 +66,7 @@ async function request(action, body, { duplicate = false, authorized = true } = 
   const db = database({ duplicate });
   const notices = [];
   const handler = load('handler', {
-    Pool: class { constructor() { return db; } },
+    Pool: class { constructor() { return db; } }, pgConnectionString,
     process: { env: { PROPOS_PI_SECRET: 'test-secret' } },
     DATA_PROFILE, resolveServerDataProfile: () => DATA_PROFILE.HYBRID,
     readBody: load('readBody'), sendJson: load('sendJson'), ensureTable: load('ensureTable'),
