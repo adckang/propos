@@ -1,8 +1,9 @@
 /**
  * /api/events/* — 이벤트 전체 API
  *
- * POST /api/events           Pi watcher → 이벤트 수신 (구 index.js)
- * POST /api/events/write     Pi watcher → 상태전환 이벤트 저장 (구 write.js)
+ * POST /api/events           옛 수신 경로(eventService → Postgres·KV). 워처는 쓰지 않고, 운영에선 이 주소가
+ *                            이 파일에 닿지 않는다(catch-all은 한 칸 이상만 받음 → 404)
+ * POST /api/events/write     Pi watcher → 모든 이벤트 저장(워처가 쓰는 유일한 경로, Postgres만 — KV 없음)
  * GET  /api/events/history   기간별 이벤트 조회
  * GET  /api/events/:uuid     단일 이벤트 상세
  * POST /api/events/device-health    Pi watcher → 기기 점검 실행 저장 (docs/device_maintenance.md 11.3)
@@ -149,7 +150,7 @@ async function handler(req, res) {
       return sendJson(res, 200, { propertyId, entries, humanCheckDates, openItems });
     }
 
-    // POST /api/events — Pi watcher 이벤트 수신 (구 index.js)
+    // POST /api/events — 옛 수신 경로. 워처는 /write만 쓰고 운영에선 여기 닿지 않는다(머리말)
     if (!action && req.method === "POST") {
       const body = await readBody(req);
       const validation = validateEvent(body);
@@ -164,7 +165,7 @@ async function handler(req, res) {
       return sendJson(res, 201, { status: result.status, id: result.id });
     }
 
-    // POST /api/events/write — 상태전환 이벤트 저장 (구 write.js)
+    // POST /api/events/write — Pi 워처의 모든 이벤트 저장
     if (action === "write" && req.method === "POST") {
       const body = await readBody(req);
       if (!body?.type || !body?.property_id || !body?.device_time) {

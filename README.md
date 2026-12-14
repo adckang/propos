@@ -6,7 +6,7 @@
 - `dist/` is a generated build output.
 - 전체 문서의 시작점은 `design_overview.md`, 지금 앱의 기능 → 코드 → 시험 지도는 `documentation_traceability.md`다. `docs/scenarios.yaml`은 v1 데모 화면(SYS-HA·SYS-CC·S01~S05)만 다룬다.
 - Do not edit files inside `dist/` directly.
-- 로컬 개발: `npm run dev` — 기본(HYBRID)은 `/api`를 운영(`www.proposonline.com`)으로 넘긴다. 화면에서 누른 쓰기·화면 자동화가 운영 DB·HA에 그대로 반영된다. 화면만 볼 때는 `PROPOS_DATA_PROFILE=demo npm run dev`(데모 데이터, HA·모니터링·쓰기 요청은 로컬에서 403).
+- 로컬 개발: `npm run dev` — 기본(HYBRID)은 `/api`를 운영(`www.proposonline.com`)으로 넘긴다. 화면을 열면(그리고 15분마다) 운영 DB에 예약 동기화(`/api/cleaning/ical-sync`)와 Pi 워처 설정 쓰기(`/api/monitoring/config`)가 나가고, 청소 시작·완료 같은 버튼은 Pi를 거쳐 실제 기기를 제어한다. 화면만 볼 때는 `PROPOS_DATA_PROFILE=demo npm run dev`(데모 데이터 — HA·iCal·CCTV·모니터링 요청과 숙소·청소 쓰기는 로컬에서 403, 그 밖의 `/api`도 운영으로 넘기지 않는다).
 - Use `npm run build` to regenerate `dist/`.
 
 ## Current Rules

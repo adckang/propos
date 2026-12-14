@@ -139,7 +139,7 @@ export const SOFT_EVENT_TYPES = new Set([
 4. 이상 신호(소음·공실 에너지·기기 꺼짐·손님 불만 센서)면 이상 기록을 열거나 갱신
 5. 운영자 알림이 필요한 문제면 처음 저장될 때만 Slack 링크 (재전송은 중복이라 다시 보내지 않는다 — RF-28)
    └─ Slack 실패는 로그만 남기고 응답은 그대로 200
-6. 200 반환 → 워처가 대기열에서 그 이벤트를 뺀다
+6. 200 반환 → 워처가 응답을 확인하고 대기열에서 그 이벤트를 뺀다(6절)
 ```
 
 ### 5-3. 검증 규칙
@@ -154,9 +154,9 @@ export const SOFT_EVENT_TYPES = new Set([
 
 워처(`server/occupancyWatcher.js`의 `flushPreparationOutbox`)는 보낼 이벤트를 상태 파일 `data/monitoring-state.json`의 `preparationOutbox`에 먼저 저장하고(저장이 안 되면 보내지 않는다), 한 번에 하나씩 순서대로 보낸다. 상태 파일은 임시 파일에 쓴 뒤 이름을 바꿔 통째로 교체한다.
 
-- 200 → 대기열에서 뺀다
+- 200 → 응답에 `inserted`(참·거짓)가 있으면 뺀다. 이상 신호 다섯 종류(`noise_threshold_normal`·`vacant_energy_waste_detected`·`vacant_energy_waste_normal`·`device_online_normal`·`environment_sensor_normal`)는 응답의 `anomaly` 모양까지 맞아야 빼고, 그 결과를 워처의 이상 감시에 넘긴다. 모양이 안 맞으면 200이어도 아래 "그 밖"처럼 남긴다
 - 400·422 → `eventDeliveryRejected`로 옮겨 보관한다(사람이 확인). 다음 이벤트로 넘어간다
-- 그 밖(401·5xx·네트워크 오류·시간 초과) → 대기열에 그대로 두고 다음 기회에 다시 보낸다. 횟수 제한은 없다
+- 그 밖(401·5xx·네트워크 오류·시간 초과) → 대기열 맨 앞에 그대로 두고 이번 보내기를 멈춘다 — **뒤 이벤트도 그동안 기다린다**(보낸 순서 유지). 워처의 다음 처리(새 이벤트·30초 주기)에 다시 보낸다. 횟수 제한은 없다
 - 보내는 주소는 Pi 비공개 환경파일의 `PROPOS_EVENT_API_URL`이고 `/api/events/write` 경로만 받아들인다
 
 `scripts/outbox.mjs`(NDJSON 파일 큐, 3회 실패 시 deadLetter)는 2026-08 설계의 옛 코드다. 지금 워처는 쓰지 않는다.

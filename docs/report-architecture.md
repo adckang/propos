@@ -491,7 +491,7 @@ iCal 마지막 동기화: N분 전 ✅ / ⚠ N시간 전 (오래된 경우 강�
 | [`reportingService`](../src/application/reportingService.js) `buildInsightDetectorInputs` | 전월 대비(`currentAgg`·`previousAgg`)·연속(`periodHistory`)·반복·쏠림(`propertyMetricRows`)이 같은 목록을 쓴다 | 전월 대비는 비율 대상만, 연속·반복·쏠림은 `observedFailCount`(모든 지표) |
 | `EventMatrixPanel`·`SharedMetricRow`·`metricRowDomain` | 성공률과 실패 배지 | 4개 행은 대상 건수와 실패 배지를 그대로 두고 성공률 칸만 "측정 제외". 값을 못 불러온 행은 "데이터 없음" |
 | `reportSummaryDomain` `isUrgentSummary`·`SummaryBanner` | 배너 안에 경고 패턴 | 경고 판정을 도메인 한 곳으로 옮기고, "실패 N건이 있(었)어요" 문장에만 경고색을 더함 |
-| `vite.config.mjs`(개발 스텁)·DEMO | 같은 도메인 함수 사용 | 같은 규칙(DEMO 포함) |
+| DEMO(API 핸들러의 DEMO 분기) — 당시 함께 고친 `vite.config.mjs` 개발 스텁은 그 뒤 없어졌다 | 같은 도메인 함수 사용 | 같은 규칙(DEMO 포함) |
 
 - 그대로 두는 것: 실패 이벤트 저장, 달력의 문제 배지, 상세 실패 목록(`metricDrilldownDomain`).
 - 검증·변경 파일·남은 한계는 커밋 `a9c1d52` 메시지와 [RF-26](refactoring.md#rf26-result)에 있다.

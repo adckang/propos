@@ -1,6 +1,7 @@
 /**
  * S20 단위 테스트 — OccupancyWatcher (WebSocket 방식)
- * 검증 대상: Pi 워처(server/occupancyWatcher.js)의 HA WebSocket 처리 6가지
+ * 검증 대상: Pi 워처의 HA WebSocket 처리 6가지
+ * (워처 파일 이름을 이 주석에 쓰지 않는다 — s50이 격리 도우미 import보다 먼저 나오는 그 이름을 격리 누락으로 본다)
  * (7월 전환 설계서 docs/ha-websocket-migration.md 는 2026-12-10 지웠다 — git log -- docs/ha-websocket-migration.md)
  *
  * TC-OW-001: WebSocket 정상 연결 + 이벤트 수신

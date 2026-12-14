@@ -206,7 +206,7 @@ propos-project-v2/
 └─ doc_plan.md             통합 문서 작업 단계·검증 계획
 ```
 
-**Pi 워처 코드는 Vercel 배포로 바뀌지 않는다.** `scripts/occupancy-watcher-standalone.mjs`가 `server/occupancyWatcher.js` 등과 `src/application`·`src/domain`의 일부를 불러 집 Pi에서 실행한다. Pi에는 [Pi 워처 배포 절차](docs/runbooks/pi-watcher-rollout.md)대로 런타임 파일만 따로 교체하고, 반영 순서는 Pi → Vercel API·화면 → 로컬이다([docs/refactoring.md 8절](docs/refactoring.md)).
+**Pi 워처 코드는 Vercel 배포로 바뀌지 않는다.** `scripts/occupancy-watcher-standalone.mjs`가 `server/occupancyWatcher.js` 등과 `src/application`·`src/domain`의 일부를 불러 집 Pi에서 실행한다. Pi에는 [Pi 워처 배포 절차](docs/runbooks/pi-watcher-rollout.md)대로 런타임 파일만 따로 교체하고, 반영 순서는 화면이 Pi에 새 요청을 보내는 변경이면 Pi → Vercel API·화면 → 로컬이다([docs/refactoring.md 8절](docs/refactoring.md)). 반대로 Pi가 서버에 **새 이벤트 종류**를 보내는 변경은 서버(새 DB 칸이 있으면 DB 먼저) → Pi다 — 옛 서버는 모르는 종류를 400으로 거절하고, 워처는 그 이벤트를 다시 보내지 않고 `eventDeliveryRejected`로 옮긴다([data-storage-design.md 6절](docs/data-storage-design.md#6-pi-outbox-ndjson)). 단계마다의 순서는 [배포 절차](docs/runbooks/pi-watcher-rollout.md)의 각 단계 "순서" 줄을 따른다.
 
 ### 생성물·외부 영역
 
@@ -423,7 +423,7 @@ flowchart LR
 | 시험 구조·판정 검토 | [refactoring_TC.md](refactoring_TC.md) | 시험 폴더·수준·검증 단계(구조 정리는 2026-12-02 완료)와 판정 충실도 검토·중복·폐기 후보 |
 | 시험 목록 | [tests/tc-registry.yaml](tests/tc-registry.yaml) | 시험 파일마다 바뀌지 않는 id·주인 매니저·수준·검증 단계. `npm run verify:tc`가 실제 파일과 대조 |
 | 문서 유지보수 계획 | [doc_plan.md](doc_plan.md) | 통합 문서의 소유권·변경 순서·검증 기준 |
-| 시나리오 연결 | `docs/scenarios.yaml` | 시스템 페이지→시나리오→코드→다이어그램→테스트 |
+| 시나리오 연결 | `docs/scenarios.yaml` | **v1 데모 화면 전용**(S01~S05, v1을 둘지는 미결 — D-013). 지금 운영 화면의 연결은 [documentation_traceability.md](documentation_traceability.md) |
 | 숙소 상태 | [docs/room-state-machine.md](docs/room-state-machine.md) | Main/Sub 상태와 전환 |
 | 이벤트 감지 | [docs/event-detection-design.md](docs/event-detection-design.md) | 센서 입력에서 이벤트를 만드는 규칙 |
 | 데이터 관계 | [docs/data-architecture-and-simulator.md](docs/data-architecture-and-simulator.md) | REAL/SIMULATED/DEMO와 저장 책임 |
@@ -507,8 +507,7 @@ flowchart LR
 | --- | --- |
 | [docs/ui-test-guide.md](docs/ui-test-guide.md) | UC-001~005 UI 수동 검증 |
 | [public/icons/icon-style-guide.md](public/icons/icon-style-guide.md) | Scene-1 SVG 스타일 |
-| [.agents/skills/dev-tunnel/SKILL.md](.agents/skills/dev-tunnel/SKILL.md) | dev 서버 터널 절차 |
-| [.claude/skills/dev-tunnel/SKILL.md](.claude/skills/dev-tunnel/SKILL.md) | 위 dev-tunnel 문서의 동일 복제본 |
+| `.agents/skills/dev-tunnel/SKILL.md` · `.claude/skills/dev-tunnel/SKILL.md` | dev 서버 터널 절차(같은 내용 두 벌). **이 컴퓨터에만 있는 파일 — git에 없다** |
 
 ### 7.8 생성물·독립 보조 도구
 
@@ -517,15 +516,7 @@ flowchart LR
 | 문서 | 역할 | 취급 |
 | --- | --- | --- |
 | [dist/icons/icon-style-guide.md](dist/icons/icon-style-guide.md) | 빌드 결과에 복사된 아이콘 가이드 | [public 원본](public/icons/icon-style-guide.md)을 수정하고 생성본은 직접 수정하지 않음 |
-| [Claude-Code-Usage-Monitor/README.md](Claude-Code-Usage-Monitor/README.md) | 독립적인 Claude 사용량 모니터 도구의 시작점 | PROPOS 제품 아키텍처 범위 밖 |
-| [Claude-Code-Usage-Monitor/CHANGELOG.md](Claude-Code-Usage-Monitor/CHANGELOG.md) | 보조 도구 변경 이력 | 보조 도구 내부 문서 |
-| [Claude-Code-Usage-Monitor/CONTRIBUTING.md](Claude-Code-Usage-Monitor/CONTRIBUTING.md) | 보조 도구 기여 지침 | 보조 도구 내부 문서 |
-| [Claude-Code-Usage-Monitor/DEVELOPMENT.md](Claude-Code-Usage-Monitor/DEVELOPMENT.md) | 보조 도구 개발 환경 | 보조 도구 내부 문서 |
-| [Claude-Code-Usage-Monitor/RELEASE.md](Claude-Code-Usage-Monitor/RELEASE.md) | 보조 도구 릴리스 절차 | 보조 도구 내부 문서 |
-| [Claude-Code-Usage-Monitor/TROUBLESHOOTING.md](Claude-Code-Usage-Monitor/TROUBLESHOOTING.md) | 보조 도구 문제 해결 | 보조 도구 내부 문서 |
-| [Claude-Code-Usage-Monitor/VERSION_MANAGEMENT.md](Claude-Code-Usage-Monitor/VERSION_MANAGEMENT.md) | 보조 도구 버전 관리 | 보조 도구 내부 문서 |
-
-보조 도구의 `venv/` 아래 Markdown은 설치된 외부 패키지의 라이선스 생성물이라 문서 메뉴 대상에서 제외한다.
+| `Claude-Code-Usage-Monitor/` | 독립적인 Claude 사용량 모니터 도구(README·CHANGELOG 등 자체 문서와 `venv/`) | **이 컴퓨터에만 있다 — `.gitignore`라 저장소에 없음.** PROPOS 제품 아키텍처 범위 밖 |
 
 <a id="scenario-map"></a>
 
@@ -556,7 +547,7 @@ S01~S05는 기존 단계별 제품·데모 시나리오다. 세부 경로·서�
 
 | 검색어 | 찾을 내용 |
 | --- | --- |
-| `SEC-02` | 최신 작업 상태 |
+| `SEC-02` | 2026-12-06까지의 소스 작업 상태([docs/refactoring.md](docs/refactoring.md#sec-02), 닫힌 문서). 지금 작업 상태는 6절 표의 "현재 작업 상태" 줄 |
 | `D-0` / `DEC-0` | 과거 결정 / 후속 결정 |
 | `RF-` / `ACT-` | 감사 항목 / 실행 작업 |
 | `SCH` `DEV` `STA` `WRK` `RPT` / `REC` `AUTH` `ALR` `CLK` / `A>B` | 업무 매니저 / 공통 기반 / 매니저 사이 인터페이스 ([매니저 지도](documentation_traceability.md)). 옛 `TR-01`~`TR-13`은 [8절](documentation_traceability.md#tr-01) |
@@ -569,7 +560,7 @@ S01~S05는 기존 단계별 제품·데모 시나리오다. 세부 경로·서�
 | `ERR-` | 현재 오류·업무 실패·관측 패턴 |
 | `TC-R` / `TCR-` | TC 구조 문제 / TC 리팩터링 실행 단계 |
 | `TC-<영역>-<계약>` / `…-001` | 시험 파일(묶음) id / 개별 시험 id ([시험 목록](tests/tc-registry.yaml)) |
-| `S01`~`S05` | 제품 시나리오 |
+| `S01`~`S05` | **v1 데모 화면** 시나리오(`docs/scenarios.yaml`, D-013 미결). 지금 화면 시나리오는 `SCN-01`~`SCN-07` |
 | `sNN` | 테스트 스위트 |
 | `REAL`, `SIMULATED`, `DEMO`, `HYBRID` | 데이터 프로필 |
 | `VACANT`, `PRE_STAY_READY`, `OCCUPIED`, `CLEANING` | 숙소 상태 ([전체 목록](docs/room-state-machine.md#state-list)) |

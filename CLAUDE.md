@@ -25,7 +25,7 @@
 
 ## 작업 방식
 - **작은 수정은 발견 즉시 고친다** (2026-11-18 사용자 지시). 감사·테스트 정리 중 찾은 운영 결함이라도 ① 작고(한 함수 안 몇 줄) ② 이미 정해진 규칙·결정과 같은 방향으로 맞추며(새 정책 없음) ③ DB 스키마·운영 데이터·환경변수·외부 발송·장치 제어·화면 문구를 바꾸지 않으면, 기록만 하지 말고 바로 고친다 — 실패 시험 먼저 → 최소 수정 → 테스트·리뷰 → 푸시. 할 일 표에 올리지 않고 경위는 커밋 메시지에 쓴다(2026-11-26 사용자 지시). 하나라도 벗어나면(정책 결정·큰 변경·DB·외부 영향) 그 주제 문서의 정할 것에 시나리오로 적고 확인받는다.
-- **작업 중 기기 제어 금지** (2026-12-05 사용자 지시). HA 기기를 켜고 끄거나 값을 바꾸지 않는다 — `/api/ha/service`·장면·스크립트 호출, 실제 HA를 바꾸는 live 시험(`RUN_LIVE_HA=1 LIVE_WRITE_CONFIRM=yes`) 모두. HA 조회는 읽기만. 기본 `npm run dev` 화면은 운영 HA에 붙고 화면 자동화가 숙소 전체 기기를 켜고 끄므로, 화면 확인은 `PROPOS_DATA_PROFILE=demo`나 가짜 API(smoke)로만 한다. 손님이 없더라도 제어가 필요하면 먼저 사용자에게 묻는다. Pi 워처 재시작·파일 교체도 사람 몫이다.
+- **작업 중 기기 제어 금지** (2026-12-05 사용자 지시). HA 기기를 켜고 끄거나 값을 바꾸지 않는다 — `/api/ha/service`·장면·스크립트 호출, 실제 HA를 바꾸는 live 시험(`RUN_LIVE_HA=1 LIVE_WRITE_CONFIRM=yes`) 모두. HA 조회는 읽기만. 기본 `npm run dev` 화면은 운영에 붙는다 — 화면을 열면(그리고 15분마다) 운영 DB에 예약 동기화(`/api/cleaning/ical-sync`)와 Pi 워처 설정 쓰기(`/api/monitoring/config`)가 나가고, 청소 시작·완료 같은 버튼은 Pi를 거쳐 실제 기기를 제어한다. 그래서 화면 확인은 `PROPOS_DATA_PROFILE=demo`나 가짜 API(smoke)로만 한다. 손님이 없더라도 제어가 필요하면 먼저 사용자에게 묻는다. Pi 워처 재시작·파일 교체도 사람 몫이다.
 
 ## UI 원칙
 - 라이트 테마. 한 화면에 최소 정보, 점진적 공개.
@@ -42,8 +42,8 @@
 ## 명령어
 ```
 npm run dev          개발 서버 (port 5173) — 기본(HYBRID)은 /api 를 운영(www.proposonline.com)으로 넘긴다.
-                     화면에서 누른 쓰기·화면 자동화가 운영 DB·HA에 그대로 반영된다
-PROPOS_DATA_PROFILE=demo npm run dev   화면만 볼 때 — 데모 데이터, HA·모니터링·쓰기 요청은 로컬에서 403
+                     화면을 열면(15분마다) 운영 DB 예약 동기화·Pi 워처 설정 쓰기가 나가고, 버튼은 Pi를 거쳐 실제 기기를 제어한다
+PROPOS_DATA_PROFILE=demo npm run dev   화면만 볼 때 — 데모 데이터. HA·iCal·CCTV·모니터링과 숙소·청소 쓰기는 로컬 403, 나머지 /api도 운영으로 안 넘긴다
 npm test             정적 계약·유닛·핸들러·기능 테스트 (폴더별: test:contract·test:unit·test:handler·test:functional)
 npm run test:integration  통합 테스트 (PGlite 연습 DB, 운영 주소 차단)
 npm run build        빌드 (dist/ 생성)

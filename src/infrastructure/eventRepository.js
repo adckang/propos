@@ -1,9 +1,9 @@
 /**
  * Postgres 이벤트 저장소.
- * @vercel/postgres는 api/ 폴더에서만 import — 이 파일은 src/에 있으므로
+ * DB 라이브러리(pg)는 서버 코드(api/·server/·scripts/)에서만 import — 이 파일은 src/에 있으므로
  * 함수 인자로 db를 주입받아 테스트에서 mock 교체가 가능하다.
  *
- * 실제 사용: api/events.js에서 createPool()로 만든 db를 주입.
+ * 실제 사용: api/events/[...slug].js·api/cron/[...slug].js 등이 pg Pool로 만든 db를 주입.
  * 테스트 사용: 테스트에서 mock db 객체를 주입.
  */
 
