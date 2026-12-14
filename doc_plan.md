@@ -249,10 +249,12 @@
 
 통합 문서 내부 중복 제거(DP-07), 2026-11-26까지의 동기화(DP-08), 분야별 문서 중복 정리(DP-09), 시험 구조 반영(DP-10), 기기 유지보수 반영(DP-11), 오류 경계 반영(DP-12), 코드와 어긋난 문서 정리(DP-13)는 완료됐다. 남은 일은 그 일을 다루는 주제 문서의 할 일 절에만 있다 — 기기는 `docs/device_maintenance.md` 12절, 오류·관측(8절 6·7번, 5xx 실물 검증)은 `error_observability.md` 10절. 닫힌 `docs/refactoring.md`에 남은 두 줄(Pi 감지기 반영 확인 3절 4번 — 사람 몫, v1 데모 메시지 시각 RF-61 — v1 유지가 정해질 때)은 그 문서에 그대로 있다.
 
-DP-13에서 정하지 않고 남긴 것:
+DP-13에서 남겼던 것은 2026-12-14에 정했다(사용자 위임 "면밀히 검토해서 결정"):
 
-- **사용자 몫**: git 밖 파일(`docs/UI_Tree_*.txt` 2개, `docs/handoff-to-claude.md`, `etc_files/trace-versions/`, `docs/*.docx` 4개)은 지우면 되살릴 수 없어 그대로 뒀다. v1 데모 화면을 계속 둘지(D-013)가 정해지면 `docs/scenarios.yaml`·시나리오 그림·`docs/ui-test-guide.md`·`verify:scenarios`를 함께 정리한다.
-- **필요할 때**: 요약 ERD 그림(PNG)은 2026-10-15판이다 — `npm run erd -- --png`로 다시 그린다.
-- **기록할 곳 미정(사용자 확인 대기)** — 문서가 아니라 코드·정책 일이라 이 계획에서 다루지 않는다: ① 코드 정리 후보 — 운영에서 닿지 않는 뿌리 `POST /api/events` 분기와 그 분기만 쓰는 `src/application/eventService.js`·`src/infrastructure/kvStore.js`, 부르는 코드가 없는 `scripts/outbox.mjs`(시험만 쓴다). ② 입실 준비 — 방·센서 대응이 없으면 점수가 무한대라 시작 시각이 120분이 아니라 90분이 되고(그 경우 준비 자체는 오류로 멈춘다), 컨트롤러 안의 120분 상한이 정책 상수와 따로 적혀 있다. ③ 화면 smoke 시험 설정(`playwright.config.mjs`)이 4173 포트에 이미 떠 있는 서버를 다시 쓴다 — 데모가 아닌 미리보기 서버가 떠 있으면 그 위에서 돈다.
+- **안 쓰는 이벤트 코드** — 지웠다(`1559567`): 운영에서 404였던 뿌리 `POST /api/events` 분기, 그것만 쓰던 `eventService.js`·`kvStore.js`, 부르는 곳 없던 `scripts/outbox.mjs`, 숙소 이름 변경 때 아무도 쓰지 않는 KV 키를 지우던 부분. 운영 동작은 그대로다.
+- **화면 smoke 시험** — 운영으로 새지는 않았다(브라우저가 `/api`를 전부 가로챈다). 이미 떠 있는 서버를 다시 쓰던 것만 E2E와 같은 규칙(전용 포트 4174·데모 서버·재사용 안 함)으로 바꿨다(`c45bf93`).
+- **입실 준비** — 할 일 자리를 [docs/pre-stay-optimization.md PREP-07](docs/pre-stay-optimization.md#prep-todo)로 만들고 거기 적었다. 확인하다 더 큰 문제를 찾았다: 설정이 없는 파주201에서 입실 준비가 매번 시작했다가 실패하고, 실패 알림은 Slack에 가지 않으며 Pi가 30초마다 다시 보낸다 — 알림 방식과 Pi 파일을 바꾸는 일이라 사용자 확인을 기다린다(PREP-07 1번).
+- **git 밖 옛 파일** — `docs/handoff-to-claude.md`, `docs/UI_Tree_*.txt` 2개, `etc_files/trace-versions/`는 지우지 않고 프로젝트 폴더 밖(상위 폴더의 `propos-archive-2026-12-14/`, 안내 README 포함)으로 옮겼다. `docs/*.docx` 4개는 사람이 읽는 현장 안내라 그대로 둔다(Pi 워처·Cloudflared 안내는 2026-08-01판).
+- **그대로 남은 것**: v1 데모 화면을 계속 둘지(D-013) — 정해지면 `docs/scenarios.yaml`·시나리오 그림·`docs/ui-test-guide.md`·`verify:scenarios`를 함께 정리한다. 요약 ERD 그림(PNG)은 2026-10-15판 — 필요할 때 `npm run erd -- --png`.
 
 새 코드·정책 변경이 생기면 [5. 이후 유지보수 순서](#maintenance-flow)에 따라 상세 소유 문서 하나부터 갱신한다.

@@ -24,7 +24,7 @@
 | API·외부 시스템 계약과 cron 구조 | [API 계약](runtime_interfaces_and_collaboration.md#api-contracts) | [cron 하이어라키](runtime_interfaces_and_collaboration.md#cron-hierarchy) |
 | 오류·재시도·로그·Slack 책임 | [오류·관측](error_observability.md) | [현재 구현](error_observability.md#current-error-model), [권장 목표](error_observability.md#target-model) |
 | 프로젝트를 실행하고 검증하는 법 | [9. 실행·검증 명령](#commands) | [README.md](README.md), [package.json](package.json) |
-| 현재 완료·진행·대기 작업 | 그 일을 다루는 주제 문서 — 기기 [docs/device_maintenance.md 12절](docs/device_maintenance.md#todo), 오류·관측 [error_observability.md 10절](error_observability.md#err-todo), 문서 정리 [doc_plan.md](doc_plan.md#phases). 2026-12-06까지의 소스 작업은 [docs/refactoring.md](docs/refactoring.md#sec-02)(닫힌 문서 — 새 일을 올리지 않는다) | 커밋 메시지(경위·검증) |
+| 현재 완료·진행·대기 작업 | 그 일을 다루는 주제 문서 — 기기 [docs/device_maintenance.md 12절](docs/device_maintenance.md#todo), 오류·관측 [error_observability.md 10절](error_observability.md#err-todo), 입실 준비 [docs/pre-stay-optimization.md PREP-07](docs/pre-stay-optimization.md#prep-todo), 문서 정리 [doc_plan.md](doc_plan.md#phases). 2026-12-06까지의 소스 작업은 [docs/refactoring.md](docs/refactoring.md#sec-02)(닫힌 문서 — 새 일을 올리지 않는다) | 커밋 메시지(경위·검증) |
 | 시험 폴더·수준·검증 단계와 판정 검토 | [현재 TC 구조](refactoring_TC.md#current-inventory) | [시험 목록](tests/tc-registry.yaml), [판정 충실도 검토](refactoring_TC.md#tc-verdict-review) |
 | 전체 Markdown 문서 목록 | [7. 전체 Markdown 가이드](#markdown-guide) | [6. 정본과 근거](#source-of-truth) |
 | 전체 파일·폴더 구조 | [3. 저장소 아키텍처](#repository-architecture) | [4. 계층별 파일 가이드](#folder-guide) |
@@ -415,7 +415,7 @@ flowchart LR
 | 배포·운영 관측 | 날짜가 붙은 audit, 배포·DB·환경·실기 확인 | 특정 시점과 범위에서 관측한 상태. 이후 현재 상태로 일반화하지 않음 |
 | 외부 원천 | Airbnb iCal, Google Calendar/Gmail, Home Assistant | 예약·청소 확정·물리 센서 관측의 외부 입력 |
 | 내부 운영 원장 | Postgres의 숙소·예약·청소·이벤트 테이블 | 화면·레포트가 재구성하는 내부 업무 기록 |
-| 현재 작업 상태 | 그 일을 다루는 주제 문서 — 기기 [docs/device_maintenance.md 12절](docs/device_maintenance.md#todo), 오류·관측 [error_observability.md 10절](error_observability.md#err-todo), 문서 정리 [doc_plan.md](doc_plan.md#phases). 2026-12-06까지의 소스 작업은 [docs/refactoring.md](docs/refactoring.md#sec-02)(닫힌 문서) | 완료·진행·대기·다음 실행 |
+| 현재 작업 상태 | 그 일을 다루는 주제 문서 — 기기 [docs/device_maintenance.md 12절](docs/device_maintenance.md#todo), 오류·관측 [error_observability.md 10절](error_observability.md#err-todo), 입실 준비 [docs/pre-stay-optimization.md PREP-07](docs/pre-stay-optimization.md#prep-todo), 문서 정리 [doc_plan.md](doc_plan.md#phases). 2026-12-06까지의 소스 작업은 [docs/refactoring.md](docs/refactoring.md#sec-02)(닫힌 문서) | 완료·진행·대기·다음 실행 |
 | 통합 탐색 | [design_overview.md](design_overview.md) | 전체 문서의 단일 메뉴·읽기 순서 |
 | 액터·UI 해설 | [actor_ui_scenarios.md](actor_ui_scenarios.md) | 인증/업무 역할·화면·사용 시나리오의 코드 근거 연결 |
 | 런타임 해설 | [runtime_interfaces_and_collaboration.md](runtime_interfaces_and_collaboration.md) | API·외부 인터페이스·sequence·cron의 코드 근거 연결 |
@@ -455,7 +455,7 @@ flowchart LR
 | [refactoring_mdfile.md](refactoring_mdfile.md) | Markdown 충돌·중복·용어·정리 순서 | 실제 작업 상태는 각 주제 문서의 할 일 절에서 확인 |
 | [refactoring_TC.md](refactoring_TC.md) | 시험 구조(폴더·수준·검증 단계)와 판정 충실도 검토·중복·폐기 후보 | 구조 정리는 2026-12-02 완료. 시험 파일별 정보는 [시험 목록](tests/tc-registry.yaml)이 정본 |
 | [doc_plan.md](doc_plan.md) | 통합 문서 작업 단계·검증 기준 | 제품 설계 정본이 아니라 작업 계획 |
-| `docs/handoff-to-claude.md` (로컬 파일, git에 없음) | 2026-11-10 인수인계 스냅샷 | 배포 ID·로컬 경로가 있어 공개 저장소에 올리지 않는다. 현재 상태는 각 주제 문서의 할 일 절 |
+| `docs/handoff-to-claude.md` (git에 없던 로컬 파일) | 2026-11-10 인수인계 스냅샷 | 2026-12-14에 프로젝트 폴더 밖(상위 폴더의 `propos-archive-2026-12-14/`)으로 옮겼다 — 다른 세션이 지금 상태로 읽지 않게. 배포 ID가 있어 공개 저장소에 올리지 않는다. 현재 상태는 각 주제 문서의 할 일 절 |
 
 ### 7.2 결정·콘텐츠·시나리오
 

@@ -2,7 +2,7 @@
 
 > 최초 확인일 2026-11-09 · 감사 기준 `d96e9d4` · 승인 코드 반영 `435f45f` · 최신 사용 경로 재검토 2026-11-14, 10절 · 상태 관리 [refactoring.md](refactoring.md#sec-02)
 >
-> **1~6절은 수정 전 읽기 전용 감사 기록**이며, 원인 코드는 `d96e9d4`에서 확인할 수 있다. 감사 당시 운영에는 인증정보 없는 GET 3회만 수행했고 코드·테스트·DB·환경변수·Pi 설정·장치·알림·배포는 변경하지 않았다. 이후 사용자가 우선 문제 해결을 지시해 코드·테스트를 수정했다. 1차 개선은 [7절](#rf-06-implementation), 후속 인증 보완·남은 범위는 [8절](#rf-06-followup), **운영·Pi 반영 완료 결과는 [9절](#rf-06-rollout)**을 따른다. 아래 감사의 ‘재현’은 외부 I/O를 가짜로 대체한 실제 함수 진단이다. 본문의 `#L…` 줄 링크는 적은 날의 줄 번호라 지금 파일에서는 어긋난다 — 감사 당시 코드는 `git show d96e9d4:<파일>`로 본다. 지금의 이벤트 수신 경로는 [data-storage-design.md 5·6절](data-storage-design.md#6-pi-outbox-ndjson)이 정본이다.
+> **1~6절은 수정 전 읽기 전용 감사 기록**이며, 원인 코드는 `d96e9d4`에서 확인할 수 있다. 감사 당시 운영에는 인증정보 없는 GET 3회만 수행했고 코드·테스트·DB·환경변수·Pi 설정·장치·알림·배포는 변경하지 않았다. 이후 사용자가 우선 문제 해결을 지시해 코드·테스트를 수정했다. 1차 개선은 [7절](#rf-06-implementation), 후속 인증 보완·남은 범위는 [8절](#rf-06-followup), **운영·Pi 반영 완료 결과는 [9절](#rf-06-rollout)**을 따른다. 아래 감사의 ‘재현’은 외부 I/O를 가짜로 대체한 실제 함수 진단이다. 본문의 `#L…` 줄 링크는 적은 날의 줄 번호라 지금 파일에서는 어긋난다 — 감사 당시 코드는 `git show d96e9d4:<파일>`로 본다. 옛 수신 경로(`eventService.js`·`kvStore.js`·`scripts/outbox.mjs`와 그 시험)는 2026-12-14에 지워 링크 대신 이름만 남겼다. 지금의 이벤트 수신 경로는 [data-storage-design.md 5·6절](data-storage-design.md#6-pi-outbox-ndjson)이 정본이다.
 
 ## 1. 사용자 시나리오와 확인 범위
 
@@ -29,7 +29,7 @@
 | 테이블 준비 | 기존 스키마 전제 | 요청마다 축약된 `CREATE TABLE IF NOT EXISTS` 수행 | 축약 정의에는 출처·origin 열 등이 없어 정식 마이그레이션을 대체하지 못함 |
 | DEMO | Pool 생성 전 403 | 동일 | 명시적 fixture의 쓰기 차단 유지 |
 
-근거: [인증·검증·응답](../api/events/%5B...slug%5D.js#L66), [공통 INSERT](../src/infrastructure/eventRepository.js#L21), [서비스 후처리](../src/application/eventService.js#L20), [수신 상태 기본값](../data/schema.sql#L20), [현재 보고서의 DB 직접 계산](../src/application/reportingService.js#L189).
+근거: [인증·검증·응답](../api/events/%5B...slug%5D.js#L66), [공통 INSERT](../src/infrastructure/eventRepository.js#L21), 서비스 후처리(`src/application/eventService.js` — 2026-12-14 지움), [수신 상태 기본값](../data/schema.sql#L20), [현재 보고서의 DB 직접 계산](../src/application/reportingService.js#L189).
 
 ## 3. 발견 사항과 확실성
 
@@ -38,7 +38,7 @@
 | RF-06.1 | 높음 · 코드상 인증 공백 확정, 운영 쓰기 노출 미확정 | 기본 수신 함수를 직접 호출하면 secret이 없거나 틀려도 유효 이벤트를 처리한다. 정상 Pi가 쓰는 `/write`에는 이 공백이 없음 | 격리 진단 D01~03, [분기](../api/events/%5B...slug%5D.js#L67). 경로 유지 여부·기존 외부 호출자를 확인하고, 유지하는 수신 분기 모두 기계 인증을 선행하도록 제안. 새 운영 root 경로를 열지는 않음 |
 | RF-06.2 | 높음 · DB 호출 전 검증 누락 확정, 실제 DB 오염 미확인 | `/write`에 알려지지 않은 타입이나 잘못된 시각이 들어오면 저장소까지 전달된다. invalid Date는 실제 드라이버에서 오류가 날 수 있어 가짜 DB의 200을 실제 저장 성공으로 해석할 수 없음 | D04~07, [검증 범위](../api/events/%5B...slug%5D.js#L88). UUID 없는 기존 payload와 밀리초 시각을 보존하는 검증·정규화부터 회귀로 고정할 것을 권장 |
 | RF-06.3 | 높음 · 일반 발행자의 재전송 공백 확정, 과거 손실 건수 미확인 | Pi 화면의 상태가 바뀌어도 일반 이벤트의 서버 전송이 401·500이면 재전송 없이 끝날 수 있다. 센서 준비 outbox는 별도로 재전송한다 | D16, [일반 전송](../server/occupancyWatcher.js#L430), [준비 재전송](../server/occupancyWatcher.js#L412). 일반 이벤트도 최초 시각·추적 정보를 보존하는 내구성 큐를 쓸지 별도 변경안으로 검토. 이번에 적용하지 않음 |
-| RF-06.4 | 중간 · 후처리 실패의 재시도 공백 재현, 운영 발생 미확인 | 기본 분기에서 INSERT 이후 최종 UPDATE가 실패하면 500을 반환한다. 이후 같은 이벤트가 중복으로 판정되면 상태 갱신을 재개하지 않는다 | D13, [중복 조기 반환](../src/application/eventService.js#L25), [최종 UPDATE](../src/application/eventService.js#L53). 트랜잭션·후처리 재개·알림 중복 방지를 함께 설계해야 하므로 단순 서비스 통합으로 해결하지 않음 |
+| RF-06.4 | 중간 · 후처리 실패의 재시도 공백 재현, 운영 발생 미확인 | 기본 분기에서 INSERT 이후 최종 UPDATE가 실패하면 500을 반환한다. 이후 같은 이벤트가 중복으로 판정되면 상태 갱신을 재개하지 않는다 | D13, 중복 조기 반환(`src/application/eventService.js` — 2026-12-14 지움), 최종 UPDATE(`src/application/eventService.js` — 2026-12-14 지움). 트랜잭션·후처리 재개·알림 중복 방지를 함께 설계해야 하므로 단순 서비스 통합으로 해결하지 않음 |
 | RF-06.5 | 중간 · 문서와 코드 차이 확정 | 저장 문서는 검증→DB→KV→Blob→Slack→complete→200과 범용 outbox를 설명하지만 현재 Pi의 일반 발행과 두 수신 분기는 이를 모두 구현하지 않는다 | [기존 명세](data-storage-design.md#5-쓰기-파이프라인), [Pi outbox 명세](data-storage-design.md#6-pi-outbox-ndjson), [현재 발행](../server/occupancyWatcher.js#L411). 이 감사 결과를 요구·현재 구현 비교 근거로 연결. 이 경로에서 확인되지 않은 Blob·deadLetter를 이미 제공되는 기능으로 문서화하지 않음 |
 
 RF-06.4의 진단은 실제 함수에 INSERT 성공·UPDATE 실패·다음 호출 중복이라는 DB 응답을 주입했다. 실제 PostgreSQL 장애·트랜잭션 검증을 수행한 것은 아니다. 쿼리를 복사해 별도 업무 파이프라인을 만들지는 않았다.
@@ -76,7 +76,7 @@ node --test tests/unit/s18.event-validation.test.js tests/handler/s24.event-serv
 | 기존 테스트 | 확인한 범위 | 아직 보장하지 않는 범위 |
 | --- | --- | --- |
 | [s18](../tests/unit/s18.event-validation.test.js#L14) · 14개 | 실제 검증기의 유효/무효 입력 | `/write`는 이 검증기를 호출하지 않음 |
-| [s24](../tests/handler/s24.event-service.test.js#L18) · 4개 | 실제 서비스의 KV 실패 격리·미구현 분기·soft·중복 | HTTP 인증·실제 DB 실패 복구 |
+| s24(`tests/handler/s24.event-service.test.js` — 2026-12-14 지움) · 4개 | 실제 서비스의 KV 실패 격리·미구현 분기·soft·중복 | HTTP 인증·실제 DB 실패 복구 |
 | [s93](../tests/handler/s93.event-provenance.test.js#L46) · 13개 | 실제 API 함수·서비스·INSERT의 출처·구형 payload·중복·write secret | 배포 라우팅, root secret. 준비 시작 fixture가 skipped 분기여서 일반 입실의 Slack 동작까지 검증한 것은 아님 |
 | [s97](../tests/handler/s97.preparation-watcher.test.js#L78) · 3개 | 실제 워처의 센서 준비·조기 입실·준비 전송 재시도 | 일반 이벤트의 영속 재시도, 실제 네트워크·장치·서버 POST |
 
@@ -162,14 +162,14 @@ node --test tests/unit/s18.event-validation.test.js tests/handler/s24.event-serv
 ### 8.1 · 사용 경로와 수정·검증 결과
 
 - 저장소의 실행 코드에서 Pi 발행은 `/write` 두 호출로 확인했다. `processEvent`의 실행 코드 호출자는 기본 API 분기이며 다른 발행자는 찾지 못했다. 외부에서 별도로 쓰는 발행자가 없다는 증명은 아니다. [Pi 발행](../server/occupancyWatcher.js#L423), [기본 분기](../api/events/%5B...slug%5D.js#L76)
-- `scripts/outbox.mjs`도 직접 읽었다. NDJSON 파일의 추가·조회·제거·deadLetter 보관 함수만 있고 HTTP 전송 함수나 실행 기동부는 없다. 해당 파일의 존재를 기본 수신 경로의 현장 사용 근거로 삼지 않는다. [NDJSON 도구](../scripts/outbox.mjs#L1)
+- `scripts/outbox.mjs`도 직접 읽었다. NDJSON 파일의 추가·조회·제거·deadLetter 보관 함수만 있고 HTTP 전송 함수나 실행 기동부는 없다. 해당 파일의 존재를 기본 수신 경로의 현장 사용 근거로 삼지 않는다. NDJSON 도구(`scripts/outbox.mjs` — 2026-12-14 지움)
 - [s107](../tests/handler/s107.event-ingestion-auth.test.js#L5)의 실제 handler 회귀 10개 중 수정 전 기본 분기의 인증 누락/오류/서버 미설정/잘못된 본문 4개가 실패했다. 수정 후 10개 모두 통과했다. 인증 거절 때 SQL·캐시·알림 호출 0을 확인했고 정상 요청·DEMO도 유지했다.
 - 기존 실제 API fixture에는 테스트용 서버 secret 설정·요청 헤더 생략 선택지만 추가했다. 실제 환경변수·인증값을 변경하거나 출력하지 않았다. 이전 테스트 기대값은 유지했다. [fixture](../tests/helpers/eventApiFixture.js#L22)
 - 관련 회귀 72개 통과·실패 0. 전체 2,757개 중 통과 2,755·일반 실패 0·기존 TODO 2. 시나리오·배포 준비·임시 경로 빌드 통과. 새 소스는 작업 트리에 있으며 운영에 반영하지 않았다.
 
 ### 8.2 · RF-06.4를 중복 재실행으로 고치지 않은 이유
 
-실제 `processEvent`에 가짜 DB/알림을 주입해 재확인했다. INSERT 성공→Slack 접수 응답→최종 상태 UPDATE 실패→재호출 중복이라는 순서에서, 첫 호출은 오류를 던지고 재호출은 `duplicate`를 반환했다. 알림 시도 1회·상태 갱신 시도 1회였으며 재개는 없었다. 실제 DB 쿼리·외부 요청은 0이었다. [서비스](../src/application/eventService.js#L20)
+실제 `processEvent`에 가짜 DB/알림을 주입해 재확인했다. INSERT 성공→Slack 접수 응답→최종 상태 UPDATE 실패→재호출 중복이라는 순서에서, 첫 호출은 오류를 던지고 재호출은 `duplicate`를 반환했다. 알림 시도 1회·상태 갱신 시도 1회였으며 재개는 없었다. 실제 DB 쿼리·외부 요청은 0이었다. 서비스(`src/application/eventService.js` — 2026-12-14 지움)
 
 같은 `pending / notified_at=null`이라도 **현재 Pi `/write`로 정상 저장된 행**과 **기본 분기에서 후처리가 끊긴 행**일 수 있다. 두 분기는 저장소와 중복 키를 공유하고, 수신 경로·후처리 단계·외부 접수 미확인을 독립적으로 기록하지 않는다. 이 값만 보고 중복 이벤트의 Slack을 재실행하면 `/write`의 기존 무알림 계약까지 바뀔 수 있다. 외부 응답만 잃은 경우에는 중복 알림 위험도 있다.
 
@@ -229,7 +229,7 @@ Pi 복구 자료는 `/config/propos/.rollout/rf06-20261109T084329111Z-435f45f/`�
 
 ## 10. 2026-11-14 사용 경로 재검토와 RF-06.4 분류
 
-현재 Pi의 실행 코드 발행은 환경파일에 지정한 `/api/events/write` 전체 주소이며, 일반 이벤트와 준비 이벤트가 같은 영속 전송 큐를 사용한다. 구형 `processEvent` 호출자는 기본 API 분기 하나다. `scripts/outbox.mjs`에는 파일 큐 함수가 있으며 HTTP 발행 기동부는 없다. 로컬 화면은 운영 API로 연결된다. [Pi 발행](../server/occupancyWatcher.js), [구형 입구](../api/events/%5B...slug%5D.js#L75), [큐 도구](../scripts/outbox.mjs), [Vite 연결](../vite.config.mjs)
+현재 Pi의 실행 코드 발행은 환경파일에 지정한 `/api/events/write` 전체 주소이며, 일반 이벤트와 준비 이벤트가 같은 영속 전송 큐를 사용한다. 구형 `processEvent` 호출자는 기본 API 분기 하나다. `scripts/outbox.mjs`에는 파일 큐 함수가 있으며 HTTP 발행 기동부는 없다. 로컬 화면은 운영 API로 연결된다. [Pi 발행](../server/occupancyWatcher.js), [구형 입구](../api/events/%5B...slug%5D.js#L75), 큐 도구(`scripts/outbox.mjs` — 2026-12-14 지움), [Vite 연결](../vite.config.mjs)
 
 운영에 인증정보 없는 GET을 보내 기본 `/api/events` 404, `/api/events/write` 401, `/api/events/history` 401을 다시 확인했다. 저장소의 catch-all API·rewrite 정의도 대조했다. 현재 제공되는 일반 Pi 경로의 수신·보고서 계약을 복구 작업의 기준으로 삼는다.
 
