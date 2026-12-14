@@ -220,7 +220,7 @@ CLEANING_IN_PROGRESS: [EXIT + CLEANING_DONE_QUIET_MIN 조용] → cleaning_finis
 
 ### 4-F. 운영자에게 넘기기 (DEC-11·16)
 
-Pi가 운영자에게 넘기는 것 — `sensor_precheck_failed`·`late_checkout_detected`·`checkin_not_detected`·`detection_unconfirmable` — 은 **Slack + HA 앱** 둘 다 간다.
+Pi가 운영자에게 넘기는 것 — `sensor_precheck_failed`·`late_checkout_detected`·`checkin_not_detected`·`cleaning_not_detected`·`detection_unconfirmable`·`optimization_failed`(입실 준비 실패) — 은 **Slack + HA 앱** 둘 다 간다. 입실 준비 실패의 HA 앱 알림은 Pi의 입실 준비 안전 알림이 따로 보낸다(실행 하나에 3번까지 시도, [pre-stay-optimization.md](pre-stay-optimization.md) PREP-07).
 - HA 앱: 알림창(`persistent_notification`) + 숙소 설정 `optimization.operatorNotifyService`(`notify.*`, 입실 준비 안전 알림과 같은 값)가 있으면 그 휴대폰. 무엇이 안 됐고 무엇을 해 달라는지 한국 시각과 함께(`handoffAlertMessage`·`precheckAlertMessage`). 놓친 기록을 다시 처리하는 중엔 보내지 않는다.
 - 퇴실·청소 퇴장을 확인하지 못한 알림에는 현재 체류·청소 구간의 마지막 사람 조작 시각과 기기 이름을 함께 적는다. 이 단서만으로 퇴장을 자동 확정하지 않는다.
 - Slack: Pi에는 Slack 주소가 없다. Vercel의 Pi 입구(`/api/events/write`)가 이 종류(`OPERATOR_ALERT_EVENT_TYPES`)를 **처음 저장할 때만** 한 번 보낸다(재전송은 DB 중복이라 다시 안 감, 5초 제한, 실패는 로그만 — 재시도 없음). 한 줄은 `[숙소] 무엇이 안 됐고 무엇을 해 달라는지 → 링크` — 기록 내용은 넣지 않는다(`OPERATOR_ALERT_LABELS`). 그 밖의 Pi 이벤트는 저장만 한다(RF-06).
