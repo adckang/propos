@@ -45,7 +45,7 @@ flowchart LR
     subgraph 크론["⏰ 크론 (시간 기반)"]
         C1["매월 15일 08:00\n월간 배치"]
         C2["매일 08:00\nmorning followup"]
-        C3["매일 08:00 점검\n6일 지나면 Gmail·Calendar Watch 갱신"]
+        C3["매일 08:00 점검\n5일 반 지나면 Gmail·Calendar Watch 갱신"]
         C4["매일 22:00\nevening followup"]
     end
 
@@ -128,10 +128,10 @@ flowchart LR
 
 | # | 시나리오 | 트리거 | 영향 | 복구 방법 |
 |---|---------|--------|------|---------|
-| S40 | Gmail Watch 만료 (7일) | 아침 정기 작업이 마지막 성공 갱신 뒤 6일 지나면 자동 갱신(요일 기준 아님, 실패 시 다음 날부터 매일 재시도) | ✅ 정상 | 청소 관리 › 숙소 탭 "Gmail Watch 재등록" |
+| S40 | Gmail Watch 만료 (7일) | 아침 정기 작업이 마지막 성공 갱신 뒤 5일 반 지나면(6일째 아침, 저녁에 손으로 재등록했으면 7일째 아침 — 둘 다 만료 전) 자동 갱신(요일 기준 아님, 실패 시 다음 날부터 매일 재시도) | ✅ 정상 | 청소 관리 › 숙소 탭 "Gmail Watch 재등록" |
 | S41 | GOOGLE_REFRESH_TOKEN(Gmail 계정) 만료 | 비밀번호 변경·접근 해제 등 | ❌ Gmail Watch 갱신 실패 → 예약 메일 알림 정지(실패 경로가 처음 호출될 때 Slack 알림 한 번, 고칠 때까지 아침 브리핑에 한 줄 — DEC-33). 2026-10-30~11-19 실제 발생(RF-40) | `node scripts/get-refresh-token.mjs --gmail` → `vercel env update GOOGLE_REFRESH_TOKEN production` → 재배포 → "Gmail Watch 재등록" |
 | S42 | GOOGLE_CALENDAR_REFRESH_TOKEN(캘린더 계정) 만료 | 비밀번호 변경·접근 해제 등 | ❌ 블로커 생성/삭제 전부 실패(실패 경로가 처음 호출될 때 Slack 알림 한 번, 고칠 때까지 아침 브리핑에 한 줄 — DEC-33) | `node scripts/get-refresh-token.mjs` → Vercel `GOOGLE_CALENDAR_REFRESH_TOKEN` 교체 → 재배포 → "Calendar Watch 재등록" |
-| S43 | Calendar Watch 만료 (7일) | ✅ 아침 정기 작업이 마지막 성공 갱신 뒤 6일 지나면 자동 갱신 (GAP-001 수정, 요일 기준 아님) | ✅ 정상 | "Calendar Watch 재등록" |
+| S43 | Calendar Watch 만료 (7일) | ✅ 아침 정기 작업이 마지막 성공 갱신 뒤 5일 반 지나면(6일째 아침, 저녁에 손으로 재등록했으면 7일째 아침 — 둘 다 만료 전) 자동 갱신 (GAP-001 수정, 요일 기준 아님, 캘린더마다 따로 — DEC-37) | ✅ 정상 | "Calendar Watch 재등록" |
 | S44 | 블로커 삭제 시 토큰 만료 | — | DB 삭제됨 + Calendar에 블로커 잔류 | blocker-cleanup 실행 |
 
 ---
@@ -290,7 +290,7 @@ sequenceDiagram
 |------|------|
 | **발생 조건** | Calendar Watch 7일 만료 |
 | **현상** | 만료 전: 청소자 예약 → Webhook → ASSIGNED 자동 처리 |
-| **결과** | ✅ 아침 8시 정기 작업이 매일 확인해 6일이 지나면 자동 갱신 — 정상 운영 |
+| **결과** | ✅ 아침 8시 정기 작업이 매일 확인해 5일 반이 지나면(6일째 아침, 저녁에 손으로 재등록했으면 7일째 아침 — 둘 다 만료 전) 자동 갱신 — 정상 운영 |
 | **감지 방법** | `GET /api/cleaning/calendar-watch` 상태 확인 |
 | **현재 상태** | ✅ 자동 갱신 (GAP-001 수정 완료) |
 

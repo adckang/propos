@@ -399,7 +399,7 @@ describe('actual morning cron — Gmail Watch renewal by elapsed time', () => {
   test('when due, renews the watch, stores the expiration, marks it renewed and reports it', async t => {
     const { res, requests, named } = await morning(t);
     assert.equal(res.code, 200);
-    assert.deepEqual(named('isRenewalDue').find(a => a[1] === 'gmail_watch').slice(1), ['gmail_watch', 6 * 24 * 3600 * 1000]);
+    assert.deepEqual(named('isRenewalDue').find(a => a[1] === 'gmail_watch').slice(1), ['gmail_watch', 5.5 * 24 * 3600 * 1000]);
     assert.equal(requests.length, 1);
     assert.equal(requests[0].options.method, 'POST');
     assert.deepEqual(requests[0].options.headers, { 'Content-Type': 'application/json', Authorization: 'Bearer fixture-gmail-token' });

@@ -819,9 +819,9 @@ describe('아침 정기 작업 — Calendar Watch 자동 갱신, 캘린더마다
     assert.deepEqual(named('markRenewed'), []);
     assert.ok(!res.body.ran.includes('calendar-watch-renewed'));
     assert.deepEqual(named('checkStaleness').map(a => a.slice(1)), [
-      ['gmail_watch', 'Gmail Watch', 6 * DAY_MS],
-      ['calendar_watch:cal-A', '파주201 Calendar Watch', 6 * DAY_MS],
-      ['calendar_watch:cal-B', '논현E·논현F Calendar Watch', 6 * DAY_MS],
+      ['gmail_watch', 'Gmail Watch', 5.5 * DAY_MS],
+      ['calendar_watch:cal-A', '파주201 Calendar Watch', 5.5 * DAY_MS],
+      ['calendar_watch:cal-B', '논현E·논현F Calendar Watch', 5.5 * DAY_MS],
     ]);
   });
 
@@ -839,9 +839,24 @@ describe('아침 정기 작업 — Calendar Watch 자동 갱신, 캘린더마다
     } });
     assert.equal(res.code, 200);
     assert.deepEqual(STEPS.filter(step => res.body.ran.includes(step)), [], '실패한 단계는 했다고 적지 않는다');
-    assert.deepEqual(named('checkStaleness').map(a => a.slice(1)), [['gmail_watch', 'Gmail Watch', 6 * DAY_MS]]);
-    assert.deepEqual(named('isRenewalDue').map(a => a.slice(1)), [['gmail_watch', 6 * DAY_MS]]);
+    assert.deepEqual(named('checkStaleness').map(a => a.slice(1)), [['gmail_watch', 'Gmail Watch', 5.5 * DAY_MS]]);
+    assert.deepEqual(named('isRenewalDue').map(a => a.slice(1)), [['gmail_watch', 5.5 * DAY_MS]]);
     assert.deepEqual(watchFailures(named).map(a => a[1]), ['calendar_watch_list']);
+  });
+
+  // 정기 작업은 08:00(KST) 예정이지만 Vercel Hobby 는 그 한 시간 안 아무 때나 돈다(2026-12-09 갱신은 08:26). Watch 는 등록 7일 뒤 끝난다.
+  // 기준이 6일이면 6일째 아침이 지난 갱신보다 이른 시각에 돌 때 갱신이 7일째로 밀리고, 7일째가 늦게 돌면 그 사이 구독이 끊긴다.
+  test('갱신 기준은 아침 작업이 한 시간 안에서 흔들려도 6일째에 반드시 갱신하고(7일 만료 전), 5일째엔 하지 않는다', async (t) => {
+    const { named } = await morning(t, { due: false });
+    const thresholds = new Set(named('isRenewalDue').map(a => a[2]));
+    assert.equal(thresholds.size, 1, 'Gmail·Calendar Watch 가 같은 기준');
+    const [threshold] = thresholds;
+    const HOUR = 3_600_000;
+    // isRenewalDue 는 "지난 시간 > 기준"이면 갱신한다. 6일째 아침이 지난 갱신보다 거의 한 시간 이르게 돌아도 지난 시간은 6일 − 1시간 이상
+    assert.ok(6 * DAY_MS - HOUR > threshold, `6일째 아침에 갱신하지 않는 날이 생긴다(기준 ${threshold / HOUR}시간)`);
+    // 5일째 아침은 늦게 돌아도 5일 + 1시간 미만 — 하루 일찍 갱신하지 않는다
+    assert.ok(5 * DAY_MS + HOUR <= threshold, `5일째에도 갱신한다(기준 ${threshold / HOUR}시간)`);
+    assert.deepEqual(named('checkStaleness').map(a => a[3]).filter(ms => ms !== threshold), [], '지연 경고도 같은 기준');
   });
 });
 

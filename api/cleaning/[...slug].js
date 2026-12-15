@@ -1284,7 +1284,7 @@ async function registerCalendarWatch(req, res) {
   );
   const result = await r.json();
   if (!r.ok) return sendInternalError(res, googleRejection("Google Calendar watch", r.status, result));
-  // 만료 시각 기록 — 6일마다 아침 자동 갱신과 같은 함수(절차 점검이 이 기록으로 자동 배정 구독 상태를 본다)
+  // 만료 시각 기록 — 아침 자동 갱신(5일 반이 지나면)과 같은 함수(절차 점검이 이 기록으로 자동 배정 구독 상태를 본다)
   await saveCalendarWatchExpiration(kv, calendarId, result.expiration);
   // 수동 재등록도 "성공 갱신"으로 기록 — 안 하면 자동 갱신(isRenewalDue)이 몇 주 끊겨 있던 동안의
   // staleness 경고(checkStaleness)가 이 수동 복구 이후에도 다음 날까지 계속 오탐으로 남는다. 캘린더마다 따로(DEC-37) —

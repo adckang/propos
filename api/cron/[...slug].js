@@ -63,7 +63,10 @@ function logWatcherReservationPush(label, results) {
   }
 }
 
-const WATCH_STALE_MS = 6 * 24 * 60 * 60 * 1000; // 7일 만료 전 1일 여유를 두고 경고
+// Watch 는 등록 7일 뒤 끝난다. 아침 작업은 08:00 예정이지만 Vercel Hobby 는 그 한 시간 안 아무 때나 돈다 — 기준이 6일이면 6일째 아침이
+// 지난 갱신보다 이르게 돌 때 7일째로 밀리고, 7일째가 늦게 돌면 그 사이 끊긴다(2026-12-15 발견). 5일 반이면 아침 자동 갱신 뒤엔 늘 6일째 아침,
+// 저녁에 손으로 재등록했으면 7일째 아침에 갱신한다 — 어느 쪽도 만료 전이다
+const WATCH_STALE_MS = 5.5 * 24 * 60 * 60 * 1000;
 
 const DASHBOARD_URL =
   process.env.PROPOS_BASE_URL ||
@@ -770,7 +773,7 @@ async function handler(req, res) {
         }
       }
 
-      // 매일: 위 블록이 갱신을 시도조차 못 한 채(설정 빠짐 등) 6일이 지났으면 7일 만료 전에 미리 알리기.
+      // 매일: 위 블록이 갱신을 시도조차 못 한 채(설정 빠짐 등) 5일 반(WATCH_STALE_MS)이 지났으면 7일 만료 전에 미리 알리기.
       // 시도했다가 실패한 것은 위의 갱신 실패 알림과 브리핑 한 줄이 맡는다(DEC-33)
       await checkStaleness(kv, "gmail_watch", "Gmail Watch", WATCH_STALE_MS);
       for (const c of calendars) {

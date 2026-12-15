@@ -109,7 +109,7 @@
 
 ## 구글 알림 구독(Watch) 갱신 실패·지연
 
-알림: `⚠️ 파주201 Calendar Watch 갱신 실패 — 아침마다 다시 시도해요`, `🚨 [PROPOS] Gmail Watch 갱신 실패`, `… Calendar Watch 갱신 지연 실패`(마지막 갱신 뒤 6일), `⚠️ Calendar Watch 갱신 실패 — 캘린더 목록을 읽지 못했어요`
+알림: `⚠️ 파주201 Calendar Watch 갱신 실패 — 아침마다 다시 시도해요`, `🚨 [PROPOS] Gmail Watch 갱신 실패`, `… Calendar Watch 갱신 지연 실패`(마지막 갱신 뒤 5일 반), `⚠️ Calendar Watch 갱신 실패 — 캘린더 목록을 읽지 못했어요`
 
 - **무슨 뜻**: 7일마다 끝나는 구글 알림 구독을 새로 받지 못했다. Calendar Watch가 끊기면 담당자가 예약 캘린더에서 예약해도 배정으로 바로 반영되지 않는다. Gmail Watch가 끊기면 예약 확정 메일을 바로 보지 못한다(예약은 아침·밤 예약 가져오기로 들어온다). 아침마다 다시 시도하고, Calendar Watch는 캘린더(숙소)마다 따로 본다.
 - **먼저 볼 곳**: 같은 아침에 [구글 로그인 토큰 실패](#google-token) 알림도 왔는지 — 왔으면 그것부터. 그다음 청소 관리 › 숙소 설정의 **Calendar Watch 상태** / **Gmail Watch 상태**.
