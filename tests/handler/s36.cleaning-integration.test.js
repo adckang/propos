@@ -6,6 +6,7 @@ import { readFileSync } from 'node:fs';
 import { cleaningDeclineFixture } from '../helpers/cleaningDeclineFixture.js';
 import { logLine } from '../helpers/structuredLog.js';
 import { actualCronModule, cronResponse, installCronIO } from '../helpers/cronHandlerFixture.js';
+import { useEnv } from '../helpers/sandbox.js';
 
 const SECRET = 'fixture-webhook-secret';
 const b64 = value => Buffer.from(typeof value === 'string' ? value : JSON.stringify(value)).toString('base64');
@@ -313,6 +314,20 @@ describe('actual gmail-webhook — Pub/Sub new-mail notice', () => {
     assert.deepEqual(kv.writes, [[LOCK, '1', { nx: true, ex: 60 }]]);
     assert.equal(kv.store.get(LAST), '100');
     kv.store.delete(LOCK); // 다른 요청이 잡고 있던 잠금 — 이 시험이 푼 게 아님을 분명히
+  });
+
+  test('asking for a later delivery is not a server error: nothing goes into the server error record (the evening summary stays quiet)', async t => {
+    useEnv(t, { KV_REST_API_URL: 'https://kv.invalid', KV_REST_API_TOKEN: 'fixture' }); // 서버 오류 기록(DEC-35)이 켜지게 — KV 는 아래 가짜
+    t.mock.method(console, 'warn', () => {});
+    const kv = memoryKv({ [LAST]: '100', [LOCK]: '1' });
+    const pushed = [];
+    const chain = { lpush: (_key, value) => { pushed.push(value); return chain; }, ltrim: () => chain, expire: () => chain, exec: async () => [] };
+    kv.multi = () => chain;
+    const f = await gmailWebhook(t, { kv });
+    const res = await f.send({ data: b64({ historyId: '120' }) });
+    assert.equal(res.code, 503);
+    assert.deepEqual(pushed, []);
+    kv.store.delete(LOCK);
   });
 
   test('the lock expires on its own (1 minute) so a crashed handler cannot block notices forever', async t => {

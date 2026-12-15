@@ -180,6 +180,19 @@ describe('the error boundary records each 5xx response once', () => {
     assert.equal(one.status, 503); assert.equal(one.requestId, r.body.requestId); assert.equal(one.operation, 'monitoring.state');
     assert.equal(one.cause, undefined);
   });
+  test('a handler that asks the sender to try again later (5xx on purpose) is logged but not recorded; a failure in the same request still is', async t => {
+    const warnings = []; t.mock.method(console, 'warn', line => warnings.push(String(line))); t.mock.method(console, 'error', () => {});
+    const kv = useKv(t, fakeKv());
+    const { markRetryRequest } = await import('../../server/observability/httpBoundary.js');
+    const request = { method: 'POST', url: '/api/cleaning/gmail-webhook', query: { slug: ['gmail-webhook'] } };
+    const r = res();
+    await withErrorBoundary('cleaning', async (_req, out) => { markRetryRequest(out); return out.status(503).end(); })(request, r);
+    assert.equal(r.statusCode, 503);
+    assert.deepEqual(recorded(kv), []);
+    assert.equal(warnings.filter(line => line.includes('"status":503')).length, 1, 'still findable in the log');
+    await withErrorBoundary('cleaning', async (_req, out) => { markRetryRequest(out); throw new Error('boom'); })(request, res());
+    assert.deepEqual(recorded(kv).map(e => e.status), [500], 'the mark never hides a thrown error');
+  });
   test('4xx and 2xx are not recorded', async t => {
     const kv = useKv(t, fakeKv());
     await withErrorBoundary('cleaning', async (_req, out) => out.status(404).json({ error: '없어요' }))({ method: 'GET', url: '/api/cleaning/x' }, res());

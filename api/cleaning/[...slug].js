@@ -55,7 +55,7 @@ import { requireAdminSession, requireScope } from "../../server/auth/operatorAut
 import { createOperator, listOperators, updateOperator } from "../../server/auth/operatorAdmin.js";
 import { canAccessProperty, isAdminScope, scopeQueryIds } from "../../server/auth/operatorAccounts.js";
 import { secretMatches } from "../../server/auth/secretMatch.js";
-import { internalErrorMessage, logHandledError, sendInternalError, withErrorBoundary } from "../../server/observability/httpBoundary.js";
+import { internalErrorMessage, logHandledError, markRetryRequest, sendInternalError, withErrorBoundary } from "../../server/observability/httpBoundary.js";
 import { DependencyError } from "../../src/domain/appError.js";
 
 // 구글 토큰 발급 실패 — 응답에는 운영자가 할 일만, 구글이 준 사유는 서버 로그와 토큰 상태 Slack(_tokenHealth)에만
@@ -829,7 +829,10 @@ async function handleGmailWebhook(req, res) {
     });
   } catch (e) { console.error("[gmail-webhook]", e.message); }
   // 다른 알림이 같은 범위를 처리 중이면 Pub/Sub에 나중에 다시 보내 달라고 한다(그 사이 온 메일을 놓치지 않게)
-  if (outcome?.result === "busy") return res.status(503).end();
+  if (outcome?.result === "busy") {
+    markRetryRequest(res); // 고장이 아니다 — 서버 오류 기록·밤 결산에 넣지 않는다
+    return res.status(503).end();
+  }
   return res.status(200).end();
 }
 

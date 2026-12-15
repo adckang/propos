@@ -12,6 +12,7 @@
  * 6. 5xx 응답은 KV 에 한 번 남긴다(serverErrorLedger.js, DEC-35 — 운영 로그는 1시간만 남는다). 응답을 끝내기 전에 쓰기를 마친다 —
  *    응답이 나간 뒤의 일은 Vercel 이 멈출 수 있다(최대 1.5초, 같은 곳 반복은 쓰지 않으니 기다리지도 않는다).
  *    응답을 보낸 뒤에 난 오류(200 을 보내고 나서 실패)도 남긴다 — 이때는 응답이 이미 나가 최선만.
+ *    고장이 아니라 "나중에 다시 보내 달라"고 일부러 답하는 5xx(markRetryRequest)는 남기지 않는다 — 밤 결산이 헛경고를 싣는다.
  *
  * HTML 페이지·빈 본문·이미지 같은 JSON 이 아닌 응답은 건드리지 않는다(헤더만 붙는다).
  */
@@ -74,7 +75,7 @@ function noteServerError(ctx, fields) {
 
 function noteFiveHundred(ctx, status, body) {
   if (status < 500) return;
-  noteServerError(ctx, { status, code: body?.code ?? defaultCodeForStatus(status) });
+  if (!ctx.retryRequested) noteServerError(ctx, { status, code: body?.code ?? defaultCodeForStatus(status) });
   if (ctx.logged) return;
   ctx.logged = true;
   logStructured('warn', {
@@ -185,6 +186,15 @@ export function logHandledError(res, error, options = {}) {
 }
 
 /**
+ * 이 요청의 5xx 응답은 고장이 아니라 보낸 쪽에 "나중에 다시 보내 달라"는 대답이다(Gmail 알림이 겹쳤을 때의 503).
+ * 로그 한 줄은 그대로 남고 서버 오류 기록(DEC-35)에서만 빠진다. 이 요청이 던진 오류는 표시와 관계없이 기록된다.
+ */
+export function markRetryRequest(res) {
+  const ctx = requestContextOf(res);
+  if (ctx) ctx.retryRequested = true;
+}
+
+/**
  * 잡힌 오류를 응답으로 — 경계 안팎(로컬 개발 서버의 공용 핸들러)에서 모두 쓴다.
  * - AppError 4xx: 그 상태·code·문장 그대로(로그 없음)
  * - AppError 5xx: 그 상태·code, 문장은 publicMessage(있으면) 또는 고정 문장 + 요청 번호
@@ -200,6 +210,7 @@ export function sendInternalError(res, error, options = {}) {
   const code = app?.code ?? options.code ?? 'INTERNAL_ERROR';
   if (status >= 500) {
     ctx.logged = true;
+    ctx.retryRequested = false; // 진짜 오류다 — 다시 보내 달라던 표시로 가리지 않는다
     ctx.cause ??= causeLine(error); // 서버 오류 기록(DEC-35)에 남길 가린 원인 한 줄
     logError(ctx, error, { status, code, operation: options.operation });
     // 응답을 이미 보낸 뒤의 실패도 서버 오류로 남긴다(경계 안의 응답만 — 크론 하위 단계의 가짜 응답은 크론이 따로 알린다)
