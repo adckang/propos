@@ -1616,6 +1616,16 @@
   mode: [isolated]
   legacy_ids: [s171]
 
+- id: TC-UI-TOAST-REQUEST-NUMBER
+  file: tests/unit/s183.toast-request-number.test.js
+  title: "요청 번호가 든 서버 오류 안내는 적을 수 있게 10초, 그 밖의 안내는 3초(DEC-30)"
+  domain: UI
+  levels: [T1]
+  runner: node-test
+  gate: pr
+  mode: [isolated]
+  legacy_ids: [s183]
+
 - id: TC-RUNTIME-ERROR-BOUNDARY
   file: tests/handler/s171.observability-error-boundary.test.js
   title: "API 오류 경계 — 진입 파일 12개 모두, 오류 응답에 code·요청 번호 덧붙이기(error 문자열 그대로), 5xx 는 고정 문장 + 요청 번호, 원인은 가린 로그 한 줄"
@@ -2423,6 +2433,7 @@
     - TC-UI-APP-SMOKE-006
     - TC-UI-APP-SMOKE-007
     - TC-UI-APP-SMOKE-008
+    - TC-UI-APP-SMOKE-009
   file: tests/browser/smoke/app.smoke.spec.js
   title: "주요 화면·청소 관리·운영자 인증·숙소 이름 변경·기기 관리와 CSP (가짜 API)"
   domain: UI

@@ -189,6 +189,59 @@ test('[TC-UI-APP-SMOKE-002] 청소 절차 점검에서 일정과 칸을 조회�
   ]);
 });
 
+// 운영에서 일부러 일으킨 실제 5xx(2026-12-15, GET /api/workers/profile?fcm_token=%00)의 응답 본문 그대로 — error_observability.md 10.3
+const PRODUCTION_500 = {
+  error: '서버에서 처리하지 못했어요 (요청 번호 req_39589ba1a4ca)', code: 'INTERNAL_ERROR', requestId: 'req_39589ba1a4ca',
+};
+
+test('[TC-UI-APP-SMOKE-009] 배정된 청소 취소 — 확인 칸이 먼저 묻고, 서버 오류(5xx)면 고정 문장과 요청 번호가 화면에 보인다', async ({ page, baseURL }) => {
+  const job = {
+    id: 'assigned-job', property_id: CLEANING_PROPERTY.property_id, property_name: CLEANING_PROPERTY.name, status: 'ASSIGNED',
+    cleaner_name: '김청소', google_event_id: 'evt-1', checkout_at: '2099-03-10T11:00:00+09:00', cleaning_start_at: '2099-03-10T12:00:00+09:00',
+  };
+  const writes = [];
+  let broken = true;
+  let cancelled = false;
+  const current = () => ({ ...job, status: cancelled ? 'CANCELLED' : job.status });
+  await mockCleaningApi(page, baseURL, (request, url) => {
+    if (request.method() !== 'GET') return undefined;
+    if (url.pathname === '/api/cleaning/properties') return [CLEANING_PROPERTY];
+    if (url.pathname === '/api/cleaning/cleaners') return [];
+    if (url.pathname === '/api/cleaning/jobs') return [current()];
+    if (url.pathname === `/api/cleaning/jobs/${job.id}`) return { ...current(), checkout_gone: true, cleaner_reachable: false, notifs: [] };
+  });
+  await page.route(url => url.pathname === '/api/cleaning/jobs' && url.searchParams.get('id') === job.id, async route => {
+    writes.push([route.request().method(), route.request().postDataJSON()]);
+    if (broken) return route.fulfill({ status: 500, json: PRODUCTION_500 });
+    cancelled = true;
+    return route.fulfill({ json: { ok: true, newBlockerEventId: null } });
+  });
+
+  await openCleaning(page);
+  await page.getByRole('button', { name: '청소 일정', exact: true }).click();
+  const cancel = page.getByRole('button', { name: '취소', exact: true });
+  await cancel.click();
+  await expect(page.getByText('김청소님 배정을 취소할까요?')).toBeVisible();
+  await expect(page.getByText('김청소님 앱이 연결돼 있지 않아 취소 알림이 가지 않아요. 직접 연락해 주세요. 구글 예약은 지워져요.')).toBeVisible();
+  expect(writes, '확인 전에는 보내지 않는다').toEqual([]);
+  await page.getByRole('button', { name: '그대로 두기' }).click();
+  await expect(page.getByText('김청소님 배정을 취소할까요?')).toHaveCount(0);
+  expect(writes).toEqual([]);
+
+  // 서버가 5xx 로 답한다 — 운영자가 요청 번호를 보고 로그를 찾을 수 있고, 일정은 배정된 채 남는다
+  await cancel.click();
+  await page.getByRole('button', { name: '배정 취소' }).click();
+  await expect(page.getByText(`취소 실패: ${PRODUCTION_500.error}`)).toBeVisible();
+  await expect(cancel).toBeVisible();
+
+  broken = false;
+  await cancel.click();
+  await page.getByRole('button', { name: '배정 취소' }).click();
+  await expect(page.getByText('일정 취소 완료')).toBeVisible();
+  await expect(cancel).toHaveCount(0);
+  expect(writes).toEqual([['PATCH', { status: 'CANCELLED' }], ['PATCH', { status: 'CANCELLED' }]]);
+});
+
 test('[TC-UI-APP-SMOKE-003] 운영자 로그인과 세션 만료 뒤에는 관리자 창이 닫히고 배정 숙소만 보인다', async ({ page, baseURL }) => {
   const origin = new URL(baseURL).origin;
   const operatorEmail = 'operator@example.test';
