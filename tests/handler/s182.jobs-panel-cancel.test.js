@@ -80,6 +80,16 @@ describe('청소 일정 — 배정된 청소 취소 (DEC-39)', () => {
     assert.equal(f.calls.filter(call => call.method === 'PATCH').length, 0);
   });
 
+  test('담당자 앱이 끊겨 있으면(일정 한 건 조회가 알려 준다) 취소 알림이 가지 않으니 직접 연락하라고 확인 칸에서 먼저 알린다', async t => {
+    const f = await panel(t, [approvalResponse(200, [ASSIGNED]),
+      approvalResponse(200, { ...ASSIGNED, checkout_gone: true, cleaner_reachable: false, notifs: [] })]);
+    await click(row(f.render(), ASSIGNED.id), '취소');
+    await f.flush();
+    const confirm = text(row(f.render(), ASSIGNED.id));
+    assert.match(confirm, /김청소님 앱이 연결돼 있지 않아 취소 알림이 가지 않아요\. 직접 연락해 주세요\. 구글 예약은 지워져요\./);
+    assert.doesNotMatch(confirm, /취소 알림이 가고/);
+  });
+
   test('퇴실 여부를 묻지 못하면 확인하지 못했다고 알린다(취소 요청은 보내지 않는다)', async t => {
     const f = await panel(t, [approvalResponse(200, [ASSIGNED]), approvalResponse(500, { error: '서버 오류', code: 'INTERNAL_ERROR' })]);
     await click(row(f.render(), ASSIGNED.id), '취소');

@@ -56,6 +56,13 @@ describe('배정된 청소 취소 확인 문장', () => {
   test('담당자 이름이 없으면 "담당자"', () => {
     assert.equal(assignedCancelConfirm({ cleaner_name: null }, true).title, '담당자 배정을 취소할까요?');
   });
+  test('담당자 앱이 끊겨 알림이 닿지 않으면 "알림이 가요"라고 하지 않는다 — 직접 연락하라고 먼저 알린다', () => {
+    assert.equal(assignedCancelConfirm({ cleaner_name: '김청소', google_event_id: 'evt-1', cleaner_reachable: false }, true).effect,
+      '김청소님 앱이 연결돼 있지 않아 취소 알림이 가지 않아요. 직접 연락해 주세요. 구글 예약은 지워져요.');
+    assert.equal(assignedCancelConfirm({ cleaner_name: null, cleaner_reachable: false }, true).effect,
+      '담당자 앱이 연결돼 있지 않아 취소 알림이 가지 않아요. 직접 연락해 주세요.');
+    assert.equal(assignedCancelConfirm({ cleaner_name: '김청소', cleaner_reachable: true }, true).effect, '김청소님에게 취소 알림이 가요.');
+  });
 });
 
 describe('화면 연결', () => {

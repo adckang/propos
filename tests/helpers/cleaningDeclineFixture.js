@@ -100,7 +100,7 @@ export async function cleaningDeclineFixture({ responses = [], advance, slack, n
     ...(calendar && { '../../server/cleaning/_calendar.js': `export * from ${JSON.stringify(pathToFileURL(resolve(root, 'server/cleaning/_calendar.js')).href)};
       export const getGoogleToken=(...args)=>globalThis.${key}.googleToken(...args);
       export const getGmailToken=(...args)=>globalThis.${key}.gmailToken(...args);` }),
-    ...(notify && { '../../server/cleaning/_notify.js': `export const notify=(...args)=>globalThis.${key}.notify(...args);` }),
+    ...(notify && { '../../server/cleaning/_notify.js': `export const notify=(...args)=>globalThis.${key}.notify(...args);export const canReachInitially=()=>true;` }),
     ...(icalSync && { '../../server/cleaning/_icalSync.js': `export const syncAllPropertiesIcal=(...args)=>globalThis.${key}.icalSync(...args);` }),
     ...(guestComplaint && { '../../server/guestComplaintAnomalies.js': `export const recordGuestComplaintEmail=(...args)=>globalThis.${key}.guestComplaint(...args);` }),
     'firebase-admin/app': `export const getApps=()=>[{}]; export const cert=()=>globalThis.${key}.fail('FCM'); export const initializeApp=()=>globalThis.${key}.fail('FCM');`,

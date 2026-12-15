@@ -17,6 +17,7 @@ import { ADMIN_SCOPE, scopeQueryIds } from '../../server/auth/operatorAccounts.j
 import { createCleaningSqlFixture, actualCleaningModule, installDeliveryIO } from '../helpers/cleaningDeliveryFixture.js';
 import { calcCleaningTimes, planJobDispatch, toKstDateKey } from '../../server/cleaning/_dispatch.js';
 import { parseVEvents, airbnbEventsToReservations } from '../../src/domain/room-state/icalParser.js';
+import { canReachInitially } from '../../server/cleaning/_notify.js';
 import { jobCheckoutGoneColumn, reservationUidOf } from '../../server/cleaning/_reservationSync.js';
 
 const enabled = !!(process.env.PGLITE_TEST_ROOT || process.env.CLEANING_TEST_DATABASE_URL);
@@ -225,7 +226,8 @@ test('청소 일정 목록 — 일정마다 퇴실이 없어졌는지 함께 준
     const handler = name => {
       const node = ast.program.body.find(n => n.type === 'FunctionDeclaration' && n.id?.name === name);
       const deps = { db: h.f.pool, runFollowupChecks: async () => {}, scopeQueryIds: () => null, canAccessProperty: () => true,
-        isAdminScope: () => true, sendJson: (res, code, body) => res.status(code).json(body), jobCheckoutGoneColumn };
+        isAdminScope: () => true, sendJson: (res, code, body) => res.status(code).json(body), jobCheckoutGoneColumn,
+        canReachInitially: cleaner => canReachInitially(cleaner, {}) }; // 운영처럼 문자 설정 없음
       return new Function(...Object.keys(deps), `return (${source.slice(node.start, node.end)});`)(...Object.values(deps));
     };
     const res = { status(code) { this.code = code; return this; }, json(body) { this.body = body; return this; } };
@@ -236,6 +238,22 @@ test('청소 일정 목록 — 일정마다 퇴실이 없어졌는지 함께 준
     await handler('getJob')(one, res.body[1].id, null);
     assert.equal(one.code, 200);
     assert.equal(one.body.checkout_gone, true, '4단계(일정 하나)도 같은 값');
+    // 배정 취소 확인 칸(DEC-39)이 "취소 알림이 가요"를 사실대로 쓰게 — 담당자가 없으면 모름, 앱이 연결돼 있으면 닿음, 끊겼으면 안 닿음
+    const jobId = one.body.id;
+    const detail = async () => {
+      const reply = { status(code) { this.code = code; return this; }, json(body) { this.body = body; return this; } };
+      await handler('getJob')(reply, jobId, null);
+      return reply.body;
+    };
+    assert.equal(one.body.cleaner_reachable, null);
+    await h.f.pool.query('UPDATE cleaning_jobs SET assigned_cleaner_id=$1 WHERE id=$2', [h.f.cleanerId, jobId]);
+    for (const [status, token, reachable] of [['active', 'secret-push-token', true], ['uninstalled', null, false], ['unregistered', 'secret-push-token', false], ['active', null, false]]) {
+      await h.f.pool.query('UPDATE cleaners SET fcm_status=$1, fcm_token=$2 WHERE id=$3', [status, token, h.f.cleanerId]);
+      const body = await detail();
+      assert.equal(body.cleaner_reachable, reachable, `${status} / 토큰 ${token ? '있음' : '없음'}`);
+      assert.equal('cleaner_channel' in body, false, '판단에 쓴 값은 내려주지 않는다');
+      assert.doesNotMatch(JSON.stringify(body), /secret-push-token|01000000000/);
+    }
   } finally { await h.f.close(); }
 });
 

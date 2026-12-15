@@ -860,17 +860,18 @@ function JobsPanel() {
     }
   }
 
-  // 배정된 청소는 바로 취소하지 않고 한 번 더 묻는다 — 퇴실이 없어진 날인지는 일정 한 건 조회가 서버 규칙으로 준다(DEC-39)
+  // 배정된 청소는 바로 취소하지 않고 한 번 더 묻는다 — 퇴실이 없어진 날인지, 담당자에게 알림이 닿는지는
+  // 일정 한 건 조회가 서버 규칙으로 준다(DEC-39)
   async function requestCancel(job, e) {
     e.stopPropagation();
     if (!needsCancelConfirm(job)) return cancelJob(job.id);
     const ticket = ++cancelTicket.current;
-    let checkoutGone = null;
+    let detail = {};
     try {
-      checkoutGone = (await apiFetch(`/api/cleaning/jobs/${job.id}`)).checkout_gone ?? null;
+      detail = (await apiFetch(`/api/cleaning/jobs/${job.id}`)) ?? {};
     } catch { /* 모르면 퇴실이 있을 수 있다고 알린다 */ }
     if (ticket !== cancelTicket.current) return;
-    setConfirmCancel({ id: job.id, ...assignedCancelConfirm(job, checkoutGone) });
+    setConfirmCancel({ id: job.id, ...assignedCancelConfirm({ ...job, cleaner_reachable: detail.cleaner_reachable }, detail.checkout_gone) });
   }
 
   return (

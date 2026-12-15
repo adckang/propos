@@ -142,8 +142,19 @@ describe('일정: 목록·단건·발송·취소', () => {
     const admin = await call({ resource: 'jobs', id: 'job-z', cookie: adminCookie() });
     assert.equal(own.statusCode, 200);
     assert.equal(admin.statusCode, 200);
-    assert.deepEqual(own.body, { ...JOB_A, notifs: [] });
-    assert.deepEqual(admin.body, { ...JOB_Z, notifs: [] });
+    assert.deepEqual(own.body, { ...JOB_A, cleaner_reachable: null, notifs: [] }); // 배정된 담당자가 없으면 알림이 닿는지 모름(DEC-39)
+    assert.deepEqual(admin.body, { ...JOB_Z, cleaner_reachable: null, notifs: [] });
+  });
+  test('단건: 담당자 앱이 끊겼으면 알림이 닿지 않는다고만 알린다 — 판단에 쓴 값(앱 상태·토큰·전화 유무)은 내려주지 않는다', async () => {
+    setAuth('enforce');
+    const row = { ...JOB_A, status: 'ASSIGNED', cleaner_name: '김청소', cleaner_channel: { fcm_status: 'uninstalled', fcm_token: false, phone: true } };
+    _setDbForTest(fakeDb({ answer: sql => ({ rows: sql.includes('FROM cleaning_jobs j') ? [row] : [] }) }));
+    const { cleaner_channel: _hidden, ...visible } = row;
+    for (const cookie of [opCookie(), adminCookie()]) {
+      const reply = await call({ resource: 'jobs', id: 'job-a', cookie });
+      assert.equal(reply.statusCode, 200);
+      assert.deepEqual(reply.body, { ...visible, cleaner_reachable: false, notifs: [] });
+    }
   });
   test('단건: 운영자에게는 알림의 거절 토큰(token)을 내려주지 않는다 / 관리자에게는 그대로', async () => {
     setAuth('enforce');

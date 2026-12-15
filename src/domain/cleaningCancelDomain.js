@@ -33,8 +33,9 @@ export const needsCancelConfirm = job => job?.status === 'ASSIGNED';
  * 그날 청소할 사람이 없어진다.
  *
  * 구글 예약은 일정에 예약 번호(google_event_id)가 있을 때만 지운다고 말한다 — 서버도 그때만 지운다(관리자 수동 배정은 없을 수 있다).
+ * 취소 알림도 담당자에게 닿을 때만 간다고 말한다 — 앱 연결이 끊겨 있으면(cleaner_reachable false, 일정 한 건 조회가 준다) 직접 연락하라고 알린다.
  *
- * @param {{ cleaner_name?: string|null, google_event_id?: string|null }} job
+ * @param {{ cleaner_name?: string|null, google_event_id?: string|null, cleaner_reachable?: boolean|null }} job
  * @param {boolean|null|undefined} checkoutGone
  * @returns {{ title: string, effect: string, warning: string|null }}
  */
@@ -43,9 +44,9 @@ export function assignedCancelConfirm(job, checkoutGone) {
   let warning = null;
   if (checkoutGone === false) warning = '이 날 퇴실은 없어지지 않았어요 — 취소하면 이 날 청소할 사람이 없어요.';
   else if (checkoutGone !== true) warning = '이 날 퇴실이 남아 있는지 확인하지 못했어요 — 퇴실이 있으면 취소 뒤 청소할 사람이 없어요.';
-  return {
-    title: `${who} 배정을 취소할까요?`,
-    effect: job?.google_event_id ? `${who}에게 취소 알림이 가고 구글 예약이 지워져요.` : `${who}에게 취소 알림이 가요.`,
-    warning,
-  };
+  let effect = job?.google_event_id ? `${who}에게 취소 알림이 가고 구글 예약이 지워져요.` : `${who}에게 취소 알림이 가요.`;
+  if (job?.cleaner_reachable === false) {
+    effect = `${who} 앱이 연결돼 있지 않아 취소 알림이 가지 않아요. 직접 연락해 주세요.${job.google_event_id ? ' 구글 예약은 지워져요.' : ''}`;
+  }
+  return { title: `${who} 배정을 취소할까요?`, effect, warning };
 }

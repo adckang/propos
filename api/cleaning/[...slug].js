@@ -28,7 +28,7 @@ import {
   saveCalendarWatchExpiration,
   googleApiReason,
 } from "../../server/cleaning/_calendar.js";
-import { notify } from "../../server/cleaning/_notify.js";
+import { canReachInitially, notify } from "../../server/cleaning/_notify.js";
 import { pushTag } from "../../server/cleaning/_pushTag.js";
 import { cleanerLabel } from "../../server/cleaning/_cleanerLabel.js";
 import { RUNBOOK } from "../../server/cleaning/_runbook.js";
@@ -450,14 +450,20 @@ async function listJobs(req, res, scope) {
 }
 
 async function getJob(res, id, scope) {
-  const { rows: [job] } = await db.query(
-    `SELECT j.*, p.name AS property_name, c.name AS cleaner_name, ${jobCheckoutGoneColumn()}
+  // cleaner_channel: 알림이 닿는지 판단할 값만(전화·토큰은 있는지만) — 응답에는 판단 결과(cleaner_reachable)만 싣는다
+  const { rows: [row] } = await db.query(
+    `SELECT j.*, p.name AS property_name, c.name AS cleaner_name, ${jobCheckoutGoneColumn()},
+       CASE WHEN c.id IS NOT NULL THEN json_build_object('fcm_status', c.fcm_status,
+         'fcm_token', COALESCE(c.fcm_token, '') <> '', 'phone', COALESCE(c.phone, '') <> '') END AS cleaner_channel
      FROM cleaning_jobs j
      LEFT JOIN property_cleaning_config p ON p.property_id = j.property_id
      LEFT JOIN cleaners c ON c.id = j.assigned_cleaner_id WHERE j.id=$1`,
     [id]
   );
-  if (!job || !canAccessProperty(scope, job.property_id)) return sendJson(res, 404, { error: "일정 없음" });
+  if (!row || !canAccessProperty(scope, row.property_id)) return sendJson(res, 404, { error: "일정 없음" });
+  const { cleaner_channel: channel, ...job } = row;
+  // 배정된 담당자에게 알림(취소 등)이 닿는가 — 청소 요청과 같은 판단(RF-56). 배정 취소 확인 칸이 "알림이 가요"를 사실대로 쓰게(DEC-39)
+  job.cleaner_reachable = channel ? canReachInitially(channel) : null;
   // token 은 공개 링크(/d/:token)로 담당자를 대신해 거절할 수 있는 자격증명이라 운영자에게는 내려주지 않는다
   const notifColumns = isAdminScope(scope)
     ? "n.*"
