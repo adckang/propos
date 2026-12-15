@@ -858,6 +858,18 @@ describe('아침 정기 작업 — Calendar Watch 자동 갱신, 캘린더마다
     assert.ok(5 * DAY_MS + HOUR <= threshold, `5일째에도 갱신한다(기준 ${threshold / HOUR}시간)`);
     assert.deepEqual(named('checkStaleness').map(a => a[3]).filter(ms => ms !== threshold), [], '지연 경고도 같은 기준');
   });
+
+  // 기준을 6일에서 5일 반으로 바꿨을 때 청소 관리 › 숙소 탭 설명이 "6일 후"로 남았다(2026-12-15) — 운영자가 보는 설명도 같은 기준
+  test('청소 관리 화면의 Watch 설명은 실제 갱신 기준과 같다', async (t) => {
+    const { named } = await morning(t, { due: false });
+    const [threshold] = new Set(named('isRenewalDue').map(a => a[2]));
+    const days = threshold / DAY_MS;
+    assert.ok(Number.isInteger(days * 2), `기준이 반나절 단위가 아니다(${days}일) — 화면 설명 문구를 다시 정한다`);
+    const phrase = Number.isInteger(days) ? `${days}일` : `${Math.floor(days)}일 반`;
+    const lines = read('src/components/v2/CleaningManager.jsx').split('\n').filter(line => line.includes('7일마다 만료되며'));
+    assert.equal(lines.length, 2, 'Calendar·Gmail Watch 설명 두 줄');
+    for (const line of lines) assert.ok(line.includes(`마지막 성공 ${phrase} 뒤 자동 갱신`), line.trim());
+  });
 });
 
 function callsNamed(nodes, names) {
