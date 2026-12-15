@@ -24,7 +24,10 @@ function cancellationCookie(role = 'admin') {
   return 'propos_session=' + createSessionToken(process.env, Date.now(), role === 'operator'
     ? { role, sub: 'fixture-operator', ph: passwordFingerprint(CANCEL_OPERATOR.password_hash) } : { role });
 }
-async function actualCancellation(t, { responses = [], google = [], expectedErrors = 0, expectedSlack = [], calendar = {}, notify, ...options } = {}) {
+// 지금 = 일정(11/20 11:00 KST)의 전날 — 배정된 청소는 시작 전까지만 취소된다(DEC-39). 시작 뒤를 볼 때만 now 를 바꾼다
+const BEFORE_START = Date.parse('2026-11-19T00:00:00.000Z');
+async function actualCancellation(t, { responses = [], google = [], expectedErrors = 0, expectedSlack = [], calendar = {}, notify, now = BEFORE_START, ...options } = {}) {
+  t.mock.method(Date, 'now', () => now);
   const pendingGoogle = [...google], unexpectedGoogle = [];
   const f = await cleaningDeclineFixture({ ...options, responses, notify: notify ?? (async () => ({ ok: true, channel: 'FCM' })),
     calendar: { ...calendar, methods: ['POST', 'DELETE'], async fetch(url, request) {
@@ -155,6 +158,21 @@ describe('actual job cancellation — state and retry results', () => {
       assert.deepEqual(f.notifyCalls, []); assert.deepEqual(f.tokenCalls, []); assert.deepEqual(f.calendarRequests, []);
     });
   }
+  // DEC-39: 배정된 청소는 시작 전까지만 — 시작한 뒤에는 담당자가 이미 와 있거나 청소를 마쳤을 수 있다. 화면과 같은 규칙(canCancelCleaningJob)
+  for (const now of [Date.parse(CANCEL_JOB.cleaning_start_at), Date.parse(CANCEL_JOB.cleaning_start_at) + 3_600_000]) {
+    test(`ASSIGNED whose cleaning has started (${new Date(now).toISOString()}) returns 409 without writes or external work`, async t => {
+      const f = await actualCancellation(t, { now, responses: [[{ ...CANCEL_JOB, status: 'ASSIGNED', assigned_cleaner_id: CANCEL_NOTIF.cleaner_id,
+        google_calendar_id: CANCEL_CALENDAR, google_event_id: 'fixture-event' }]] });
+      const r = await f.send(); assert.equal(r.code, 409);
+      assert.deepEqual(r.body, { error: '청소 시작 시각이 지난 배정 청소는 취소할 수 없어요', code: 'CONFLICT' });
+      assert.equal(f.queries.length, 1); assert.deepEqual(f.notifyCalls, []); assert.deepEqual(f.tokenCalls, []); assert.deepEqual(f.calendarRequests, []);
+    });
+  }
+  test('not-yet-assigned statuses are cancelled even after the start time (as before)', async t => {
+    const f = await actualCancellation(t, { now: Date.parse(CANCEL_JOB.cleaning_start_at) + 3_600_000,
+      responses: [[{ ...CANCEL_JOB, status: 'ESCALATED' }], [{ id: CANCEL_JOB.id }], []] });
+    assertCancelReply(await f.send()); assertCancelWrite(f, CANCEL_JOB.id, { status: 'ESCALATED' });
+  });
   for (const status of ['COMPLETED', 'CANCELLED']) test(`${status} returns 409 without writes or external work`, async t => {
     const f = await actualCancellation(t, { responses: [[{ ...CANCEL_JOB, status }]] }); const r = await f.send();
     assert.equal(r.code, 409); assert.deepEqual(r.body, { error: `이미 ${status} 상태`, code: 'CONFLICT' });
@@ -311,6 +329,32 @@ describe('actual job cancellation — real blocker creation with fake Google', (
       notify: async () => ({ ok: false, channel: 'NONE' }),
       expectedSlack: [['[PROPOS] ⚠️ fixture-cancel-property 2026-11-20 청소 취소 — 담당자 Fixture Cleaner에게 취소 알림을 보내지 못했어요. 직접 연락해 주세요.', { runbook: 'cleaning-cancelled' }], ...DELETE_FAILED_SLACK] });
     assertCancelReply(await f.send(), 'fixture-new-blocker'); assertBlockerPersistence(f); assertNoProblemRecord(f);
+  });
+  // DEC-39: 담당자가 배정된 청소는 그 담당자에게만 취소를 알린다 — 구글 예약으로 배정돼도 요청 답 칸은 비어 있고, 요청을 받았던 나머지는
+  // 이미 "배정 완료" 안내를 받아 오지 않는다. 나머지에게 "취소"를 보내거나 그들의 실패로 운영자에게 "직접 연락"을 넘기지 않는다
+  const WITH_CLEANER = { ...ASSIGNED_JOB, assigned_cleaner_id: CANCEL_NOTIF.cleaner_id };
+  const ASSIGNED_CLEANER_ROW = { cleaner_id: CANCEL_NOTIF.cleaner_id, cleaner_name: 'Fixture Cleaner', phone: '01000000000',
+    fcm_token: 'fixture-fcm-token', fcm_status: 'active' };
+  const deleted = () => new Response(null, { status: 204 });
+  test('assigned cleaner: only that cleaner is told — looked up by the assignment, not by unanswered requests', async t => {
+    const f = await actualCancellation(t, { responses: [[WITH_CLEANER], [{ id: CANCEL_JOB.id }], [ASSIGNED_CLEANER_ROW], [{ name: 'Fixture Property' }], [], []],
+      google: [deleted(), blockerReply()] });
+    assertCancelReply(await f.send(), 'fixture-new-blocker'); assertBlockerPersistence(f); assertNoProblemRecord(f);
+    const write = f.queries.find(q => /UPDATE cleaning_jobs SET status='CANCELLED'/.test(q.sql));
+    assert.deepEqual(write.params, [CANCEL_JOB.id, 'ASSIGNED', 'ADMIN']);
+    assert.match(f.queries[2].sql, /FROM cleaners c WHERE c\.id = \$1/);
+    assert.doesNotMatch(f.queries[2].sql, /cleaning_notifs/, '요청 대상 목록으로 고르지 않는다');
+    assert.deepEqual(f.queries[2].params, [CANCEL_NOTIF.cleaner_id]);
+    assert.deepEqual(f.notifyCalls.map(([, recipient]) => recipient), [{
+      id: CANCEL_NOTIF.cleaner_id, name: 'Fixture Cleaner', phone: '01000000000', fcm_token: 'fixture-fcm-token', fcm_status: 'active' }]);
+    assert.equal(f.notifyCalls[0][2].body, 'Fixture Property 2026-11-20 청소가 취소됐습니다');
+  });
+  test('assigned cleaner not reached: the operator is told to contact that cleaner (once, by name)', async t => {
+    const f = await actualCancellation(t, { responses: [[WITH_CLEANER], [{ id: CANCEL_JOB.id }], [ASSIGNED_CLEANER_ROW], [], [], []],
+      google: [deleted(), blockerReply()], notify: async () => ({ ok: false, channel: 'NONE' }),
+      expectedSlack: [['[PROPOS] ⚠️ fixture-cancel-property 2026-11-20 청소 취소 — 담당자 Fixture Cleaner에게 취소 알림을 보내지 못했어요. 직접 연락해 주세요.', { runbook: 'cleaning-cancelled' }]] });
+    assertCancelReply(await f.send(), 'fixture-new-blocker');
+    assert.equal(f.notifyCalls.length, 1);
   });
   test('DELETE transport failure is logged while blocker recreation still runs', async t => {
     const f = await actualCancellation(t, { responses: [[ASSIGNED_JOB], [{ id: CANCEL_JOB.id }], [], [], []],

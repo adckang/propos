@@ -40,6 +40,7 @@ import { isCheckoutCancelled, jobCheckoutGoneColumn, postAssignmentSlack } from 
 import { handleGmailNotification, isHistoryId, rememberGmailStart } from "../../server/cleaning/_gmailHistory.js";
 import { markRenewed, reportTokenSuccess } from "../../server/cleaning/_tokenHealth.js";
 import { calendarWatchLabel, calendarWatchName, listWatchedCalendars } from "../../server/cleaning/_calendarWatch.js";
+import { canCancelCleaningJob } from "../../src/domain/cleaningCancelDomain.js";
 import { periodToRemainingRange } from "../../src/domain/periodDomain.js";
 import { validatePropertyName } from "../../src/domain/propertyIdentityDomain.js";
 import { renamePropertyId, PropertyRenameError } from "../../src/infrastructure/propertyRenameRepository.js";
@@ -1133,6 +1134,9 @@ async function cancelJob(req, res, jobId, scope) {
   }
   if (["COMPLETED", "CANCELLED"].includes(job.status))
     return sendJson(res, 409, { error: `이미 ${job.status} 상태` });
+  // 배정된 청소는 시작 전까지만(DEC-39) — 시작한 뒤에는 담당자가 이미 와 있거나 청소를 마쳤을 수 있다. 화면도 같은 규칙으로 버튼을 숨긴다
+  if (job.status === "ASSIGNED" && !canCancelCleaningJob(job))
+    return sendJson(res, 409, { error: "청소 시작 시각이 지난 배정 청소는 취소할 수 없어요" });
 
   // 읽어 둔 상태일 때만 취소한다 — 그사이 배정되면(담당자 구글 일정이 생김) 0행이라 409로 끝나고, 일정을 남긴 채 취소하지 않는다
   const { rows: updated } = await db.query(
@@ -1150,13 +1154,19 @@ async function cancelJob(req, res, jobId, scope) {
   );
   if (!updated.length) return sendJson(res, 409, { error: "업데이트 실패" });
 
-  // 알림 받은 청소자들에게 취소 알림 발송 (GAP-003 fix)
-  const { rows: cancelNotifs } = await db.query(
-    `SELECT n.*, c.phone, c.name AS cleaner_name, c.fcm_token, c.fcm_status FROM cleaning_notifs n
-     JOIN cleaners c ON c.id = n.cleaner_id
-     WHERE n.job_id = $1 AND n.response IS NULL`,
-    [jobId]
-  );
+  // 취소 알림 (GAP-003 fix) — 담당자가 배정된 청소는 그 담당자에게만(DEC-39): 구글 예약으로 배정돼도 요청 답 칸은 비어 있고, 요청을
+  // 받았던 나머지는 이미 "배정 완료" 안내를 받아 오지 않는다. 그 밖에는 요청에 답하지 않은 사람 모두
+  const assignedCleanerId = job.status === "ASSIGNED" ? job.assigned_cleaner_id ?? null : null;
+  const { rows: cancelNotifs } = assignedCleanerId
+    ? await db.query(
+      `SELECT c.id AS cleaner_id, c.phone, c.name AS cleaner_name, c.fcm_token, c.fcm_status FROM cleaners c WHERE c.id = $1`,
+      [assignedCleanerId])
+    : await db.query(
+      `SELECT n.*, c.phone, c.name AS cleaner_name, c.fcm_token, c.fcm_status FROM cleaning_notifs n
+       JOIN cleaners c ON c.id = n.cleaner_id
+       WHERE n.job_id = $1 AND n.response IS NULL`,
+      [jobId]
+    );
   if (cancelNotifs.length) {
     const cfg = await getPropertyConfig(db, job.property_id);
     const propName = cfg?.name ?? job.property_id;
@@ -1171,8 +1181,8 @@ async function cancelJob(req, res, jobId, scope) {
         tag: pushTag(job.id, 'cancelled'),
         smsText: `[PROPOS] ${propName} ${date} 청소 일정이 취소됐습니다.`,
       }).catch((e) => { console.error(`[cancelJob] 취소 알림 실패 (${n.cleaner_id}):`, e.message); return null; });
-      // 요청을 받았거나(channel) 받았을 수 있는(최초 요청의 응답 잃음) 사람만 이 청소를 안다 — 못 받은 사람은 연락할 필요가 없다
-      const knewAboutJob = n.channel != null || ["SENDING", "UNKNOWN"].includes(n.initial_delivery_state);
+      // 배정된 담당자, 요청을 받았거나(channel) 받았을 수 있는(최초 요청의 응답 잃음) 사람만 이 청소를 안다 — 못 받은 사람은 연락할 필요가 없다
+      const knewAboutJob = assignedCleanerId != null || n.channel != null || ["SENDING", "UNKNOWN"].includes(n.initial_delivery_state);
       if (!result?.ok && knewAboutJob) unreached.push(cleaner);
     }
     // 취소 알림을 못 보낸 담당자는 운영자에게 한 번 넘긴다 — 담당자가 모르고 취소된 청소에 갈 수 있다(2026-12-14 사용자 결정,

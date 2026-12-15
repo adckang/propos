@@ -4,6 +4,11 @@
  */
 
 import { cleaningAssignmentIssueLabel } from "../domain/monthlyCalendarDomain.js";
+import { checkoutGoneSql } from "./checkoutGoneSql.js";
+
+// 예약이 사라져 퇴실이 없어진 날의 청소는 세지 않는다 — 그날은 청소할 일이 없었다(상태 = 스케줄, DEC-39). 취소했든 그대로 뒀든
+// 배정률·지난 청소 문제에 들어가지 않는다. 판단은 서버의 발송 확인·운영자 알림과 같은 규칙. 예약 기록이 없는 날은 그대로 센다
+const CHECKOUT_STILL_THERE = `NOT (${checkoutGoneSql({ property: "j.property_id", checkout: "j.checkout_at", uid: "j.reservation_uid" })})`;
 
 /**
  * 기간 내 체크아웃(checkout_at) 기준 청소 잡 수.
@@ -21,17 +26,17 @@ export async function queryCleaningJobCounts(db, range, propertyIds = null) {
   }
 
   const params = [range.from, range.to];
-  let where = "checkout_at >= $1 AND checkout_at <= $2";
+  let where = `j.checkout_at >= $1 AND j.checkout_at <= $2 AND ${CHECKOUT_STILL_THERE}`;
   if (Array.isArray(propertyIds)) {
-    where += " AND property_id = ANY($3::text[])";
+    where += " AND j.property_id = ANY($3::text[])";
     params.push(propertyIds);
   }
 
   const { rows } = await db.query(
     `SELECT
-       COUNT(*) FILTER (WHERE status <> 'CANCELLED')               AS created,
-       COUNT(*) FILTER (WHERE status IN ('ASSIGNED','COMPLETED'))  AS assigned
-     FROM cleaning_jobs
+       COUNT(*) FILTER (WHERE j.status <> 'CANCELLED')               AS created,
+       COUNT(*) FILTER (WHERE j.status IN ('ASSIGNED','COMPLETED'))  AS assigned
+     FROM cleaning_jobs j
      WHERE ${where}`,
     params
   );
@@ -57,13 +62,14 @@ export async function queryCleaningJobCountsByProperty(db, range, propertyIds) {
 
   const { rows } = await db.query(
     `SELECT
-       property_id,
-       COUNT(*) FILTER (WHERE status <> 'CANCELLED')               AS created,
-       COUNT(*) FILTER (WHERE status IN ('ASSIGNED','COMPLETED'))  AS assigned
-     FROM cleaning_jobs
-     WHERE checkout_at >= $1 AND checkout_at <= $2
-       AND property_id = ANY($3::text[])
-     GROUP BY property_id`,
+       j.property_id,
+       COUNT(*) FILTER (WHERE j.status <> 'CANCELLED')               AS created,
+       COUNT(*) FILTER (WHERE j.status IN ('ASSIGNED','COMPLETED'))  AS assigned
+     FROM cleaning_jobs j
+     WHERE j.checkout_at >= $1 AND j.checkout_at <= $2
+       AND j.property_id = ANY($3::text[])
+       AND ${CHECKOUT_STILL_THERE}
+     GROUP BY j.property_id`,
     [range.from, range.to, propertyIds]
   );
 
@@ -76,7 +82,7 @@ export async function queryCleaningJobCountsByProperty(db, range, propertyIds) {
 
 /**
  * 이미 체크아웃 시각이 지났지만 배정/완료되지 않은 청소 잡을 문제 아이템으로 반환한다.
- * 미래 잡은 아직 문제가 아니므로 now 이후는 조회하지 않는다.
+ * 미래 잡은 아직 문제가 아니므로 now 이후는 조회하지 않는다. 퇴실이 없어진 날의 잡은 문제가 아니다(DEC-39).
  */
 export async function queryCleaningIssueItems(db, range, propertyIds = null, now = new Date()) {
   if (Array.isArray(propertyIds) && propertyIds.length === 0) return [];
@@ -85,17 +91,17 @@ export async function queryCleaningIssueItems(db, range, propertyIds = null, now
   if (cappedTo < range.from) return [];
 
   const params = [range.from, cappedTo];
-  let where = "checkout_at >= $1 AND checkout_at <= $2 AND status NOT IN ('ASSIGNED','COMPLETED')";
+  let where = `j.checkout_at >= $1 AND j.checkout_at <= $2 AND j.status NOT IN ('ASSIGNED','COMPLETED') AND ${CHECKOUT_STILL_THERE}`;
   if (Array.isArray(propertyIds)) {
-    where += " AND property_id = ANY($3::text[])";
+    where += " AND j.property_id = ANY($3::text[])";
     params.push(propertyIds);
   }
 
   const { rows } = await db.query(
-    `SELECT id, property_id, checkout_at, status
-       FROM cleaning_jobs
+    `SELECT j.id, j.property_id, j.checkout_at, j.status
+       FROM cleaning_jobs j
       WHERE ${where}
-      ORDER BY checkout_at ASC`,
+      ORDER BY j.checkout_at ASC`,
     params
   );
 

@@ -26,13 +26,18 @@ export async function cleaningApprovalFixture({ replies = [], panel = 'WorkerApp
   const savedFetch = globalThis.fetch;
   const sameDeps = (left, right) => left?.length === right?.length && left.every((value, index) => Object.is(value, right[index]));
   const ui = {
-    hookIndex: 0, states: [], callbacks: [], effects: [],
+    hookIndex: 0, states: [], callbacks: [], effects: [], refs: [],
     useState(initial) {
       const index = this.hookIndex++;
       if (!(index in this.states)) this.states[index] = typeof initial === 'function' ? initial() : initial;
       return [this.states[index], value => {
         this.states[index] = typeof value === 'function' ? value(this.states[index]) : value;
       }];
+    },
+    useRef(initial) {
+      const index = this.hookIndex++;
+      if (!(index in this.refs)) this.refs[index] = { current: initial };
+      return this.refs[index];
     },
     useCallback(callback, deps) {
       const index = this.hookIndex++;
@@ -76,7 +81,8 @@ export async function cleaningApprovalFixture({ replies = [], panel = 'WorkerApp
     react: `const ui=globalThis[${JSON.stringify(key)}].ui;
       export const useState=value=>ui.useState(value);
       export const useCallback=(callback,deps)=>ui.useCallback(callback,deps);
-      export const useEffect=(effect,deps)=>ui.useEffect(effect,deps);`,
+      export const useEffect=(effect,deps)=>ui.useEffect(effect,deps);
+      export const useRef=value=>ui.useRef(value);`,
     'react/jsx-runtime': `const ui=globalThis[${JSON.stringify(key)}].ui;
       export const Fragment=Symbol.for('fixture.fragment');
       export const jsx=(type,props,key)=>ui.element(type,props,key);

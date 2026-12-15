@@ -1697,6 +1697,37 @@
   mode: [isolated]
   legacy_ids: [s179]
 
+- id: TC-WRK-CANCEL-BUTTON
+  file: tests/unit/s180.cleaning-cancel-button.test.js
+  title: "청소 일정의 취소 버튼 — 배정된 청소도 시작 전이면 취소할 수 있고, 화면 안에서 한 번 더 묻는다(퇴실이 남은 날·모르는 날은 그날 청소할 사람이 없어진다고 먼저). 화면이 이 규칙을 쓴다(DEC-39)"
+  domain: WRK
+  levels: [T1]
+  runner: node-test
+  gate: pr
+  mode: [isolated]
+  legacy_ids: [s180]
+
+- id: TC-RPT-CHECKOUT-GONE-SQL
+  file: tests/integration/s181.report-checkout-gone-sql.test.js
+  title: "예약이 사라져 퇴실이 없어진 날의 청소는 취소했든 그대로 뒀든 지난 청소 문제·배정률에 세지 않는다 — 서버와 같은 규칙의 실제 SQL. 예약 기록이 없는 날은 그대로 센다(DEC-39)"
+  domain: RPT
+  levels: [T3]
+  runner: node-test
+  gate: full
+  mode: [isolated]
+  db: pglite-or-temp-schema
+  legacy_ids: [s181]
+
+- id: TC-WRK-JOBS-PANEL-CANCEL
+  file: tests/handler/s182.jobs-panel-cancel.test.js
+  title: "청소 일정 화면에서 배정된 청소 취소를 실제 패널 코드로 눌러 본다 — 확인 칸(퇴실이 남은 날·모르는 날 경고), 배정 취소·그대로 두기, 시작한 청소는 버튼 없음, 늦게 온 조회가 마지막 확인 칸을 덮지 않음(DEC-39)"
+  domain: WRK
+  levels: [T2]
+  runner: node-test
+  gate: pr
+  mode: [isolated]
+  legacy_ids: [s182]
+
 - id: TC-RPT-SCREEN-WORDING
   file: tests/contract/s143.dec17-screen-wording.test.js
   title: "화면 문구 (DEC-17)"

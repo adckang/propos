@@ -84,7 +84,7 @@ const failureEvents = ['2026-09-22T10:00:00Z', '2026-09-23T10:00:00Z'].map(time 
 
 describe('reportingService.js — cleaning_jobs 실패 로그에 호출자(logLabel)가 항상 찍힌다', () => {
   const db = { async query(sql) {
-    if (/GROUP BY property_id/.test(sql)) throw new Error('숙소별 조회 실패');
+    if (/GROUP BY j\.property_id/.test(sql)) throw new Error('숙소별 조회 실패');
     return { rows: [] };
   } };
   const options = { db, propertyIds: [fixtureProperty], now: reportNow };

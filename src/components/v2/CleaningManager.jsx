@@ -1,8 +1,9 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import Toast from '../../utils/toast';
 import CleaningProcessCheck, { Line } from './CleaningProcessCheck.jsx';
 import SlotChangeConfirmDialog from './SlotChangeConfirmDialog.jsx';
 import { cleaningSlotChanges, cleaningSlotLabel } from '../../domain/cleaningSlotSettingsDomain.js';
+import { assignedCancelConfirm, canCancelCleaningJob, needsCancelConfirm } from '../../domain/cleaningCancelDomain.js';
 import { readApiResponse } from '../../infrastructure/apiResponse.js';
 
 // ── 상수 ──────────────────────────────────────────────────────────────────────
@@ -799,6 +800,8 @@ function JobsPanel() {
   const [statusFilter, setStatusFilter] = useState('');
   const [expandedId, setExpandedId] = useState(null);
   const [notifCache, setNotifCache] = useState({});
+  const [confirmCancel, setConfirmCancel] = useState(null); // 배정된 청소 취소 확인 { id, title, effect, warning } (DEC-39)
+  const cancelTicket = useRef(0); // 마지막으로 누른 취소만 확인 칸을 연다 — 앞서 누른 일정의 조회가 늦게 와도 덮지 않는다
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -842,8 +845,9 @@ function JobsPanel() {
     }
   }
 
-  async function cancelJob(jobId, e) {
-    e.stopPropagation();
+  async function cancelJob(jobId) {
+    cancelTicket.current++;
+    setConfirmCancel(null);
     try {
       await apiFetch(`/api/cleaning/jobs?id=${jobId}`, {
         method: 'PATCH',
@@ -856,7 +860,18 @@ function JobsPanel() {
     }
   }
 
-  const CANCELLABLE = new Set(['PENDING','NOTIFYING_VIP_1','NOTIFYING_VIP_2','NOTIFYING_VIP_3','NOTIFYING_BULK','BULK_REMINDED','ESCALATED']);
+  // 배정된 청소는 바로 취소하지 않고 한 번 더 묻는다 — 퇴실이 없어진 날인지는 일정 한 건 조회가 서버 규칙으로 준다(DEC-39)
+  async function requestCancel(job, e) {
+    e.stopPropagation();
+    if (!needsCancelConfirm(job)) return cancelJob(job.id);
+    const ticket = ++cancelTicket.current;
+    let checkoutGone = null;
+    try {
+      checkoutGone = (await apiFetch(`/api/cleaning/jobs/${job.id}`)).checkout_gone ?? null;
+    } catch { /* 모르면 퇴실이 있을 수 있다고 알린다 */ }
+    if (ticket !== cancelTicket.current) return;
+    setConfirmCancel({ id: job.id, ...assignedCancelConfirm(job, checkoutGone) });
+  }
 
   return (
     <div>
@@ -932,8 +947,8 @@ function JobsPanel() {
                       cursor: 'pointer', fontFamily: 'inherit', flexShrink: 0,
                     }}>발송 시작</button>
                   )}
-                  {CANCELLABLE.has(j.status) && (
-                    <button onClick={e => cancelJob(j.id, e)} style={{
+                  {canCancelCleaningJob(j) && (
+                    <button onClick={e => requestCancel(j, e)} style={{
                       border: '1.5px solid #dc2626', borderRadius: 7, background: '#fff',
                       color: '#dc2626', padding: '5px 10px', fontSize: 11, fontWeight: 700,
                       cursor: 'pointer', fontFamily: 'inherit', flexShrink: 0,
@@ -944,6 +959,29 @@ function JobsPanel() {
                     {isExpanded ? '▲' : '▼'}
                   </span>
                 </div>
+
+                {/* 배정된 청소 취소 확인 (DEC-39) */}
+                {confirmCancel?.id === j.id && canCancelCleaningJob(j) && (
+                  <div style={{ borderTop: '1px solid #fecaca', padding: '12px 16px', background: '#fef2f2' }}>
+                    <div style={{ fontSize: 13, fontWeight: 700, color: '#991b1b', marginBottom: 4 }}>{confirmCancel.title}</div>
+                    <div style={{ fontSize: 12, color: '#4a5568', lineHeight: 1.6 }}>{confirmCancel.effect}</div>
+                    {confirmCancel.warning && (
+                      <div style={{ fontSize: 12, color: '#dc2626', fontWeight: 700, lineHeight: 1.6, marginTop: 4 }}>⚠ {confirmCancel.warning}</div>
+                    )}
+                    <div style={{ display: 'flex', gap: 8, marginTop: 10 }}>
+                      <button onClick={() => cancelJob(j.id)} style={{
+                        border: '1.5px solid #dc2626', borderRadius: 7, background: '#dc2626',
+                        color: '#fff', padding: '6px 14px', fontSize: 12, fontWeight: 700,
+                        cursor: 'pointer', fontFamily: 'inherit',
+                      }}>배정 취소</button>
+                      <button onClick={() => setConfirmCancel(null)} style={{
+                        border: '1.5px solid #cbd5e0', borderRadius: 7, background: '#fff',
+                        color: '#4a5568', padding: '6px 14px', fontSize: 12, fontWeight: 700,
+                        cursor: 'pointer', fontFamily: 'inherit',
+                      }}>그대로 두기</button>
+                    </div>
+                  </div>
+                )}
 
                 {/* 발송 내역 */}
                 {isExpanded && (

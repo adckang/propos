@@ -18,24 +18,15 @@ import { console } from '../observability/console.js'; // 가린 구조화 로�
 import { formatKstDayTime } from '../../src/domain/violationDetailDomain.js';
 import { LIVE_CLEANING_STATUSES } from '../../src/domain/monthlyCalendarDomain.js';
 import { RUNBOOK } from './_runbook.js';
+import { checkoutGoneSql } from '../../src/infrastructure/checkoutGoneSql.js';
 
 // 이만큼 피드에서 안 보여야 사라진 것으로 본다 — 피드가 한 번 흔들려 예약이 잠깐 빠져도 바꾸지 않는다
 export const VANISH_GRACE_MS = 60 * 60 * 1000;
 // 한 번에 이만큼 넘게 사라지면 잘린 피드일 수 있어 정리하지 않는다(진짜 취소는 보통 한두 건)
 const MASS_VANISH_MIN = 3;
 
-const kstDate = expr => `(${expr} AT TIME ZONE 'Asia/Seoul')::date`;
-
-/** 퇴실이 없어진 작업 규칙(SQL 조각) — 발송 확인·알림 목록·칸을 열어 둘 날(_calendar.js)이 같은 조건을 쓴다 */
-export function checkoutGoneSql({ property, checkout, uid }) {
-  return `NOT EXISTS (SELECT 1 FROM property_reservations r
-                       WHERE r.property_id = ${property} AND r.status = 'ACTIVE' AND ${kstDate('r.check_out')} = ${kstDate(checkout)})
-    AND (EXISTS (SELECT 1 FROM property_reservations r
-                  WHERE r.property_id = ${property} AND r.status = 'CANCELLED' AND ${kstDate('r.check_out')} = ${kstDate(checkout)})
-      OR EXISTS (SELECT 1 FROM property_reservations r
-                  WHERE r.property_id = ${property} AND r.reservation_uid = ${uid}
-                    AND (r.status <> 'ACTIVE' OR ${kstDate('r.check_out')} <> ${kstDate(checkout)})))`;
-}
+/** 퇴실이 없어진 작업 규칙(SQL 조각) — 발송 확인·알림 목록·칸을 열어 둘 날(_calendar.js)과 레포트(DEC-39)가 같은 조건을 쓴다 */
+export { checkoutGoneSql };
 
 /**
  * 청소 일정 조회에 붙이는 "퇴실이 없어졌는지" 열(checkout_gone) — 위와 같은 규칙. 서버가 칸을 열지 않는 날(요청 전인데 퇴실이 없어진

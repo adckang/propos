@@ -330,7 +330,8 @@ describe('getStatsForPeriod — 청소 지표 6·7 주입 (R6)', () => {
     await run('this_week', { db, ids: ['X', 'Y'] });
     const jobsCall = db.calls.find(c => c.isJobs);
     assert.ok(jobsCall, 'cleaning_jobs 질의가 없음');
-    assert.match(jobsCall.sql, /checkout_at >= \$1 AND checkout_at <= \$2 AND property_id = ANY\(\$3::text\[\]\)/);
+    assert.match(jobsCall.sql, /j\.checkout_at >= \$1 AND j\.checkout_at <= \$2 AND /);
+    assert.match(jobsCall.sql, /AND j\.property_id = ANY\(\$3::text\[\]\)$/);
     assert.deepEqual(jobsCall.params, [new Date('2026-09-06T15:00:00Z'), NOW, ['X', 'Y']]);
   });
 

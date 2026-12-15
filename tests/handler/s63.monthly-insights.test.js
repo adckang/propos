@@ -355,7 +355,7 @@ describe('getMonthlyInsights — period 게이트 + 숙소 스코프 파생 + DB
   test('숙소 스코프를 이번 달 이벤트에 등장한 property_id로 파생시켜 숙소별 cleaning_jobs 조회에 넘긴다', async () => {
     const calls = [];
     await getMonthlyInsights('this_month', { db: makeDb(calls), propertyIds: null, now: new Date('2026-09-28T00:00:00Z') });
-    const byPropertyCall = calls.find(c => /GROUP BY property_id/.test(c.sql));
+    const byPropertyCall = calls.find(c => /GROUP BY j\.property_id/.test(c.sql));
     assert.ok(byPropertyCall, '숙소별 cleaning_jobs 조회가 호출되지 않음');
     assert.deepEqual(byPropertyCall.params, [
       new Date('2026-08-31T15:00:00Z'), new Date('2026-09-28T00:00:00Z'), ['p1', 'p2'],
