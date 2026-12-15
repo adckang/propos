@@ -8,6 +8,7 @@ import { notify, canReachInitially } from "./_notify.js";
 import { pushTag } from "./_pushTag.js";
 import { cleanerLabel } from "./_cleanerLabel.js";
 import { postSlack as sendSlack } from "./_slack.js";
+import { RUNBOOK } from "./_runbook.js";
 import { isCheckoutCancelled } from "./_reservationSync.js";
 import { createNotif, prepareInitialDelivery, maySendInitialDelivery,
   recordInitialResult, projectAcceptedDelivery, findInitialDelivery, getInitialRecoveryJobs } from './_initialDelivery.js';
@@ -50,7 +51,8 @@ async function alertPassedOver(propertyName, job, passedOver, { movedToNextTier 
   const next = movedToNextTier
     ? '건너뛰었어요. 이 단계에 보낼 수 있는 담당자가 없어 다음 단계로 넘깁니다'
     : '건너뛰고 다음 담당자에게 보냈어요';
-  await sendSlack(`[PROPOS] ⚠️ ${propertyName} ${fmtDate(job.cleaning_start_at)} 청소 요청 — ${names} 담당자는 앱 알림이 연결돼 있지 않아 ${next}. 앱 연결을 확인해 주세요.`)
+  await sendSlack(`[PROPOS] ⚠️ ${propertyName} ${fmtDate(job.cleaning_start_at)} 청소 요청 — ${names} 담당자는 앱 알림이 연결돼 있지 않아 ${next}. 앱 연결을 확인해 주세요.`,
+    { runbook: RUNBOOK.workerApp })
     .catch(error => console.error('[dispatch] 건너뛴 담당자 Slack 실패:', error?.message ?? error));
 }
 
@@ -292,7 +294,7 @@ async function dispatchBulk(db, job, propertyName, propCfg) {
   );
   if (!updated.rows.length) return { ok: false, state: 'CANCELLED', errorCode: 'JOB_STATE_CHANGED' };
   if (nobody && !unreachable.length) {
-    await sendSlack(`[PROPOS] 🚨 ${propertyName} ${toKstDateKey(job.cleaning_start_at)} 청소 배정 실패. 수동 처리 필요.`)
+    await sendSlack(`[PROPOS] 🚨 ${propertyName} ${toKstDateKey(job.cleaning_start_at)} 청소 배정 실패. 수동 처리 필요.`, { runbook: RUNBOOK.assignFailed })
       .catch(error => console.error('[dispatch] 배정 실패 Slack 실패:', error?.message ?? error));
   }
   if (unreachable.length) {
@@ -300,7 +302,9 @@ async function dispatchBulk(db, job, propertyName, propCfg) {
     const message = reachable.length
       ? `[PROPOS] ⚠️ ${propertyName} ${dt} 단체 요청 — ${names} 담당자는 앱 알림이 연결돼 있지 않아 받지 못했어요. 앱 연결을 확인해 주세요.`
       : `[PROPOS] ⚠️ ${propertyName} ${dt} 청소 요청 — 앱 알림이 연결된 단체 담당자가 없어 아무에게도 보내지 못했어요(앱 연결 없음: ${names}). 직접 연락해 주세요.`;
-    await sendSlack(message).catch(error => console.error('[dispatch] 단체 요청 Slack 실패:', error?.message ?? error));
+    // 아무도 못 받았으면 사람을 구해야 하고(배정 실패와 같은 할 일), 일부만 못 받았으면 그 담당자의 앱 연결을 본다(DEC-36)
+    await sendSlack(message, { runbook: reachable.length ? RUNBOOK.workerApp : RUNBOOK.assignFailed })
+      .catch(error => console.error('[dispatch] 단체 요청 Slack 실패:', error?.message ?? error));
   }
   return { ok: true };
 }

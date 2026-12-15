@@ -354,6 +354,7 @@ describe('발송 전 확인 — 퇴실이 없어진 날만 막는다', () => {
         return j.id === 'gone';
       },
       getPropertyConfig: async () => ({ name: '파주201' }), toKstDateKey: () => '2026-12-20',
+      RUNBOOK: (await import('../../server/cleaning/_runbook.js')).RUNBOOK,
       postSlack: async (text) => { slack.push(text); },
       console,
       db: { async query(sql, params) {

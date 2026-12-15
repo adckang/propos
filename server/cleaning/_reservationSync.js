@@ -17,6 +17,7 @@
 import { console } from '../observability/console.js'; // 가린 구조화 로그 한 줄(error_observability 10절)
 import { formatKstDayTime } from '../../src/domain/violationDetailDomain.js';
 import { LIVE_CLEANING_STATUSES } from '../../src/domain/monthlyCalendarDomain.js';
+import { RUNBOOK } from './_runbook.js';
 
 // 이만큼 피드에서 안 보여야 사라진 것으로 본다 — 피드가 한 번 흔들려 예약이 잠깐 빠져도 바꾸지 않는다
 export const VANISH_GRACE_MS = 60 * 60 * 1000;
@@ -214,7 +215,7 @@ export async function alertGoneCheckoutJobs({ propertyName, jobs, previouslyAler
   const stillGone = (jobs ?? []).filter(job => previous.has(goneAlertKeyOf(job))).map(goneAlertKeyOf);
   const fresh = (jobs ?? []).filter(job => !previous.has(goneAlertKeyOf(job)));
   const message = describeOrphanedJobs(propertyName, fresh);
-  if (!message || !(await send(message))) return { alerted: 0, alertedIds: stillGone, sentIds: [] };
+  if (!message || !(await send(message, { runbook: RUNBOOK.checkoutGone }))) return { alerted: 0, alertedIds: stillGone, sentIds: [] };
   const sentIds = fresh.map(goneAlertKeyOf);
   return { alerted: fresh.length, alertedIds: [...stillGone, ...sentIds], sentIds };
 }
@@ -265,5 +266,5 @@ export async function postAssignmentSlack(db, { job, propertyName, cleanerName, 
   } catch (e) {
     console.error(`[gone-checkout] 배정 경고 실패 (${job.property_id}):`, e?.message);
   }
-  return send(describeOrphanedJobs(name, [{ checkout_at: job.checkout_at, status: 'ASSIGNED', cleaner_name: cleanerName }]));
+  return send(describeOrphanedJobs(name, [{ checkout_at: job.checkout_at, status: 'ASSIGNED', cleaner_name: cleanerName }]), { runbook: RUNBOOK.checkoutGone });
 }

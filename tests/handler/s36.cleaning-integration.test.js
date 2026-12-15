@@ -198,7 +198,7 @@ describe('actual gmail-webhook — Pub/Sub new-mail notice', () => {
       gmailMessageId: 'm1', gmailThreadId: 't1', airbnbRoomId: '123456789', airbnbThreadId: '987654321',
       occurredAt: '2026-11-25T10:00:00.000Z', topics: ['temperature', 'humidity'],
     });
-    assert.deepEqual(f.slackCalls, [[`[PROPOS] ⚠️ fixture-property ${label}`]]);
+    assert.deepEqual(f.slackCalls, [[`[PROPOS] ⚠️ fixture-property ${label}`, { runbook: 'guest-complaint' }]]);
     assert.deepEqual(f.calendarRequests.filter(request => request.url.includes('format=full')).map(request => request.url), [
       'https://gmail.googleapis.com/gmail/v1/users/me/messages/m1?format=full',
     ]);

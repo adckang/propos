@@ -444,7 +444,7 @@ flowchart TB
 
 | 키 | 하위 기능 | 하는 일 | 코드 | 근거 규칙 | 닿는 시험 |
 | --- | --- | --- | --- | --- | --- |
-| <a id="alr-1"></a>`ALR.1` | Slack 출구 | 운영자 Slack 알림 (출구가 두 파일) | [slackNotifier.js](server/slackNotifier.js), [_slack.js](server/cleaning/_slack.js) | DEC-16 | TC-AUTH-TOKEN-HEALTH · TC-DEV-SENSOR-PRECHECK · TC-REC-EVENTS-HISTORY-PERIOD · TC-RUNTIME-REQUEST-CONTEXT · TC-SCH-VANISHED-RESERVATIONS |
+| <a id="alr-1"></a>`ALR.1` | Slack 출구 | 운영자 Slack 알림 (출구가 두 파일). 사람이 움직일 청소·정기 작업 알림은 끝에 [운영자 조치 안내](docs/operator-runbook.md) 링크 한 줄 | [slackNotifier.js](server/slackNotifier.js), [_slack.js](server/cleaning/_slack.js), [_runbook.js](server/cleaning/_runbook.js) | DEC-16 · DEC-36 | TC-AUTH-TOKEN-HEALTH · TC-DEV-SENSOR-PRECHECK · TC-REC-EVENTS-HISTORY-PERIOD · TC-RUNTIME-REQUEST-CONTEXT · TC-RUNTIME-RUNBOOK-LINKS · TC-SCH-MONTHLY-RESERVATION-SQL · TC-SCH-VANISHED-RESERVATIONS · TC-WRK-CALENDAR-CLEANING-TIMES · TC-WRK-JOB-DISPATCH-TIME · TC-WRK-KOREAN-DATES |
 
 <a id="clk"></a>
 

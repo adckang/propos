@@ -113,6 +113,8 @@ const failureMessage = (label, reason) => [
   '사유: ' + reason,
   '→ 자동 갱신이 안 되는 종류면 수동 갱신 필요(scripts/get-refresh-token.mjs 등)',
 ].join('\n');
+// 사람이 움직일 알림 끝의 안내 링크 — 가리기 뒤에 붙어 경로가 그대로 남는다(DEC-36)
+const WATCH_RUNBOOK_LINE = '할 일: https://github.com/adckang/propos/blob/main/docs/operator-runbook.md#google-watch';
 
 describe('_tokenHealth — reportTokenFailure: 끊긴 동안 처음 한 번만 알림 (DEC-33)', () => {
   beforeEach(isolateClock);
@@ -389,7 +391,7 @@ describe('_tokenHealth — markRenewed / checkStaleness: 갱신 지연 사전 �
   test('갱신 안 된 지 staleMs 초과 → 사전 경고 알림 (만료 전에 미리 통보)', async () => {
     kvStore.set('token_health:watchX:last_renewed_at', Date.now() - 6.5 * DAY_MS);
     await checkStaleness(kv, 'watchX', 'Watch X', 6 * DAY_MS);
-    assert.deepEqual(slackMessages, [failureMessage('Watch X 갱신 지연', '마지막 성공 갱신 후 6.5일 경과 — 만료 전 확인 필요')]);
+    assert.deepEqual(slackMessages, [`${failureMessage('Watch X 갱신 지연', '마지막 성공 갱신 후 6.5일 경과 — 만료 전 확인 필요')}\n${WATCH_RUNBOOK_LINE}`]);
     assert.equal(kvStore.get('token_health:watchX_stale:failing_since'), NOW);
   });
 
@@ -410,7 +412,7 @@ describe('_tokenHealth — markRenewed / checkStaleness: 갱신 지연 사전 �
     await markRenewed(kv, 'watchX');
     await checkStaleness(kv, 'watchX', 'Watch X', 6 * DAY_MS); // 복구 1건
     assert.deepEqual(slackMessages, [
-      failureMessage('Watch X 갱신 지연', '마지막 성공 갱신 후 6.5일 경과 — 만료 전 확인 필요'),
+      `${failureMessage('Watch X 갱신 지연', '마지막 성공 갱신 후 6.5일 경과 — 만료 전 확인 필요')}\n${WATCH_RUNBOOK_LINE}`,
       '✅ [PROPOS] Watch X 복구됨 (장애 지속 약 0분)',
     ]);
     assert.equal(kvStore.has('token_health:watchX_stale:failing_since'), false);
@@ -736,7 +738,7 @@ describe('아침 정기 작업 — Calendar Watch 자동 갱신, 캘린더마다
       [['calendar_watch_list', 'Calendar Watch 캘린더 목록 읽기'], ['calendar_watch:cal-A', '파주201 Calendar Watch 갱신']]);
     const failures = watchFailures(named);
     assert.deepEqual(failures.map(a => [a[1], a[2], a[3]?.message, a[4]]),
-      [['calendar_watch:cal-B', '논현E·논현F Calendar Watch 갱신', 'HTTP 500 알 수 없는 응답', { text: '[PROPOS] ⚠️ 논현E·논현F Calendar Watch 갱신 실패 — 아침마다 다시 시도해요' }]]);
+      [['calendar_watch:cal-B', '논현E·논현F Calendar Watch 갱신', 'HTTP 500 알 수 없는 응답', { text: '[PROPOS] ⚠️ 논현E·논현F Calendar Watch 갱신 실패 — 아침마다 다시 시도해요', runbook: 'google-watch' }]]);
     assert.ok(named('postSlack').some(a => a[0] === '[PROPOS] 📅 Calendar Watch 자동 갱신 완료 (파주201)'));
     assert.ok(res.body.ran.includes('calendar-watch-renewed'));
   });
@@ -767,8 +769,8 @@ describe('아침 정기 작업 — Calendar Watch 자동 갱신, 캘린더마다
     assert.equal(res.code, 200);
     assert.equal(requests.length, 0);
     assert.deepEqual(watchFailures(named).map(a => a.slice(1)), [
-      ['calendar_watch:cal-A', '파주201 Calendar Watch 갱신', boom, { text: '[PROPOS] ⚠️ 파주201 Calendar Watch 갱신 실패 — 구글 토큰을 받지 못했어요. 아침마다 다시 시도해요' }],
-      ['calendar_watch:cal-B', '논현E·논현F Calendar Watch 갱신', boom, { text: '[PROPOS] ⚠️ 논현E·논현F Calendar Watch 갱신 실패 — 구글 토큰을 받지 못했어요. 아침마다 다시 시도해요' }],
+      ['calendar_watch:cal-A', '파주201 Calendar Watch 갱신', boom, { text: '[PROPOS] ⚠️ 파주201 Calendar Watch 갱신 실패 — 구글 토큰을 받지 못했어요. 아침마다 다시 시도해요', runbook: 'google-token' }],
+      ['calendar_watch:cal-B', '논현E·논현F Calendar Watch 갱신', boom, { text: '[PROPOS] ⚠️ 논현E·논현F Calendar Watch 갱신 실패 — 구글 토큰을 받지 못했어요. 아침마다 다시 시도해요', runbook: 'google-token' }],
     ], '사유는 토큰 알림이 싣는다 — 구독 알림은 짧게');
     assert.deepEqual(named('markRenewed'), []);
     assert.ok(!named('postSlack').some(a => /Calendar Watch/.test(a[0])), JSON.stringify(named('postSlack')));
@@ -779,7 +781,7 @@ describe('아침 정기 작업 — Calendar Watch 자동 갱신, 캘린더마다
     assert.equal(res.code, 200);
     assert.equal(requests.length, 0);
     assert.deepEqual(watchFailures(named).map(a => [a[1], a[2], a[3]?.message, a[4]]),
-      [['calendar_watch_list', 'Calendar Watch 캘린더 목록 읽기', 'db down', { text: '[PROPOS] ⚠️ Calendar Watch 갱신 실패 — 캘린더 목록을 읽지 못했어요. 아침마다 다시 시도해요' }]]);
+      [['calendar_watch_list', 'Calendar Watch 캘린더 목록 읽기', 'db down', { text: '[PROPOS] ⚠️ Calendar Watch 갱신 실패 — 캘린더 목록을 읽지 못했어요. 아침마다 다시 시도해요', runbook: 'google-watch' }]]);
     assert.deepEqual(named('checkStaleness').map(a => a[1]), ['gmail_watch']);
   });
 

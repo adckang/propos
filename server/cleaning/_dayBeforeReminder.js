@@ -6,6 +6,7 @@
 import { console } from "../observability/console.js"; // 가린 구조화 로그 한 줄(error_observability 10절)
 import { notify as defaultNotify } from "./_notify.js";
 import { pushTag } from "./_pushTag.js";
+import { RUNBOOK } from "./_runbook.js";
 import { postSlack as defaultPostSlack, toKstDateKey } from "./_dispatch.js";
 import { isCheckoutCancelled as defaultIsCheckoutCancelled } from "./_reservationSync.js";
 
@@ -84,7 +85,8 @@ export async function remindTomorrowCleanings(db, {
       console.error(`[day-before] 처리 실패 (${job.id}):`, e.message);
     }
     // 보냈는지 확인되지 않으면 운영자에게 넘긴다
-    await postSlack(`[PROPOS] ⚠️ ${name} ${toKstDateKey(job.cleaning_start_at)} ${kstTime(job.cleaning_start_at)} 청소 — 담당자에게 하루 전 알림을 보내지 못했어요. 직접 연락해 주세요.`)
+    await postSlack(`[PROPOS] ⚠️ ${name} ${toKstDateKey(job.cleaning_start_at)} ${kstTime(job.cleaning_start_at)} 청소 — 담당자에게 하루 전 알림을 보내지 못했어요. 직접 연락해 주세요.`,
+      { runbook: RUNBOOK.dayBeforeFailed })
       .catch(() => {});
   }
   return sent;

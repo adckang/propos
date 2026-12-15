@@ -6,6 +6,7 @@ import * as calendarDomain from '../../src/domain/calendarAssignmentDomain.js';
 import { toKstDateKey } from '../../server/cleaning/_dispatch.js';
 import { postAssignmentSlack } from '../../server/cleaning/_reservationSync.js';
 import { assignFromCalendarEvents } from '../../server/cleaning/_calendarAssign.js';
+import { RUNBOOK } from '../../server/cleaning/_runbook.js';
 import { actualCleaningModule, installDeliveryIO } from '../helpers/cleaningDeliveryFixture.js';
 
 const source = readFileSync(new URL('../../api/cleaning/[...slug].js', import.meta.url), 'utf8');
@@ -108,7 +109,7 @@ async function execute(name, { row = job(), events = [booking()], pages, calenda
     calendarCleaningTimes: deps.calendarCleaningTimes, resolveCalendarCleaner: deps.resolveCalendarCleaner,
     sendCompletionSmsToRest: deps.sendCompletionSmsToRest, postAssignmentSlack, goneAlertDeps: deps.goneAlertDeps,
     // 실제 "같은 예약은 하루 한 번" 경고(가짜 KV 위에서)
-    alertUnregisteredCleaner: load('alertUnregisteredCleanerOnce', { kv, postSlack }),
+    alertUnregisteredCleaner: load('alertUnregisteredCleanerOnce', { kv, postSlack, RUNBOOK }),
   };
   deps.assignFromCalendarEvents = assignFromCalendarEvents;
   deps.listCalendarEvents = load('listCalendarEvents', { fetch: deps.fetch, CALENDAR_API: deps.CALENDAR_API, URLSearchParams, console: deps.console });
@@ -401,7 +402,7 @@ describe('RF-14 — 조회가 완전하지 않으면 일부 일정으로 배정�
 
 describe('RF-14 — 미등록 담당자 경고는 전송 성공 후에만 하루 동안 억제한다', () => {
   function warning(kv, postSlack) {
-    return load('alertUnregisteredCleanerOnce', { kv, postSlack });
+    return load('alertUnregisteredCleanerOnce', { kv, postSlack, RUNBOOK });
   }
 
   test('첫 전송이 실패하면 짧은 전송 중 보호가 지난 뒤 재시도하고, 성공 후에는 억제한다', async () => {

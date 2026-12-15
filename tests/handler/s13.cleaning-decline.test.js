@@ -155,7 +155,7 @@ describe('actual decline handler — followup boundaries', () => {
       assert.match(f.queries[4].sql, /UPDATE cleaning_jobs SET status='ESCALATED',\s*updated_at=NOW\(\) WHERE id=\$1/);
       assert.deepEqual(f.queries[4].params, [DECLINE_NOTIF.job_id]);
       assert.deepEqual(f.advances, []);
-      assert.deepEqual(f.slackCalls, [['[PROPOS] 🚨 fixture-decline-property 2026-11-20 청소 배정 실패 (전원 거절). 수동 처리 필요.']]);
+      assert.deepEqual(f.slackCalls, [['[PROPOS] 🚨 fixture-decline-property 2026-11-20 청소 배정 실패 (전원 거절). 수동 처리 필요.', { runbook: 'assign-failed' }]]);
     });
     test(`${job_status}: cancelled checkout blocks escalation and Slack`, async t => {
       const f = await actualDecline(t, { responses: [[{ ...DECLINE_NOTIF, job_status }], [], [{ total: '2', declined: '2' }], [{ gone: true }]] });
@@ -181,7 +181,7 @@ describe('actual decline handler — Korean date (RF-49)', () => {
     const early = { ...DECLINE_NOTIF, job_status: 'NOTIFYING_BULK', cleaning_start_at: '2026-11-19T23:30:00.000Z' };
     const f = await actualDecline(t, { responses: [[early], [], [{ total: '2', declined: '2' }], [{ gone: false }], []] });
     expectDeclineJson(await f.invoke(), 200, '거절 처리됐습니다. 감사합니다.');
-    assert.deepEqual(f.slackCalls, [['[PROPOS] 🚨 fixture-decline-property 2026-11-20 청소 배정 실패 (전원 거절). 수동 처리 필요.']]);
+    assert.deepEqual(f.slackCalls, [['[PROPOS] 🚨 fixture-decline-property 2026-11-20 청소 배정 실패 (전원 거절). 수동 처리 필요.', { runbook: 'assign-failed' }]]);
   });
 });
 

@@ -6,6 +6,7 @@
 
 import { console } from "../observability/console.js"; // 가린 구조화 로그 한 줄(error_observability 10절)
 import { reportTokenFailure, reportTokenSuccess } from "./_tokenHealth.js";
+import { RUNBOOK } from "./_runbook.js";
 import { checkoutGoneSql } from "./_reservationSync.js";
 import { BLOCK_AHEAD_MONTHS } from "../../src/domain/cleaningDispatchRule.js";
 
@@ -67,7 +68,7 @@ export async function getGoogleToken(kv, { fresh = false } = {}) {
     await reportTokenSuccess(kv, "google_calendar", "Google Calendar 토큰");
     return _gToken;
   } catch (e) {
-    await reportTokenFailure(kv, "google_calendar", "Google Calendar 토큰 발급", e);
+    await reportTokenFailure(kv, "google_calendar", "Google Calendar 토큰 발급", e, { runbook: RUNBOOK.googleToken });
     throw e;
   }
 }
@@ -83,7 +84,7 @@ export async function getGmailToken(kv, { fresh = false } = {}) {
     await reportTokenSuccess(kv, "google_gmail", "Gmail 토큰");
     return _gmailToken;
   } catch (e) {
-    await reportTokenFailure(kv, "google_gmail", "Gmail 토큰 발급", e);
+    await reportTokenFailure(kv, "google_gmail", "Gmail 토큰 발급", e, { runbook: RUNBOOK.googleToken });
     throw e;
   }
 }

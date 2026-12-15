@@ -9,6 +9,7 @@ import { calcCleaningTimes, planJobDispatch, toKstDateKey } from '../../server/c
 import { parseVEvents, airbnbEventsToReservations } from '../../src/domain/room-state/icalParser.js';
 import { reservationUidOf } from '../../server/cleaning/_reservationSync.js';
 import { sameDayJobAtOtherTime } from '../../server/cleaning/_slotChange.js';
+import { RUNBOOK } from '../../server/cleaning/_runbook.js';
 import { createCleaningSqlFixture } from '../helpers/cleaningDeliveryFixture.js';
 
 mock.timers.enable({ apis: ['Date'], now: new Date('2026-11-13T00:00:00Z') });
@@ -54,7 +55,7 @@ for (const scenario of scenarios) test(`월간 SQL — ${scenario.name}`, { skip
       parseVEvents, airbnbEventsToReservations, reservationUidOf,
       kv: {}, getGoogleToken: async () => { throw new Error('fixture: no Google'); },
       fetch: async url => { assert.equal(url, 'https://example.invalid/feed.ics'); return { ok: true, text: async () => text }; },
-      postSlack: async () => true, console: { error() {} },
+      RUNBOOK, postSlack: async () => true, console: { error() {} },
     };
     const handler = new Function(...Object.keys(deps), `return (${source.slice(node.start, node.end)});`)(...Object.values(deps));
     const res = { status(code) { this.code = code; return this; }, json(body) { this.body = body; return this; } };

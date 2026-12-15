@@ -737,6 +737,7 @@ Calendar API 블로커 이벤트 생성/삭제, Calendar Webhook 등록, Gmail W
 
 - **상태 보는 곳:** KV `token_health:<이름>:failing_since`·`last_alert_at`·`last_renewed_at`(캘린더 구독은 이름이 `calendar_watch:<캘린더>`), `gmail_watch_expiration`, `calendar_watch_expiration:<캘린더>` / 화면은 청소 관리 › 숙소 탭의 Watch 상태.
 - **주의:** 갱신 성공 기록(`last_renewed_at`)이 아예 없으면 "6일 넘음" 알림은 나가지 않는다 — 로그인 토큰이 먼저 끊기면 실패 경로가 처음 호출될 때 토큰 실패 알림이 한 번 가고, 고칠 때까지 아침 브리핑에 "구글 연결 실패 중" 한 줄이 남는다(DEC-33, [error_observability 10.2](../error_observability.md#err-todo-rules)). 2026-10-30~11-19에 Gmail 로그인이 거절돼 Gmail 알림 경로가 3주 멈췄다(`docs/refactoring.md` RF-40). 그동안 예약은 08:00·22:00 정기 동기화로 들어왔다.
+- **알림 끝의 `할 일:` 링크(DEC-36):** 토큰 실패 알림은 [운영자 조치 안내](operator-runbook.md#google-token), Watch 실패·지연 알림은 [같은 문서의 Watch 절](operator-runbook.md#google-watch)로 간다 — 이 표의 "복구" 칸을 운영자가 할 일로 옮긴 것이다. 표를 바꾸면 그 절도 같이 고친다.
 - **구독을 처음 등록하거나 다시 등록할 때는** 청소 관리 › 숙소 탭의 "Gmail Watch 재등록"·"Calendar Watch 재등록" 버튼을 쓴다(각 구독에 맞는 계정 토큰·웹훅 비밀값으로 서버가 등록). 예전 일괄 등록 스크립트 `scripts/setup-google-apis.mjs`는 캘린더 구독을 Gmail 계정 토큰으로 등록하고 TLS 검사를 꺼 두는 등 지금 구조와 맞지 않아 2026-11-19 삭제했다.
 
 ---

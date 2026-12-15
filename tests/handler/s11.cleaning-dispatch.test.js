@@ -266,7 +266,7 @@ describe("createNotif — DB mock", () => {
 // advanceJob — DB + sendSms 모킹
 // ============================================================
 describe("advanceJob — DB mock", () => {
-  function makeMockDb({ propName = "테스트 숙소", cleaner = null } = {}) {
+  function makeMockDb({ propName = "테스트 숙소", cleaner = null, bulk = [] } = {}) {
     const calls = [];
     let status = 'PENDING', notif;
     const recipient = cleaner ? { active: true, tier: 'VIP_1', fcm_status: 'uninstalled', ...cleaner } : null;
@@ -323,7 +323,7 @@ describe("advanceJob — DB mock", () => {
         }
         // BULK cleaners
         if (sql.includes("FROM cleaners c") && sql.includes("tier = 'BULK'")) {
-          return { rows: [] };
+          return { rows: bulk };
         }
         return { rows: [] };
       },
@@ -365,7 +365,21 @@ describe("advanceJob — DB mock", () => {
     ]);
     assert.deepEqual(io.calls.sms, []);
     assert.deepEqual(io.calls.push, []);
-    assert.deepEqual(io.calls.slack, [["[PROPOS] 🚨 테스트 숙소 2026-09-10 청소 배정 실패. 수동 처리 필요."]]);
+    assert.deepEqual(io.calls.slack, [["[PROPOS] 🚨 테스트 숙소 2026-09-10 청소 배정 실패. 수동 처리 필요.", { runbook: "assign-failed" }]]);
+  });
+
+  test("단체 담당자가 있지만 아무도 앱 연결이 없으면 배정 실패로 넘기고, 운영자 알림은 사람을 구하는 할 일로 잇는다(DEC-36)", async (t) => {
+    const db = makeMockDb({ cleaner: null, bulk: [{ id: "bulk-1", name: "단체 담당자", tier: "BULK", active: true,
+      fcm_status: "uninstalled", fcm_token: null, phone: null }] });
+    const { io, advanceJob } = await setup(t);
+    const job = { id: "job-1", property_id: "P-001", status: "PENDING",
+      checkout_at: "2026-09-10T02:00:00Z", cleaning_start_at: "2026-09-10T02:00:00Z" };
+    assert.deepEqual(await advanceJob(db, job), { ok: true });
+    assert.deepEqual(io.calls.push, []);
+    assert.equal(io.calls.slack.length, 1, "배정 실패와 앱 연결 없음을 한 줄로");
+    const [text, options] = io.calls.slack[0];
+    assert.match(text, /아무에게도 보내지 못했어요\(앱 연결 없음: 단체 담당자\)\. 직접 연락해 주세요\.$/);
+    assert.deepEqual(options, { runbook: "assign-failed" });
   });
 
   // 알림 채널(FCM/SMS) 검증은 s25/s26에서 담당.

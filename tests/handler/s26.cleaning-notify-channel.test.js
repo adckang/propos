@@ -119,7 +119,7 @@ describe('actual notify — delivery and channel recording', () => {
       { ok: true, channel: 'SMS_FALLBACK' });
     assert.equal(io.calls.push.length, 1);
     assert.deepEqual(io.calls.sms.map(c => c.body), [{ phoneNumbers: ['+821012345678'], message: 'Fixture SMS' }]);
-    assert.deepEqual(io.calls.slack, [[warning]]);
+    assert.deepEqual(io.calls.slack, [[warning, { runbook: 'worker-app' }]]);
     assertQueries(store.queries, [[stateSql(status), [ACTIVE.id, ACTIVE.fcm_token]], [CHANNEL_SQL, ['SMS_FALLBACK', `notif-${status}`]]]);
   });
 
@@ -134,7 +134,7 @@ describe('actual notify — delivery and channel recording', () => {
     const { notify } = await actualCleaningModule('server/cleaning/_notify.js');
 
     await notify(store.db, { ...ACTIVE, name }, { ...PAYLOAD, notifId: 'notif-nameless' });
-    assert.deepEqual(io.calls.slack, [[`[PROPOS] ⚠️ 이름 없음 ${label}`]]);
+    assert.deepEqual(io.calls.slack, [[`[PROPOS] ⚠️ 이름 없음 ${label}`, { runbook: 'worker-app' }]]);
   });
 
   test('definite invalid token without a phone updates recipient state but returns NONE', async t => {
@@ -293,7 +293,7 @@ describe('actual sendCompletionSmsToRest — remaining recipients', () => {
     }]);
     // 남은 담당자의 이름도 읽어 와서 Slack이 전화번호가 아니라 이름으로 알린다(RF-60)
     assert.match(store.queries[1].sql, /c\.name AS cleaner_name/);
-    assert.deepEqual(io.calls.slack, [['[PROPOS] ⚠️ Active Worker 앱 삭제 감지 — 푸시 전달 실패']]);
+    assert.deepEqual(io.calls.slack, [['[PROPOS] ⚠️ Active Worker 앱 삭제 감지 — 푸시 전달 실패', { runbook: 'worker-app' }]]);
     assert.equal(store.queries.length, 3);
     assert.match(store.queries[2].sql, stateSql('unregistered'));
     assert.deepEqual(store.queries[2].params, [ACTIVE.id, ACTIVE.fcm_token]);

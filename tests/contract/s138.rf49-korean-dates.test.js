@@ -9,6 +9,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { extractFunction } from '../helpers/sourceCode.js';
 import { toKstDateKey } from '../../src/domain/monthlyCalendarDomain.js';
+import { RUNBOOK } from '../../server/cleaning/_runbook.js';
 
 const read = path => readFileSync(new URL(`../../${path}`, import.meta.url), 'utf8');
 
@@ -20,7 +21,7 @@ for (const path of ['api/cleaning/[...slug].js', 'api/cron/[...slug].js', 'serve
 
 test('화면이 열릴 때 도는 후속 처리의 "배정 실패" 알림도 한국 날짜', async () => {
   const job = { id: 'fixture-job', property_id: 'fixture-property', cleaning_start_at: '2026-12-02T15:30:00.000Z' };
-  const messages = [];
+  const messages = [], runbooks = [];
   const runFollowupChecks = extractFunction('api/cleaning/[...slug].js', 'runFollowupChecks', {
     db: { async query(sql) {
       if (/FROM cleaning_jobs j\s+JOIN LATERAL/.test(sql)) return { rows: [job] };
@@ -31,11 +32,12 @@ test('화면이 열릴 때 도는 후속 처리의 "배정 실패" 알림도 한
     getVipFollowupJobs: async () => ({ rows: [] }),
     isCheckoutCancelled: async () => false,
     getPropertyConfig: async () => ({ name: '시험 숙소' }),
-    toKstDateKey,
-    postSlack: async (text) => { messages.push(text); },
+    toKstDateKey, RUNBOOK,
+    postSlack: async (text, options) => { messages.push(text); runbooks.push(options?.runbook); },
     console,
   });
   await runFollowupChecks();
   assert.equal(messages.length, 1);
   assert.match(messages[0], /시험 숙소 2026-12-03 청소 배정 실패/);
+  assert.deepEqual(runbooks, ['assign-failed'], '사람이 움직일 알림이라 안내 링크를 붙인다(DEC-36)');
 });

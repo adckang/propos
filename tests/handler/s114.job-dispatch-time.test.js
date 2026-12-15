@@ -14,6 +14,7 @@ import { parse } from '@babel/parser';
 import * as dispatchModule from '../../server/cleaning/_dispatch.js';
 import { reservationUidOf } from '../../server/cleaning/_reservationSync.js';
 import { parseCheckoutsFromIcal } from '../../server/cleaning/_calendar.js';
+import { RUNBOOK } from '../../server/cleaning/_runbook.js';
 import { parseVEvents, airbnbEventsToReservations } from '../../src/domain/room-state/icalParser.js';
 
 const { calcCleaningTimes, toKstDateKey } = dispatchModule;
@@ -313,7 +314,7 @@ describe('월간 배치(매월 15일) — 실제 핸들러 실행 (RF-19, 시나
   const start = date => calcCleaningTimes(date, 11, 3).cleaning_start_at;
 
   async function runMonthly({ checkouts, pendingJobs, failInsertOn = [], google = false, monthDates = null, blockDates = null, blockedDays = [], requestedDays = [], keepOpenFails = false, budgetMs = 40_000, properties = null, onBlock = null, startedAt = undefined, failBlockOn = [], sameDay = () => null }) {
-    const inserts = [], updates = [], blockerDeletes = [], errors = [], slack = [], ranges = [], blockersMade = [], blockLookups = [], blockerCalls = [];
+    const inserts = [], updates = [], blockerDeletes = [], errors = [], slack = [], slackRunbooks = [], ranges = [], blockersMade = [], blockLookups = [], blockerCalls = [];
     const db = { query: async (sql, params) => {
       if (sql.includes('FROM property_cleaning_config')) {
         return { rows: properties ?? [{ property_id: '파주201', name: '파주201', ical_url: 'https://example.invalid/ical', checkout_hour: 11,
@@ -361,11 +362,12 @@ describe('월간 배치(매월 15일) — 실제 핸들러 실행 (RF-19, 시나
       cleaningDaysToKeepOpen: async () => { if (keepOpenFails) throw new Error('fixture: 연결 끊김'); return new Set([...requestedDays, ...inserts
         .filter(insert => !failInsertOn.some(date => insert.params[2] === start(date).toISOString()))
         .map(insert => toKstDateKey(insert.params[2]))]); },
-      postSlack: async text => { slack.push(text); return true; }, console: { error: (...a) => errors.push(a.join(' ')) },
+      RUNBOOK, postSlack: async (text, options) => { slack.push(text); slackRunbooks.push(options?.runbook ?? null); return true; },
+      console: { error: (...a) => errors.push(a.join(' ')) },
     };
     const res = { status(code) { this.code = code; return this; }, json(body) { this.body = body; return this; } };
     await loadCron('handleMonthlyClean', deps)(db, res, startedAt === undefined ? undefined : { startedAt });
-    return { res, inserts, updates, blockerDeletes, errors, slack, ranges, blockersMade, blockLookups, blockerCalls };
+    return { res, inserts, updates, blockerDeletes, errors, slack, slackRunbooks, ranges, blockersMade, blockLookups, blockerCalls };
   }
 
   test('청소가 있는 날은 열려 있다(DEC-26): 15일 작업은 청소 일정을 먼저 만들고, 다음 달 날짜 중 청소 없는 날만 막는다(칸을 지우지는 않는다)', async () => {
@@ -404,7 +406,7 @@ describe('월간 배치(매월 15일) — 실제 핸들러 실행 (RF-19, 시나
     const property = (id, calendar) => ({ property_id: id, name: id, ical_url: null, checkout_hour: 11, cleaning_duration_hours: 3,
       google_calendar_id: calendar, data_origin: 'REAL' });
     const job = { id: 'j1', cleaning_start_at: start(next[0]) };
-    const { blockerCalls, updates, slack, res } = await runMonthly({
+    const { blockerCalls, updates, slack, slackRunbooks, res } = await runMonthly({
       google: true, budgetMs: 30_000, monthDates: next, blockDates: far, checkouts: [next[0]], pendingJobs: [job],
       properties: [property('A', 'cal-a'), property('B', 'cal-b')],
       onBlock: () => { clock += 20_000; }, // 칸 하나에 20초 걸린다고 치면 30초 한도 안에선 두 개
@@ -414,6 +416,7 @@ describe('월간 배치(매월 15일) — 실제 핸들러 실행 (RF-19, 시나
     assert.equal(res.body.blockersLeft, far.length * 2 - 2);
     assert.equal(updates.length, 1, '[4] 요청 시각 잡기는 그대로 돈다');
     assert.ok(slack[0].includes(`먼 날 ${far.length * 2 - 2}칸은 아직 못 막았어요`), '운영자에게 남은 수를 알린다');
+    assert.deepEqual(slackRunbooks, [null], '남은 칸은 다음 달 작업이 이어서 막는다 — 할 일 링크를 붙이지 않는다(DEC-36)');
   });
 
   test('시간 한도는 아침 작업 시작부터 잰다 — 앞 단계가 한도를 다 써도 다음 달은 다 막고(다음 15일엔 범위 밖이라), 그 뒤 달만 남긴다', async t => {
@@ -442,12 +445,13 @@ describe('월간 배치(매월 15일) — 실제 핸들러 실행 (RF-19, 시나
 
   test('구글이 칸 만들기를 거절하면 기록하지 않고 Slack 요약에 실패 수를 남긴다(절차 점검에서 열린 날 확인)', async () => {
     const days = consecutiveDaysInOneMonth(40, 3);
-    const { blockersMade, slack, res } = await runMonthly({
+    const { blockersMade, slack, slackRunbooks, res } = await runMonthly({
       google: true, monthDates: days, checkouts: [days[0]], pendingJobs: [], failBlockOn: [days[1]],
     });
     assert.deepEqual(blockersMade, [days[2]], '거절된 날은 기록하지 않는다');
     assert.equal(res.body.blockersFailed, 1);
     assert.ok(slack[0].includes('칸 막기 실패 1칸(로그 확인 — 절차 점검 화면에서 열린 날을 확인해 주세요)'), '운영자에게 알린다');
+    assert.deepEqual(slackRunbooks, ['monthly-batch'], '사람이 열린 날을 봐야 해서 할 일 링크를 붙인다(DEC-36)');
   });
 
   test('청소 있는 날을 못 읽으면 그 숙소는 칸을 막지 않고(청소 날을 막지 않게), 요청 시각 잡기는 계속하며 운영자에게 알린다', async () => {
@@ -502,12 +506,13 @@ describe('월간 배치(매월 15일) — 실제 핸들러 실행 (RF-19, 시나
 
   test('요약의 "발송 스케줄링" 건수는 실제로 요청 시각을 잡은 일정만 센다(그 사이 진행된 일정 제외)', async () => {
     const d1 = kstDay(40);
-    const { res, slack } = await runMonthly({ checkouts: [d1], pendingJobs: [
+    const { res, slack, slackRunbooks } = await runMonthly({ checkouts: [d1], pendingJobs: [
       { id: 'j1', cleaning_start_at: start(d1) }, { id: 'j2', cleaning_start_at: start(kstDay(41)), movedOn: true },
     ] });
     assert.equal(res.body.scheduled, 1);
     assert.match(slack[0], /발송 스케줄링 1건/);
     assert.doesNotMatch(slack[0], /실패/);
+    assert.deepEqual(slackRunbooks, [null], '실패가 없으면 알려 주기만 한다(DEC-36)');
   });
 
   test('다음 달 범위는 한국 시간 자정부터 다음다음 달 자정 전까지', async t => {

@@ -31,6 +31,7 @@ import {
 import { notify } from "../../server/cleaning/_notify.js";
 import { pushTag } from "../../server/cleaning/_pushTag.js";
 import { cleanerLabel } from "../../server/cleaning/_cleanerLabel.js";
+import { RUNBOOK } from "../../server/cleaning/_runbook.js";
 import { APP_REQUEST_SQL, CAN_DECLINE_REQUEST_SQL } from "../../server/cleaning/_workerRequests.js";
 import { syncAllPropertiesIcal } from "../../server/cleaning/_icalSync.js";
 import { describeSlotChange, moveFutureJobsToSlot, sameDayJobAtOtherTime } from "../../server/cleaning/_slotChange.js";
@@ -344,7 +345,8 @@ async function followSlotChange(before, after) {
   } catch (e) {
     console.error(`[properties] 청소 일정 시간 맞추기 실패 (${after.property_id}):`, e.code ?? e.message);
     if (real) {
-      await postSlack(`[PROPOS] ⚠️ ${name} 청소 시간대를 바꿨지만 앞으로의 청소 일정을 새 시간으로 옮기지 못했어요 — 일정은 옛 시간 그대로예요(같은 날 일정이 새로 생기지는 않아요). 청소 일정 화면에서 확인해 주세요`)
+      await postSlack(`[PROPOS] ⚠️ ${name} 청소 시간대를 바꿨지만 앞으로의 청소 일정을 새 시간으로 옮기지 못했어요 — 일정은 옛 시간 그대로예요(같은 날 일정이 새로 생기지는 않아요). 청소 일정 화면에서 확인해 주세요`,
+        { runbook: RUNBOOK.slotChangeFailed })
         .catch(err => console.error("[properties] Slack 실패:", err.message));
     }
     return { error: true };
@@ -409,7 +411,7 @@ async function runFollowupChecks() {
     const cfg = await getPropertyConfig(db, job.property_id).catch(() => null);
     const date = toKstDateKey(job.cleaning_start_at);
     await postSlack(
-      `[PROPOS] 🚨 ${cfg?.name ?? job.property_id} ${date} 청소 배정 실패. 수동 처리 필요.`
+      `[PROPOS] 🚨 ${cfg?.name ?? job.property_id} ${date} 청소 배정 실패. 수동 처리 필요.`, { runbook: RUNBOOK.assignFailed }
     ).catch(() => {});
   }
 }
@@ -613,7 +615,7 @@ async function handleDecline(req, res, token) {
         [notif.job_id]);
       if (!fromHistory || rowCount) {
         const date = toKstDateKey(notif.cleaning_start_at);
-        await postSlack(`[PROPOS] 🚨 ${notif.property_id} ${date} 청소 배정 실패 (전원 거절). 수동 처리 필요.`);
+        await postSlack(`[PROPOS] 🚨 ${notif.property_id} ${date} 청소 배정 실패 (전원 거절). 수동 처리 필요.`, { runbook: RUNBOOK.assignFailed });
       }
     }
   }
@@ -813,7 +815,7 @@ async function handleGmailWebhook(req, res) {
         if (!complaint) return;
         const recorded = await recordGuestComplaintEmail(db, complaint);
         for (const label of recorded.alerts ?? []) {
-          await postSlack(`[PROPOS] ⚠️ ${recorded.propertyId} ${label}`);
+          await postSlack(`[PROPOS] ⚠️ ${recorded.propertyId} ${label}`, { runbook: RUNBOOK.guestComplaint });
         }
       },
       onCatchUp: resync, // 놓쳤을 수 있을 때(처음·번호 만료) — 예약 동기화는 같은 예약을 두 번 만들지 않는다
@@ -841,7 +843,7 @@ async function alertUnregisteredCleanerOnce(eventId, text) {
   } catch {
     console.error("[calendar] 미등록 담당자 경고의 중복 방지 확인 실패");
   }
-  if (await postSlack(text)) {
+  if (await postSlack(text, { runbook: RUNBOOK.unregisteredCleaner })) {
     await kv.set(key, 1, { ex: 86_400 }).catch(() => {
       console.error("[calendar] 미등록 담당자 경고의 전송 성공 기록 실패");
     });
@@ -1175,7 +1177,8 @@ async function cancelJob(req, res, jobId, scope) {
     }
     // 취소 알림을 못 보낸 담당자는 운영자에게 한 번 넘긴다 — 담당자가 모르고 취소된 청소에 갈 수 있다(2026-12-14 사용자 결정,
     // error_observability.md 10.2 DEC-38). 이름만 싣는다(RF-57·60)
-    if (unreached.length && !await postSlack(`[PROPOS] ⚠️ ${propName} ${date} 청소 취소 — 담당자 ${unreached.map(cleanerLabel).join(", ")}에게 취소 알림을 보내지 못했어요. 직접 연락해 주세요.`)) {
+    if (unreached.length && !await postSlack(`[PROPOS] ⚠️ ${propName} ${date} 청소 취소 — 담당자 ${unreached.map(cleanerLabel).join(", ")}에게 취소 알림을 보내지 못했어요. 직접 연락해 주세요.`,
+      { runbook: RUNBOOK.cleaningCancelled })) {
       console.error(`[cancelJob] 운영자 Slack 실패 — 취소 알림 못 받은 담당자 ${unreached.length}명 (${job.id})`);
     }
   }
@@ -1200,7 +1203,8 @@ async function cancelJob(req, res, jobId, scope) {
     }
     // 담당자 달력에 청소가 남아 그 사람이 올 수 있다 — 운영자에게 한 줄로 넘긴다(DEC-15, 새 문제 종류는 두지 않음)
     if (!deleted) {
-      await postSlack(`[PROPOS] ⚠️ ${job.property_id} ${toKstDateKey(job.cleaning_start_at)} 청소 취소 — 담당자 구글 일정을 지우지 못했어요. 담당자에게 직접 알려 주세요.`)
+      await postSlack(`[PROPOS] ⚠️ ${job.property_id} ${toKstDateKey(job.cleaning_start_at)} 청소 취소 — 담당자 구글 일정을 지우지 못했어요. 담당자에게 직접 알려 주세요.`,
+        { runbook: RUNBOOK.cleaningCancelled })
         .catch(() => {});
     }
   }

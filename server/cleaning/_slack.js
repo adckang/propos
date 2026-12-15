@@ -4,6 +4,7 @@
  */
 import { console } from "../observability/console.js"; // 가린 구조화 로그 한 줄(error_observability 10절)
 import { maskText } from "../observability/redact.js";
+import { runbookLine } from "./_runbook.js";
 
 const SLACK_WEBHOOK = process.env.PROPOS_SLACK_WEBHOOK;
 // Slack 이 40,000자를 넘는 메시지는 자른다 — 그 안에서만 자르고 보통 알림은 길이를 건드리지 않는다
@@ -18,14 +19,19 @@ export function slackSafeText(text) {
   return maskText(text, SLACK_MAX_TEXT);
 }
 
-/** 보내졌으면 true — 실패해도 예외를 던지지 않는다(기존 호출부는 결과를 쓰지 않음, RF-16 알림은 실패 시 다음에 다시 보냄) */
-export async function postSlack(text) {
+/**
+ * 보내졌으면 true — 실패해도 예외를 던지지 않는다(기존 호출부는 결과를 쓰지 않음, RF-16 알림은 실패 시 다음에 다시 보냄)
+ * @param {{ runbook?: string }} [options]  runbook: 사람이 움직여야 하는 알림의 안내 앵커(_runbook.js RUNBOOK, DEC-36) —
+ *   가리기 뒤에 `할 일:` 링크 한 줄을 붙인다(경로 있는 URL 이라 가리기 앞에 붙이면 지워진다)
+ */
+export async function postSlack(text, { runbook } = {}) {
   if (!SLACK_WEBHOOK) return false;
   try {
+    const body = slackSafeText(text) + (runbook ? `\n${runbookLine(runbook)}` : "");
     const response = await fetch(SLACK_WEBHOOK, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ text: slackSafeText(text) }),
+      body: JSON.stringify({ text: body }),
     });
     if (!response.ok) console.error("Slack 발송 실패:", response.status);
     return response.ok;

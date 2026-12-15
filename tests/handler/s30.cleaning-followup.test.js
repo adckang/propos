@@ -80,14 +80,14 @@ describe('actual cleaning-followup handler — reminder and escalation', () => {
     assert.match(update.args[0], /WHERE id=\$1 AND status IN \('NOTIFYING_BULK','BULK_REMINDED'\)[\s\S]*RETURNING id/);
     assert.deepEqual(update.args[1], ['fixture-job']);
     assert.deepEqual(fixture.calls.filter(call => call.name === 'postSlack').map(call => call.args),
-      [['[PROPOS] 🚨 fixture-property 2026-11-20 청소 배정 실패. 수동 처리 필요.']]);
+      [['[PROPOS] 🚨 fixture-property 2026-11-20 청소 배정 실패. 수동 처리 필요.', { runbook: 'assign-failed' }]]);
   });
 
   test('the escalation Slack names the Korean date — 08:30 KST on 11-20 is 11-20 (RF-49)', async t => {
     const job = { id: 'fixture-job', property_id: 'fixture-property',
       cleaning_start_at: '2026-11-19T23:30:00.000Z', checkout_at: '2026-11-19T23:30:00.000Z', reservation_uid: 'fixture-reservation' };
     const { fixture } = await actualFollowup(t, { dbQuery: followupDb({ bulkJobs: [job], escalationRows: [{ id: job.id }] }) });
-    assert.deepEqual(fixture.calls.find(call => call.name === 'postSlack').args, ['[PROPOS] 🚨 fixture-property 2026-11-20 청소 배정 실패. 수동 처리 필요.']);
+    assert.deepEqual(fixture.calls.find(call => call.name === 'postSlack').args, ['[PROPOS] 🚨 fixture-property 2026-11-20 청소 배정 실패. 수동 처리 필요.', { runbook: 'assign-failed' }]);
   });
 
   test('does not announce escalation when the conditional update loses a race', async t => {

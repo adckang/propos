@@ -18,6 +18,7 @@ import { sendPush } from "./_push.js";
 import { sendSms, isSmsConfigured } from "./_sms.js";
 import { postSlack } from "./_slack.js";
 import { cleanerLabel } from "./_cleanerLabel.js";
+import { RUNBOOK } from "./_runbook.js";
 
 const DEFINITE_FCM_FAILURES = ['UNREGISTERED', 'INVALID_ARGUMENT']; // 앱으로 가지 않은 게 확실한 실패
 
@@ -30,7 +31,7 @@ async function handleFcmFailure(db, cleaner, errorCode) {
       [cleaner.id, cleaner.fcm_token]
     ).catch(() => {});
     await postSlack(
-      `[PROPOS] ⚠️ ${cleanerLabel(cleaner)} 앱 삭제 감지 — 푸시 전달 실패`
+      `[PROPOS] ⚠️ ${cleanerLabel(cleaner)} 앱 삭제 감지 — 푸시 전달 실패`, { runbook: RUNBOOK.workerApp }
     );
   } else if (errorCode === "INVALID_ARGUMENT") {
     await db.query(
@@ -38,7 +39,7 @@ async function handleFcmFailure(db, cleaner, errorCode) {
       [cleaner.id, cleaner.fcm_token]
     ).catch(() => {});
     await postSlack(
-      `[PROPOS] ⚠️ ${cleanerLabel(cleaner)} FCM 토큰 오류 — 재설치 필요`
+      `[PROPOS] ⚠️ ${cleanerLabel(cleaner)} FCM 토큰 오류 — 재설치 필요`, { runbook: RUNBOOK.workerApp }
     );
   } else {
     console.error(`[notify] FCM 알 수 없는 오류 (cleaner=${cleaner.id}):`, errorCode);

@@ -19,6 +19,7 @@
 
 import { console } from "../observability/console.js"; // 가린 구조화 로그 한 줄(error_observability 10절)
 import { postSlack } from "./_slack.js";
+import { RUNBOOK } from "./_runbook.js";
 import { toKstDateKey } from "../../src/domain/monthlyCalendarDomain.js";
 
 const STATE_TTL_SEC = 60 * 24 * 60 * 60; // KV 키 TTL. 장애 중엔 매번 갱신되므로 사실상 "장애 지속 중엔 안 만료"
@@ -48,9 +49,9 @@ const alertedWithoutRecord = new Set();
 /**
  * 토큰 발급/연동 시도가 실패했을 때 호출. 끊긴 뒤 처음 한 번만 Slack 발송(DEC-33) — Slack 이 받지 않았으면 다음 실패 때 다시.
  * KV 가 안 되면 이미 알렸는지 알 수 없으므로 알린다.
- * @param {{ text?: string }} [options]  text: 기본 문장 대신 보낼 문장
+ * @param {{ text?: string, runbook?: string }} [options]  text: 기본 문장 대신 보낼 문장, runbook: 안내 링크 앵커(DEC-36)
  */
-export async function reportTokenFailure(kv, name, label, error, { text } = {}) {
+export async function reportTokenFailure(kv, name, label, error, { text, runbook } = {}) {
   const { failingSince, lastAlertAt } = stateKeys(name);
   const startedAt = Date.now();
   let alerted = false, unrecorded = false;
@@ -75,7 +76,7 @@ export async function reportTokenFailure(kv, name, label, error, { text } = {}) 
   if (!await postSlack(text ??
     `🚨 [PROPOS] ${label} 실패\n` +
     `사유: ${error?.message ?? error}\n` +
-    `→ 자동 갱신이 안 되는 종류면 수동 갱신 필요(scripts/get-refresh-token.mjs 등)`)) return;
+    `→ 자동 갱신이 안 되는 종류면 수동 갱신 필요(scripts/get-refresh-token.mjs 등)`, runbook ? { runbook } : undefined)) return;
   try {
     // KV 가 잠깐 흔들렸어도 끊긴 시각을 남긴다 — 없으면 다음 실패가 새 장애로 보여 또 알리고, 브리핑에서도 빠진다
     if (unrecorded) await kv.set(failingSince, startedAt, { ex: STATE_TTL_SEC, nx: true });
@@ -152,7 +153,8 @@ export async function checkStaleness(kv, name, label, staleMs) {
       kv,
       `${name}_stale`,
       `${label} 갱신 지연`,
-      new Error(`마지막 성공 갱신 후 ${elapsedDays}일 경과 — 만료 전 확인 필요`)
+      new Error(`마지막 성공 갱신 후 ${elapsedDays}일 경과 — 만료 전 확인 필요`),
+      { runbook: RUNBOOK.googleWatch }, // 지연 점검은 Watch 에만 쓴다
     );
   } catch (e) {
     console.error(`[token-health] ${name} 지연 점검 실패:`, e.message);

@@ -313,7 +313,7 @@ flowchart LR
 | Postgres | 예약·이벤트·청소 job·notif·운영자·scope·delivery receipt, 내부 숙박·청소 의무, 배정 이력(추가 전용), 이상 기록(열림·안정화·해결과 그때 적용한 안정화 기준), 기기 대장·건강 기록·점검 실행 기록·정비 항목(알림 표시 이력) | 업무 상태의 주 근거 |
 | KV | watch 갱신·만료·중복 알림 억제 등 단기 운영 메타데이터, 서버 오류(5xx) 기록 — 최근 200건·14일(DEC-35) | 제한된 운영 상태 근거 |
 | console | 함수·route·외부 호출 실패 진단. 서버 전용 파일은 요청 번호·호출자가 든 가린 JSON 한 줄(구조화 로그) | 보존·검색·형식은 실행 환경에 의존 — 요청 번호로 찾는다 |
-| Slack | 사람이 알아야 할 브리핑·배정 실패·복구·staleness·기기 감시 멈춤·안전 기기 이상. 청소·정기 작업 Slack은 출구 하나([postSlack](server/cleaning/_slack.js))가 보내기 전에 경로 있는 URL·이메일·전화·`Bearer` 값을 가린다 | 알림 채널; 업무 원장·상세 로그 아님 |
+| Slack | 사람이 알아야 할 브리핑·배정 실패·복구·staleness·기기 감시 멈춤·안전 기기 이상. 청소·정기 작업 Slack은 출구 하나([postSlack](server/cleaning/_slack.js))가 보내기 전에 경로 있는 URL·이메일·전화·`Bearer` 값을 가린다. 사람이 움직여야 하는 알림은 가린 뒤 끝에 `할 일:` 한 줄 — [운영자 조치 안내](docs/operator-runbook.md)의 그 알림 절로 가는 링크(DEC-36, 이름 목록 [_runbook.js](server/cleaning/_runbook.js)) | 알림 채널; 업무 원장·상세 로그 아님 |
 | 외부 하트비트 서비스 | Pi 생존 신호(5분, 내용 없음) — 끊기면 서비스가 운영자에게 알림 | 관측 채널; 서버 정기 작업이 하루 두 번뿐인 틈을 메움 |
 | UI Toast/Alert | 현재 사용자에게 즉시 피드백 | 세션성 표시; 운영 감사 근거 아님 |
 
@@ -531,7 +531,7 @@ flowchart TD
 - Slack 메시지에는 token·전화번호·이메일·provider 원문을 넣지 않고 업무 ID와 안전한 dashboard 링크만 둔다.
 - 같은 `correlationId + errorCode + 대상`은 시간창 내 중복 억제하고, 복구 알림은 실패 알림과 연결한다.
 
-구현(2026-12-06): 청소·정기 작업 Slack 출구 하나(`postSlack`)가 보내기 전에 경로 있는 URL·이메일·전화·`Bearer` 값을 가린다 — 문장을 만드는 곳이 오류 원문을 끼워 넣어도 출구에서 막는다(이메일은 2026-12-07, DEC-31). 중복 억제는 공통 장치를 새로 만들지 않고 알림마다 이미 있는 장치(상태 전환·KV·정비 항목 이력)를 점검표로 정리했다([5.3](#slack-vs-log-current)). Slack에 요청 번호·조치 안내 링크를 붙이는 것은 하지 않았다.
+구현(2026-12-06): 청소·정기 작업 Slack 출구 하나(`postSlack`)가 보내기 전에 경로 있는 URL·이메일·전화·`Bearer` 값을 가린다 — 문장을 만드는 곳이 오류 원문을 끼워 넣어도 출구에서 막는다(이메일은 2026-12-07, DEC-31). 중복 억제는 공통 장치를 새로 만들지 않고 알림마다 이미 있는 장치(상태 전환·KV·정비 항목 이력)를 점검표로 정리했다([5.3](#slack-vs-log-current)). 조치 안내 링크(2026-12-15, DEC-36): 사람이 움직여야 하는 알림 — 배정 실패·체크인 전 청소 미배정·미등록 담당자·앱 연결 없는 담당자 건너뜀·퇴실이 없어진 청소·취소 알림 실패·시간대 옮기기 실패·하루 전 알림 실패·담당자 앱·구글 토큰·Watch·손님 불만·월간 작업 일부 실패·밤 결산의 서버 오류 줄 — 끝에만 `할 일:` 링크 한 줄을 붙인다. 문장은 그대로다. 링크는 출구가 가린 뒤에 붙인다(경로 있는 URL이라 앞에 붙이면 지워진다). 붙이지 않는 것: 알려 주기만 하는 알림(브리핑·배정 완료·갱신 완료·복구됨 등), 문장 끝에 이미 `할 일:`이 있는 기기 알림, Pi와 같이 쓰는 출구의 이벤트 알림(이벤트 화면 링크가 있다). 안내 문서는 공개 저장소에 있어 비밀값·연락처를 넣지 않는다 — [TC-RUNTIME-RUNBOOK-LINKS](tests/unit/s179.operator-runbook-links.test.js)가 이름마다 절이 있는지, 문서에 비밀값 모양이 없는지 본다. Slack에 요청 번호를 붙이는 것은 밤 결산의 서버 오류 줄뿐이다(DEC-35).
 
 <a id="target-retry-policy"></a>
 
@@ -550,7 +550,7 @@ flowchart TD
 
 <a id="implementation-path"></a>
 
-## 8. 적용 순서 [1~6 운영 반영 · 7 일부]
+## 8. 적용 순서 [1~7 운영 반영]
 
 2026-12-06 사용자 결정: 1~5번만 하고 6·7번은 필요해질 때까지 보류한다(DEC-30 — 정한 것은 [10.2](#err-todo-rules), 시작 조건은 [10.1](#err-todo-now)). 요청 번호는 로그·응답에만 두고 DB 칸은 만들지 않는다. 2026-12-14 사용자가 6번(DEC-35)과 7번(DEC-36)을 정했다.
 
@@ -562,11 +562,11 @@ flowchart TD
 | 4 | API error envelope adapter | 기존 client 호환 전략 필요 | 운영 반영 — 덧붙이기(7.2), [TC-RUNTIME-ERROR-BOUNDARY](tests/handler/s171.observability-error-boundary.test.js) |
 | 5 | 공통 error type 도입 | domain business result와 분리 | 운영 반영 — 타입 도입, 쓰는 곳은 일부([2.3](#custom-errors) ERR-C08) |
 | 6 | correlationId·metric·alert dedupe | DB/KV 저장 위치와 비용 결정 | 운영 반영 — 한 실행 안은 요청 번호로 잇는다(`8e054c6`), 알림 중복 억제는 알림별 점검표([5.3](#slack-vs-log-current)), 오류 건수는 KV 서버 오류 기록과 밤 결산 한 줄(DEC-35). 실행을 넘는 번호는 만들지 않는다(DEC-35) |
-| 7 | Slack 메시지 최소화·runbook 링크 | 운영자 행동 기준 승인 | 일부 — 출구에서 URL·이메일·전화·`Bearer` 가리기(7.4, DEC-31), 시간 간격 재알림 없애기(DEC-32·33). 문장 줄이기·조치 안내 링크는 [10.1](#err-todo-now) |
+| 7 | Slack 메시지 최소화·runbook 링크 | 운영자 행동 기준 승인 | 운영 반영 — 출구에서 URL·이메일·전화·`Bearer` 가리기(7.4, DEC-31), 시간 간격 재알림 없애기(DEC-32·33), 사람이 움직일 알림 끝의 `할 일:` 링크와 [운영자 조치 안내](docs/operator-runbook.md)(DEC-36, [7.5](#target-slack-boundary)). 문장은 줄이지 않는다(DEC-36) |
 
 6번의 알림 중복 억제·복구 알림 연결은 기기 넘기기가 정비 항목 이력(`notified`·`recovery_notified`)으로 업무 단위에서 이미 하고 있다([5.1](#current-log-inventory)). 공통 구조를 만들 때 이 방식을 기준 사례로 본다.
 
-6·7번 가운데 한 것은 한 실행 안의 요청 번호(3번의 연장), Slack 출구 가리기(7.4), 알림별 반복 막기 점검, 사용자가 2026-12-07에 정한 것(DEC-31~33), 서버 오류 기록(DEC-35)이다. 7번의 조치 안내 링크는 DEC-36으로 정했다 — 지금 문장은 줄이지 않는다.
+6·7번 가운데 한 것은 한 실행 안의 요청 번호(3번의 연장), Slack 출구 가리기(7.4), 알림별 반복 막기 점검, 사용자가 2026-12-07에 정한 것(DEC-31~33), 서버 오류 기록(DEC-35), 조치 안내 링크(DEC-36)다. 지금 문장은 줄이지 않는다(DEC-36).
 
 ---
 
@@ -600,6 +600,7 @@ flowchart TD
 | ERR-L04·L05·L06·L07 · 요청 맥락(한 실행의 로그에 같은 요청 번호·호출자)·서버 `console.*` 구조화·Pi 공유 파일 제외 계약·Slack 출구 가리기(이메일 포함) | [TC-RUNTIME-REQUEST-CONTEXT](tests/handler/s173.observability-request-context.test.js) |
 | ERR-L08 · 화면의 서버 오류 문장 — 우리 서버의 문장은 그대로, Vercel이 직접 답한 오류는 한국어 고정 문장(DEC-34) | [TC-RUNTIME-SCREEN-ERROR-MESSAGE](tests/unit/s174.api-error-message.test.js) |
 | 되풀이하지 않는 운영자 알림 — 구글 연결 실패 한 번·브리핑 한 줄·복구됨(DEC-33), 담당자 앱 미접속 7일째 한 번(DEC-32), 미등록 담당자 알림(DEC-31) | [TC-AUTH-TOKEN-HEALTH](tests/handler/s80.token-health.test.js) · [TC-WRK-WORKER-HEALTH](tests/handler/s27.worker-health.test.js) · [TC-WRK-CALENDAR-CLEANING-TIMES](tests/handler/s88.calendar-cleaning-times.test.js) |
+| 사람이 움직일 알림 끝의 `할 일:` 링크 — 이름마다 [안내 문서](docs/operator-runbook.md)에 절이 있고, 코드가 쓰는 이름은 모두 있으며, 링크는 가린 뒤 붙어 그대로 남는다. 공개 문서에 비밀값·연락처 없음(DEC-36) | [TC-RUNTIME-RUNBOOK-LINKS](tests/unit/s179.operator-runbook-links.test.js) |
 | [운영자 알림과 로그](#current-observability) | [TC-AUTH-TOKEN-HEALTH](tests/handler/s80.token-health.test.js) · [TC-DEV-SENSOR-PRECHECK](tests/handler/s142.sensor-precheck.test.js) · [TC-RUNTIME-WATCHER-LOG-TIMESTAMPS](tests/handler/s131.watcher-log-timestamps.test.js) |
 
 ---
@@ -620,7 +621,6 @@ flowchart TD
 | 시작 조건 | 그때 할 일 | 지금 하지 않는 이유 |
 | --- | --- | --- |
 | **운영에서 서버 오류(5xx)가 실제로 한 번 난다.** | 화면에 고정 문장과 요청 번호가 보이는지, Vercel 로그에서 그 요청 번호로 가린 ERROR 한 줄이 찾아지는지 본다 — DEC-30·RF-62의 실물 검증 | 12-06 운영 확인은 401 응답의 `code`·요청 번호까지다. 일부러 5xx를 일으키지 않는다. 운영 로그는 1시간만 남아(2026-12-14 확인) 지난 오류는 찾을 수 없다. 다음 실제 오류는 밤 결산의 `⚠ 서버 오류` 줄에 요청 번호로 나온다(DEC-35) — 1시간 안이면 그 번호로 Vercel 로그를, 지났으면 KV 기록(`server_errors:recent`)의 가린 원인 한 줄을 본다 |
-| **Slack 알림이 길어 놓치거나, 알림을 받은 운영자가 무엇을 해야 하는지 되묻는 일이 생긴다.** | 8절 7번: Slack 문장을 줄이고 조치 안내(runbook) 링크를 붙인다. 운영자 행동 기준부터 정한다 | 2026-12-14 DEC-36으로 정함 — 진행 중 |
 
 <a id="err-todo-rules"></a>
 
@@ -657,3 +657,4 @@ flowchart TD
 | 2026-12-06 | **RF-63 예약 행의 캘린더 비밀 주소 — 운영 반영.** 서버 예약 동기화가 예약 행 출처 칸에 숙소의 캘린더 주소를 복사하던 것을 이름표 `ical:<숙소>`로. 운영 DB에 남아 있던 실제 숙소 예약 26행도 같은 이름표로 정리했다(정리 SQL [migrate-reservation-source-ref-label.sql](data/migrate-reservation-source-ref-label.sql), 주소가 든 행 0) | `5bbf5fa` |
 | 2026-12-14 | **DEC-38 — 운영 반영.** 앱 알림에 청소·단계마다 같은 이름표(`propos-job-<청소>-<단계>`), 옛 알림 경로의 문자는 429만 최대 3번·앱 알림 확정 실패일 때만 문자로, 서버·스크립트의 DB 접속을 `sslmode=verify-full`로(스크립트 두 곳의 인증서 확인 끄기 제거), 취소 알림을 못 받은 담당자는 운영자 Slack 한 줄. 배포 뒤 운영 응답·로그 확인(오류·SSL 경고 없음) | `9419cbb` |
 | 2026-12-15 | **DEC-35 서버 오류 기록 — 운영 반영.** 오류 경계가 5xx마다 KV에 한 줄(요청 번호·곳·상태·`code`·가린 원인, 최근 200건, 14일, 같은 곳 반복은 10분에 한 번), 응답은 기록을 마친 뒤에 끝난다. 밤 10시 결산에 지난 결산 뒤의 것을 곳별 한 줄로. 배포 뒤 운영 응답·로그 확인(오류 없음, 기록 0건). 실물 검증은 첫 실제 5xx 뒤 밤 결산에서 | `4ce20cc` |
+| 2026-12-15 | **DEC-37 Calendar Watch 캘린더마다 — 운영 반영.** 아침 정기 작업이 구글 캘린더가 있는 숙소를 캘린더마다 묶어(`calendar_watch:<캘린더>`) 따로 갱신·복구·지연 점검하고, 실패는 그 숙소 이름으로 처음 한 번(`⚠️ 파주201 Calendar Watch 갱신 실패 — …`). 캘린더 목록을 못 읽은 날은 `calendar_watch_list` 한 번 + 브리핑 "확인하지 못했어요". 관리자의 수동 재등록도 그 캘린더 이름으로 적는다. 배포 전 운영 KV에 옛 이름의 끊긴 기록이 없는 것을 확인했다. 첫 캘린더별 갱신은 12-16 아침 정기 작업 | `e12dff3` |

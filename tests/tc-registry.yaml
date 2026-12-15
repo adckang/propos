@@ -1687,6 +1687,16 @@
   db: pglite-or-temp-schema
   legacy_ids: [s178]
 
+- id: TC-RUNTIME-RUNBOOK-LINKS
+  file: tests/unit/s179.operator-runbook-links.test.js
+  title: "사람이 움직일 Slack 알림 끝의 할 일 링크 — 이름마다 안내 문서에 절(무슨 뜻·할 일)이 있고, 코드가 쓰는 이름은 모두 있으며 쓰는 파일은 불러온다. 링크는 가린 뒤에 붙어 그대로 남고, 공개 문서에 비밀값·연락처가 없다(DEC-36)"
+  domain: RUNTIME
+  levels: [T1]
+  runner: node-test
+  gate: pr
+  mode: [isolated]
+  legacy_ids: [s179]
+
 - id: TC-RPT-SCREEN-WORDING
   file: tests/contract/s143.dec17-screen-wording.test.js
   title: "화면 문구 (DEC-17)"

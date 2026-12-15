@@ -246,7 +246,7 @@ describe('actual FCM notification — recipient state and channel boundaries', (
       const slack = status === 'unregistered'
         ? '[PROPOS] ⚠️ Fixture Worker 앱 삭제 감지 — 푸시 전달 실패'
         : '[PROPOS] ⚠️ Fixture Worker FCM 토큰 오류 — 재설치 필요';
-      assert.deepEqual(f.calls.slack, [[slack]]);
+      assert.deepEqual(f.calls.slack, [[slack, { runbook: 'worker-app' }]]);
       assert.deepEqual(f.calls.sms.map(({ method, body }) => ({ method, body })), [{
         method: 'POST', body: { phoneNumbers: ['+821000000000'], message: 'Fixture SMS' },
       }]);

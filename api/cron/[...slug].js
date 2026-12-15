@@ -22,6 +22,7 @@ import {
 import { notify } from "../../server/cleaning/_notify.js";
 import { pushTag } from "../../server/cleaning/_pushTag.js";
 import { serverErrorsSinceReport } from "../../server/observability/serverErrorLedger.js";
+import { RUNBOOK } from "../../server/cleaning/_runbook.js";
 import { CALENDAR_WATCH_LIST, CALENDAR_WATCH_UNREADABLE, calendarWatchLabel, calendarWatchName, listWatchedCalendars } from "../../server/cleaning/_calendarWatch.js";
 import { cleanerLabel } from "../../server/cleaning/_cleanerLabel.js";
 import { syncAllPropertiesIcal } from "../../server/cleaning/_icalSync.js";
@@ -198,7 +199,8 @@ async function handleDailyResult(db, res) {
     `→ ${DASHBOARD_URL}`,
   ].filter(Boolean).join("\n");
 
-  if (await postSlack(text)) await serverErrors.markReported();
+  // 서버 오류 줄이 있으면 찾는 법 안내(DEC-36)
+  if (await postSlack(text, serverErrors.line ? { runbook: RUNBOOK.serverErrors } : undefined)) await serverErrors.markReported();
   return res.status(200).json({ ok: true, date, stats: t });
 }
 
@@ -375,7 +377,9 @@ async function handleMonthlyClean(db, res, { startedAt = null } = {}) {
     + (jobsFailed ? ` · ⚠️ 일정 생성 실패 ${jobsFailed}건(로그 확인 — 다음 예약 동기화 때 다시 만들어짐)` : "")
     + (blockFailedProperties.length ? ` · ⚠️ 칸 막기 못 함: ${blockFailedProperties.join(", ")}(청소 없는 날이 열려 있어요 — 절차 점검에서 확인)` : "")
     + (blockersFailed ? ` · ⚠️ 칸 막기 실패 ${blockersFailed}칸(로그 확인 — 절차 점검 화면에서 열린 날을 확인해 주세요)` : "")
-    + (blockersLeft ? ` · ⚠️ 시간이 모자라 먼 날 ${blockersLeft}칸은 아직 못 막았어요(다음 달 15일 작업이 이어서 막아요)` : "")
+    + (blockersLeft ? ` · ⚠️ 시간이 모자라 먼 날 ${blockersLeft}칸은 아직 못 막았어요(다음 달 15일 작업이 이어서 막아요)` : ""),
+    // 사람이 볼 실패가 있을 때만 안내 링크(DEC-36) — 남은 칸은 다음 달 작업이 이어서 막는다
+    jobsFailed || blockFailedProperties.length || blockersFailed ? { runbook: RUNBOOK.monthlyBatch } : undefined
   );
   return res.status(200).json({ ok: true, blockersCreated, blockersLeft, blockersFailed, jobsCreated, jobsFailed, scheduled });
 }
@@ -388,7 +392,7 @@ async function handleCleaningFollowup(db, res) {
   try {
     // 이상 생명주기 저장은 여러 쿼리를 한 연결의 트랜잭션으로 묶어야 한다. 이 핸들러의 운영 입력은 pg.Pool이다.
     if (typeof db.connect === 'function') {
-      const anomalies = await reconcileCleaningUnassignedAnomalies(db, { sendAlert: postSlack });
+      const anomalies = await reconcileCleaningUnassignedAnomalies(db, { sendAlert: text => postSlack(text, { runbook: RUNBOOK.assignFailed }) });
       if (anomalies.opened || anomalies.resumed || anomalies.ended) {
         console.log(`[followup] 체크인 임박 청소 미배정: 발생 ${anomalies.opened} · 재발 ${anomalies.resumed} · 종료 ${anomalies.ended}`);
       }
@@ -521,7 +525,7 @@ async function handleCleaningFollowup(db, res) {
     const propName = cfg?.name ?? job.property_id;
     const date = toKstDateKey(job.cleaning_start_at);
     await postSlack(
-      `[PROPOS] 🚨 ${propName} ${date} 청소 배정 실패. 수동 처리 필요.`
+      `[PROPOS] 🚨 ${propName} ${date} 청소 배정 실패. 수동 처리 필요.`, { runbook: RUNBOOK.assignFailed }
     );
     escalated++;
   }
@@ -572,7 +576,7 @@ async function handleWorkerHealthCheck(db, res) {
     });
     // 보냈을 때만 알린 것으로 남긴다 — 못 보냈으면 내일 다시
     if (await postSlack(
-      `[PROPOS] 🟡 Worker 앱 장기 미접속 (${fresh.length}명)\n${lines.join("\n")}`
+      `[PROPOS] 🟡 Worker 앱 장기 미접속 (${fresh.length}명)\n${lines.join("\n")}`, { runbook: RUNBOOK.workerApp }
     )) {
       for (const w of fresh) {
         await kv.set(workerInactiveAlertKey(w), lastSeenKey(w), { ex: WORKER_INACTIVE_ALERT_TTL_SEC })
@@ -583,7 +587,7 @@ async function handleWorkerHealthCheck(db, res) {
 
   if (deactivated > 0) {
     await postSlack(
-      `[PROPOS] 🟠 Worker 앱 비활성 전환 — ${deactivated}명 (30일 미접속)`
+      `[PROPOS] 🟠 Worker 앱 비활성 전환 — ${deactivated}명 (30일 미접속)`, { runbook: RUNBOOK.workerApp }
     );
   }
 
@@ -693,7 +697,7 @@ async function handler(req, res) {
           }
         } catch (e) {
           console.error("[morning] Gmail Watch 갱신 실패:", e.message);
-          await reportTokenFailure(kv, "gmail_watch", "Gmail Watch 갱신", e);
+          await reportTokenFailure(kv, "gmail_watch", "Gmail Watch 갱신", e, { runbook: RUNBOOK.googleWatch });
         }
       }
 
@@ -708,7 +712,7 @@ async function handler(req, res) {
       } catch (e) {
         console.error("[morning] Calendar Watch 캘린더 목록 실패:", e.message);
         await reportTokenFailure(kv, CALENDAR_WATCH_LIST.name, CALENDAR_WATCH_LIST.label, e,
-          { text: "[PROPOS] ⚠️ Calendar Watch 갱신 실패 — 캘린더 목록을 읽지 못했어요. 아침마다 다시 시도해요" });
+          { text: "[PROPOS] ⚠️ Calendar Watch 갱신 실패 — 캘린더 목록을 읽지 못했어요. 아침마다 다시 시도해요", runbook: RUNBOOK.googleWatch });
       }
       const due = [];
       for (const c of calendars) {
@@ -723,7 +727,7 @@ async function handler(req, res) {
           for (const c of due) {
             const label = calendarWatchLabel(c.properties);
             await reportTokenFailure(kv, calendarWatchName(c.calendarId), label, e,
-              { text: `[PROPOS] ⚠️ ${label} 실패 — 구글 토큰을 받지 못했어요. 아침마다 다시 시도해요` });
+              { text: `[PROPOS] ⚠️ ${label} 실패 — 구글 토큰을 받지 못했어요. 아침마다 다시 시도해요`, runbook: RUNBOOK.googleToken });
           }
         }
         if (calToken) {
@@ -756,7 +760,7 @@ async function handler(req, res) {
             } catch (e) {
               // 아침마다 다시 시도하므로 처음 한 번만 알린다 — 그 뒤는 브리핑 한 줄, 되면 "복구됨"(DEC-33). 구글 사유는 로그에만
               console.error(`[morning] Calendar Watch 갱신 실패 (${c.properties.join("·")}):`, e.message);
-              await reportTokenFailure(kv, name, label, e, { text: `[PROPOS] ⚠️ ${label} 실패 — 아침마다 다시 시도해요` });
+              await reportTokenFailure(kv, name, label, e, { text: `[PROPOS] ⚠️ ${label} 실패 — 아침마다 다시 시도해요`, runbook: RUNBOOK.googleWatch });
             }
           }
           if (renewed.length) {
@@ -791,7 +795,8 @@ async function handler(req, res) {
       try { await remindTomorrowCleanings(db, { kv }); }
       catch (e) {
         console.error("[evening] day-before 실패:", e.message);
-        await postSlack("[PROPOS] ⚠️ 내일 청소 담당자 알림을 확인하지 못했어요. 내일 청소 담당자에게 직접 연락해 주세요.").catch(() => {});
+        await postSlack("[PROPOS] ⚠️ 내일 청소 담당자 알림을 확인하지 못했어요. 내일 청소 담당자에게 직접 연락해 주세요.",
+          { runbook: RUNBOOK.dayBeforeFailed }).catch(() => {});
       }
       return await handleDailyResult(db, res);
     }
