@@ -203,6 +203,63 @@ describe('actual cron handler — evening branch', () => {
   });
 });
 
+// 사용자 상황(2026-12-15, DEC-40): Airbnb 예약을 하루 두 번 정기 작업이 가져온다. 실패하면 예전엔 서버 로그(1시간)에만 남아, 새 예약·취소가
+// 반영되지 않은 채 브리핑은 평소와 같아 보였다. 실패한 날에만 그 브리핑·결산에 숙소 이름으로 한 줄과 조치 안내를 붙인다.
+describe('actual cron handler — 예약을 가져오지 못한 날 한 줄(DEC-40)', () => {
+  const REPORT = { morning: /일일 브리핑/, evening: /일일 결산/ };
+  const reportOf = (fixture, action) => fixture.calls.find(call => call.name === 'postSlack' && REPORT[action].test(call.args[0])).args;
+  const failedSync = async () => ({ failed: [{ propertyId: '파주201', error: new Error('iCal HTTP 503 https://feed.example.invalid/?s=secret') }] });
+
+  for (const action of ['morning', 'evening']) {
+    test(`${action}: 실패한 숙소 이름으로 한 줄 + 조치 안내 — 원인·주소는 싣지 않는다`, async t => {
+      const { fixture, res } = await runCron(t, `/api/cron/${action}`, { behavior: { syncAllPropertiesIcal: failedSync } });
+      assert.equal(res.code, 200);
+      const [text, options] = reportOf(fixture, action);
+      const lines = text.split('\n').filter(line => line.includes('예약을 가져오지 못했어요'));
+      assert.deepEqual(lines, ['⚠ 파주201 예약을 가져오지 못했어요 — 새 예약·취소가 아직 반영되지 않았을 수 있어요']);
+      assert.match(text.split('\n').at(-1), /^→ /, '대시보드 링크는 그대로 마지막 줄');
+      assert.doesNotMatch(text, /503|feed\.example|secret/);
+      assert.deepEqual(options, { runbook: ['reservation-import'] });
+      if (action === 'morning') assert.ok(!res.body.ran.includes('ical-sync'), '실패한 숙소가 있으면 "했음"으로 적지 않는다');
+    });
+
+    test(`${action}: 숙소 목록도 읽지 못하고 통째로 실패하면 숙소 이름 없이 한 줄`, async t => {
+      const { fixture } = await runCron(t, `/api/cron/${action}`, { behavior: { syncAllPropertiesIcal: new Error('fixture sync failure') } });
+      const [text, options] = reportOf(fixture, action);
+      assert.match(text, /^⚠ Airbnb 예약을 가져오지 못했어요 — 새 예약·취소가 아직 반영되지 않았을 수 있어요$/m);
+      assert.doesNotMatch(text, /fixture sync failure/);
+      assert.deepEqual(options, { runbook: ['reservation-import'] });
+    });
+
+    test(`${action}: 잘 가져온 날은 줄도 안내도 없다`, async t => {
+      const { fixture } = await runCron(t, `/api/cron/${action}`);
+      const [text, options] = reportOf(fixture, action);
+      assert.doesNotMatch(text, /가져오지 못했어요/);
+      assert.deepEqual([options?.runbook ?? []].flat(), []);
+    });
+  }
+
+  test('여러 숙소가 실패하면 한 줄에 이름을 모은다', async t => {
+    const { fixture } = await runCron(t, '/api/cron/morning', { behavior: {
+      syncAllPropertiesIcal: async () => ({ failed: ['파주201', '논현 E호'].map(propertyId => ({ propertyId, error: new Error('x') })) }),
+    } });
+    assert.match(reportOf(fixture, 'morning')[0], /^⚠ 파주201·논현 E호 예약을 가져오지 못했어요 — /m);
+  });
+
+  test('밤 결산에 서버 오류 줄도 있으면 두 줄과 두 안내가 같이 간다', async t => {
+    let reported = 0;
+    const { fixture } = await runCron(t, '/api/cron/evening', { behavior: {
+      syncAllPropertiesIcal: failedSync,
+      serverErrorsSinceReport: async () => ({ line: '⚠ 서버 오류 *1건* — fixture 500 (req_1)', markReported: async () => { reported++; } }),
+    } });
+    const [text, options] = reportOf(fixture, 'evening');
+    assert.match(text, /파주201 예약을 가져오지 못했어요/);
+    assert.match(text, /서버 오류 \*1건\*/);
+    assert.deepEqual(options, { runbook: ['reservation-import', 'server-errors'] });
+    assert.equal(reported, 1);
+  });
+});
+
 describe('vercel.json — deployed cron entry points', () => {
   test('declares only the actual morning and evening handler paths', async () => {
     const config = JSON.parse(await readFile(new URL('../../vercel.json', import.meta.url), 'utf8'));

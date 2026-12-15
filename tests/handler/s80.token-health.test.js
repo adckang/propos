@@ -748,7 +748,7 @@ describe('아침 정기 작업 — Calendar Watch 자동 갱신, 캘린더마다
     assert.deepEqual(named('markRenewed'), []);
     assert.deepEqual(named('reportTokenSuccess').map(a => a[1]), ['calendar_watch_list'], '목록을 읽은 것만 — 캘린더 복구는 없다');
     assert.deepEqual(named('saveCalendarWatchExpiration'), []);
-    assert.deepEqual(named('postSlack').flat().filter(line => line.includes('Calendar Watch')), [], '아침마다 다시 보내지 않게 공용 레이어로 한 번만');
+    assert.deepEqual(named('postSlack').map(a => a[0]).filter(line => line.includes('Calendar Watch')), [], '아침마다 다시 보내지 않게 공용 레이어로 한 번만');
     assert.deepEqual(watchFailures(named).map(a => a[1]), ['calendar_watch:cal-A', 'calendar_watch:cal-B']);
     assert.ok(!res.body.ran.includes('calendar-watch-renewed'));
     assert.deepEqual(requests.map(({ opts }) => JSON.parse(opts.body).address),

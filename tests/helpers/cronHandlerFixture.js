@@ -100,7 +100,7 @@ export function installCronIO({ behavior = {}, profile = 'hybrid', silent = true
     async end() { calls.push({ name: 'db.end', args: [] }); },
   };
   const defaults = {
-    syncAllPropertiesIcal: async () => ({}),
+    syncAllPropertiesIcal: async () => ({ failed: [] }),
     pushCurrentReservationsToWatchers: async () => watcherResults,
     getStatsForPeriod: async () => ({ stats: { ...EMPTY_STATS } }),
     postSlack: async () => true,

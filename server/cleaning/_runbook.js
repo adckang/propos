@@ -20,6 +20,7 @@ export const RUNBOOK = Object.freeze({
   guestComplaint: 'guest-complaint',
   monthlyBatch: 'monthly-batch',
   serverErrors: 'server-errors',
+  reservationImport: 'reservation-import',
 });
 
 /** 알림 끝에 붙는 한 줄 */

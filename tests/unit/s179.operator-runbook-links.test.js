@@ -73,12 +73,17 @@ test('Slack 보내기는 가린 뒤에 링크를 붙인다 — 본문의 경로�
   assert.equal(await postSlack('[PROPOS] ⚠️ 시험 숙소 사유: https://example.invalid/secret/path 담당 someone@example.invalid',
     { runbook: RUNBOOK.googleWatch }), true);
   assert.equal(await postSlack('[PROPOS] 📅 알려 주기만 하는 알림'), true);
+  // 한 알림에 조치할 일이 둘이면(밤 결산의 예약 가져오기 실패 + 서버 오류, DEC-40) 링크도 둘, 없으면(빈 목록) 없다
+  assert.equal(await postSlack('결산', { runbook: [RUNBOOK.reservationImport, RUNBOOK.serverErrors] }), true);
+  assert.equal(await postSlack('결산', { runbook: [] }), true);
 
-  const [withLink, plain] = sent;
+  const [withLink, plain, twoLinks, noLinks] = sent;
   const lines = withLink.split('\n');
   assert.equal(lines.at(-1), `할 일: ${RUNBOOK_URL}#google-watch`);
   assert.doesNotMatch(lines[0], /secret\/path|someone@/, '본문은 그대로 가린다');
   assert.equal(plain, '[PROPOS] 📅 알려 주기만 하는 알림', '링크를 주지 않으면 문장이 그대로다');
+  assert.equal(twoLinks, `결산\n할 일: ${RUNBOOK_URL}#reservation-import\n할 일: ${RUNBOOK_URL}#server-errors`);
+  assert.equal(noLinks, '결산');
 });
 
 test('공개 문서에 비밀값·예약 링크·연락처·내부 주소가 없다', () => {

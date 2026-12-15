@@ -73,6 +73,8 @@ describe('화면이 부르는 예약 가져오기', () => {
   for (const [label, options] of [
     ['저장이 실패하면', { pool: () => new PoolLike({ failOn: 'INSERT INTO property_reservations' }) }],
     ['피드가 오류를 답하면', { pool: () => new PoolLike(), feed: async () => new Response('down', { status: 503 }) }],
+    // 200 이어도 달력이 아니면 예약을 가져온 게 아니다 — 예전엔 로그만 남고 "완료 — 신규 0건"이었다
+    ['피드가 200 으로 오류 페이지를 주면', { pool: () => new PoolLike(), feed: async () => new Response('<html>Service unavailable</html>') }],
     ['피드에 닿지 못하면', { pool: () => new PoolLike(), feed: async () => { throw new Error(`connect failed ${FEED}`); } }],
   ]) test(`${label} "완료"가 아니라 고정 문장 + 요청 번호로 알린다(원인·캘린더 주소는 응답에 없다)`, async t => {
     const { res, logs } = await sync(t, { pool: options.pool(), ...(options.feed ? { feed: options.feed } : {}) });
@@ -84,5 +86,13 @@ describe('화면이 부르는 예약 가져오기', () => {
     assert.doesNotMatch(JSON.stringify(res.body), /fixture|feed-secret|ical\.example|503/);
     assert.match(logs.join('\n'), new RegExp(res.body.requestId), '원인은 같은 요청 번호로 서버 로그에');
     assert.doesNotMatch(logs.join('\n'), /feed-secret/);
+  });
+
+  test('중간에 잘린 달력은 온 만큼 저장하되 실패로 알린다 — 빠진 예약이 있을 수 있다', async t => {
+    const pool = new PoolLike();
+    const { res } = await sync(t, { pool, feed: async () => new Response(CALENDAR.replace(/\r\nEND:VCALENDAR$/, '')) });
+    assert.equal(res.body.created, 1);
+    assert.ok(pool.statements.includes('COMMIT'), '온 예약은 저장했다');
+    assert.match(res.body.importError, /^예약을 가져오지 못했어요 \(요청 번호 req_[0-9a-f]{12}\)$/);
   });
 });

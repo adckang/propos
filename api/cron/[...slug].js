@@ -112,6 +112,24 @@ async function checkDeviceWatchdog(db, label) {
   }
 }
 
+/**
+ * Airbnb 예약 가져오기 — 실패해도 나머지 정기 작업은 그대로 돈다(예전 예약 기준). 가져오지 못한 숙소가 있으면 그날 브리핑·결산에 붙일
+ * 한 줄을 돌려준다(없으면 null, DEC-40) — 예전엔 로그(1시간)에만 남아 새 예약·취소가 빠진 채 브리핑이 평소와 같아 보였다.
+ * 원인은 로그에만 — 줄에는 숙소 이름만 싣는다.
+ */
+async function importReservations(db, label) {
+  let failedNames;
+  try {
+    const { failed } = await syncAllPropertiesIcal(db, { kv }); // 숙소마다의 원인은 가져오기가 로그로 남긴다
+    if (!failed.length) return null;
+    failedNames = failed.map(f => f.propertyId).join("·");
+  } catch (e) {
+    console.error(`[${label}] ical-sync 실패:`, e.message); // 숙소 목록도 못 읽음 — 어느 숙소인지 모른다
+    failedNames = "Airbnb";
+  }
+  return `⚠ ${failedNames} 예약을 가져오지 못했어요 — 새 예약·취소가 아직 반영되지 않았을 수 있어요`;
+}
+
 function kstDateString() {
   const kst = new Date(Date.now() + KST_OFFSET_MS);
   return {
@@ -130,7 +148,8 @@ function getKSTTodayRangeUTC() {
   return { from, to };
 }
 
-async function handleDailyPlan(db, res) {
+// importLine: 이번 정기 작업이 예약을 가져오지 못했을 때의 한 줄(importReservations)
+async function handleDailyPlan(db, res, { importLine = null } = {}) {
   const [nowResult, weekResult] = await Promise.all([
     getStatsForPeriod("now",       { db, kv }),
     getStatsForPeriod("this_week", { db, kv }),
@@ -166,16 +185,17 @@ async function handleDailyPlan(db, res) {
     `🌅 *PROPOS 일일 브리핑 — ${date} (${weekday})*`,
     `입실 중 *${s.occupied}* | 입실 준비 *${s.preStayReady}* | 공실 *${s.vacant}* | 청소 중 *${s.cleaning}*${anomalyAlert}`,
     `이번 주 체크인 ${w.checkIns}건 · 체크아웃 ${w.checkOuts}건${weekAnomaly}`,
+    importLine,
     ...deviceLines,
     ...googleLines,
     `→ ${DASHBOARD_URL}`,
-  ].join("\n");
+  ].filter(Boolean).join("\n");
 
-  await postSlack(text);
+  await postSlack(text, importLine ? { runbook: [RUNBOOK.reservationImport] } : undefined);
   return res.status(200).json({ ok: true, date });
 }
 
-async function handleDailyResult(db, res) {
+async function handleDailyResult(db, res, { importLine = null } = {}) {
   const todayRange = getKSTTodayRangeUTC();
   const [todayEvents, nowResult] = await Promise.all([
     queryEvents(db, todayRange, null),
@@ -198,12 +218,14 @@ async function handleDailyResult(db, res) {
     `체크인 *${t.checkIns}건* · 체크아웃 *${t.checkOuts}건*`,
     anomalyLine,
     `현재: 입실 중 ${s.occupied} · 공실 ${s.vacant} · 청소 중 ${s.cleaning}${anomalyNow}`,
+    importLine,
     serverErrors.line,
     `→ ${DASHBOARD_URL}`,
   ].filter(Boolean).join("\n");
 
-  // 서버 오류 줄이 있으면 찾는 법 안내(DEC-36)
-  if (await postSlack(text, serverErrors.line ? { runbook: RUNBOOK.serverErrors } : undefined)) await serverErrors.markReported();
+  // 문제 줄마다 조치 안내(DEC-36) — 없으면 붙지 않는다
+  const runbook = [importLine && RUNBOOK.reservationImport, serverErrors.line && RUNBOOK.serverErrors].filter(Boolean);
+  if (await postSlack(text, { runbook })) await serverErrors.markReported();
   return res.status(200).json({ ok: true, date, stats: t });
 }
 
@@ -637,8 +659,8 @@ async function handler(req, res) {
       // throw하면 전체가 바깥 catch로 빠져서 그날 staleness 점검 자체가 아예 안 돌았다.
       // RF-20: 다른 일보다 먼저 Airbnb 예약을 가져온다 — 화면을 열지 않아도 새 예약·취소·날짜 변경이 반영되고, 아래 브리핑·요청
       // 작업·15일 월간 작업이 최신 예약으로 돈다. 실패해도 나머지는 그대로 돈다(예전 예약 기준)
-      try { await syncAllPropertiesIcal(db, { kv }); ran.push("ical-sync"); }
-      catch (e) { console.error("[morning] ical-sync 실패:", e.message); }
+      const importLine = await importReservations(db, "morning");
+      if (!importLine) ran.push("ical-sync");
 
       // RF-27: 가져온 최신 예약을 Pi 워처에 보낸다 — 대시보드를 열지 않아도 Pi 예약이 낡지 않게. 실패해도 나머지는 그대로 돈다
       try {
@@ -648,7 +670,7 @@ async function handler(req, res) {
       }
       catch (e) { console.error("[morning] watcher-reservation 실패:", e.message); }
 
-      try { await handleDailyPlan(db, nullRes); ran.push("daily-plan"); }
+      try { await handleDailyPlan(db, nullRes, { importLine }); ran.push("daily-plan"); }
       catch (e) { console.error("[morning] daily-plan 실패:", e.message); }
 
       try { await handleWorkerHealthCheck(db, nullRes); ran.push("worker-health-check"); }
@@ -787,8 +809,7 @@ async function handler(req, res) {
     if (action === "evening") {
       const nullRes = { status: () => ({ json: () => {} }), json: () => {} };
       // RF-20: 밤 요청 작업 전에도 예약을 가져온다 — 취소는 "두 번 연속 안 보여야" 확정이라 하루 두 번 돌아야 반나절~하루 안에 반영된다
-      try { await syncAllPropertiesIcal(db, { kv }); }
-      catch (e) { console.error("[evening] ical-sync 실패:", e.message); }
+      const importLine = await importReservations(db, "evening");
       // RF-27: 밤에도 가져온 예약을 Pi 워처에 보낸다(실패해도 결산은 그대로)
       try { logWatcherReservationPush("evening", await pushCurrentReservationsToWatchers(db)); }
       catch (e) { console.error("[evening] watcher-reservation 실패:", e.message); }
@@ -801,7 +822,7 @@ async function handler(req, res) {
         await postSlack("[PROPOS] ⚠️ 내일 청소 담당자 알림을 확인하지 못했어요. 내일 청소 담당자에게 직접 연락해 주세요.",
           { runbook: RUNBOOK.dayBeforeFailed }).catch(() => {});
       }
-      return await handleDailyResult(db, res);
+      return await handleDailyResult(db, res, { importLine });
     }
 
     return res.status(404).json({ error: "Not found" });

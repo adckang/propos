@@ -21,13 +21,13 @@ export function slackSafeText(text) {
 
 /**
  * 보내졌으면 true — 실패해도 예외를 던지지 않는다(기존 호출부는 결과를 쓰지 않음, RF-16 알림은 실패 시 다음에 다시 보냄)
- * @param {{ runbook?: string }} [options]  runbook: 사람이 움직여야 하는 알림의 안내 앵커(_runbook.js RUNBOOK, DEC-36) —
- *   가리기 뒤에 `할 일:` 링크 한 줄을 붙인다(경로 있는 URL 이라 가리기 앞에 붙이면 지워진다)
+ * @param {{ runbook?: string|string[] }} [options]  runbook: 사람이 움직여야 하는 알림의 안내 앵커(_runbook.js RUNBOOK, DEC-36) —
+ *   가리기 뒤에 `할 일:` 링크 한 줄을 붙인다(경로 있는 URL 이라 가리기 앞에 붙이면 지워진다). 조치할 일이 둘이면 목록으로 — 한 줄씩
  */
 export async function postSlack(text, { runbook } = {}) {
   if (!SLACK_WEBHOOK) return false;
   try {
-    const body = slackSafeText(text) + (runbook ? `\n${runbookLine(runbook)}` : "");
+    const body = [slackSafeText(text), ...[runbook ?? []].flat().map(runbookLine)].join("\n");
     const response = await fetch(SLACK_WEBHOOK, {
       method: "POST",
       headers: { "Content-Type": "application/json" },

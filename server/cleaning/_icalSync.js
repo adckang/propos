@@ -11,7 +11,7 @@
  * @param {{ query: Function }} db
  * @param {{ kv: object, filterPropertyId?: string|null }} options  kv = Vercel KV(구글 토큰·동기화 기준 시각·알림 기록)
  * @returns {Promise<{ failed: { propertyId: string, error: Error }[] }>} 예약을 가져오지 못한 숙소 — 한 숙소의 실패가 다른 숙소를
- *   멈추지 않게 던지지 않고 돌려준다. 화면이 부른 동기화는 이걸로 "완료"가 아니라 실패라고 답한다
+ *   멈추지 않게 던지지 않고 돌려준다. 화면이 부른 동기화는 이걸로 "완료"가 아니라 실패라고 답하고, 정기 작업은 그날 브리핑·결산에 한 줄 적는다(DEC-40)
  */
 import { console } from '../observability/console.js'; // 가린 구조화 로그 한 줄(error_observability 10절)
 import { openCleaningSlot } from './_calendar.js';
@@ -96,7 +96,6 @@ async function syncOneProperty(db, { prop, kv, now, syncStartedAt, goneAlertDeps
           store: kv,
         });
         if (skipped === 'MASS_VANISH') console.error(`[syncAllIcal] 예약이 한꺼번에 많이 사라져 정리하지 않음 — 피드 확인 필요 (${prop.property_id})`);
-        if (skipped === 'INVALID_FEED') console.error(`[syncAllIcal] 피드가 온전한 달력이 아니라 사라진 예약을 정리하지 않음 (${prop.property_id})`);
       }
       await alertGoneCheckouts(db, { propertyId: prop.property_id, propertyName: prop.name, now: new Date(now), ...goneAlertDeps });
     } catch (e) {
@@ -186,4 +185,8 @@ async function syncOneProperty(db, { prop, kv, now, syncStartedAt, goneAlertDeps
         );
       }
     }
+
+    // 200 이어도 오류 페이지이거나 중간에 잘린 달력이면 빠진 예약이 있을 수 있다 — 온 만큼은 위에서 저장했고(사라진 예약은 정리하지 않음),
+    // 이 숙소는 가져오지 못한 것으로 알린다
+    if (!isCompleteCalendar(icalText)) throw new Error('피드가 온전한 달력이 아님 — 사라진 예약은 정리하지 않음');
 }

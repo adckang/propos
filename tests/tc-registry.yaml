@@ -436,7 +436,7 @@
 
 - id: TC-CLK-CRON-TICK
   file: tests/handler/s34.cron-tick.test.js
-  title: "정기 작업 핸들러 — 경로와 보호 장치"
+  title: "정기 작업 핸들러 — 경로와 보호 장치, 예약을 가져오지 못한 날 브리핑·결산의 한 줄(DEC-40)"
   domain: CLK
   levels: [T2]
   runner: node-test
@@ -1719,7 +1719,7 @@
 
 - id: TC-SCH-SCREEN-RESERVATION-SYNC
   file: tests/handler/s184.screen-reservation-sync.test.js
-  title: "화면이 부르는 예약 가져오기(POST /api/cleaning/ical-sync)가 pg Pool 로 실제로 저장하고 새 일정 수를 답한다 — 저장·피드 실패면 완료가 아니라 고정 문장 + 요청 번호"
+  title: "화면이 부르는 예약 가져오기(POST /api/cleaning/ical-sync)가 pg Pool 로 실제로 저장하고 새 일정 수를 답한다 — 저장·피드 실패(200 오류 페이지·잘린 달력 포함)면 완료가 아니라 고정 문장 + 요청 번호"
   domain: SCH
   levels: [T2]
   runner: node-test
