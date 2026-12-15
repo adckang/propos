@@ -22,6 +22,7 @@ import {
 import { notify } from "../../server/cleaning/_notify.js";
 import { pushTag } from "../../server/cleaning/_pushTag.js";
 import { serverErrorsSinceReport } from "../../server/observability/serverErrorLedger.js";
+import { CALENDAR_WATCH_LIST, CALENDAR_WATCH_UNREADABLE, calendarWatchLabel, calendarWatchName, listWatchedCalendars } from "../../server/cleaning/_calendarWatch.js";
 import { cleanerLabel } from "../../server/cleaning/_cleanerLabel.js";
 import { syncAllPropertiesIcal } from "../../server/cleaning/_icalSync.js";
 import { pushCurrentReservationsToWatchers } from "../../server/watcherReservationSync.js";
@@ -146,11 +147,16 @@ async function handleDailyPlan(db, res) {
     deviceLines = [DEVICE_BRIEFING_UNREADABLE];
   }
 
-  // 구글 연결이 끊긴 동안 한 줄(DEC-33) — 실패 알림은 처음 한 번뿐이라 고칠 때까지 여기서 보인다. 정상이면 줄이 없다
+  // 구글 연결이 끊긴 동안 한 줄(DEC-33) — 실패 알림은 처음 한 번뿐이라 고칠 때까지 여기서 보인다. 정상이면 줄이 없다.
+  // Calendar Watch 는 캘린더마다(DEC-37) — 목록을 못 읽으면 끊긴 캘린더가 있어도 모르므로 "확인하지 못했어요" 한 줄(목록 실패 알림은 아침 갱신이 따로)
+  const calendarWatches = await listWatchedCalendars(db)
+    .then(list => list.map(c => ({ name: calendarWatchName(c.calendarId), label: calendarWatchLabel(c.properties) })))
+    .catch(e => { console.error("[daily-plan] 캘린더 목록을 읽지 못함 — 브리핑의 Calendar Watch 줄 대신 안내:", e.message); return null; });
   const googleLines = await googleBriefingLines(kv, {
     google_calendar: () => getGoogleToken(kv, { fresh: true }),
     google_gmail: () => getGmailToken(kv, { fresh: true }),
-  });
+  }, { calendarWatches: calendarWatches ?? [] });
+  if (!calendarWatches) googleLines.push(CALENDAR_WATCH_UNREADABLE);
 
   const text = [
     `🌅 *PROPOS 일일 브리핑 — ${date} (${weekday})*`,
@@ -691,22 +697,46 @@ async function handler(req, res) {
         }
       }
 
-      // Calendar Watch — 같은 이유로 동일하게 경과 시간 기준 재시도 (GAP-001 fix, 요일 의존 제거)
-      if (await isRenewalDue(kv, "calendar_watch", WATCH_STALE_MS)) {
-        try {
+      // Calendar Watch — 같은 이유로 경과 시간 기준 재시도(GAP-001, 요일 의존 제거). 캘린더마다 따로(DEC-37): 갱신 날짜·실패·복구를
+      // 캘린더마다 적고, 알림·브리핑은 그 캘린더를 쓰는 숙소 이름으로. 한 캘린더가 끊기면 그 숙소로 처음 한 번, 되면 그 캘린더만 "복구됨"
+      // (예전 RF-59 는 하나라도 성공하면 전체를 갱신으로 봐서, 둘 다 끊긴 뒤 하나만 살아나면 나머지가 브리핑에서 사라졌다).
+      // 캘린더 목록을 못 읽으면 어느 캘린더인지 모르므로 하나로 묶어 처음 한 번 알리고, 목록이 다시 읽히면 "복구됨"
+      let calendars = [];
+      try {
+        calendars = await listWatchedCalendars(db);
+        await reportTokenSuccess(kv, CALENDAR_WATCH_LIST.name, CALENDAR_WATCH_LIST.label);
+      } catch (e) {
+        console.error("[morning] Calendar Watch 캘린더 목록 실패:", e.message);
+        await reportTokenFailure(kv, CALENDAR_WATCH_LIST.name, CALENDAR_WATCH_LIST.label, e,
+          { text: "[PROPOS] ⚠️ Calendar Watch 갱신 실패 — 캘린더 목록을 읽지 못했어요. 아침마다 다시 시도해요" });
+      }
+      const due = [];
+      for (const c of calendars) {
+        if (await isRenewalDue(kv, calendarWatchName(c.calendarId), WATCH_STALE_MS)) due.push(c);
+      }
+      if (due.length) {
+        let calToken = null;
+        try { calToken = await getGoogleToken(kv); }
+        catch (e) {
+          // 토큰 실패는 발급 함수가 사유와 함께 따로 알린다 — 구독은 캘린더마다 처음 한 번, 짧게
+          console.error("[morning] Calendar Watch 갱신 실패 — 토큰:", e.message);
+          for (const c of due) {
+            const label = calendarWatchLabel(c.properties);
+            await reportTokenFailure(kv, calendarWatchName(c.calendarId), label, e,
+              { text: `[PROPOS] ⚠️ ${label} 실패 — 구글 토큰을 받지 못했어요. 아침마다 다시 시도해요` });
+          }
+        }
+        if (calToken) {
           const CALENDAR_API_BASE = "https://www.googleapis.com/calendar/v3";
-          const { rows: calProps } = await db.query(
-            `SELECT DISTINCT google_calendar_id FROM property_cleaning_config WHERE google_calendar_id IS NOT NULL`
-          );
-          if (calProps.length) {
-            const calToken = await getGoogleToken(kv);
-            const webhookUrl = `${DASHBOARD_URL}/api/cleaning/calendar-webhook`;
-            const calSecret = process.env.GOOGLE_WEBHOOK_SECRET ?? "";
-            let calWatchCount = 0;
-            for (const { google_calendar_id: calId } of calProps) {
-              const channelId = `propos-cal-${calId.replace(/[^a-z0-9]/gi, "-")}-${Date.now()}`;
+          const webhookUrl = `${DASHBOARD_URL}/api/cleaning/calendar-webhook`;
+          const calSecret = process.env.GOOGLE_WEBHOOK_SECRET ?? "";
+          const renewed = [];
+          for (const c of due) {
+            const name = calendarWatchName(c.calendarId), label = calendarWatchLabel(c.properties);
+            try {
+              const channelId = `propos-cal-${c.calendarId.replace(/[^a-z0-9]/gi, "-")}-${Date.now()}`;
               const r = await fetch(
-                `${CALENDAR_API_BASE}/calendars/${encodeURIComponent(calId)}/events/watch`,
+                `${CALENDAR_API_BASE}/calendars/${encodeURIComponent(c.calendarId)}/events/watch`,
                 {
                   method: "POST",
                   headers: { "Content-Type": "application/json", Authorization: `Bearer ${calToken}` },
@@ -716,39 +746,32 @@ async function handler(req, res) {
                   }),
                 }
               );
-              if (r.ok) {
-                calWatchCount++;
-                // 수동 등록과 같은 자리에 만료 시각을 남긴다 — 청소 관리 › 절차 점검이 "자동 배정 알림 구독"이 살아 있는지 본다
-                const watched = await r.json().catch(() => null);
-                await saveCalendarWatchExpiration(kv, calId, watched?.expiration);
-              } else {
-                console.error("[morning] Calendar Watch 갱신 거절:", `HTTP ${r.status} ${googleApiReason(await r.json().catch(() => null))}`);
-              }
-            }
-            // 하나라도 성공한 날만 갱신으로 기록한다(RF-59). 전부 성공을 요구하면 캘린더 하나만 깨져도 전체가
-            // 끊긴 것으로 남고, 0개 성공까지 기록하면 구글이 모두 거절해도 다음 날 다시 시도하지 않아
-            // 7일 뒤 알림이 끊긴다. 캘린더별 성공률은 아래 Slack 비율로 드러난다.
-            if (calWatchCount > 0) {
-              await markRenewed(kv, "calendar_watch");
-              await reportTokenSuccess(kv, "calendar_watch", "Calendar Watch 갱신");
-              await postSlack(`[PROPOS] 📅 Calendar Watch 자동 갱신 완료 (${calWatchCount}/${calProps.length}개 캘린더)`);
-              ran.push("calendar-watch-renewed");
-            } else {
-              // 아침마다 다시 시도하므로 공용 레이어로 처음 한 번만 알린다 — 그 뒤는 브리핑 한 줄, 되면 "복구됨"(DEC-33)
-              await reportTokenFailure(kv, "calendar_watch", "Calendar Watch 갱신", null,
-                { text: `[PROPOS] ⚠️ Calendar Watch 0/${calProps.length}개 캘린더 갱신 — 모두 실패` });
+              if (!r.ok) throw new Error(`HTTP ${r.status} ${googleApiReason(await r.json().catch(() => null))}`);
+              // 수동 등록과 같은 자리에 만료 시각을 남긴다 — 청소 관리 › 절차 점검이 "자동 배정 알림 구독"이 살아 있는지 본다
+              const watched = await r.json().catch(() => null);
+              await saveCalendarWatchExpiration(kv, c.calendarId, watched?.expiration);
+              await markRenewed(kv, name);
+              await reportTokenSuccess(kv, name, label);
+              renewed.push(c.properties.join("·"));
+            } catch (e) {
+              // 아침마다 다시 시도하므로 처음 한 번만 알린다 — 그 뒤는 브리핑 한 줄, 되면 "복구됨"(DEC-33). 구글 사유는 로그에만
+              console.error(`[morning] Calendar Watch 갱신 실패 (${c.properties.join("·")}):`, e.message);
+              await reportTokenFailure(kv, name, label, e, { text: `[PROPOS] ⚠️ ${label} 실패 — 아침마다 다시 시도해요` });
             }
           }
-        } catch (e) {
-          console.error("[morning] Calendar Watch 갱신 실패:", e.message);
-          await reportTokenFailure(kv, "calendar_watch", "Calendar Watch 갱신", e);
+          if (renewed.length) {
+            await postSlack(`[PROPOS] 📅 Calendar Watch 자동 갱신 완료 (${renewed.join(", ")})`);
+            ran.push("calendar-watch-renewed");
+          }
         }
       }
 
       // 매일: 위 블록이 갱신을 시도조차 못 한 채(설정 빠짐 등) 6일이 지났으면 7일 만료 전에 미리 알리기.
       // 시도했다가 실패한 것은 위의 갱신 실패 알림과 브리핑 한 줄이 맡는다(DEC-33)
       await checkStaleness(kv, "gmail_watch", "Gmail Watch", WATCH_STALE_MS);
-      await checkStaleness(kv, "calendar_watch", "Calendar Watch", WATCH_STALE_MS);
+      for (const c of calendars) {
+        await checkStaleness(kv, calendarWatchName(c.calendarId), `${c.properties.join("·")} Calendar Watch`, WATCH_STALE_MS);
+      }
 
       return res.status(200).json({ ok: true, ran });
     }

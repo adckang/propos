@@ -1676,6 +1676,17 @@
   mode: [isolated]
   legacy_ids: [s177]
 
+- id: TC-SCH-CALENDAR-WATCH-LIST-SQL
+  file: tests/integration/s178.calendar-watch-list-sql.test.js
+  title: "Calendar Watch 를 캘린더마다 — 구글 캘린더가 있는 숙소를 캘린더마다 숙소 이름으로 묶는 실제 SQL(DEC-37)"
+  domain: SCH
+  levels: [T3]
+  runner: node-test
+  gate: full
+  mode: [isolated]
+  db: pglite-or-temp-schema
+  legacy_ids: [s178]
+
 - id: TC-RPT-SCREEN-WORDING
   file: tests/contract/s143.dec17-screen-wording.test.js
   title: "화면 문구 (DEC-17)"

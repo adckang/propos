@@ -433,7 +433,7 @@ flowchart TB
 | <a id="auth-2"></a>`AUTH.2` | 운영자 계정·숙소 범위 | 운영자 계정, 배정된 숙소만 조회 | [operatorAccounts.js](server/auth/operatorAccounts.js), [operatorAdmin.js](server/auth/operatorAdmin.js) | D-034 | TC-AUTH-OPERATOR-ACCOUNTS · TC-AUTH-OPERATOR-AUTH · TC-AUTH-OPERATOR-DEVICE-SCOPE · TC-AUTH-OPERATOR-LIST-SQL · TC-AUTH-OPERATOR-SCOPE-HANDLERS · TC-DEV-MAINTENANCE-API · TC-SCH-CLEANING-DAY-SLOTS-SQL · TC-WRK-JOB-CANCELLATION |
 | <a id="auth-3"></a>`AUTH.3` | 기기·워처 범위 | 운영자의 스마트홈·CCTV 요청을 자기 숙소로 제한 | [haScope.js](server/auth/haScope.js), [watcherScope.js](server/auth/watcherScope.js) | D-035 | TC-AUTH-OPERATOR-DEVICE-SCOPE · TC-AUTH-WATCHER-AUTH · TC-RUNTIME-REQUEST-CONTEXT |
 | <a id="auth-4"></a>`AUTH.4` | 받는 비밀값 | Pi·웹훅·정기 작업이 보내는 비밀값을 상수 시간 비교 | [secretMatch.js](server/auth/secretMatch.js), [watcherAuth.js](server/watcherAuth.js) | RF-21 · RF-44 | TC-AUTH-SECRET-COMPARE · TC-AUTH-WATCHER-AUTH · TC-REC-DATA-SOURCE-UNIFICATION · TC-REC-EVENT-PROVENANCE · TC-RUNTIME-REQUEST-CONTEXT · TC-WRK-CALENDAR-CLEANING-TIMES-SQL |
-| <a id="auth-5"></a>`AUTH.5` | 외부 토큰·Watch 만료 | 구글 로그인 토큰·Watch 채널 상태 추적 | [_tokenHealth.js](server/cleaning/_tokenHealth.js) | RF-40 · RF-41 | TC-AUTH-TOKEN-HEALTH |
+| <a id="auth-5"></a>`AUTH.5` | 외부 토큰·Watch 만료 | 구글 로그인 토큰·Watch 채널 상태 추적 — Calendar Watch는 캘린더마다(숙소 이름으로 알림) | [_tokenHealth.js](server/cleaning/_tokenHealth.js), [_calendarWatch.js](server/cleaning/_calendarWatch.js) | RF-40 · RF-41 · DEC-37 | TC-AUTH-TOKEN-HEALTH · TC-SCH-CALENDAR-WATCH-LIST-SQL |
 
 <a id="alr"></a>
 

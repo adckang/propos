@@ -159,16 +159,18 @@ export async function checkStaleness(kv, name, label, staleMs) {
   }
 }
 
-// 아침 브리핑이 보는 연결 — 이름은 실패 알림과 같은 말. Watch 는 "갱신 실패"와 "갱신 지연"(_stale)을 한 항목으로 본다
+// 아침 브리핑이 보는 연결 — 이름은 실패 알림과 같은 말. Watch 는 "갱신 실패"와 "갱신 지연"(_stale)을 한 항목으로 본다.
+// Calendar Watch 는 캘린더마다 따로라(DEC-37, _calendarWatch.js) 부르는 쪽이 캘린더 목록을 넘긴다 — 여기 calendar_watch_list 는 목록을 못 읽은 날의 이름
+// (예전 하나로 묶은 이름 calendar_watch 는 2026-12-15 부터 쓰지 않는다 — 운영 KV 에 끊긴 기록이 없는 것을 확인하고 바꿨다)
 const CONNECTIONS = [
   { name: "google_calendar", label: "Google Calendar 토큰 발급" },
   { name: "google_gmail", label: "Gmail 토큰 발급" },
   { name: "gmail_watch", label: "Gmail Watch 갱신" },
-  { name: "calendar_watch", label: "Calendar Watch 갱신" },
+  { name: "calendar_watch_list", label: "Calendar Watch 캘린더 목록 읽기" },
 ];
 
-async function failingConnections(kv) {
-  const states = await Promise.all(CONNECTIONS.map(async ({ name, label }) => {
+async function failingConnections(kv, extra = []) {
+  const states = await Promise.all([...CONNECTIONS, ...extra].map(async ({ name, label }) => {
     const since = (await Promise.all([outageSince(kv, name), outageSince(kv, `${name}_stale`, name)])).filter(Boolean);
     return since.length ? { name, label, since: Math.min(...since) } : null;
   }));
@@ -180,10 +182,12 @@ async function failingConnections(kv) {
  * 토큰은 쓸 일이 있을 때만 발급해 봐서, 고친 뒤에도 기록이 며칠 남을 수 있다 — 끊겼다고 적기 전에 recheck 로 지금도 안 되는지
  * 다시 확인하고, 되면 적지 않는다("복구됨"은 발급 함수가 보낸다). 구글이 답하지 않아도 브리핑을 붙잡지 않게 시간을 제한한다.
  * @param {Record<string, () => Promise<unknown>>} recheck  연결 이름 → 새 토큰 발급(기억해 둔 토큰을 돌려주면 안 된다)
+ * @param {{ timeoutMs?: number, calendarWatches?: { name: string, label: string }[] }} [options]
+ *   calendarWatches: 캘린더마다의 구독 이름·숙소 이름표(DEC-37 — calendarWatchName·calendarWatchLabel)
  */
-export async function googleBriefingLines(kv, recheck = {}, { timeoutMs = 5_000 } = {}) {
+export async function googleBriefingLines(kv, recheck = {}, { timeoutMs = 5_000, calendarWatches = [] } = {}) {
   try {
-    const recorded = await failingConnections(kv);
+    const recorded = await failingConnections(kv, calendarWatches);
     const works = await Promise.all(recorded.map(({ name }) => {
       if (!recheck[name]) return false;
       let timer;

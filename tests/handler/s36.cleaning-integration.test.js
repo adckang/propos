@@ -390,7 +390,8 @@ async function morning(t, { now = TUESDAY_0800_KST, due = true, topic = 'project
   });
   const res = cronResponse();
   await handler({ method: 'GET', url: '/api/cron/morning', query: {}, headers: { authorization: 'Bearer fixture-cron-secret' } }, res);
-  const named = name => fixture.calls.filter(c => c.name === name).map(c => c.args);
+  // Calendar Watch 기록(캘린더 목록을 읽을 때마다 부르는 복구 확인 포함)은 s80 이 본다 — 여기서는 Gmail Watch 만
+  const named = name => fixture.calls.filter(c => c.name === name && !String(c.args?.[1]).startsWith('calendar_watch')).map(c => c.args);
   return { res, requests, named };
 }
 

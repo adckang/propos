@@ -16,6 +16,7 @@
  *      여러 개면 하나만 영구히 깨져도 markRenewed가 다시는 안 되고 staleness 경고가 매일 영구
  *      오탐으로 남음 → 갱신 메커니즘 자체가 살았는지만 추적하도록 무조건 markRenewed.
  *      (2026-12-04 RF-59: 하나도 성공하지 못한 날은 기록하지 않는다 — 모두 거절돼도 경고가 가게)
+ *      (2026-12-14 DEC-37: 캘린더마다 따로 기록한다 — 갱신 날짜·실패·복구가 캘린더마다, 알림은 숙소 이름으로)
  *   3. Gmail Watch 성공 응답에 expiration이 없으면 Slack 메시지 포맷팅(new Date(NaN))이 throw해서
  *      catch가 "실패"로 잘못 보고(이미 markRenewed는 됐는데 모순되는 알림) → expiration 없으면
  *      "알 수 없음"으로 안전하게 표시.
@@ -97,6 +98,7 @@ installFetchMock(); // _tokenHealth.js를 import하는 순간 _slack.js가 webho
 const { kv } = await import('@vercel/kv'); // _tokenHealth.js에 인자로 주입할 실제 kv 클라이언트(가짜 fetch 경유)
 const { reportTokenFailure, reportTokenSuccess, markRenewed, checkStaleness, isRenewalDue, googleBriefingLines } =
   await import('../../server/cleaning/_tokenHealth.js');
+const { calendarWatchName, calendarWatchLabel, listWatchedCalendars } = await import('../../server/cleaning/_calendarWatch.js');
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const NOW = Date.parse('2026-11-17T00:00:00Z');
@@ -283,10 +285,25 @@ describe('_tokenHealth — googleBriefingLines: 끊긴 동안 아침 브리핑�
 
   test('끊긴 연결을 실패 알림과 같은 이름·한국 날짜로 한 줄에 모은다 — 갱신 실패와 갱신 지연은 하나로', async () => {
     since('google_calendar', NOV15);
-    since('calendar_watch', NOW - DAY_MS);
-    since('calendar_watch_stale', NOW);
+    since('gmail_watch', NOW - DAY_MS);
+    since('gmail_watch_stale', NOW);
     assert.deepEqual(await googleBriefingLines(kv, stillDown),
-      ['🔌 구글 연결 실패 중 — Google Calendar 토큰 발급(2026-11-15부터) · Calendar Watch 갱신(2026-11-16부터)']);
+      ['🔌 구글 연결 실패 중 — Google Calendar 토큰 발급(2026-11-15부터) · Gmail Watch 갱신(2026-11-16부터)']);
+  });
+
+  test('캘린더 구독은 캘린더마다 숙소 이름으로 — 하나가 살아나도 다른 하나는 남는다(DEC-37)', async () => {
+    const calendarWatches = [
+      { name: calendarWatchName('cal-A'), label: calendarWatchLabel(['파주201']) },
+      { name: calendarWatchName('cal-B'), label: calendarWatchLabel(['논현E', '논현F']) },
+    ];
+    since('calendar_watch:cal-A', NOV15);
+    since('calendar_watch:cal-B_stale', NOW);
+    assert.deepEqual(await googleBriefingLines(kv, stillDown, { calendarWatches }),
+      ['🔌 구글 연결 실패 중 — 파주201 Calendar Watch 갱신(2026-11-15부터) · 논현E·논현F Calendar Watch 갱신(2026-11-17부터)']);
+    await markRenewed(kv, 'calendar_watch:cal-A'); // 파주201 캘린더만 다시 등록됨
+    assert.deepEqual(await googleBriefingLines(kv, stillDown, { calendarWatches }),
+      ['🔌 구글 연결 실패 중 — 논현E·논현F Calendar Watch 갱신(2026-11-17부터)']);
+    assert.deepEqual(await googleBriefingLines(kv, stillDown), [], '캘린더 목록을 넘기지 않으면 캘린더별 기록은 보지 않는다');
   });
 
   test('적기 전에 다시 확인한다 — 그 사이 고쳐졌으면 "복구됨"을 보내고 줄에서 뺀다', async () => {
@@ -319,14 +336,35 @@ describe('_tokenHealth — googleBriefingLines: 끊긴 동안 아침 브리핑�
   });
 
   test('실패를 기록하는 이름은 모두 브리핑이 본다(새 이름을 빠뜨리면 여기서 걸린다)', async () => {
+    const PER_CALENDAR = 'calendarWatchName(…)';
+    const declarators = ast => { const out = []; (function walk(n) {
+      if (!n || typeof n !== 'object') return;
+      if (n.type === 'VariableDeclarator' && n.id?.type === 'Identifier') out.push(n);
+      for (const v of Object.values(n)) Array.isArray(v) ? v.forEach(walk) : walk(v);
+    })(ast); return out; };
+    const nameOf = (node, ast) => {
+      if (node.type === 'StringLiteral') return node.value;
+      if (node.type === 'CallExpression' && node.callee.name === 'calendarWatchName') return PER_CALENDAR;
+      // const name = calendarWatchName(…) 로 받아 둔 변수 — 그 파일에서 같은 이름의 선언이 모두 그 모양이어야 한다
+      if (node.type === 'Identifier') {
+        const inits = declarators(ast).filter(d => d.id.name === node.name).map(d => d.init);
+        if (inits.length && inits.every(init => init?.type === 'CallExpression' && init.callee.name === 'calendarWatchName')) return PER_CALENDAR;
+      }
+      if (node.type === 'MemberExpression' && node.object.name === 'CALENDAR_WATCH_LIST' && node.property.name === 'name') return 'calendar_watch_list';
+      return `알 수 없는 이름 모양 ${node.type}`;
+    };
     const names = new Set();
     for (const file of ['server/cleaning/_calendar.js', 'api/cron/[...slug].js', 'api/cleaning/[...slug].js']) {
-      for (const call of callsNamed(parse(read(file), { sourceType: 'module' }), ['reportTokenFailure', 'checkStaleness'])) names.add(call.arguments[1].value);
+      const ast = parse(read(file), { sourceType: 'module' });
+      for (const call of callsNamed(ast, ['reportTokenFailure', 'checkStaleness'])) names.add(nameOf(call.arguments[1], ast));
     }
-    assert.deepEqual([...names].sort(), ['calendar_watch', 'gmail_watch', 'google_calendar', 'google_gmail']);
+    assert.deepEqual([...names].sort(), ['calendar_watch_list', PER_CALENDAR, 'gmail_watch', 'google_calendar', 'google_gmail'].sort());
+    const calendarWatches = [{ name: calendarWatchName('cal-X'), label: calendarWatchLabel(['파주201']) }];
     for (const name of names) {
-      kvStore.clear(); since(name, NOV15);
-      assert.equal((await googleBriefingLines(kv, stillDown)).length, 1, name);
+      for (const recorded of name === PER_CALENDAR ? ['calendar_watch:cal-X', 'calendar_watch:cal-X_stale'] : [name]) {
+        kvStore.clear(); since(recorded, NOV15);
+        assert.equal((await googleBriefingLines(kv, stillDown, { calendarWatches })).length, 1, recorded);
+      }
     }
   });
 });
@@ -534,8 +572,11 @@ describe('관리자 Watch 재등록(calendar-watch·gmail-watch) — 실제 함�
       json(body) { return { code: this.code, body: takeRequestId(body, headers) }; },
     };
   };
+  const calendarQueries = [];
+  const db = { query: async (sql, params = []) => { calendarQueries.push(params); return { rows: params[0] === 'cal-A' ? [{ google_calendar_id: 'cal-A', properties: ['파주201'] }] : [] }; } };
   const deps = {
-    kv, markRenewed, reportTokenSuccess, saveCalendarWatchExpiration, sendInternalError, googleRejection,
+    kv, db, markRenewed, reportTokenSuccess, saveCalendarWatchExpiration, sendInternalError, googleRejection,
+    calendarWatchName, calendarWatchLabel, listWatchedCalendars,
     getGoogleToken: async () => 'fixture-token', getGmailToken: async () => 'fixture-gmail-token',
     sendJson: (_res, code, body) => ({ code, body }),
     readBody: async (req) => req.body ?? {},
@@ -544,7 +585,7 @@ describe('관리자 Watch 재등록(calendar-watch·gmail-watch) — 실제 함�
   };
   const registerCalendarWatch = extractFunction(API, 'registerCalendarWatch', deps);
   const registerGmailWatch = extractFunction(API, 'registerGmailWatch', deps);
-  beforeEach(t => { isolateClock(t); gmailStarts.length = 0; });
+  beforeEach(t => { isolateClock(t); gmailStarts.length = 0; calendarQueries.length = 0; });
 
   test('캘린더 구독 상태는 캘린더마다 따로 — 없으면 unknown, 만료 전이면 active, 지났으면 expired', async () => {
     const future = String(Date.now() + 3 * DAY_MS), past = String(Date.now() - DAY_MS);
@@ -563,9 +604,10 @@ describe('관리자 Watch 재등록(calendar-watch·gmail-watch) — 실제 함�
     assert.deepEqual(await get('cal-B'), { code: 200, body: { ok: true, status: 'expired', expiration: NOW - 1 } });
   });
 
-  test('캘린더 재등록이 되면 그 캘린더의 만료 시각을 남기고, 갱신으로 기록하고, 장애를 풀어 복구를 알린다', async (t) => {
+  test('캘린더 재등록이 되면 그 캘린더의 만료 시각을 남기고, 그 캘린더만 갱신으로 기록하고, 장애를 풀어 숙소 이름으로 복구를 알린다', async (t) => {
     useEnv(t, { GOOGLE_WEBHOOK_SECRET: 'fixture-webhook-secret' });
-    kvStore.set('token_health:calendar_watch:failing_since', Date.now() - DAY_MS);
+    kvStore.set('token_health:calendar_watch:cal-A:failing_since', Date.now() - DAY_MS);
+    kvStore.set('token_health:calendar_watch:cal-B:failing_since', Date.now() - DAY_MS);
     const expiration = String(Date.now() + 7 * DAY_MS);
     const requests = withGoogle(t, () => ({ body: { id: 'channel-1', expiration } }));
     const r = await registerCalendarWatch({ method: 'POST', body: { calendar_id: 'cal-A' } }, {});
@@ -579,14 +621,25 @@ describe('관리자 Watch 재등록(calendar-watch·gmail-watch) — 실제 함�
     });
     assert.deepEqual(setsFor('calendar_watch_expiration:cal-A').map(cmd => cmd.slice(3)), [['ex', 1_814_400]]);
     assert.equal((await registerCalendarWatch({ method: 'GET', query: { calendar_id: 'cal-A' } }, {})).body.status, 'active');
-    assert.ok(kvStore.has('token_health:calendar_watch:last_renewed_at'), '수동 복구도 갱신으로 기록 — 안 하면 다음 날까지 지연 경고가 남는다');
-    assert.equal(kvStore.has('token_health:calendar_watch:failing_since'), false);
+    assert.ok(kvStore.has('token_health:calendar_watch:cal-A:last_renewed_at'), '수동 복구도 갱신으로 기록 — 안 하면 다음 날까지 지연 경고가 남는다');
+    assert.equal(kvStore.has('token_health:calendar_watch:cal-A:failing_since'), false);
+    assert.ok(kvStore.has('token_health:calendar_watch:cal-B:failing_since'), '다른 캘린더의 장애는 그대로(DEC-37)');
+    assert.equal(kvStore.has('token_health:calendar_watch:cal-B:last_renewed_at'), false);
+    assert.deepEqual(calendarQueries, [['cal-A']], '그 캘린더의 숙소만 묻는다');
     assert.equal(slackMessages.length, 1);
-    assert.match(slackMessages[0], /Calendar Watch 갱신 복구됨/);
+    assert.match(slackMessages[0], /^✅ \[PROPOS\] 파주201 Calendar Watch 갱신 복구됨/);
+  });
+
+  test('숙소 목록을 읽지 못해도 재등록은 되고 이름 없이 복구를 알린다', async (t) => {
+    t.mock.method(db, 'query', async () => { throw new Error('db down'); });
+    kvStore.set('token_health:calendar_watch:cal-A:failing_since', Date.now() - DAY_MS);
+    withGoogle(t, () => ({ body: { id: 'channel-1', expiration: String(Date.now() + 7 * DAY_MS) } }));
+    assert.equal((await registerCalendarWatch({ method: 'POST', body: { calendar_id: 'cal-A' } }, {})).code, 200);
+    assert.match(slackMessages[0], /^✅ \[PROPOS\] Calendar Watch 갱신 복구됨/);
   });
 
   test('구글이 캘린더 재등록을 거절하면 502 — 만료 시각·갱신 기록·장애 상태를 건드리지 않는다', async (t) => {
-    kvStore.set('token_health:calendar_watch:failing_since', Date.now() - DAY_MS);
+    kvStore.set('token_health:calendar_watch:cal-A:failing_since', Date.now() - DAY_MS);
     const logs = [];
     t.mock.method(console, 'error', line => logs.push(String(line)));
     withGoogle(t, () => ({ status: 403, body: { error: { code: 403, status: 'PERMISSION_DENIED', message: 'No access to cal-owner@example.com',
@@ -598,8 +651,8 @@ describe('관리자 Watch 재등록(calendar-watch·gmail-watch) — 실제 함�
     assert.match(logs[0], /Google Calendar watch 403: PERMISSION_DENIED · forbidden/);
     assert.doesNotMatch(logs[0], /cal-owner|example\.com/, '구글 오류 문장(캘린더 주소)은 로그에도 싣지 않는다');
     assert.equal(kvStore.has('calendar_watch_expiration:cal-A'), false);
-    assert.equal(kvStore.has('token_health:calendar_watch:last_renewed_at'), false);
-    assert.ok(kvStore.has('token_health:calendar_watch:failing_since'));
+    assert.equal(kvStore.has('token_health:calendar_watch:cal-A:last_renewed_at'), false);
+    assert.ok(kvStore.has('token_health:calendar_watch:cal-A:failing_since'));
     assert.deepEqual(slackMessages, []);
     assert.equal((await registerCalendarWatch({ method: 'POST', body: {} }, {})).code, 400, 'calendar_id 없으면 400');
   });
@@ -637,21 +690,24 @@ describe('관리자 Watch 재등록(calendar-watch·gmail-watch) — 실제 함�
   });
 });
 
-describe('아침 정기 작업 — Calendar Watch 자동 갱신 (실제 핸들러, 의존은 기록용 가짜)', async () => {
+describe('아침 정기 작업 — Calendar Watch 자동 갱신, 캘린더마다 따로 (실제 핸들러, 의존은 기록용 가짜, DEC-37)', async () => {
   const { actualCronModule, cronResponse, installCronIO } = await import('../helpers/cronHandlerFixture.js');
   const TUESDAY_0800_KST = '2026-11-16T23:00:00.000Z';
   const DAY15_0800_KST = '2026-11-14T23:00:00.000Z'; // 15일에만 월간 작업이 돈다
+  const PAJU = { id: 'cal-A', properties: ['파주201'] }, NONHYEON = { id: 'cal-B', properties: ['논현E', '논현F'] };
   beforeEach((t) => installFetchMock(t));
 
-  async function morning(t, { now = TUESDAY_0800_KST, due = true, calendars = ['cal-A', 'cal-B'], reply = () => ({ body: { expiration: '1' } }), behavior = {} } = {}) {
+  /** due: true = 모든 캘린더, 배열 = 그 이름만, false = 없음 */
+  async function morning(t, { now = TUESDAY_0800_KST, due = true, calendars = [PAJU, NONHYEON], reply = () => ({ body: { expiration: '1' } }), behavior = {} } = {}) {
     useGlobal(t, Date, 'now', () => Date.parse(now));
     useEnv(t, { PROPOS_BASE_URL: 'https://propos.test', GOOGLE_WEBHOOK_SECRET: 'fixture-webhook-secret' });
     const requests = withGoogle(t, reply);
     const { default: handler } = await actualCronModule();
     const fixture = installCronIO({ behavior: {
-      isRenewalDue: async (_kv, name) => due && name === 'calendar_watch',
+      isRenewalDue: async (_kv, name) => (Array.isArray(due) ? due.includes(name) : due && name.startsWith('calendar_watch:')),
       getGoogleToken: async () => 'fixture-token',
-      'db.query': async (sql) => /google_calendar_id/.test(sql) ? { rows: calendars.map(id => ({ google_calendar_id: id })) } : { rows: [] },
+      'db.query': async (sql) => /google_calendar_id/.test(sql)
+        ? { rows: calendars.map(c => ({ google_calendar_id: c.id, properties: c.properties })) } : { rows: [] },
       ...behavior,
     } });
     t.after(() => fixture.restore());
@@ -661,8 +717,9 @@ describe('아침 정기 작업 — Calendar Watch 자동 갱신 (실제 핸들�
     assert.deepEqual(requests.others, [], '아침 작업이 구글 밖으로 예상 못 한 요청을 보냈다(단계가 오류를 삼켜 다른 단언으로는 안 보인다)');
     return { res, requests, named };
   }
+  const watchFailures = named => named('reportTokenFailure').filter(a => String(a[1]).startsWith('calendar_watch'));
 
-  test('캘린더 하나가 실패해도 갱신 자체는 살아 있으므로 갱신으로 기록하고, 성공한 캘린더만 만료 시각을 남긴다', async (t) => {
+  test('캘린더 하나가 실패하면 성공한 캘린더만 갱신·만료 시각·복구를 적고, 실패한 캘린더는 그 숙소 이름으로 따로 알린다', async (t) => {
     const { res, requests, named } = await morning(t, {
       reply: (url) => url.includes('/cal-B/') ? { status: 500, body: {} } : { body: { expiration: '1800000000000' } },
     });
@@ -674,57 +731,96 @@ describe('아침 정기 작업 — Calendar Watch 자동 갱신 (실제 핸들�
         address: 'https://propos.test/api/cleaning/calendar-webhook', token: 'fixture-webhook-secret', params: { ttl: '604800' },
       }]));
     assert.deepEqual(named('saveCalendarWatchExpiration').map(a => a.slice(1)), [['cal-A', '1800000000000']]);
-    assert.deepEqual(named('markRenewed').map(a => a[1]), ['calendar_watch'], '전부 성공일 때만 기록하면 하나만 깨져도 전체가 끊긴 것으로 남는다');
-    assert.deepEqual(named('reportTokenSuccess').map(a => a.slice(1, 3)), [['calendar_watch', 'Calendar Watch 갱신']]);
-    assert.ok(named('postSlack').some(a => a[0] === '[PROPOS] 📅 Calendar Watch 자동 갱신 완료 (1/2개 캘린더)'));
-    assert.deepEqual(named('reportTokenFailure'), []);
+    assert.deepEqual(named('markRenewed').map(a => a[1]), ['calendar_watch:cal-A'], '실패한 캘린더는 갱신으로 적지 않는다 — 다음 날 다시 시도하고 끊긴 것으로 남는다');
+    assert.deepEqual(named('reportTokenSuccess').map(a => a.slice(1, 3)),
+      [['calendar_watch_list', 'Calendar Watch 캘린더 목록 읽기'], ['calendar_watch:cal-A', '파주201 Calendar Watch 갱신']]);
+    const failures = watchFailures(named);
+    assert.deepEqual(failures.map(a => [a[1], a[2], a[3]?.message, a[4]]),
+      [['calendar_watch:cal-B', '논현E·논현F Calendar Watch 갱신', 'HTTP 500 알 수 없는 응답', { text: '[PROPOS] ⚠️ 논현E·논현F Calendar Watch 갱신 실패 — 아침마다 다시 시도해요' }]]);
+    assert.ok(named('postSlack').some(a => a[0] === '[PROPOS] 📅 Calendar Watch 자동 갱신 완료 (파주201)'));
     assert.ok(res.body.ran.includes('calendar-watch-renewed'));
   });
 
-  // RF-59(2026-12-04 사용자 결정 A): 하나도 갱신하지 못한 날은 갱신으로 기록하지 않는다 — 그래야 다음 날 다시 시도하고 끊긴 것으로 남는다(DEC-33)
-  test('모든 캘린더가 실패하면 갱신 기록을 남기지 않고, 복구나 완료로 알리지 않는다', async (t) => {
+  test('모든 캘린더가 실패하면 갱신 기록·완료 알림 없이 캘린더마다 처음 한 번씩(공용 레이어)', async (t) => {
     const { res, named, requests } = await morning(t, { reply: () => ({ status: 500, body: {} }) });
-    assert.deepEqual(named('markRenewed'), [], '0개 성공을 갱신으로 기록하면 다시 시도하지도, 끊긴 것으로 보이지도 않는다');
-    assert.deepEqual(named('reportTokenSuccess'), []);
+    assert.deepEqual(named('markRenewed'), []);
+    assert.deepEqual(named('reportTokenSuccess').map(a => a[1]), ['calendar_watch_list'], '목록을 읽은 것만 — 캘린더 복구는 없다');
     assert.deepEqual(named('saveCalendarWatchExpiration'), []);
     assert.deepEqual(named('postSlack').flat().filter(line => line.includes('Calendar Watch')), [], '아침마다 다시 보내지 않게 공용 레이어로 한 번만');
-    assert.deepEqual(named('reportTokenFailure').map(a => a.slice(1)),
-      [['calendar_watch', 'Calendar Watch 갱신', null, { text: '[PROPOS] ⚠️ Calendar Watch 0/2개 캘린더 갱신 — 모두 실패' }]]);
+    assert.deepEqual(watchFailures(named).map(a => a[1]), ['calendar_watch:cal-A', 'calendar_watch:cal-B']);
     assert.ok(!res.body.ran.includes('calendar-watch-renewed'));
     assert.deepEqual(requests.map(({ opts }) => JSON.parse(opts.body).address),
       ['https://propos.test/api/cleaning/calendar-webhook', 'https://propos.test/api/cleaning/calendar-webhook']);
   });
 
-  test('토큰이 안 나오면 공용 레이어로만 장애를 알리고(따로 Slack 을 보내지 않음), 갱신으로 기록하지 않는다', async (t) => {
+  test('갱신 날짜도 캘린더마다 — 때가 된 캘린더만 다시 등록한다', async (t) => {
+    const { requests, named } = await morning(t, { due: ['calendar_watch:cal-B'] });
+    assert.deepEqual(requests.map(r => r.url.split('/calendars/')[1]), ['cal-B/events/watch']);
+    assert.deepEqual(named('isRenewalDue').map(a => a[1]), ['gmail_watch', 'calendar_watch:cal-A', 'calendar_watch:cal-B']);
+    assert.deepEqual(named('markRenewed').map(a => a[1]), ['calendar_watch:cal-B']);
+    assert.ok(named('postSlack').some(a => a[0] === '[PROPOS] 📅 Calendar Watch 자동 갱신 완료 (논현E·논현F)'));
+  });
+
+  test('토큰이 안 나오면 구독 요청 없이 때가 된 캘린더마다 공용 레이어로만 알리고(따로 Slack 없음), 갱신으로 기록하지 않는다', async (t) => {
     const boom = new Error('token dead');
     const { res, requests, named } = await morning(t, { behavior: { getGoogleToken: async () => { throw boom; } } });
     assert.equal(res.code, 200);
     assert.equal(requests.length, 0);
-    assert.deepEqual(named('reportTokenFailure').map(a => a.slice(1)), [['calendar_watch', 'Calendar Watch 갱신', boom]]);
+    assert.deepEqual(watchFailures(named).map(a => a.slice(1)), [
+      ['calendar_watch:cal-A', '파주201 Calendar Watch 갱신', boom, { text: '[PROPOS] ⚠️ 파주201 Calendar Watch 갱신 실패 — 구글 토큰을 받지 못했어요. 아침마다 다시 시도해요' }],
+      ['calendar_watch:cal-B', '논현E·논현F Calendar Watch 갱신', boom, { text: '[PROPOS] ⚠️ 논현E·논현F Calendar Watch 갱신 실패 — 구글 토큰을 받지 못했어요. 아침마다 다시 시도해요' }],
+    ], '사유는 토큰 알림이 싣는다 — 구독 알림은 짧게');
     assert.deepEqual(named('markRenewed'), []);
     assert.ok(!named('postSlack').some(a => /Calendar Watch/.test(a[0])), JSON.stringify(named('postSlack')));
   });
 
-  test('구글 연결이 끊겨 있으면 아침 브리핑에 그 줄이 있다 — 두 토큰을 다시 확인할 길을 넘긴다', async (t) => {
+  test('캘린더 목록을 못 읽으면 하나로 묶어(구독 복구로 읽히지 않는 이름표) 처음 한 번 알리고, 캘린더별 갱신·지연 점검은 건너뛴다. 브리핑은 확인하지 못했다고 적는다', async (t) => {
+    const { res, requests, named } = await morning(t, { behavior: { 'db.query': new Error('db down') } });
+    assert.equal(res.code, 200);
+    assert.equal(requests.length, 0);
+    assert.deepEqual(watchFailures(named).map(a => [a[1], a[2], a[3]?.message, a[4]]),
+      [['calendar_watch_list', 'Calendar Watch 캘린더 목록 읽기', 'db down', { text: '[PROPOS] ⚠️ Calendar Watch 갱신 실패 — 캘린더 목록을 읽지 못했어요. 아침마다 다시 시도해요' }]]);
+    assert.deepEqual(named('checkStaleness').map(a => a[1]), ['gmail_watch']);
+  });
+
+  test('브리핑이 캘린더 목록을 못 읽은 날은 끊긴 캘린더 줄이 조용히 사라지지 않고 "확인하지 못했어요" 한 줄', async (t) => {
+    const { named } = await morning(t, { due: false, behavior: {
+      'db.query': async (sql) => { if (/google_calendar_id/.test(sql)) throw new Error('db blip'); return { rows: [] }; },
+      googleBriefingLines: async () => [], getGmailToken: async () => 'fixture',
+    } });
+    const briefing = named('postSlack').flat().find(text => text.includes('일일 브리핑')).split('\n');
+    assert.ok(briefing.includes('🔌 Calendar Watch 상태를 확인하지 못했어요 — 캘린더 목록을 읽지 못함'), briefing.join('\n'));
+    assert.deepEqual(named('googleBriefingLines')[0][2], { calendarWatches: [] });
+  });
+
+  test('구글 연결이 끊겨 있으면 아침 브리핑에 그 줄이 있다 — 두 토큰을 다시 확인할 길과 캘린더 목록(숙소 이름)을 넘긴다', async (t) => {
     const line = '🔌 구글 연결 실패 중 — fixture';
     const { named } = await morning(t, { due: false, behavior: { googleBriefingLines: async () => [line], getGmailToken: async () => 'fixture' } });
     const briefing = named('postSlack').flat().find(text => text.includes('일일 브리핑')).split('\n');
     assert.ok(briefing.includes(line));
     assert.match(briefing.at(-1), /^→ /);
-    const recheck = named('googleBriefingLines')[0][1];
+    const [[, recheck, options]] = named('googleBriefingLines');
     assert.deepEqual(Object.keys(recheck).sort(), ['google_calendar', 'google_gmail']);
+    assert.deepEqual(options, { calendarWatches: [
+      { name: 'calendar_watch:cal-A', label: '파주201 Calendar Watch 갱신' },
+      { name: 'calendar_watch:cal-B', label: '논현E·논현F Calendar Watch 갱신' },
+    ] });
     await recheck.google_calendar(); await recheck.google_gmail();
     for (const name of ['getGoogleToken', 'getGmailToken']) {
       assert.deepEqual(named(name).map(a => a[1]), [{ fresh: true }], `${name}: 기억해 둔 토큰으로는 지금도 되는지 알 수 없다`);
     }
   });
 
-  test('갱신할 때가 아니면 캘린더를 묻지도 구독을 요청하지도 않는다', async (t) => {
+  test('갱신할 때가 아니면 구독을 요청하지 않고, 캘린더마다 지연 점검만 한다', async (t) => {
     const { res, requests, named } = await morning(t, { due: false });
     assert.equal(requests.length, 0);
     assert.deepEqual(named('markRenewed'), []);
-    assert.ok(!named('db.query').some(a => /google_calendar_id/.test(a[0])));
     assert.ok(!res.body.ran.includes('calendar-watch-renewed'));
+    assert.deepEqual(named('checkStaleness').map(a => a.slice(1)), [
+      ['gmail_watch', 'Gmail Watch', 6 * DAY_MS],
+      ['calendar_watch:cal-A', '파주201 Calendar Watch', 6 * DAY_MS],
+      ['calendar_watch:cal-B', '논현E·논현F Calendar Watch', 6 * DAY_MS],
+    ]);
   });
 
   const STEPS = ['ical-sync', 'watcher-reservation', 'daily-plan', 'worker-health-check', 'monthly-cleaning', 'cleaning-followup'];
@@ -734,16 +830,16 @@ describe('아침 정기 작업 — Calendar Watch 자동 갱신 (실제 핸들�
     assert.deepEqual(res.body.ran.filter(step => STEPS.includes(step)), STEPS);
   });
 
-  test('앞 단계 여섯 개가 모두 실패해도 아침 작업은 끝나고, 매일 두 구독의 지연 점검은 돈다(6일 — 7일 만료 전에 미리 알림)', async (t) => {
+  test('앞 단계 여섯 개가 모두 실패해도 아침 작업은 끝나고, 매일 Gmail Watch 지연 점검과 캘린더 목록 실패 알림은 돈다', async (t) => {
     const { res, named } = await morning(t, { now: DAY15_0800_KST, due: false, behavior: {
       'db.query': new Error('db down'), getStatsForPeriod: new Error('stats down'),
       syncAllPropertiesIcal: new Error('ical down'), pushCurrentReservationsToWatchers: new Error('pi down'),
     } });
     assert.equal(res.code, 200);
     assert.deepEqual(STEPS.filter(step => res.body.ran.includes(step)), [], '실패한 단계는 했다고 적지 않는다');
-    assert.deepEqual(named('checkStaleness').map(a => a.slice(1)),
-      [['gmail_watch', 'Gmail Watch', 6 * DAY_MS], ['calendar_watch', 'Calendar Watch', 6 * DAY_MS]]);
-    assert.deepEqual(named('isRenewalDue').map(a => a.slice(1)), [['gmail_watch', 6 * DAY_MS], ['calendar_watch', 6 * DAY_MS]]);
+    assert.deepEqual(named('checkStaleness').map(a => a.slice(1)), [['gmail_watch', 'Gmail Watch', 6 * DAY_MS]]);
+    assert.deepEqual(named('isRenewalDue').map(a => a.slice(1)), [['gmail_watch', 6 * DAY_MS]]);
+    assert.deepEqual(watchFailures(named).map(a => a[1]), ['calendar_watch_list']);
   });
 });
 

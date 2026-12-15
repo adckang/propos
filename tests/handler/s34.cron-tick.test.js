@@ -90,8 +90,9 @@ describe('actual cron handler — morning branch', () => {
       ran: ['ical-sync', 'watcher-reservation', 'daily-plan', 'worker-health-check', 'cleaning-followup', 'device-watchdog'],
     });
     assert.equal(fixture.calls.filter(call => call.name === 'runDeviceWatchdog').length, 1);
+    // Calendar Watch 지연 점검은 캘린더마다(DEC-37) — 이 시험의 DB 에는 캘린더가 없다(캘린더가 있을 때는 s80)
     assert.deepEqual(fixture.calls.filter(call => call.name === 'checkStaleness').map(call => call.args.slice(1, 3)),
-      [['gmail_watch', 'Gmail Watch'], ['calendar_watch', 'Calendar Watch']]);
+      [['gmail_watch', 'Gmail Watch']]);
     assert.ok(!fixture.names().includes('getNextMonthDates'));
     assert.equal(fixture.names().at(-1), 'db.end');
   });
@@ -122,7 +123,7 @@ describe('actual cron handler — morning branch', () => {
     const { fixture, res } = await runCron(t, '/api/cron/morning', { behavior });
     assert.equal(res.code, 200);
     assert.deepEqual(res.body.ran, ['daily-plan', 'worker-health-check', 'cleaning-followup', 'device-watchdog']);
-    assert.equal(fixture.names().filter(name => name === 'checkStaleness').length, 2);
+    assert.equal(fixture.names().filter(name => name === 'checkStaleness').length, 1); // Gmail Watch — 캘린더는 이 DB 에 없다(캘린더마다 점검은 s80)
   });
 
   test('isolates daily-plan and cleaning-followup failures and still checks Watch staleness', async t => {
@@ -133,7 +134,7 @@ describe('actual cron handler — morning branch', () => {
     const { fixture, res } = await runCron(t, '/api/cron/morning', { behavior });
     assert.equal(res.code, 200);
     assert.deepEqual(res.body.ran, ['ical-sync', 'watcher-reservation', 'worker-health-check', 'device-watchdog']);
-    assert.equal(fixture.names().filter(name => name === 'checkStaleness').length, 2);
+    assert.equal(fixture.names().filter(name => name === 'checkStaleness').length, 1); // Gmail Watch — 캘린더는 이 DB 에 없다(캘린더마다 점검은 s80)
   });
 
   test('기기 점검 감시(DM-18)가 실패해도 아침 작업은 그대로 끝나고 "했음"으로 적지 않는다', async t => {
@@ -141,7 +142,7 @@ describe('actual cron handler — morning branch', () => {
     assert.equal(res.code, 200);
     assert.ok(!res.body.ran.includes('device-watchdog'));
     assert.ok(res.body.ran.includes('cleaning-followup'));
-    assert.equal(fixture.names().filter(name => name === 'checkStaleness').length, 2);
+    assert.equal(fixture.names().filter(name => name === 'checkStaleness').length, 1); // Gmail Watch — 캘린더는 이 DB 에 없다(캘린더마다 점검은 s80)
   });
 
   test('기기 점검 감시가 숙소 하나만 저장하지 못해도 "했음"으로 적지 않는다(나머지 숙소는 감시가 판정함)', async t => {

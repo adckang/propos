@@ -38,6 +38,7 @@ import { assignFromCalendarEvents } from "../../server/cleaning/_calendarAssign.
 import { isCheckoutCancelled, jobCheckoutGoneColumn, postAssignmentSlack } from "../../server/cleaning/_reservationSync.js";
 import { handleGmailNotification, isHistoryId, rememberGmailStart } from "../../server/cleaning/_gmailHistory.js";
 import { markRenewed, reportTokenSuccess } from "../../server/cleaning/_tokenHealth.js";
+import { calendarWatchLabel, calendarWatchName, listWatchedCalendars } from "../../server/cleaning/_calendarWatch.js";
 import { periodToRemainingRange } from "../../src/domain/periodDomain.js";
 import { validatePropertyName } from "../../src/domain/propertyIdentityDomain.js";
 import { renamePropertyId, PropertyRenameError } from "../../src/infrastructure/propertyRenameRepository.js";
@@ -1282,9 +1283,11 @@ async function registerCalendarWatch(req, res) {
   // 만료 시각 기록 — 6일마다 아침 자동 갱신과 같은 함수(절차 점검이 이 기록으로 자동 배정 구독 상태를 본다)
   await saveCalendarWatchExpiration(kv, calendarId, result.expiration);
   // 수동 재등록도 "성공 갱신"으로 기록 — 안 하면 자동 갱신(isRenewalDue)이 몇 주 끊겨 있던 동안의
-  // staleness 경고(checkStaleness)가 이 수동 복구 이후에도 다음 날까지 계속 오탐으로 남는다.
-  await markRenewed(kv, "calendar_watch");
-  await reportTokenSuccess(kv, "calendar_watch", "Calendar Watch 갱신");
+  // staleness 경고(checkStaleness)가 이 수동 복구 이후에도 다음 날까지 계속 오탐으로 남는다. 캘린더마다 따로(DEC-37) —
+  // "복구됨"에는 그 캘린더를 쓰는 숙소 이름(목록을 못 읽으면 이름 없이)
+  await markRenewed(kv, calendarWatchName(calendarId));
+  const [watched] = await listWatchedCalendars(db, { calendarId }).catch(() => []);
+  await reportTokenSuccess(kv, calendarWatchName(calendarId), calendarWatchLabel(watched?.properties));
   return sendJson(res, 200, { ok: true, channelId: result.id, expiration: result.expiration, webhookUrl });
 }
 
