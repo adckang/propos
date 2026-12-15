@@ -9,6 +9,9 @@
  *    원인은 가린 구조화 로그 한 줄에만 남긴다.
  * 4. 5xx 응답은 요청 번호로 찾을 수 있게 구조화 로그 한 줄을 남긴다(4xx 는 남기지 않는다 — 소음).
  * 5. 핸들러를 요청 맥락(requestContext.js) 안에서 실행한다 — 그 요청이 부르는 함수의 로그에 같은 요청 번호·호출자가 붙는다.
+ * 6. 5xx 응답은 KV 에 한 번 남긴다(serverErrorLedger.js, DEC-35 — 운영 로그는 1시간만 남는다). 응답을 끝내기 전에 쓰기를 마친다 —
+ *    응답이 나간 뒤의 일은 Vercel 이 멈출 수 있다(최대 1.5초, 같은 곳 반복은 쓰지 않으니 기다리지도 않는다).
+ *    응답을 보낸 뒤에 난 오류(200 을 보내고 나서 실패)도 남긴다 — 이때는 응답이 이미 나가 최선만.
  *
  * HTML 페이지·빈 본문·이미지 같은 JSON 이 아닌 응답은 건드리지 않는다(헤더만 붙는다).
  */
@@ -17,6 +20,7 @@ import { isAppError } from '../../src/domain/appError.js';
 import { defaultCodeForStatus } from './errorCatalog.js';
 import { logStructured } from './logger.js';
 import { actorTypeOf, currentRequestContext, runWithRequestContext } from './requestContext.js';
+import { causeLine, startServerErrorRecord } from './serverErrorLedger.js';
 
 const contexts = new WeakMap();
 const OPERATION_SEGMENT = /^[a-z][a-z0-9-]{0,40}$/;
@@ -61,8 +65,17 @@ export function decorateErrorBody(body, status, requestId) {
   return { ...body, code, requestId };
 }
 
+// 이 요청의 서버 오류를 한 번만 KV 에 남기기 시작한다(DEC-35) — res.end 와 경계가 ctx.recording 을 기다린다
+function noteServerError(ctx, fields) {
+  if (ctx.serverError) return;
+  ctx.serverError = { requestId: ctx.requestId, operation: ctx.operation, ...fields, ...(ctx.cause ? { cause: ctx.cause } : {}) };
+  ctx.recording = startServerErrorRecord(ctx.serverError);
+}
+
 function noteFiveHundred(ctx, status, body) {
-  if (status < 500 || ctx.logged) return;
+  if (status < 500) return;
+  noteServerError(ctx, { status, code: body?.code ?? defaultCodeForStatus(status) });
+  if (ctx.logged) return;
   ctx.logged = true;
   logStructured('warn', {
     service: ctx.service, operation: ctx.operation, requestId: ctx.requestId, actorType: ctx.actorType, method: ctx.method, status,
@@ -114,6 +127,13 @@ function instrument(res, ctx) {
       }
       // JSON 이 아니거나 깨진 본문이어도 5xx 는 요청 번호로 찾을 수 있게 남긴다
       if (status >= 500) noteFiveHundred(ctx, status, next);
+      // 서버 오류 기록(DEC-35)을 쓰는 중이면 끝난 뒤에 응답을 끝낸다 — 응답이 나간 뒤의 일은 멈출 수 있다
+      // (경계는 이 끝내기까지 기다린다 — ctx.recording 을 끝낸 뒤로 바꿔 둔다)
+      if (ctx.recording) {
+        ctx.recording = ctx.recording.then(() => { originalEnd.call(this, chunk, ...rest); })
+          .catch(error => logStructured('error', { tag: 'server-errors', message: '응답을 끝내지 못했어요', requestId: ctx.requestId, error }));
+        return this;
+      }
       return originalEnd.call(this, chunk, ...rest);
     };
   }
@@ -159,6 +179,7 @@ function logError(ctx, error, { status, code, operation, fields }) {
  */
 export function logHandledError(res, error, options = {}) {
   const ctx = contextFor(res, options);
+  ctx.cause ??= causeLine(error); // 핸들러가 이어서 5xx 로 답하면 서버 오류 기록(DEC-35)에 남는다
   logError(ctx, error, { code: options.code ?? 'INTERNAL_ERROR', operation: options.operation, fields: options.fields });
   return ctx.requestId;
 }
@@ -179,7 +200,10 @@ export function sendInternalError(res, error, options = {}) {
   const code = app?.code ?? options.code ?? 'INTERNAL_ERROR';
   if (status >= 500) {
     ctx.logged = true;
+    ctx.cause ??= causeLine(error); // 서버 오류 기록(DEC-35)에 남길 가린 원인 한 줄
     logError(ctx, error, { status, code, operation: options.operation });
+    // 응답을 이미 보낸 뒤의 실패도 서버 오류로 남긴다(경계 안의 응답만 — 크론 하위 단계의 가짜 응답은 크론이 따로 알린다)
+    if ((res?.headersSent || ctx.responded) && contexts.get(res) === ctx) noteServerError(ctx, { status, code, afterResponse: true });
   }
   if (res?.headersSent || ctx.responded) return undefined;
   const lead = app?.publicMessage ?? options.publicMessage;
@@ -204,7 +228,11 @@ export function withErrorBoundary(service, handler) {
     try {
       return await runWithRequestContext(ctx, () => handler(req, res));
     } catch (error) {
-      return sendInternalError(res, error);
+      // 요청 맥락 안에서 — 서버 오류 기록이 실패를 알리는 로그에도 요청 번호가 붙게
+      return runWithRequestContext(ctx, () => sendInternalError(res, error));
+    } finally {
+      // 응답을 끝내지 않은 기록(시험의 가짜 응답·응답 뒤 실패)도 요청이 끝나기 전에 마친다
+      if (ctx.recording) await ctx.recording;
     }
   };
   boundary.errorBoundary = service;

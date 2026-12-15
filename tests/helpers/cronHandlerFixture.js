@@ -58,6 +58,7 @@ export async function actualCronModule() {
         export const checkStaleness = (...args) => call('checkStaleness', args);
         export const isRenewalDue = (...args) => call('isRenewalDue', args);
         export const googleBriefingLines = (...args) => call('googleBriefingLines', args);`,
+      '../../server/observability/serverErrorLedger.js': `export const serverErrorsSinceReport = (...args) => globalThis.__cronHandlerIO.invoke('serverErrorsSinceReport', args);`,
     };
     const result = await build({
       entryPoints: [resolve(root, 'api/cron/[...slug].js')], bundle: true, write: false,
@@ -111,6 +112,7 @@ export function installCronIO({ behavior = {}, profile = 'hybrid', silent = true
     isRenewalDue: async () => false,
     checkStaleness: async () => {},
     googleBriefingLines: async () => [],
+    serverErrorsSinceReport: async () => ({ line: null, markReported: async () => {} }),
     queryEvents: async () => [],
     runDeviceWatchdog: async () => [],
     deviceBriefingInputs: async () => [],

@@ -1666,6 +1666,16 @@
   mode: [isolated]
   legacy_ids: [s176]
 
+- id: TC-RUNTIME-SERVER-ERROR-LEDGER
+  file: tests/handler/s177.server-error-ledger.test.js
+  title: "서버 오류(5xx)를 KV 에 14일 — 최근 200건(요청 번호·상태·code·operation·가린 원인), 같은 곳 반복은 10분에 한 번. 응답은 기록을 마친 뒤에 끝나고 응답 뒤 실패도 남는다. KV 가 죽거나 늦어도 응답 내용은 그대로. 밤 결산은 지난 결산 뒤의 것을 곳별 한 줄로, Slack 이 받았을 때만 보고함으로(DEC-35)"
+  domain: RUNTIME
+  levels: [T2]
+  runner: node-test
+  gate: pr
+  mode: [isolated]
+  legacy_ids: [s177]
+
 - id: TC-RPT-SCREEN-WORDING
   file: tests/contract/s143.dec17-screen-wording.test.js
   title: "화면 문구 (DEC-17)"

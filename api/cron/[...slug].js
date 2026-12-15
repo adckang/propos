@@ -21,6 +21,7 @@ import {
 } from "../../server/cleaning/_dispatch.js";
 import { notify } from "../../server/cleaning/_notify.js";
 import { pushTag } from "../../server/cleaning/_pushTag.js";
+import { serverErrorsSinceReport } from "../../server/observability/serverErrorLedger.js";
 import { cleanerLabel } from "../../server/cleaning/_cleanerLabel.js";
 import { syncAllPropertiesIcal } from "../../server/cleaning/_icalSync.js";
 import { pushCurrentReservationsToWatchers } from "../../server/watcherReservationSync.js";
@@ -179,16 +180,19 @@ async function handleDailyResult(db, res) {
     ? `⚠ 이상감지 *${t.anomalies}건* (에너지 낭비 ${t.energyWaste}건 포함)`
     : "이상 없음 ✓";
   const anomalyNow = s.anomalyCount > 0 ? ` · 미해결 이상 *${s.anomalyCount}건*` : "";
+  // DEC-35: 지난 결산 뒤에 난 서버 오류(5xx) — 있을 때만 한 줄. Slack 이 받았을 때만 보고한 것으로 적는다
+  const serverErrors = await serverErrorsSinceReport(kv);
 
   const text = [
     `🌙 *PROPOS 일일 결산 — ${date} (${weekday})*`,
     `체크인 *${t.checkIns}건* · 체크아웃 *${t.checkOuts}건*`,
     anomalyLine,
     `현재: 입실 중 ${s.occupied} · 공실 ${s.vacant} · 청소 중 ${s.cleaning}${anomalyNow}`,
+    serverErrors.line,
     `→ ${DASHBOARD_URL}`,
-  ].join("\n");
+  ].filter(Boolean).join("\n");
 
-  await postSlack(text);
+  if (await postSlack(text)) await serverErrors.markReported();
   return res.status(200).json({ ok: true, date, stats: t });
 }
 
