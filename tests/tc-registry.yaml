@@ -1717,6 +1717,16 @@
   mode: [isolated]
   legacy_ids: [s180]
 
+- id: TC-SCH-SCREEN-RESERVATION-SYNC
+  file: tests/handler/s184.screen-reservation-sync.test.js
+  title: "화면이 부르는 예약 가져오기(POST /api/cleaning/ical-sync)가 pg Pool 로 실제로 저장하고 새 일정 수를 답한다 — 저장·피드 실패면 완료가 아니라 고정 문장 + 요청 번호"
+  domain: SCH
+  levels: [T2]
+  runner: node-test
+  gate: pr
+  mode: [isolated]
+  legacy_ids: [s184]
+
 - id: TC-RPT-CHECKOUT-GONE-SQL
   file: tests/integration/s181.report-checkout-gone-sql.test.js
   title: "예약이 사라져 퇴실이 없어진 날의 청소는 취소했든 그대로 뒀든 지난 청소 문제·배정률에 세지 않는다 — 서버와 같은 규칙의 실제 SQL. 예약 기록이 없는 날은 그대로 센다(DEC-39)"

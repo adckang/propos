@@ -482,6 +482,7 @@ function PropertyPanel({ syncConfig, onDataChanged, isOperator = false, demo = f
         body: JSON.stringify({ property_id: propertyId }),
       });
       await onDataChanged?.();
+      if (result.importError) throw new Error(result.importError);
       if (result.assignmentRepair?.error) {
         throw new Error(`청소 담당자 동기화 실패: ${result.assignmentRepair.error}`);
       }

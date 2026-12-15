@@ -628,6 +628,7 @@ export default function RoomStateApp({ onBack }) {
         district: cfg.district,
         reservation: toMonitoringReservation(currentRes), // 서버 정기 작업과 같은 모양(RF-27)
       }, cfg.watcherId ?? null);
+      if (syncResult.importError) throw new Error(syncResult.importError);
       if (syncResult.assignmentRepair?.error) {
         throw new Error(`청소 담당자 동기화 실패: ${syncResult.assignmentRepair.error}`);
       }

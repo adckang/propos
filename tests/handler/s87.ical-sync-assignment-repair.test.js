@@ -79,7 +79,7 @@ describe("실제 복구 함수 — Google 이벤트와 DB 담당자 연결", () 
       readBody: async () => ({ property_id: "fixture-property" }),
       isAdminScope: () => true, canAccessProperty: () => true,
       db: { query: async () => ({ rows: [{ ical_url: "https://example.invalid/calendar.ics" }] }) },
-      syncAllPropertiesIcal: async (_db, { filterPropertyId }) => { calls.push(["sync", filterPropertyId]); }, kv: {},
+      syncAllPropertiesIcal: async (_db, { filterPropertyId }) => { calls.push(["sync", filterPropertyId]); return { failed: [] }; }, kv: {},
       repairCalendarAssignments: async (propertyId) => {
         calls.push(["repair", propertyId]);
         throw new Error("fixture OAuth failure");
@@ -149,6 +149,23 @@ describe("동기화 화면 — HTTP 성공과 담당자 복구 성공 구분", (
     assert.match(state.toasts[0][0], /fixture OAuth failure/);
     assert.equal(state.refreshes, 1, "이미 반영된 예약은 갱신해야 한다");
     assert.deepEqual(state.syncing, [true, false]);
+  });
+
+  const failedImport = { ok: true, created: 0, assignmentRepair: { scanned: 0, repaired: 0 },
+    importError: "예약을 가져오지 못했어요 (요청 번호 req_0123456789ab)", requestId: "req_0123456789ab" };
+
+  test("설정 화면: 예약을 가져오지 못했으면 '완료 — 신규 0건'이 아니라 실패로 알린다", async () => {
+    const state = await runSettingsSync(failedImport);
+    assert.deepEqual(state.toasts, [["서버 동기화 실패: 예약을 가져오지 못했어요 (요청 번호 req_0123456789ab)", "e"]]);
+    assert.deepEqual(state.syncing, [true, false]);
+  });
+
+  test("대시보드: 예약을 가져오지 못했으면 DB의 최신 값은 보여 주되 동기화 성공으로 기록하지 않는다", async () => {
+    const state = await runDashboardSync(failedImport);
+    assert.deepEqual(state.statuses, ["syncing", "error"]);
+    assert.deepEqual(state.toasts, [["캘린더 동기화 실패: 예약을 가져오지 못했어요 (요청 번호 req_0123456789ab)", "e"]]);
+    assert.equal(state.refreshes, 1);
+    assert.deepEqual(state.successTimestamps, []);
   });
 
   test("설정 화면: 정상 동기화는 기존 완료 동작을 유지한다", async () => {

@@ -10,6 +10,8 @@
  *
  * @param {{ query: Function }} db
  * @param {{ kv: object, filterPropertyId?: string|null }} options  kv = Vercel KV(구글 토큰·동기화 기준 시각·알림 기록)
+ * @returns {Promise<{ failed: { propertyId: string, error: Error }[] }>} 예약을 가져오지 못한 숙소 — 한 숙소의 실패가 다른 숙소를
+ *   멈추지 않게 던지지 않고 돌려준다. 화면이 부른 동기화는 이걸로 "완료"가 아니라 실패라고 답한다
  */
 import { console } from '../observability/console.js'; // 가린 구조화 로그 한 줄(error_observability 10절)
 import { openCleaningSlot } from './_calendar.js';
@@ -27,7 +29,7 @@ export async function syncAllPropertiesIcal(db, { kv, filterPropertyId = null } 
       : `SELECT * FROM property_cleaning_config WHERE data_origin='REAL' AND ical_url IS NOT NULL`,
     filterPropertyId ? [filterPropertyId] : []
   );
-  if (!properties.length) return;
+  if (!properties.length) return { failed: [] };
 
   const now = Date.now();
 
@@ -37,27 +39,24 @@ export async function syncAllPropertiesIcal(db, { kv, filterPropertyId = null } 
   try { syncStartedAt = (await db.query('SELECT NOW() AS now')).rows[0]?.now ?? null; }
   catch (e) { console.error('[syncAllIcal] 동기화 시작 시각 조회 실패:', e.message); }
 
+  const failed = [];
   for (const prop of properties) {
     try {
       await syncOneProperty(db, { prop, kv, now, syncStartedAt, goneAlertDeps });
     } catch (e) {
+      failed.push({ propertyId: prop.property_id, error: e });
       // 숙소마다 따로 — 한 숙소의 오류(잘못된 날짜·저장 거절 등)가 다른 숙소의 예약 가져오기를 멈추지 않게(정기 작업이 하루 두 번 혼자 돈다)
       console.error(`[syncAllIcal] 예약 가져오기 실패 (${prop.property_id}):`, e.code ?? e.message);
     }
   }
+  return { failed };
 }
 
 /** 숙소 하나 — 피드 받기 → 예약 저장 → 사라진 예약 정리·알림 → 청소 일정(새 일정은 칸 열기, 2주 안이면 바로 요청) */
 async function syncOneProperty(db, { prop, kv, now, syncStartedAt, goneAlertDeps }) {
-    let icalText;
-    try {
-      const r = await fetch(prop.ical_url);
-      if (!r.ok) throw new Error(`iCal HTTP ${r.status}`);
-      icalText = await r.text();
-    } catch (e) {
-      console.error(`[syncAllIcal] iCal 폴링 실패 (${prop.property_id}):`, e.message);
-      return;
-    }
+    const r = await fetch(prop.ical_url); // 못 받으면 던진다 — 부른 쪽이 이 숙소의 실패로 남긴다
+    if (!r.ok) throw new Error(`iCal HTTP ${r.status}`);
+    const icalText = await r.text();
 
     const parsedReservations = airbnbEventsToReservations(
       parseVEvents(icalText),

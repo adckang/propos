@@ -988,17 +988,24 @@ async function handleIcalSync(req, res, scope) {
 
   // syncAllPropertiesIcal이 ical_url IS NOT NULL인 숙소만 처리
   let created = 0;
-  const origQuery = db.query.bind(db);
+  // 연결 하나를 빌리는 connect 도 꼭 넘긴다 — 예약 저장이 트랜잭션을 쓴다. pg Pool 의 connect 는 클래스에 붙어 있어 { ...db } 복사로는
+  // 빠진다(2026-11-24~12-15 화면 동기화가 매번 실패한 원인)
   const countingDb = {
-    ...db,
+    connect: () => db.connect(),
     query: async (sql, params) => {
-      const result = await origQuery(sql, params);
+      const result = await db.query(sql, params);
       if (sql.includes("INSERT INTO cleaning_jobs") && result.rowCount > 0) created += result.rowCount;
       return result;
     },
   };
 
-  await syncAllPropertiesIcal(countingDb, { kv, filterPropertyId: property_id ?? null });
+  const { failed } = await syncAllPropertiesIcal(countingDb, { kv, filterPropertyId: property_id ?? null });
+  // 예약을 가져오지 못했으면 "완료"라고 답하지 않는다 — 원인은 가린 서버 로그에, 화면에는 고정 문장 + 요청 번호(RF-62)
+  let importFailure = {};
+  for (const { propertyId, error } of failed) {
+    const requestId = logHandledError(res, error, { operation: "cleaning.ical-sync.import", fields: { propertyId } });
+    importFailure = { importError: internalErrorMessage(requestId, "예약을 가져오지 못했어요"), requestId };
+  }
   let assignmentRepair = { scanned: 0, repaired: 0 };
   if (property_id) {
     try {
@@ -1010,7 +1017,7 @@ async function handleIcalSync(req, res, scope) {
       assignmentRepair = { scanned: 0, repaired: 0, error: internalErrorMessage(requestId), requestId };
     }
   }
-  return sendJson(res, 200, { ok: true, property_id: property_id ?? "all", created, assignmentRepair });
+  return sendJson(res, 200, { ok: true, property_id: property_id ?? "all", created, assignmentRepair, ...importFailure });
 }
 
 // ── 막힌 칸 목록(읽기 전용) — 청소 관리 › 절차 점검의 "날짜별 칸 상태" ─────────

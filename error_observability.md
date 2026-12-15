@@ -178,7 +178,7 @@ binary body                   camera snapshot 성공
 - `code`의 정본은 [errorCatalog.js](server/observability/errorCatalog.js)다. 경로가 새 code를 쓰고 목록에 올리지 않으면 [TC-RUNTIME-ERROR-CATALOG](tests/unit/s171.error-catalog.test.js)가 실패한다.
 - `error`는 지금처럼 사람이 읽는 문자열이다 — 화면과 이미 설치된 담당자 앱이 `body.error`를 문자열로 읽기 때문에 객체로 바꾸지 않았다(2026-12-06 사용자 결정 "덧붙이기").
 - 4xx 문장은 경로가 정한 안전한 문장 그대로다. 5xx는 고정 문장 + 요청 번호만 싣고, 원인은 가린 구조화 로그 한 줄에만 남긴다(사용자 결정). `api/`·`server/*ApiHandlers`·`server/auth`·`server/cleaning`에서 5xx 응답 본문에 `err.message`(조건식 뒤 포함)나 외부 응답 본문(`detail`)을 싣는 모양은 위 시험이 막는다.
-- 관리자에게도 같다(RF-62, 2026-12-06 사용자 위임). 워처(monitoring·properties): 닿지 못함은 503 "워처에 연결할 수 없어요"(`sendWatcherUnreachable`), 워처가 준비 중(503)이면 503 "잠시 후 다시", 그 밖의 5xx는 502(`sendWatcherFailure`) — 모두 고정 문장 + 요청 번호이고 워처가 준 4xx 입력 오류 문장만 관리자에게 그대로 간다. 구글 Calendar·Gmail Watch 등록 거절은 502 "구글에서 등록하지 못했어요"이고 구글 응답은 `error.status`·`reason`만 로그에 남는다. 업무 결과 200 안의 실패 — iCal 동기화의 `assignmentRepair.error`, 관리자 일괄 칸 막기의 `firstError`(날짜는 남긴다) — 도 고정 문장 + 요청 번호이고 원인은 `logHandledError`로 로그에만 남긴다.
+- 관리자에게도 같다(RF-62, 2026-12-06 사용자 위임). 워처(monitoring·properties): 닿지 못함은 503 "워처에 연결할 수 없어요"(`sendWatcherUnreachable`), 워처가 준비 중(503)이면 503 "잠시 후 다시", 그 밖의 5xx는 502(`sendWatcherFailure`) — 모두 고정 문장 + 요청 번호이고 워처가 준 4xx 입력 오류 문장만 관리자에게 그대로 간다. 구글 Calendar·Gmail Watch 등록 거절은 502 "구글에서 등록하지 못했어요"이고 구글 응답은 `error.status`·`reason`만 로그에 남는다. 업무 결과 200 안의 실패 — iCal 동기화의 `importError`(예약을 가져오지 못함, 2026-12-15)·`assignmentRepair.error`, 관리자 일괄 칸 막기의 `firstError`(날짜는 남긴다) — 도 고정 문장 + 요청 번호이고 원인은 `logHandledError`로 로그에만 남긴다.
 
 <a id="ui-error-map"></a>
 
@@ -229,7 +229,7 @@ flowchart TD
 | SMS | detailed 초기 발송은 429만 retryable, 다른 5xx/네트워크는 UNKNOWN | 접수 여부 불명은 중복 방지 | 전달 확인·연락처 점검 |
 | 옛 알림 경로의 문자(단체 요청·재안내·배정 완료·취소·하루 전 알림) | 문자 함수 안에서 429만 최대 3번(Retry-After 또는 2초, 길어도 10초) — 응답 불명(5xx·연결 끊김·10초 시간 초과)은 다시 보내지 않는다(DEC-38, 최초 요청과 같은 규칙). 부르는 쪽은 한 실행 안에서 다시 보내지 않는다. 재안내는 결과와 무관하게 `reminded_at`으로 한 번이고, 하루 전 알림은 보낸 것만 KV에 남겨 저녁 정기 작업을 다시 돌리면 실패한 것을 다시 보낸다. 운영에는 문자 설정이 없어 돌지 않는다(ACT-11) | 429 세 번이나 다른 실패 한 번 뒤 false — 하루 전 알림은 운영자 Slack | 채널·전화번호 확인 |
 | VIP 청소 배정 | 접수 확인 시각부터 1시간 후 다음 tier | 예약 취소·job 상태 변경 | BULK 후 장기 미배정·전원 거절은 ESCALATED |
-| iCal 예약 sync | morning/evening·Gmail trigger·수동 sync로 재실행 | 한 숙소 실패가 다른 숙소를 막지 않는 경로 | URL·원천·DB 관계 확인 |
+| iCal 예약 sync | morning/evening·Gmail trigger·화면(15분마다·수동)으로 재실행 | 한 숙소 실패가 다른 숙소를 막지 않는 경로. 화면이 부른 실패는 화면에 "동기화 실패"(`importError`), 정기 작업의 실패는 서버 로그에만 | URL·원천·DB 관계 확인 |
 | 예약 취소 판정 | 연속 동기화에서 부재 + 시간 조건 후 CANCELLED | 한 번 안 보인 것만으로 즉시 취소하지 않음 | 원천·기존 job 보정 확인 |
 | Gmail/Calendar Watch | 경과 시간 기준 morning 자동 재등록 | token/API 실패 기록. Calendar Watch는 캘린더마다 따로 기록한다(DEC-37) — 거절된 캘린더만 갱신 시각이 그대로라 그 캘린더만 다음 날 다시 시도하고, 그 숙소 이름으로 알린다. 실패 알림은 끊긴 동안 한 번, 그 뒤는 아침 브리핑 한 줄, 되면 그 캘린더만 "복구됨"(DEC-33). 지연 경고는 갱신을 시도조차 못 한 경우(설정 빠짐 등)에만 따로 간다 | staleness Slack 후 OAuth·topic·webhook 점검 |
 | morning cron | 하위 단계별 실패 격리(기기 감시의 감시 포함) | 실패한 단계만 `ran`에서 빠짐 | console/Slack 근거로 수동 재실행 판단 |

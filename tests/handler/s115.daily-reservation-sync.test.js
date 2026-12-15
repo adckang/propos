@@ -140,7 +140,7 @@ describe('수동 발송·수동 예약 가져오기 (실제 함수)', async () =
     const handleIcalSync = extractFunction(API, 'handleIcalSync', {
       readBody: async (req) => req.body, isAdminScope: () => true, canAccessProperty: () => true,
       db: { query: async () => ({ rows: [{ property_id: '파주201', ical_url: 'https://example.invalid/feed.ics' }] }) },
-      syncAllPropertiesIcal: async (_db, options) => { filters.push(options.filterPropertyId); },
+      syncAllPropertiesIcal: async (_db, options) => { filters.push(options.filterPropertyId); return { failed: [] }; },
       repairCalendarAssignments: async () => ({ scanned: 0, repaired: 0 }), kv: {}, console,
       sendJson: (_res, code, body) => ({ code, body }),
     });
