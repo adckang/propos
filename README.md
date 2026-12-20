@@ -58,6 +58,7 @@
 - `npm run verify:full` (same as `npm run verify:all`)
 - `npm run verify:tc` — 시험 목록(`tests/tc-registry.yaml`, 시험 파일마다 한 줄)을 실제 시험 파일과 대조
 - `npm run verify:trace` / `npm run trace:tests` — `documentation_traceability.md`의 "닿는 시험" 칸 검사 / 다시 계산
+- `npm run usecase` — `actor_ui_scenarios.md`의 핵심 유스케이스 표에서 그림(문서 안 Mermaid·`myPlantUML/propos-usecase.uml`)을 다시 그림. 표와 그림이 어긋나면 `npm test`가 실패
 
 ## Verification Results
 

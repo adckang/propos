@@ -1908,6 +1908,16 @@
   mode: [isolated]
   legacy_ids: [s164]
 
+- id: TC-TEST-USECASE-DIAGRAM
+  file: tests/unit/s185.usecase-diagram.test.js
+  title: "유스케이스 그림(문서 안 Mermaid·myPlantUML/propos-usecase.uml)은 actor_ui_scenarios.md 표에서 만든 값이고, 표는 같은 문서의 액터 목록·시나리오 절·시험 근거와 맞는다"
+  domain: TEST
+  levels: [T1]
+  runner: node-test
+  gate: pr
+  mode: [isolated]
+  legacy_ids: [s185]
+
 - id: TC-TEST-ISOLATION-GUARD
   file: tests/handler/s165.isolation-guard.test.js
   title: "시험끼리 환경변수·fetch·시계·임시 파일·타이머가 새지 않게 지키는 장치와 되돌리기 도우미"

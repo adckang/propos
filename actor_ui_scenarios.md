@@ -2,11 +2,11 @@
 
 > 목적: 사람이 PROPOS를 **누가 왜 쓰는지**부터 이해한 뒤, 실제 화면·행동·시스템 연결까지 내려가도록 안내한다.  
 > 대상 독자: 운영 책임자, 호스트, 청소 담당자, 기획자, 개발자, 테스트 담당자  
-> 읽는 순서: [1. 역할 구분](#actor-role-boundary) → [2. 액터 지도](#actor-map) → [4. UI 트리](#ui-navigation) → [6. 시나리오](#actor-scenarios) → [8. 남은 결정](#evidence-index)  
-> 마지막 동기화: 2026-11-26 (Asia/Seoul) — DP-08, 검증 기준은 [doc_plan.md](doc_plan.md#validation)  
+> 읽는 순서: [1. 역할 구분](#actor-role-boundary) → [2. 액터 지도](#actor-map) → [4. UI 트리](#ui-navigation) → [6. 핵심 유스케이스](#use-cases)·[시나리오](#actor-scenarios) → [8. 남은 결정](#evidence-index)  
+> 마지막 동기화: 2026-11-26 (Asia/Seoul) — DP-08, 검증 기준은 [doc_plan.md](doc_plan.md#validation) · 핵심 유스케이스 절 추가 2026-12-20(DP-15)  
 > 사실 범위: 현재 저장소 구현을 설명한다. 배포·환경·실기 상태는 날짜가 붙은 운영 근거 없이는 확정하지 않는다.  
 > 상위 문서: [design_overview.md](design_overview.md) · 계획: [doc_plan.md](doc_plan.md)  
-> 검색 키워드: `[AC-]` `[UI-]` `[SCN-]` `[MAP-]` `[CURRENT]` `[LIMIT]`
+> 검색 키워드: `[AC-]` `[UI-]` `[UCD-]` `[SCN-]` `[MAP-]` `[CURRENT]` `[LIMIT]`
 
 ---
 
@@ -327,6 +327,137 @@ flowchart LR
 
 ## 6. 액터별 사용 시나리오
 
+<a id="use-cases"></a>
+
+### 핵심 유스케이스 한눈에 보기 [UCD-]
+
+아래 시나리오 SCN-01~07에서 사람과 외부 시스템이 PROPOS로 하는 일을 열두 가지로 추렸다. **이 표가 정본이다.** 그림은 `npm run usecase`가 이 표로 그린다(아래 그림과 [myPlantUML/propos-usecase.uml](myPlantUML/propos-usecase.uml)). 표·그림·액터 목록(2.3·2.4절)·시나리오가 서로 어긋나면 `npm test`가 실패한다.
+
+- "어디서"는 그 일이 일어나는 곳이다. 운영 웹·Worker App은 사람이 쓰는 화면이고, 자동 실행은 서버 정기 작업·외부 알림·Pi가 사람 없이 하는 일이다. 그림은 이 칸마다 한 장씩 그린다. 한 장에 모두 넣으면 선이 서로 가로질러 읽을 수 없다. 다른 장의 유스케이스와 이어지는 관계는 회색 참조 상자로 보여 준다.
+- 액터 칸에는 [사람 액터](#actor-catalog)·[시스템 액터](#system-actors) 목록의 이름을 그대로 쓰고 ` · `로 잇는다.
+- 주 액터는 그 일을 시작하는 쪽(그림의 화살표), 보조 액터는 그 일에 함께 쓰이는 쪽(그림의 선)이다. 주 액터가 없는 줄은 다른 유스케이스에 포함·확장될 때만 일어난다.
+- 관계: `포함 UCD-NN`은 이 일을 하면 늘 그 일도 한다(«include»). `확장 UCD-NN`은 조건이 맞을 때만 그 일에 덧붙는다(«extend»).
+- 추적: 유스케이스 → 시나리오(이 절) → [대표 시험](#scenario-tests) → [매니저 지도 6절](documentation_traceability.md#user-paths)의 지나가는 키 → 코드.
+
+| ID | 유스케이스 | 어디서 | 주 액터 | 보조 액터 | 관계 | 시나리오 |
+| --- | --- | --- | --- | --- | --- | --- |
+| <a id="ucd-01"></a>`UCD-01` | 로그인한다 | 운영 웹 | ADMIN · OPERATOR | — | — | [SCN-01](#admin-scenarios) · [SCN-02](#operator-scenarios) |
+| <a id="ucd-02"></a>`UCD-02` | 운영자 계정과 숙소 범위를 관리한다 | 운영 웹 | ADMIN | — | 포함 UCD-01 | [SCN-01](#admin-scenarios) |
+| <a id="ucd-03"></a>`UCD-03` | 숙소 현황·레포트·청소 상태를 본다 | 운영 웹 | ADMIN · OPERATOR | Pi watcher | 포함 UCD-01 | [SCN-02](#operator-scenarios) · [SCN-03](#host-scenarios) |
+| <a id="ucd-04"></a>`UCD-04` | 예약을 가져와 Pi에 일정을 보낸다 | 자동 실행 | Vercel cron | Airbnb iCal · Pi watcher | — | [SCN-03](#host-scenarios) · [SCN-07](#system-scenarios) |
+| <a id="ucd-05"></a>`UCD-05` | 청소 담당자에게 요청을 보낸다 | 자동 실행 | Vercel cron | Firebase/FCM · Google Calendar/Gmail | — | [SCN-03](#host-scenarios) · [SCN-07](#system-scenarios) |
+| <a id="ucd-06"></a>`UCD-06` | 담당자 앱을 연결한다 | Worker App | 청소 담당자 | Firebase/FCM | — | [SCN-04](#cleaner-scenarios) |
+| <a id="ucd-07"></a>`UCD-07` | 청소 요청을 수락한다 (캘린더 예약 화면을 연다) | Worker App | 청소 담당자 | Google Calendar/Gmail | — | [SCN-05](#cleaner-response-scenarios) |
+| <a id="ucd-08"></a>`UCD-08` | 캘린더 예약을 읽어 배정을 확정한다 | 자동 실행 | Google Calendar/Gmail | Slack | — | [SCN-05](#cleaner-response-scenarios) · [SCN-07](#system-scenarios) |
+| <a id="ucd-09"></a>`UCD-09` | 청소 요청을 거절한다 | Worker App | 청소 담당자 | — | 포함 UCD-05 | [SCN-05](#cleaner-response-scenarios) |
+| <a id="ucd-10"></a>`UCD-10` | host와 일정을 협의한다 | Worker App | 청소 담당자 | host | — | [SCN-03](#host-scenarios) · [SCN-05](#cleaner-response-scenarios) |
+| <a id="ucd-11"></a>`UCD-11` | 일정대로 입실·퇴실을 확인한다 | 자동 실행 | Pi watcher | 게스트 · Home Assistant | — | [SCN-06](#guest-scenarios) · [SCN-07](#system-scenarios) |
+| <a id="ucd-12"></a>`UCD-12` | 확인되지 않은 일을 운영자에게 넘긴다 | 자동 실행 | — | Slack · Home Assistant | 확장 UCD-11 · 확장 UCD-05 | [SCN-06](#guest-scenarios) · [SCN-07](#system-scenarios) |
+
+<!-- usecase-diagram:begin — 자동 생성. 위 표를 고치고 npm run usecase -->
+**PROPOS · 운영 웹** — UCD-01 · UCD-02 · UCD-03
+
+```mermaid
+flowchart LR
+  classDef person fill:#eff6ff,stroke:#2563eb,color:#1e3a8a
+  classDef system fill:#f8fafc,stroke:#64748b,color:#334155,stroke-dasharray:4 3
+  classDef usecase fill:#ffffff,stroke:#0f766e,color:#134e4a
+  classDef ref fill:#f1f5f9,stroke:#94a3b8,color:#64748b,stroke-dasharray:4 3
+  AC01["👤 ADMIN<br/>AC-01"]:::person
+  AC02["👤 OPERATOR<br/>AC-02"]:::person
+  ACS04["«시스템»<br/>Pi watcher<br/>AC-S04"]:::system
+  UCD01(["로그인한다<br/>UCD-01 · SCN-01·02"]):::usecase
+  UCD02(["운영자 계정과 숙소<br/>범위를 관리한다<br/>UCD-02 · SCN-01"]):::usecase
+  UCD03(["숙소 현황·레포트·청소<br/>상태를 본다<br/>UCD-03 · SCN-02·03"]):::usecase
+  AC01 --> UCD01
+  AC02 --> UCD01
+  AC01 --> UCD02
+  AC01 --> UCD03
+  AC02 --> UCD03
+  UCD03 --- ACS04
+  UCD02 -. «include» .-> UCD01
+  UCD03 -. «include» .-> UCD01
+```
+
+**PROPOS · 자동 실행** — UCD-04 · UCD-05 · UCD-08 · UCD-11 · UCD-12
+
+```mermaid
+flowchart LR
+  classDef person fill:#eff6ff,stroke:#2563eb,color:#1e3a8a
+  classDef system fill:#f8fafc,stroke:#64748b,color:#334155,stroke-dasharray:4 3
+  classDef usecase fill:#ffffff,stroke:#0f766e,color:#134e4a
+  classDef ref fill:#f1f5f9,stroke:#94a3b8,color:#64748b,stroke-dasharray:4 3
+  ACS02["«시스템»<br/>Google Calendar/Gmail<br/>AC-S02"]:::system
+  ACS04["«시스템»<br/>Pi watcher<br/>AC-S04"]:::system
+  ACS05["«시스템»<br/>Vercel cron<br/>AC-S05"]:::system
+  AC05["👤 게스트<br/>AC-05"]:::person
+  ACS01["«시스템»<br/>Airbnb iCal<br/>AC-S01"]:::system
+  ACS03["«시스템»<br/>Home Assistant<br/>AC-S03"]:::system
+  ACS06["«시스템»<br/>Firebase/FCM<br/>AC-S06"]:::system
+  ACS07["«시스템»<br/>Slack<br/>AC-S07"]:::system
+  UCD04(["예약을 가져와 Pi에<br/>일정을 보낸다<br/>UCD-04 · SCN-03·07"]):::usecase
+  UCD05(["청소 담당자에게<br/>요청을 보낸다<br/>UCD-05 · SCN-03·07"]):::usecase
+  UCD08(["캘린더 예약을 읽어<br/>배정을 확정한다<br/>UCD-08 · SCN-05·07"]):::usecase
+  UCD11(["일정대로 입실·퇴실을<br/>확인한다<br/>UCD-11 · SCN-06·07"]):::usecase
+  UCD12(["확인되지 않은 일을<br/>운영자에게 넘긴다<br/>UCD-12 · SCN-06·07"]):::usecase
+  UCD09(["청소 요청을 거절한다<br/>UCD-09 · Worker App 그림"]):::ref
+  ACS05 --> UCD04
+  UCD04 --- ACS01
+  ACS04 --- UCD04
+  ACS05 --> UCD05
+  UCD05 --- ACS06
+  ACS02 --- UCD05
+  ACS02 --> UCD08
+  UCD08 --- ACS07
+  ACS04 --> UCD11
+  UCD11 --- AC05
+  UCD11 --- ACS03
+  UCD12 --- ACS07
+  UCD12 --- ACS03
+  UCD12 -. «extend» .-> UCD11
+  UCD12 -. «extend» .-> UCD05
+  UCD09 -. «include» .-> UCD05
+  ACS02 ~~~ UCD12
+  ACS04 ~~~ UCD12
+  ACS05 ~~~ UCD12
+  ACS02 ~~~ UCD09
+  ACS04 ~~~ UCD09
+  ACS05 ~~~ UCD09
+```
+
+**PROPOS · Worker App** — UCD-06 · UCD-07 · UCD-09 · UCD-10
+
+```mermaid
+flowchart LR
+  classDef person fill:#eff6ff,stroke:#2563eb,color:#1e3a8a
+  classDef system fill:#f8fafc,stroke:#64748b,color:#334155,stroke-dasharray:4 3
+  classDef usecase fill:#ffffff,stroke:#0f766e,color:#134e4a
+  classDef ref fill:#f1f5f9,stroke:#94a3b8,color:#64748b,stroke-dasharray:4 3
+  AC04["👤 청소 담당자<br/>AC-04"]:::person
+  AC03["👤 host<br/>AC-03"]:::person
+  ACS02["«시스템»<br/>Google Calendar/Gmail<br/>AC-S02"]:::system
+  ACS06["«시스템»<br/>Firebase/FCM<br/>AC-S06"]:::system
+  UCD06(["담당자 앱을 연결한다<br/>UCD-06 · SCN-04"]):::usecase
+  UCD07(["청소 요청을 수락한다<br/>(캘린더 예약<br/>화면을 연다)<br/>UCD-07 · SCN-05"]):::usecase
+  UCD09(["청소 요청을 거절한다<br/>UCD-09 · SCN-05"]):::usecase
+  UCD10(["host와 일정을 협의한다<br/>UCD-10 · SCN-03·05"]):::usecase
+  UCD05(["청소 담당자에게<br/>요청을 보낸다<br/>UCD-05 · 자동 실행 그림"]):::ref
+  AC04 --> UCD06
+  UCD06 --- ACS06
+  AC04 --> UCD07
+  UCD07 --- ACS02
+  AC04 --> UCD09
+  AC04 --> UCD10
+  UCD10 --- AC03
+  UCD09 -. «include» .-> UCD05
+```
+<!-- usecase-diagram:end -->
+
+- 보여주는 것: 누가(사람·외부 시스템) 어떤 일을 시작하고 어떤 시스템이 함께 쓰이는지, 일 사이의 포함·확장.
+- 보여주지 않는 것: 화면 이동([4절](#ui-navigation)), API·실행 순서([런타임 문서](runtime_interfaces_and_collaboration.md#collaboration-sequences)), 운영에서 확인된 범위(각 시나리오 본문 — 예: 입·퇴실 확인 `UCD-11`은 현관 센서가 끊겨 퇴장을 확인할 수 없다, SCN-06).
+- 읽을 때 주의: 수락(`UCD-07`)은 캘린더 예약 화면을 여는 일이고, 배정 확정(`UCD-08`)은 서버가 그 예약을 읽은 뒤다([LIMIT-03](#evidence-index)). 거절(`UCD-09`)은 늘 다음 담당자에게 요청을 보내고, 더 보낼 사람이 없거나 기대한 일이 확인되지 않으면 운영자에게 넘긴다(`UCD-12`).
+- Postgres(AC-S08)는 PROPOS 안의 저장소라 그림에 넣지 않는다. 처음 제품 시나리오의 `UC-001`~`UC-005`(v1 데모, [7절](#legacy-scenarios))와 다른 번호다.
+
 <a id="admin-scenarios"></a>
 
 ### SCN-01 · ADMIN이 운영자와 숙소 접근을 관리한다
@@ -423,6 +554,8 @@ flowchart LR
 | Google 연계 | 일정·참석자 변화로 청소 담당자 연결 | 청소 관리·Room State | webhook·동기화·담당자 매칭 확인 |
 
 상세 실행 순서와 cron 하위 작업 구조는 [런타임 협업 문서](runtime_interfaces_and_collaboration.md#collaboration-sequences)에서 확인한다.
+
+<a id="scenario-tests"></a>
 
 ### 시나리오의 시험 근거
 

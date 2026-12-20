@@ -53,6 +53,7 @@ npm run verify:scenarios  시나리오 드리프트 확인 (v1 데모 S01~S05만
 npm run verify:tc    시험 목록 검사 — 새 시험 파일은 tests/tc-registry.yaml 에 한 줄 추가
                      (시험 안에서 fetch·환경변수를 바꿀 때는 tests/helpers/sandbox.js — 안 되돌리면 npm test 가 실패)
 npm run trace:tests  매니저 지도(documentation_traceability.md)의 "닿는 시험" 다시 계산 — 시험이 불러오는 코드가 바뀌면
+npm run usecase      유스케이스 그림 다시 그림 — actor_ui_scenarios.md 의 핵심 유스케이스 표·액터 목록·시나리오 절을 고치면
 ```
 
 ## Vercel 배포 현황 (2026-08-06 확정)

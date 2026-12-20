@@ -20,6 +20,7 @@
 | PROPOS가 누구를 위한 어떤 시스템인가 | [1.1 프로젝트 한눈에 보기](#project-at-a-glance) | [actor_ui_scenarios.md](actor_ui_scenarios.md) |
 | 관리자·운영자·호스트·청소 담당자·게스트의 차이 | [액터·UI·시나리오](actor_ui_scenarios.md#actor-map) | [권한 하이어라키](actor_ui_scenarios.md#actor-hierarchy) |
 | 사람은 어떤 화면에서 무엇을 하는가 | [전체 UI Navigation Tree](actor_ui_scenarios.md#ui-navigation) | [액터별 시나리오](actor_ui_scenarios.md#actor-scenarios) |
+| 누가 어떤 일을 시작하는가(유스케이스 그림) | [핵심 유스케이스](actor_ui_scenarios.md#use-cases) | [PlantUML 판](myPlantUML/propos-usecase.uml) |
 | 시스템과 주요 컴포넌트가 어떻게 협업하는가 | [런타임 지도](runtime_interfaces_and_collaboration.md#runtime-map) | [주요 Sequence](runtime_interfaces_and_collaboration.md#collaboration-sequences) |
 | API·외부 시스템 계약과 cron 구조 | [API 계약](runtime_interfaces_and_collaboration.md#api-contracts) | [cron 하이어라키](runtime_interfaces_and_collaboration.md#cron-hierarchy) |
 | 오류·재시도·로그·Slack 책임 | [오류·관측](error_observability.md) | [현재 구현](error_observability.md#current-error-model), [권장 목표](error_observability.md#target-model) |
@@ -189,7 +190,7 @@ propos-project-v2/
 ├─ worker-app/             React Native 청소 담당자 앱
 ├─ docs/                   설계·감사·인수인계 문서
 ├─ public/                 정적 이미지·SVG 아이콘
-├─ myPlantUML/             시나리오·구조 다이어그램 원본
+├─ myPlantUML/             시나리오·구조 다이어그램 원본, 생성된 ERD·유스케이스 그림
 ├─ dist/                   Vite 생성물
 ├─ artifacts/              검증 실행 결과
 ├─ vercel.json             배포·cron·rewrite 기준
@@ -312,6 +313,7 @@ flowchart LR
 | `scripts/verify-*.mjs` | 시나리오·배포·dist·시험 목록 검사 | CI/로컬 공용, `npm run verify:tc` |
 | `scripts/trace-tests.mjs` | 매니저 지도의 "닿는 시험" 칸 계산·검사 | `npm run trace:tests`, `verify:trace` |
 | `scripts/generate-erd.mjs` | 스키마에서 ERD 생성·검사 | `npm run erd`, `erd:check` |
+| `scripts/generate-usecase.mjs` | 유스케이스 표에서 그림(문서 안 Mermaid·PlantUML) 생성 | `npm run usecase` — 표와 그림이 어긋나면 `npm test`가 실패 |
 | `scripts/seed-simulated-data.mjs` | SIMULATED 데이터를 비파괴 upsert | REAL과 충돌 시 중단 |
 
 ### 4.5 Worker App
@@ -446,7 +448,7 @@ flowchart LR
 | [README.md](README.md) | 실행·빌드·보안·검증 시작점 | 세부 운영 상태는 최신 감사와 대조 |
 | [CLAUDE.md](CLAUDE.md) | 에이전트 코딩 규칙·운영 원칙(2026-11-22)·작업 방식·배포 현황 | 2026-11-19 QA-01, 2026-11-26 MD-R01(iCal 주소 저장 위치)에서 정정 |
 | [design_overview.md](design_overview.md) | 전체 문서의 단일 시작점 | 상세 내용을 복제하지 않고 각 문서로 연결 |
-| [actor_ui_scenarios.md](actor_ui_scenarios.md) | 액터·권한·웹/Worker UI·사용 시나리오 | 인증 역할과 업무 역할을 구분 |
+| [actor_ui_scenarios.md](actor_ui_scenarios.md) | 액터·권한·웹/Worker UI·핵심 유스케이스·사용 시나리오 | 인증 역할과 업무 역할을 구분. 유스케이스 그림은 표에서 생성 |
 | [runtime_interfaces_and_collaboration.md](runtime_interfaces_and_collaboration.md) | API·외부 인터페이스·sequence·cron | 저장소 계약과 실제 배포 상태를 구분 |
 | [error_observability.md](error_observability.md) | 예외·업무 실패·HTTP·재시도·로그·Slack | `CURRENT`와 `TARGET · 미구현`을 구분 |
 | [docs/refactoring.md](docs/refactoring.md) | 2026-12-06까지의 할 일·사용자 결정·현장 확인·완료·정해진 규칙(DEC) 목록. 닫힌 문서 — 새 일은 그 주제 문서에(기기 device_maintenance.md 12절, 오류·관측 error_observability.md 10절, 문서 정리 doc_plan.md) | 목록만 둔다. 경위는 커밋 메시지, 2026-11-19 이전 상세는 `git show ca41eb4:docs/refactoring.md` |
@@ -553,6 +555,7 @@ S01~S05는 기존 단계별 제품·데모 시나리오다. 세부 경로·서�
 | `SCH` `DEV` `STA` `WRK` `RPT` / `REC` `AUTH` `ALR` `CLK` / `A>B` | 업무 매니저 / 공통 기반 / 매니저 사이 인터페이스 ([매니저 지도](documentation_traceability.md)). 옛 `TR-01`~`TR-13`은 [8절](documentation_traceability.md#tr-01) |
 | `MD-R01`~`MD-R29` | 문서 충돌·중복·형식 검토 항목 |
 | `SCN-01`~`SCN-07` | 현재 액터·UI·시스템 사용 시나리오 |
+| `UCD-01`~`UCD-12` | 핵심 유스케이스 — 표가 정본, 그림은 생성([actor_ui_scenarios.md](actor_ui_scenarios.md#use-cases)). 옛 `UC-001`~`UC-005`는 v1 데모 번호 |
 | `AC-01`~`AC-05` / `AC-S01`~`AC-S08` | 사람 액터 / 시스템 액터 ([actor_ui_scenarios.md](actor_ui_scenarios.md#actor-catalog)). `ACT-`는 `docs/refactoring.md`의 실행 작업 번호 |
 | `T0`~`T6` | 시험 수준 — 폴더와 [시험 목록](tests/tc-registry.yaml)의 `levels` ([refactoring_TC.md](refactoring_TC.md#current-inventory)). 테스트 파일 주석의 `L0`~`L3`은 기존 뜻 |
 | `IF-` | API·외부 인터페이스 계약 |

@@ -36,7 +36,8 @@
     "test:smoke": "playwright test",
     "prepare": "node scripts/setup-git-hooks.mjs",
     "erd": "node scripts/generate-erd.mjs",
-    "erd:check": "node scripts/generate-erd.mjs --check"
+    "erd:check": "node scripts/generate-erd.mjs --check",
+    "usecase": "node scripts/generate-usecase.mjs"
   },
   "dependencies": {
     "@vercel/analytics": "^2.0.1",
