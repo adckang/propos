@@ -1931,7 +1931,7 @@
 
 - id: TC-TEST-STRUCTURE-BASELINE
   file: tests/unit/s187.structure-baseline.test.js
-  title: "구조 관찰 지표(봇 영역끼리 직접 부르기·청소 작업 상태 값 직접 해석·표에 직접 쓰기)를 세는 도구가 봇 지도·ERD를 읽어 규칙대로 센다 — 관찰용이라 숫자가 늘어도 실패하지 않는다"
+  title: "구조 관찰 지표(봇 영역끼리 직접 부르기·청소 작업 상태 값 직접 해석·표에 직접 쓰기)와 봇 지도 3.4절 규칙이 적힌 자리(코드·시험·문서 따로)를 세는 도구가 정해 둔 규칙대로 센다 — 관찰용이라 숫자가 늘어도 실패하지 않는다"
   domain: TEST
   levels: [T1]
   runner: node-test
@@ -2301,7 +2301,7 @@
 
 - id: TC-WRK-CLEANING-UNASSIGNED-DETECTOR-SQL
   file: tests/integration/s152.rf25-cleaning-unassigned-detector-sql.test.js
-  title: "체크인 임박 청소 미배정 감지 — 실제 SQL"
+  title: "체크인 임박 청소 미배정 감지 — 실제 SQL. 기준(다음 체크인 12시간 전) 경계에서 열지 않음·발생 시각까지 본다"
   domain: WRK
   levels: [T3]
   runner: node-test

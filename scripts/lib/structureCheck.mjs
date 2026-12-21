@@ -13,10 +13,15 @@
 //   3. 표에 직접 쓰는 곳 — (표, 파일) 쌍. SQL 로 그 표에 INSERT·UPDATE·DELETE 한다. 표 목록은 DB 카탈로그에서 만든
 //      ERD(myPlantUML/propos-db-erd-full.uml)에서 읽는다.
 //
-// 한계: 글자로 찾으므로 주석 속 글자도 세고, 변수로 만든 SQL 표 이름, DB 함수를 거친 쓰기(배정 이력은
+//   4. 같은 규칙이 적힌 자리 — 봇 지도 3.4절의 규칙(RULES)마다 같은 뜻을 적은 줄을 코드·시험·문서로 나눠 센다.
+//      셋을 더하지 않는다 — 시험의 독립 기대값과 운영 문서의 안내는 있어야 할 수 있다. 정본 하나만 남기는 것은 코드 쪽 일이다.
+//
+// 한계: 글자로 찾으므로 1~3번은 주석 속 글자도 세고, 변수로 만든 SQL 표 이름, DB 함수를 거친 쓰기(배정 이력은
 // record_cleaning_assignment_history()로 쓴다), 함수 인자나 DB 표를 거쳐 생기는 결합은 놓친다. 봇 지도 4절에 없는 파일은
-// 어느 영역에도 속하지 않아 1번에서 세지 않는다.
-// 실행: node scripts/check-structure.mjs — 지금 숫자와 기록 대비 늘고 준 항목을 보여 준다.
+// 어느 영역에도 속하지 않아 1번에서 세지 않는다. 4번은 규칙마다 정해 둔 글자 모양만 찾는다 — 다른 모양으로 적은 곳
+// (예: 12시간을 43200000 으로)은 놓친다.
+// 이 숫자는 구조와 변경 범위를 보는 것이지 사람이나 AI의 유지보수 성능을 직접 재지 않는다.
+// 실행: node scripts/check-structure.mjs [--list] [--root <폴더>] — 지금 숫자와 기록 대비 늘고 준 항목을 보여 준다.
 
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import path from 'node:path';
@@ -35,6 +40,32 @@ export const KINDS = [
   { key: 'tableWriters', label: '표에 직접 쓰는 곳(표·파일 쌍)' },
 ];
 const SOURCE_EXT = /\.(?:js|mjs|jsx)$/;
+
+// 4번 — 봇 지도 3.4절 규칙. code 는 코드·시험 줄에, docs 는 문서 줄에 쓴다.
+export const RULES = [
+  {
+    key: 'WRK.6.1', label: '미배정 이상 기준 — 다음 체크인 12시간 전',
+    code: /CHECKIN_WINDOW_MS\s*=\s*12\b|check_in\s*-\s*INTERVAL\s*'12 hours'|체크인[^|\n]{0,8}12 ?시간/i,
+    docs: /체크인[^|\n]{0,8}12 ?시간/,
+  },
+  {
+    key: 'WRK.4.1', label: '배정됨 — ASSIGNED·COMPLETED 두 상태',
+    // 두 상태만 담은 배열·IN 목록, 또는 === 'ASSIGNED' || === 'COMPLETED' 비교
+    code: /[[(]\s*['"](?:ASSIGNED['"]\s*,\s*['"]COMPLETED|COMPLETED['"]\s*,\s*['"]ASSIGNED)['"]\s*\\?[\])]|===\s*['"](?:ASSIGNED['"]\s*\|\|[^|\n]*?===\s*['"]COMPLETED|COMPLETED['"]\s*\|\|[^|\n]*?===\s*['"]ASSIGNED)['"]/,
+    docs: /ASSIGNED`?\s*[·+/]\s*`?COMPLETED|\(\s*'ASSIGNED'\s*,\s*'COMPLETED'\s*\)/,
+  },
+];
+export const PLACE_KINDS = [
+  { key: 'code', label: '코드' },
+  { key: 'tests', label: '시험' },
+  { key: 'docs', label: '문서' },
+];
+export const DOCS_ROOT = 'docs/';
+// 문서에서 빼는 것: 닫힌 지난 기록(규칙이 바뀌어도 고치지 않는다), 규칙을 인용하는 이 계획 자체
+export const DOCS_EXCLUDED = ['docs/refactoring.md', 'docs/maintainability_plan.md'];
+// 이 도구의 시험은 가짜 입력으로 규칙 글자를 담고 있어 세지 않는다
+export const SELF_TEST = 'tests/unit/s187.structure-baseline.test.js';
+const COMMENT_LINE = /^\s*(?:\/\/|\/\*|\*)/;
 
 const sorted = (items) => [...new Set(items)].sort();
 
@@ -115,23 +146,69 @@ export function collect({ traceDoc, erd, sourceFiles, readSource, isFile }) {
   };
 }
 
-// 실제 저장소에서 읽기
-export function readRepo(root) {
+// 4번 — 파일이 코드·시험·문서 중 어디인가(어디에도 아니면 null)
+export function placeKind(file) {
+  if (SOURCE_ROOTS.some((root) => file.startsWith(root)) && SOURCE_EXT.test(file)) return 'code';
+  if (file.startsWith('tests/') && SOURCE_EXT.test(file) && file !== SELF_TEST) return 'tests';
+  if (file.endsWith('.md') && (!file.includes('/') || file.startsWith(DOCS_ROOT)) && !DOCS_EXCLUDED.includes(file)) return 'docs';
+  return null;
+}
+
+// 4번 — 규칙마다 { code, tests, docs }: 'file:줄' 목록. 코드·시험은 주석 줄을, 문서는 그 규칙의 장부 줄
+// (봇 지도 3.4절에서 그 규칙 키로 시작하는 표 줄)을 세지 않는다 — 장부를 만든 것만으로 숫자가 늘지 않게.
+export function rulePlaces(files, readSource) {
+  const places = Object.fromEntries(RULES.map((rule) => [rule.key, { code: [], tests: [], docs: [] }]));
+  for (const file of files) {
+    const kind = placeKind(file);
+    if (!kind) continue;
+    readSource(file).split('\n').forEach((line, i) => {
+      if (kind !== 'docs' && COMMENT_LINE.test(line)) return;
+      for (const rule of RULES) {
+        if (kind === 'docs' && line.startsWith(`| \`${rule.key}\``)) continue;
+        if ((kind === 'docs' ? rule.docs : rule.code).test(line)) places[rule.key][kind].push(`${file}:${i + 1}`);
+      }
+    });
+  }
+  return places;
+}
+
+export function formatRulePlaces(places, { list = false } = {}) {
+  const lines = [];
+  for (const rule of RULES) {
+    const found = places[rule.key];
+    const counts = PLACE_KINDS.map(({ key, label }) => {
+      const files = new Set(found[key].map((place) => place.slice(0, place.lastIndexOf(':'))));
+      return `${label} ${found[key].length}줄(${files.size}개 파일)`;
+    });
+    lines.push(`같은 규칙이 적힌 자리 ${rule.key} ${rule.label}: ${counts.join(' · ')}`);
+    if (!found.code.length) lines.push('  코드에서 못 찾았다 — 정본의 글자 모양이 바뀌었으면 scripts/lib/structureCheck.mjs 의 RULES 를 고친다');
+    if (list) for (const { key, label } of PLACE_KINDS) lines.push(...found[key].map((place) => `  ${label} ${place}`));
+  }
+  return lines;
+}
+
+export function readBaseline(root) {
+  const file = path.join(root, BASELINE_PATH);
+  return existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) : null;
+}
+
+// 실제 저장소에서 읽기 — root 의 모습을 잰다. 기록은 baselineRoot 에서 읽는다(다른 커밋을 풀어 둔 폴더를 잴 때).
+export function readRepo(root, { baselineRoot = root } = {}) {
   const read = (file) => readFileSync(path.join(root, file), 'utf8');
   const isFile = (file) => { const p = path.join(root, file); return existsSync(p) && statSync(p).isFile(); };
-  const sourceFiles = [];
+  const files = readdirSync(root).filter((name) => name.endsWith('.md') && statSync(path.join(root, name)).isFile());
   const walk = (dir) => {
     for (const name of readdirSync(path.join(root, dir))) {
       if (name === 'node_modules' || name.startsWith('.')) continue;
       const rel = `${dir}${name}`;
       if (statSync(path.join(root, rel)).isDirectory()) walk(`${rel}/`);
-      else sourceFiles.push(rel);
+      else files.push(rel);
     }
   };
-  for (const dir of SOURCE_ROOTS) if (existsSync(path.join(root, dir))) walk(dir);
-  const current = collect({ traceDoc: read(TRACE_PATH), erd: read(ERD_PATH), sourceFiles: sourceFiles.sort(), readSource: read, isFile });
-  const baseline = existsSync(path.join(root, BASELINE_PATH)) ? JSON.parse(read(BASELINE_PATH)) : null;
-  return { current, baseline };
+  for (const dir of [...SOURCE_ROOTS, 'tests/', DOCS_ROOT]) if (existsSync(path.join(root, dir))) walk(dir);
+  files.sort();
+  const current = collect({ traceDoc: read(TRACE_PATH), erd: read(ERD_PATH), sourceFiles: files, readSource: read, isFile });
+  return { current, baseline: readBaseline(baselineRoot), rules: rulePlaces(files, read) };
 }
 
 // 지금 모습과 기록 비교 — added 는 기록 뒤 새로 생긴 것, gone 은 없어진 것

@@ -158,3 +158,40 @@ test('RF-25 첫 감지기: 다음 체크인 예약이 교체되면 계속된 미
   assert.equal(JSON.parse(anomalies[0].target_ref).stayId, firstTarget.stayId);
   assert.equal(JSON.parse(anomalies[1].target_ref).stayId, replacement.stayId);
 });
+
+// 기준 시각 자체를 지킨다 — 위 시험들은 체크인이 10·11시간 뒤라 기준이 12시간이든 13시간이든 같은 결과가 나온다.
+// 상수(CHECKIN_WINDOW_MS, 발생 시각)와 SQL(INTERVAL, 후보 고르기)이 12시간을 따로 적고 있어 둘 다 경계에서 본다(봇 지도 3.4절 WRK.6.1).
+test('RF-25 첫 감지기: 기준은 다음 체크인 12시간 전이다 — 그 전에는 열지 않고, 열면 발생 시각이 체크인 12시간 전이다', {
+  skip: !enabled, timeout: 120_000,
+}, async t => {
+  const f = await createCleaningSqlFixture();
+  t.after(() => f.close());
+  const base = new Date((await f.pool.query('SELECT NOW() AS now')).rows[0].now).getTime();
+  const at = offset => new Date(base + offset).toISOString();
+  const HOUR = 60 * 60 * 1000;
+  const MINUTE = 60 * 1000;
+
+  const outgoing = await saveReservationIdentity(f.pool, {
+    propertyId: PROPERTY,
+    reservationUid: 'rf25-window-outgoing',
+    checkIn: at(-48 * HOUR),
+    checkOut: at(HOUR),
+    dataOrigin: 'REAL',
+  });
+  await saveReservationIdentity(f.pool, {
+    propertyId: PROPERTY,
+    reservationUid: 'rf25-window-next',
+    checkIn: at(12 * HOUR + 30 * MINUTE),
+    checkOut: at(36 * HOUR),
+    dataOrigin: 'REAL',
+  });
+
+  // 담당자는 지금부터 비어 있지만 체크인까지 12시간 29분 남았다 → 아직 열지 않는다
+  assert.equal((await reconcileCleaningUnassignedAnomalies(f.pool, { now: at(MINUTE) })).opened, 0);
+  // 체크인 12시간 전(지금 + 30분)이 지났다 → 연다. 담당자가 그보다 먼저 비었어도 발생 시각은 체크인 12시간 전
+  assert.equal((await reconcileCleaningUnassignedAnomalies(f.pool, { now: at(31 * MINUTE) })).opened, 1);
+  const { rows } = await f.pool.query('SELECT occurred_at FROM automation_anomalies WHERE cleaning_obligation_id=$1',
+    [outgoing.cleaningObligationId]);
+  assert.equal(rows.length, 1);
+  assert.equal(new Date(rows[0].occurred_at).toISOString(), at(30 * MINUTE));
+});

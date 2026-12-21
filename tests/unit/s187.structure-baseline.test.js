@@ -1,16 +1,18 @@
-// s187 — 구조 관찰 지표(docs/maintainability_plan.md 3.1절, MP-1). 봇 영역끼리 직접 부르기·청소 작업 상태 값 직접 해석·
-// 표에 직접 쓰기를 세는 도구가 맞게 세는지 본다. 관찰용이라 저장소의 숫자가 늘거나 줄어도 이 시험은 실패하지 않는다 —
+// s187 — 구조 관찰 지표(docs/maintainability_plan.md 3.1절·4절). 봇 영역끼리 직접 부르기·청소 작업 상태 값 직접 해석·
+// 표에 직접 쓰기·같은 규칙이 적힌 자리(봇 지도 3.4절)를 세는 도구가 맞게 세는지 본다. 관찰용이라 저장소의 숫자가 늘거나 줄어도 이 시험은 실패하지 않는다 —
 // 실패 조건은 사용자와 합의한 구체적 규칙만 따로 둔다(MP-3).
 // 시나리오: 효과를 잴 때 node scripts/check-structure.mjs 로 2026-12-21 기록과 비교한다 → 봇 지도나 ERD 모양이 바뀌어
 // 도구가 조용히 0을 세면 측정이 틀어진다. 이 시험이 그것과 세는 규칙(무엇을 세고 무엇을 세지 않나)을 지킨다.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
-  BASELINE_PATH, BOT_AREAS, ERD_PATH, KINDS, TRACE_PATH,
-  areaOwners, collect, compare, crossBotImports, formatChanges, importsOf, jobStatusFiles, readRepo, tableWriters, tablesFromErd,
+  BASELINE_PATH, BOT_AREAS, ERD_PATH, KINDS, RULES, SELF_TEST, TRACE_PATH,
+  areaOwners, collect, compare, crossBotImports, formatChanges, formatRulePlaces, importsOf, jobStatusFiles, placeKind, readRepo,
+  rulePlaces, tableWriters, tablesFromErd,
 } from '../../scripts/lib/structureCheck.mjs';
 
 const ROOT = fileURLToPath(new URL('../../', import.meta.url));
@@ -26,9 +28,12 @@ const traceDoc = (rows, outside = []) => [
 const repo = (files) => ({ readSource: (f) => files[f], isFile: (f) => Object.hasOwn(files, f) });
 
 test('지금 저장소에서 세 지표를 잴 수 있다 — 봇 지도·ERD를 못 읽어 조용히 0을 세지 않는다', () => {
-  const { current, baseline } = readRepo(ROOT);
+  const { current, baseline, rules } = readRepo(ROOT);
   assert.ok(baseline, `${BASELINE_PATH} 가 없다`);
   for (const { key } of KINDS) assert.ok(Array.isArray(current[key]), key);
+  assert.ok(isRootFile(SELF_TEST), '이 시험 파일 경로(SELF_TEST)가 맞아야 가짜 입력을 세지 않는다');
+  // 규칙이 적힌 자리는 모양만 본다 — 몇 곳인지는 관찰값이라 단언하지 않는다. 어느 폴더를 훑는지는 아래 가짜 저장소 시험이 본다
+  for (const rule of RULES) for (const kind of ['code', 'tests', 'docs']) assert.ok(Array.isArray(rules[rule.key][kind]), `${rule.key} ${kind}`);
   const owners = areaOwners(readRoot(TRACE_PATH), isRootFile);
   for (const area of BOT_AREAS) assert.ok([...owners.values()].some((areas) => areas.has(area)), `봇 지도 4절에서 ${area} 영역 파일을 못 읽었다`);
   assert.ok(tablesFromErd(readRoot(ERD_PATH)).includes('cleaning_jobs'), 'ERD에서 표 이름을 못 읽었다');
@@ -121,6 +126,91 @@ test('collect 는 src·server·api 의 코드 파일만 본다 — 시험·스�
   const { readSource, isFile } = repo(files);
   const result = collect({ traceDoc: traceDoc([]), erd: '', sourceFiles: Object.keys(files), readSource, isFile });
   assert.deepEqual(result, { crossBotImports: [], jobStatusFiles: ['api/b.jsx', 'src/a.js'], tableWriters: [] });
+});
+
+test('같은 규칙이 적힌 자리 — 규칙 글자를 코드·시험·문서로 나눠 센다. 주석 줄·다른 12시간·다른 상태 묶음·닫힌 기록·이 계획·루트와 docs 밖 문서·그 규칙의 장부 줄은 세지 않는다', () => {
+  const files = {
+    'server/cleaning/w.js': [
+      '// 다음 체크인 12시간 전부터', // 주석 → 안 센다
+      'const CHECKIN_WINDOW_MS = 12 * 60 * 60 * 1000;', // 센다
+      "  AND n.check_in - INTERVAL '12 hours' <= $1", // 센다
+      'const expiresAt = issuedAt + 12 * 60 * 60 * 1000;', // 다른 뜻의 12시간 → 안 센다
+      "if (['COMPLETED', 'ASSIGNED'].includes(s)) {}", // 순서가 바뀐 같은 묶음 → 센다
+      "WHERE status IN ('ASSIGNED','COMPLETED','ESCALATED')", // 다른 묶음 → 안 센다
+      "const ALL = ['PENDING', 'ASSIGNED', 'COMPLETED'];", // 앞에 다른 상태가 붙은 묶음 → 안 센다
+      ' * status IN (\'ASSIGNED\',\'COMPLETED\')', // 블록 주석 줄 → 안 센다
+    ].join('\n'),
+    'src/a.jsx': 'const DONE = new Set(["ASSIGNED", "COMPLETED"]);',
+    'tests/unit/x.test.js': "assert.match(sql, /NOT IN \\('ASSIGNED','COMPLETED'\\)/);\nassert.equal(text, '기준: 체크인 12시간 이내');",
+    [SELF_TEST]: "['ASSIGNED', 'COMPLETED'] 체크인 12시간", // 이 도구의 시험 → 안 센다
+    'scripts/s.mjs': "['ASSIGNED', 'COMPLETED']", // 코드·시험·문서 어디도 아님
+    'README.md': '"청소 미배정"은 체크인까지 12시간이 안 남았는데',
+    'docs/d.md': '| 배정 | `ASSIGNED`·`COMPLETED` |\n| `PENDING`, `ASSIGNED`, `COMPLETED`, `CANCELLED` | 상태 |\n체크인 24시간 전',
+    'docs/refactoring.md': '체크인 12시간 이내', // 닫힌 기록 → 안 센다
+    'docs/maintainability_plan.md': '체크인 12시간 이내', // 이 계획 → 안 센다
+    'docs/sub/e.md': "status NOT IN ('ASSIGNED','COMPLETED')",
+    'etc/f.md': '체크인 12시간 이내', // 루트·docs 밖 → 안 센다
+    'src/b.js': [
+      "if (item.status === 'ASSIGNED' || item.status === 'COMPLETED') return 0;", // 비교로 쓴 같은 묶음 → 센다
+      "const done = s === 'COMPLETED' || s === 'ASSIGNED';", // 순서가 바뀐 비교 → 센다
+      "const busy = s === 'ASSIGNED' || s === 'ESCALATED';", // 다른 묶음 → 안 센다
+    ].join('\n'),
+    'T.md': [
+      '| `WRK.6.1` | 다음 체크인 12시간 전부터 연다 | … |', // 봇 지도 3.4절의 그 규칙 장부 줄 → 그 규칙으로는 안 센다
+      '| `WRK.4.1` | 배정됨 `ASSIGNED`·`COMPLETED` | … |', // 같은 까닭으로 안 센다
+      '| 다른 표 | 체크인 12시간 이내 |', // 장부 줄이 아니다 → 센다
+    ].join('\n'),
+  };
+  assert.deepEqual(Object.keys(files).map(placeKind),
+    ['code', 'code', 'tests', null, null, 'docs', 'docs', null, null, 'docs', null, 'code', 'docs']);
+  const places = rulePlaces(Object.keys(files).sort(), (f) => files[f]);
+  assert.deepEqual(places, {
+    'WRK.6.1': { code: ['server/cleaning/w.js:2', 'server/cleaning/w.js:3'], tests: ['tests/unit/x.test.js:2'], docs: ['README.md:1', 'T.md:3'] },
+    'WRK.4.1': {
+      code: ['server/cleaning/w.js:5', 'src/a.jsx:1', 'src/b.js:1', 'src/b.js:2'], tests: ['tests/unit/x.test.js:1'], docs: ['docs/d.md:1', 'docs/sub/e.md:1'],
+    },
+  });
+  // 합계는 내지 않는다 — 셋을 따로 보여 준다
+  assert.deepEqual(formatRulePlaces(places), [
+    '같은 규칙이 적힌 자리 WRK.6.1 미배정 이상 기준 — 다음 체크인 12시간 전: 코드 2줄(1개 파일) · 시험 1줄(1개 파일) · 문서 2줄(2개 파일)',
+    '같은 규칙이 적힌 자리 WRK.4.1 배정됨 — ASSIGNED·COMPLETED 두 상태: 코드 4줄(3개 파일) · 시험 1줄(1개 파일) · 문서 2줄(2개 파일)',
+  ]);
+  assert.deepEqual(formatRulePlaces(places, { list: true }).slice(0, 7), [
+    formatRulePlaces(places)[0],
+    '  코드 server/cleaning/w.js:2', '  코드 server/cleaning/w.js:3', '  시험 tests/unit/x.test.js:2', '  문서 README.md:1', '  문서 T.md:3',
+    formatRulePlaces(places)[1],
+  ]);
+  // 코드에서 못 찾으면 0으로 넘기지 않고 알린다(실패시키지는 않는다)
+  const lines = formatRulePlaces(rulePlaces([], () => ''));
+  assert.equal(lines.length, 4);
+  assert.match(lines[1], /^  코드에서 못 찾았다/);
+});
+
+test('readRepo — 루트 문서와 src·server·api·tests·docs 를 훑고 node_modules·점 폴더·그 밖 폴더는 건너뛴다. 기록은 baselineRoot 에서 읽는다', () => {
+  const dir = mkdtempSync(path.join(tmpdir(), 's187-'));
+  try {
+    const put = (file, text) => { mkdirSync(path.dirname(path.join(dir, file)), { recursive: true }); writeFileSync(path.join(dir, file), text); };
+    put(TRACE_PATH, traceDoc([row('WRK.6', '[w](src/w.js)')]));
+    put(ERD_PATH, 'entity "cleaning_jobs" as cleaning_jobs {\n}');
+    const window = 'const CHECKIN_WINDOW_MS = 12 * 60 * 60 * 1000;';
+    put('src/w.js', window);
+    put('server/node_modules/x.js', window); // 꾸러미 → 건너뛴다
+    put('api/.cache/y.js', window); // 점 폴더 → 건너뛴다
+    put('tests/unit/t.test.js', "const done = ['ASSIGNED', 'COMPLETED'];");
+    put('docs/sub/d.md', '체크인 12시간 이내');
+    put('docs/refactoring.md', '체크인 12시간 이내'); // 닫힌 기록 → 세지 않는다
+    put('R.md', '`ASSIGNED`·`COMPLETED`');
+    put('notes/n.md', '체크인 12시간 이내'); // 루트·docs 밖 → 훑지 않는다
+    const measured = readRepo(dir);
+    assert.deepEqual(measured.rules, {
+      'WRK.6.1': { code: ['src/w.js:1'], tests: [], docs: ['docs/sub/d.md:1'] },
+      'WRK.4.1': { code: [], tests: ['tests/unit/t.test.js:1'], docs: ['R.md:1'] },
+    });
+    assert.equal(measured.baseline, null, '잰 폴더에 기록이 없으면 없다고 한다');
+    assert.equal(readRepo(dir, { baselineRoot: ROOT }).baseline['기준일'], readRepo(ROOT).baseline['기준일']);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test('비교 — 기록 뒤 늘어난 것과 줄어든 것을 보여 준다', () => {

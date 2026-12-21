@@ -16,7 +16,7 @@
 사용자 시나리오      누가 무엇을 하면 무엇이 되나 (관리자·운영자·청소 담당자·게스트·가상 현장관리자) → 수용 시험
 L1 봇               SCH 일정봇 · DEV 기기봇 · STA 상태봇 · WRK 작업봇 · RPT 레포트봇         → 봇 시험
 L2 하위 기능         SCH.1 예약 가져오기 …                                                    → 기능 시험
-L3 규칙              SCH.1.1 … (시험에 태그를 붙일 때 발급. 지금은 근거 규칙 칸의 DEC·RF·D)   → 규칙 시험
+L3 규칙              WRK.6.1 … (3.4절 표에 올리거나 시험에 태그를 붙일 때 발급. 그 밖은 근거 규칙 칸의 DEC·RF·D) → 규칙 시험
 공통 기반            REC 기록 · AUTH 권한 · ALR 알림 · CLK 시계 — 모든 봇이 쓰는 도구(봇이 아니다)
 외부 연결            Airbnb·Google·HA·Pi·FCM·Slack·Postgres (IF-EXT01~09)                    → 연결 시험
 ```
@@ -31,7 +31,7 @@ L3 규칙              SCH.1.1 … (시험에 태그를 붙일 때 발급. 지�
 | --- | --- | --- | --- |
 | 봇 | 영문 대문자 | `STA` | L1 — 바꾸지 않는다. 이름은 4절 제목(`4.3 STA 상태봇`), 유스케이스 액터 번호는 `BOT-STA`([actor_ui_scenarios.md 2.5](actor_ui_scenarios.md#virtual-actors)) |
 | 하위 기능 | 봇.번호 | `STA.2` | L2 — 번호는 다시 쓰지 않는다. 없어지면 줄에 "폐지" |
-| 규칙 | 하위 기능.번호 | `STA.2.1` | L3 — 시험 태그를 붙일 때 발급 |
+| 규칙 | 하위 기능.번호 | `WRK.6.1` | L3 — [3.4절](#rule-owners) 표에 올리거나 시험 태그를 붙일 때 발급 |
 | 인터페이스 | 주는쪽`>`받는쪽 | `SCH>STA.1` | 받는 하위 기능까지 적어 키만 보고 누가 누구에게 주는지 안다. 사용자·외부 연결도 같은 모양이다: `AC-04>WRK.4` · `IF-EXT01>SCH.1` · `WRK>IF-EXT06` |
 | 경계 규약 | `BND-`번호 | `BND-01` | 두 봇이 함께 아는 일. 주인 봇 하나와 데이터·행동 약속을 [3.3절](#boundaries)에 적는다 |
 | 외부 연결 | `IF-EXT` 번호 | `IF-EXT06` | [런타임 문서 4절](runtime_interfaces_and_collaboration.md#external-interfaces) 키를 그대로 쓴다 |
@@ -131,6 +131,7 @@ flowchart LR
 - [3.1 안쪽](#interfaces-inner): 봇과 공통 기반끼리
 - [3.2 바깥](#interfaces-outer): 사용자·외부 연결과 봇 사이
 - [3.3 경계 규약](#boundaries): 두 봇에 걸친 일 — 주인 봇과 데이터·행동 약속
+- [3.4 여러 곳에 적힌 규칙](#rule-owners): 같은 뜻이 여러 파일에 적힌 규칙 — 책임 봇·정본·지키는 시험
 
 화살표 읽는 법:
 - 방향은 데이터가 가는 쪽이다.
@@ -362,6 +363,17 @@ flowchart TB
 | 판정 | △ — 두 봇의 판단이 한 클래스에 있다. 나눌 일은 [pre-stay-optimization.md PREP-07](docs/pre-stay-optimization.md) |
 | 근거 규칙 | DEC-01 · DEC-10 · DEC-19 · ACT-21 |
 
+<a id="rule-owners"></a>
+
+### 3.4 여러 곳에 적힌 규칙
+
+| 규칙 | 뜻·책임 | 현재 코드 정의 | 관련 시험 |
+| --- | --- | --- | --- |
+| `WRK.6.1` | 다음 체크인 12시간 전부터 담당자 없는 청소를 이상으로 연다(`WRK.6`) | [_unassignedAnomalies.js](server/cleaning/_unassignedAnomalies.js) — `CHECKIN_WINDOW_MS`와 SQL·알림 문구 | [실제 SQL](tests/integration/s152.rf25-cleaning-unassigned-detector-sql.test.js) — 상수·SQL·문구 · [미배정 감지](tests/handler/s152.rf25-cleaning-unassigned-detector.test.js) — 문구만 |
+| `WRK.4.1` | 담당자가 정해진 청소의 배정 상태(`WRK.4`) | [cleaningStatsDomain.js](src/domain/cleaningStatsDomain.js)의 `ASSIGNED_STATUSES` 등 여러 정의가 있다. 의미와 정본은 [MP-Q1](docs/maintainability_plan.md#mp-open)에서 확정한다 | 후보 `ASSIGNED_STATUSES` — [공용 화면 부품](tests/unit/s40.shared-components.test.js) · [예약 이력 타임라인](tests/unit/s91.reservation-history-timeline.test.js). 따로 적은 자리 중 한 곳씩 — [다음 주 레포트](tests/unit/s44.future-week-report.test.js) · [가상 데이터](tests/unit/s72.data-simulator.test.js) · [청소 문제](tests/handler/s136.rf32-cleaning-problems.test.js) · [거절 링크](tests/handler/s13.cleaning-decline.test.js) · [캘린더 하루 동작](tests/unit/s56.calendar-day-actions.test.js). 16곳 중 10곳은 지키는 시험이 없다 |
+
+규칙이 적힌 자리의 전후 측정은 [유지보수 계획 4절](docs/maintainability_plan.md#mp-measure)을 따른다. 관련 시험 칸에는 같은 뜻이 적힌 코드 자리를 바꿨을 때 실제로 실패하는 시험만 적는다 — 변형 검사로 확인했다([계획 6.2절](docs/maintainability_plan.md#mp-protect)).
+
 <a id="trace-matrix"></a>
 
 ## 4. 봇별 지도
@@ -587,6 +599,7 @@ Vercel 함수 12개 한도 때문에 주소 묶음과 봇이 일치하지 않는
 - 두 봇에 걸친 일이 새로 생기면 [3.3절](#boundaries)에 주인 봇과 데이터·행동 규약을 먼저 적는다.
 - 새 코드 파일은 하위 기능 하나에 넣는다. 넣을 곳이 없으면 새 하위 기능을 만들거나 7절에 이유와 함께 적는다.
 - [구조 관찰 지표](docs/maintainability_plan.md#mp-baseline)(봇 영역끼리 직접 부르기 등, 관찰용이라 실패하지 않는다)는 봇 영역을 4절 코드 칸에서 읽는다. 코드 칸을 고치면 숫자가 달라질 수 있다 — `node scripts/check-structure.mjs`.
+- [3.4절](#rule-owners)에 규칙을 올리거나 그 규칙의 글자 모양이 바뀌면 [structureCheck.mjs](scripts/lib/structureCheck.mjs)의 `RULES`도 함께 고친다 — 표를 읽어 맞추는 장치는 두지 않는다(측정 도구를 따로 유지보수하지 않으려고). 둘이 어긋나도 시험은 실패하지 않는다.
 - 인터페이스를 새로 만들거나 바꾸면 3절 표와 그림을 함께 고친다. 판정(`✓`·`△`·`✗`)은 코드 모양이고, 작업 진행 상태는 [docs/refactoring.md](docs/refactoring.md#sec-02)에만 적는다.
 - 닿는 시험 칸(4절·7절·표 밖 "닿는 시험:" 목록)은 손으로 고치지 않고 `npm run trace:tests`로 다시 계산한다. 시험을 더하거나 코드 경로를 바꾸면 계산이 달라져 `verify:trace`가 알린다.
 - 이 문서에 설계 설명을 복사하지 않는다. 설명은 분야별 설계 문서와 통합 문서에 두고 여기에는 키와 링크만 둔다.
