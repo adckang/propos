@@ -4,7 +4,7 @@
 > 목적: 비개발자가 사람의 사용 시나리오부터 이해하고, 개발자가 UI·인터페이스·데이터·코드·오류 근거까지 내려가는 단일 시작점  
 > 대상 독자: 운영자, 호스트, 청소 담당자, 기획자, 개발자, 테스트·운영 담당자  
 > 권장 읽기 순서: 이 문서 → [액터·UI·시나리오](actor_ui_scenarios.md) → [런타임 인터페이스](runtime_interfaces_and_collaboration.md) → [오류·관측](error_observability.md) → [추적성](documentation_traceability.md)  
-> 마지막 동기화: 2026-12-14 — 코드와 어긋난 문서 정리와 그 뒤 코드 변경·ERD 반영(DP-13·14, [doc_plan.md](doc_plan.md#dp-14)) · 저장소 구현과 운영 배포 상태는 구분  
+> 마지막 동기화: 2026-12-14 — 코드와 어긋난 문서 정리와 그 뒤 코드 변경·ERD 반영(DP-13·14, [doc_plan.md](doc_plan.md#dp-14)) · 가상 현장관리자·봇 이름·대체율 2026-12-21(DP-16) · 저장소 구현과 운영 배포 상태는 구분  
 > 문서 정합성 문제와 리팩터링 제안: [refactoring_mdfile.md](refactoring_mdfile.md)  
 > 시험 구조와 판정 검토: [refactoring_TC.md](refactoring_TC.md) · 시험 파일별 목록: [tests/tc-registry.yaml](tests/tc-registry.yaml)  
 > 실제 소스 리팩터링 상태: [docs/refactoring.md](docs/refactoring.md#sec-02)  
@@ -19,6 +19,7 @@
 | --- | --- | --- |
 | PROPOS가 누구를 위한 어떤 시스템인가 | [1.1 프로젝트 한눈에 보기](#project-at-a-glance) | [actor_ui_scenarios.md](actor_ui_scenarios.md) |
 | 관리자·운영자·호스트·청소 담당자·게스트의 차이 | [액터·UI·시나리오](actor_ui_scenarios.md#actor-map) | [권한 하이어라키](actor_ui_scenarios.md#actor-hierarchy) |
+| PROPOS가 대신하는 사람(가상 현장관리자)과 봇 다섯, 몇 %를 대신하나 | [가상 현장관리자](actor_ui_scenarios.md#virtual-actors) | [대체율](field_manager_replacement.md) · [봇 경계 규약](documentation_traceability.md#boundaries) |
 | 사람은 어떤 화면에서 무엇을 하는가 | [전체 UI Navigation Tree](actor_ui_scenarios.md#ui-navigation) | [액터별 시나리오](actor_ui_scenarios.md#actor-scenarios) |
 | 누가 어떤 일을 시작하는가(유스케이스 그림) | [핵심 유스케이스](actor_ui_scenarios.md#use-cases) | [PlantUML 판](myPlantUML/propos-usecase.uml) |
 | 시스템과 주요 컴포넌트가 어떻게 협업하는가 | [런타임 지도](runtime_interfaces_and_collaboration.md#runtime-map) | [주요 Sequence](runtime_interfaces_and_collaboration.md#collaboration-sequences) |
@@ -61,7 +62,8 @@ design_overview.md                         ← 모든 독자의 단일 시작점
 ├─ actor_ui_scenarios.md                   누가·왜·어떤 화면에서 무엇을 하는가
 ├─ runtime_interfaces_and_collaboration.md API·외부 시스템·컴포넌트가 어떻게 협업하는가
 ├─ error_observability.md                  실패·예외·재시도·로그·Slack은 어떻게 처리되는가
-├─ documentation_traceability.md           매니저 지도 — 매니저·하위 기능·인터페이스 키 → 코드·시험
+├─ documentation_traceability.md           봇 지도 — 봇·하위 기능·인터페이스·경계 규약 키 → 코드·시험
+├─ field_manager_replacement.md            가상 현장관리자 대체율 — 현장관리자의 일 목록 → 업무 개수·시간 가중 대체율
 ├─ refactoring_mdfile.md                   Markdown 중복·충돌·모호성·정리 순서
 ├─ refactoring_TC.md                       시험 구조(정리 완료)·판정 충실도 검토·중복·폐기 후보
 ├─ doc_plan.md                             통합 문서 소유권·유지보수 계획
@@ -201,7 +203,8 @@ propos-project-v2/
 ├─ actor_ui_scenarios.md   액터·권한·UI·사용 시나리오
 ├─ runtime_interfaces_and_collaboration.md  API·외부 인터페이스·협업
 ├─ error_observability.md  오류·재시도·로그·운영 알림
-├─ documentation_traceability.md  매니저 지도 (SCH·DEV·STA·WRK·RPT + REC·AUTH·ALR·CLK)
+├─ documentation_traceability.md  봇 지도 (SCH 일정봇·DEV 기기봇·STA 상태봇·WRK 작업봇·RPT 레포트봇 + REC·AUTH·ALR·CLK)
+├─ field_manager_replacement.md  가상 현장관리자 대체율
 ├─ refactoring_mdfile.md   문서 정합성 리뷰와 정리 제안
 ├─ refactoring_TC.md       시험 구조·판정 충실도 검토
 └─ doc_plan.md             통합 문서 작업 단계·검증 계획
@@ -311,9 +314,10 @@ flowchart LR
 | `scripts/data-simulator.mjs` | fixture/JSON/실DB 관계 검수 | `npm run data:check*` |
 | `scripts/run-verification.mjs` | 검증 체인(빠른 격리·전체 격리) | `npm run verify:pr`, `verify:full`(= `verify:all`) |
 | `scripts/verify-*.mjs` | 시나리오·배포·dist·시험 목록 검사 | CI/로컬 공용, `npm run verify:tc` |
-| `scripts/trace-tests.mjs` | 매니저 지도의 "닿는 시험" 칸 계산·검사 | `npm run trace:tests`, `verify:trace` |
+| `scripts/trace-tests.mjs` | 봇 지도의 "닿는 시험" 칸 계산·검사 | `npm run trace:tests`, `verify:trace` |
 | `scripts/generate-erd.mjs` | 스키마에서 ERD 생성·검사 | `npm run erd`, `erd:check` |
 | `scripts/generate-usecase.mjs` | 유스케이스 표에서 그림(문서 안 Mermaid·PlantUML) 생성 | `npm run usecase` — 표와 그림이 어긋나면 `npm test`가 실패 |
+| `scripts/generate-replacement.mjs` | 현장관리자의 일 표에서 대체율 계산 | `npm run replacement` — 표와 결과, 봇 이름이 어긋나면 `npm test`가 실패 |
 | `scripts/seed-simulated-data.mjs` | SIMULATED 데이터를 비파괴 upsert | REAL과 충돌 시 중단 |
 
 ### 4.5 Worker App
@@ -335,7 +339,7 @@ worker-app/
 
 ### 4.6 테스트
 
-시험 파일은 그 파일이 하는 가장 무거운 일의 폴더에 있다 — `contract`(소스·설정 글자 검사) · `unit` · `handler` · `functional` · `integration`(연습용 DB) · `browser/smoke` · `browser/e2e` · `live`(운영 연결, 명시적 허락이 있을 때만). 폴더별 수준(T0~T6)과 검증 단계(pr·full·live)는 [현재 TC 구조](refactoring_TC.md#current-inventory), 파일마다의 id·주인 매니저·수준은 [시험 목록](tests/tc-registry.yaml)이 소유한다(`npm run verify:tc`가 실제 파일과 대조). 기능별로 닿는 시험은 [매니저 지도](documentation_traceability.md#trace-matrix)가 계산해 보여주고, 실행 명령은 [README.md](README.md)와 [package.json](package.json)을 본다. 이 허브에서는 테스트 목록을 다시 복제하지 않는다.
+시험 파일은 그 파일이 하는 가장 무거운 일의 폴더에 있다 — `contract`(소스·설정 글자 검사) · `unit` · `handler` · `functional` · `integration`(연습용 DB) · `browser/smoke` · `browser/e2e` · `live`(운영 연결, 명시적 허락이 있을 때만). 폴더별 수준(T0~T6)과 검증 단계(pr·full·live)는 [현재 TC 구조](refactoring_TC.md#current-inventory), 파일마다의 id·주인(봇·공통 기반)·수준은 [시험 목록](tests/tc-registry.yaml)이 소유한다(`npm run verify:tc`가 실제 파일과 대조). 기능별로 닿는 시험은 [봇 지도](documentation_traceability.md#trace-matrix)가 계산해 보여주고, 실행 명령은 [README.md](README.md)와 [package.json](package.json)을 본다. 이 허브에서는 테스트 목록을 다시 복제하지 않는다.
 
 <a id="core-flows"></a>
 
@@ -419,11 +423,12 @@ flowchart LR
 | 내부 운영 원장 | Postgres의 숙소·예약·청소·이벤트 테이블 | 화면·레포트가 재구성하는 내부 업무 기록 |
 | 현재 작업 상태 | 그 일을 다루는 주제 문서 — 기기 [docs/device_maintenance.md 12절](docs/device_maintenance.md#todo), 오류·관측 [error_observability.md 10절](error_observability.md#err-todo), 입실 준비 [docs/pre-stay-optimization.md PREP-07](docs/pre-stay-optimization.md#prep-todo), 문서 정리 [doc_plan.md](doc_plan.md#phases). 2026-12-06까지의 소스 작업은 [docs/refactoring.md](docs/refactoring.md#sec-02)(닫힌 문서) | 완료·진행·대기·다음 실행 |
 | 통합 탐색 | [design_overview.md](design_overview.md) | 전체 문서의 단일 메뉴·읽기 순서 |
-| 액터·UI 해설 | [actor_ui_scenarios.md](actor_ui_scenarios.md) | 인증/업무 역할·화면·사용 시나리오의 코드 근거 연결 |
+| 액터·UI 해설 | [actor_ui_scenarios.md](actor_ui_scenarios.md) | 인증/업무 역할·가상 현장관리자(봇)·화면·사용 시나리오의 코드 근거 연결 |
+| 대체율 | [field_manager_replacement.md](field_manager_replacement.md) | 현장관리자의 일 목록·봇·등급(코드·운영·실물). 결과는 `npm run replacement`가 계산 |
 | 런타임 해설 | [runtime_interfaces_and_collaboration.md](runtime_interfaces_and_collaboration.md) | API·외부 인터페이스·sequence·cron의 코드 근거 연결 |
 | 오류·관측 해설 | [error_observability.md](error_observability.md) | 현재 오류·재시도·로그와 미구현 목표의 분리 |
 | 시험 구조·판정 검토 | [refactoring_TC.md](refactoring_TC.md) | 시험 폴더·수준·검증 단계(구조 정리는 2026-12-02 완료)와 판정 충실도 검토·중복·폐기 후보 |
-| 시험 목록 | [tests/tc-registry.yaml](tests/tc-registry.yaml) | 시험 파일마다 바뀌지 않는 id·주인 매니저·수준·검증 단계. `npm run verify:tc`가 실제 파일과 대조 |
+| 시험 목록 | [tests/tc-registry.yaml](tests/tc-registry.yaml) | 시험 파일마다 바뀌지 않는 id·주인(봇·공통 기반)·수준·검증 단계. `npm run verify:tc`가 실제 파일과 대조 |
 | 문서 유지보수 계획 | [doc_plan.md](doc_plan.md) | 통합 문서의 소유권·변경 순서·검증 기준 |
 | 시나리오 연결 | `docs/scenarios.yaml` | **v1 데모 화면 전용**(S01~S05, v1을 둘지는 미결 — D-013). 지금 운영 화면의 연결은 [documentation_traceability.md](documentation_traceability.md) |
 | 숙소 상태 | [docs/room-state-machine.md](docs/room-state-machine.md) | Main/Sub 상태와 전환 |
@@ -533,7 +538,7 @@ flowchart LR
 | host 청소 운영 | 예약과 청소 일정·현장 협의 연결 | [SCN-03](actor_ui_scenarios.md#host-scenarios) |
 | 청소 담당자 Worker App | 등록·요청 수락·거절·협의 | [SCN-04~05](actor_ui_scenarios.md#cleaner-scenarios) |
 | 게스트 여정 | 예약→입실→체류→퇴실 | [SCN-06](actor_ui_scenarios.md#guest-scenarios) |
-| 시스템 자동 실행 | cron·Pi·FCM·Google 흐름 | [SCN-07](actor_ui_scenarios.md#system-scenarios) |
+| 가상 현장관리자 자동 실행 | 봇 다섯이 사람 없이 동기화·점검하고 안 되면 운영자에게 넘김 | [SCN-07](actor_ui_scenarios.md#system-scenarios) |
 
 S01~S05는 기존 단계별 제품·데모 시나리오다. 세부 경로·서비스·다이어그램·테스트 매핑은 [docs/scenarios.yaml](docs/scenarios.yaml)이 소유하고, 현재 UI와의 범위 차이는 [기존 S01~S05와 현재 UI의 관계](actor_ui_scenarios.md#legacy-scenarios)에서만 설명한다.
 
@@ -552,12 +557,13 @@ S01~S05는 기존 단계별 제품·데모 시나리오다. 세부 경로·서�
 | `SEC-02` | 2026-12-06까지의 소스 작업 상태([docs/refactoring.md](docs/refactoring.md#sec-02), 닫힌 문서). 지금 작업 상태는 6절 표의 "현재 작업 상태" 줄 |
 | `D-0` / `DEC-0` | 과거 결정 / 후속 결정 |
 | `RF-` / `ACT-` | 감사 항목 / 실행 작업 |
-| `SCH` `DEV` `STA` `WRK` `RPT` / `REC` `AUTH` `ALR` `CLK` / `A>B` | 업무 매니저 / 공통 기반 / 매니저 사이 인터페이스 ([매니저 지도](documentation_traceability.md)). 옛 `TR-01`~`TR-13`은 [8절](documentation_traceability.md#tr-01) |
+| `SCH` `DEV` `STA` `WRK` `RPT` / `REC` `AUTH` `ALR` `CLK` / `A>B` / `BND-` | 봇(일정봇·기기봇·상태봇·작업봇·레포트봇) / 공통 기반 / 봇 사이 인터페이스 / 두 봇에 걸친 일의 경계 규약 ([봇 지도](documentation_traceability.md)). 옛 `TR-01`~`TR-13`은 [8절](documentation_traceability.md#tr-01) |
 | `MD-R01`~`MD-R29` | 문서 충돌·중복·형식 검토 항목 |
-| `SCN-01`~`SCN-07` | 현재 액터·UI·시스템 사용 시나리오 |
-| `UCD-01`~`UCD-12` | 핵심 유스케이스 — 표가 정본, 그림은 생성([actor_ui_scenarios.md](actor_ui_scenarios.md#use-cases)). 옛 `UC-001`~`UC-005`는 v1 데모 번호 |
-| `AC-01`~`AC-05` / `AC-S01`~`AC-S08` | 사람 액터 / 시스템 액터 ([actor_ui_scenarios.md](actor_ui_scenarios.md#actor-catalog)). `ACT-`는 `docs/refactoring.md`의 실행 작업 번호 |
+| `SCN-01`~`SCN-07` | 현재 액터·UI·가상 현장관리자 사용 시나리오 |
+| `UCD-01`~`UCD-15` | 핵심 유스케이스 — 표가 정본, 그림은 생성([actor_ui_scenarios.md](actor_ui_scenarios.md#use-cases)). 옛 `UC-001`~`UC-005`는 v1 데모 번호 |
+| `AC-01`~`AC-05` / `AC-S01`~`AC-S08` / `AC-SCH`~`AC-RPT` | 사람 액터 / 시스템 액터 / 봇 ([actor_ui_scenarios.md](actor_ui_scenarios.md#actor-catalog)). `ACT-`는 `docs/refactoring.md`의 실행 작업 번호 |
 | `T0`~`T6` | 시험 수준 — 폴더와 [시험 목록](tests/tc-registry.yaml)의 `levels` ([refactoring_TC.md](refactoring_TC.md#current-inventory)). 테스트 파일 주석의 `L0`~`L3`은 기존 뜻 |
+| `FM-01`~`FM-26` / `FM-Q` | 현장관리자의 일 / 대체율 남은 결정 ([field_manager_replacement.md](field_manager_replacement.md)) |
 | `IF-` | API·외부 인터페이스 계약 |
 | `DM-01`~`DM-22` / `DMC-01`~`DMC-11` | 기기 점검 항목 / 기기 원인 추정 규칙 ([device_maintenance.md](docs/device_maintenance.md#checks)) |
 | `ERR-` | 현재 오류·업무 실패·관측 패턴 |

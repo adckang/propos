@@ -78,7 +78,7 @@ TC를 다음 순서로 추적할 수 있게 만든다.
 | `tests/browser/e2e/` | T5 — 데모 전용 개발 서버의 화면 흐름. E2E-003만 명시적 허락 시 실제 HA(T6) |
 | `tests/live/` | T6 — 운영 연결 시험(s37 읽기·쓰기, s30 실제 HA, s85·s95 운영 DB·구글). 일반 명령·CI가 수집하지 않음 |
 | `tests/helpers/`·`tests/integration/helpers/` | API 호출, fixture, 시간, 저장 경로, 네트워크·HA 격리 |
-| [tests/tc-registry.yaml](tests/tc-registry.yaml) | 시험 목록 — 파일마다 바뀌지 않는 id·주인 매니저·수준(T0~T6)·실행기·검증 단계·실연동 여부·옛 번호. `npm run verify:tc` 가 실제 파일과 대조 |
+| [tests/tc-registry.yaml](tests/tc-registry.yaml) | 시험 목록 — 파일마다 바뀌지 않는 id·주인(봇·공통 기반)·수준(T0~T6)·실행기·검증 단계·실연동 여부·옛 번호. `npm run verify:tc` 가 실제 파일과 대조 |
 
 파일 수는 시점마다 달라 적지 않는다. 필요하면 `find tests -name '*.test.js' -o -name '*.spec.js' | wc -l`로 다시 센다(TCR-00).
 

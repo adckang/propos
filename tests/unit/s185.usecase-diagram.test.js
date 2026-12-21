@@ -23,6 +23,10 @@ test('지금 문서의 유스케이스 그림·.uml 은 표와 같다 — 다르
   assert.ok(model.useCases.length >= 10, `표에서 찾은 유스케이스가 ${model.useCases.length}개뿐 — 표 모양이 바뀌었는지 확인`);
   // 사람 액터 다섯(ADMIN·OPERATOR·host·청소 담당자·게스트)과 시나리오 일곱이 모두 그림에 있다
   assert.deepEqual(model.actors.filter((a) => a.kind === 'person').map((a) => a.id), ['AC-01', 'AC-02', 'AC-03', 'AC-04', 'AC-05']);
+  // 가상 현장관리자의 봇 다섯도 모두 그림에 있다 — 사람 없이 일어나는 일의 주 액터(2.5절)
+  assert.deepEqual(model.actors.filter((a) => a.kind === 'bot').map((a) => a.id).sort(), ['AC-DEV', 'AC-RPT', 'AC-SCH', 'AC-STA', 'AC-WRK']);
+  // Pi watcher·Vercel cron 은 봇이 도는 곳·시계라 유스케이스 액터로 쓰지 않는다
+  assert.deepEqual(model.actors.filter((a) => ['AC-S04', 'AC-S05'].includes(a.id)), []);
   const scenarios = new Set(model.useCases.flatMap((uc) => uc.scenarios.map((s) => s.id)));
   assert.equal(scenarios.size, 7);
 });
@@ -180,7 +184,7 @@ test('그림을 안 다시 그리면 stale — 다시 그리면 같아지고, �
 
 test('액터 목록에 없는 이름·사람 액터 빠짐·주/보조 겹침은 그리기 전에 막는다', () => {
   const unknown = fakeDoc({ rows: [ROW.login.replace('| ADMIN |', '| 관리자 |'), ROW.sync, ROW.guest.replace('포함 UCD-02', '—')] });
-  assert.ok(errorsOf(unknown).some((e) => e.includes('"관리자"은 2.3·2.4절 액터 목록에 없는 이름')));
+  assert.ok(errorsOf(unknown).some((e) => e.includes('"관리자"은 2.3~2.5절 액터 목록에 없는 이름')));
   assert.ok(errorsOf(unknown).some((e) => e.startsWith('AC-01 ADMIN: 사람 액터인데')));
   const noGuest = fakeDoc({ rows: [ROW.login, ROW.manage, ROW.sync, ROW.handOver] });
   assert.ok(errorsOf(noGuest).some((e) => e.startsWith('AC-05 게스트: 사람 액터인데')));
@@ -188,6 +192,20 @@ test('액터 목록에 없는 이름·사람 액터 빠짐·주/보조 겹침은
   assert.ok(errorsOf(both).some((e) => e.includes('UCD-01: ADMIN이 주 액터와 보조 액터에 함께')));
   // 새 사람 액터를 목록에 더하면 어느 유스케이스에든 넣어야 한다
   assert.ok(errorsOf(fakeDoc({ catalogExtra: '| AC-06 | 정산 담당자 | 정산 |' })).some((e) => e.startsWith('AC-06 정산 담당자: 사람 액터인데')));
+});
+
+test('봇(가상 현장관리자) — AC-<봇 키>로 읽고, 어느 유스케이스에도 없으면 막고, 🤖·«가상 현장관리자»로 그린다', () => {
+  const botRow = '| AC-WRK | 작업봇 | 청소 담당자를 구한다 |';
+  assert.ok(errorsOf(fakeDoc({ catalogExtra: botRow })).some((e) => e.startsWith('AC-WRK 작업봇: 봇 액터인데')));
+  const rows = [ROW.login, ROW.manage, ROW.sync.replace('| Vercel cron |', '| 작업봇 |'), ROW.handOver, ROW.guest];
+  const model = buildModel(fakeDoc({ catalogExtra: botRow, rows }));
+  assert.deepEqual(model.errors, []);
+  assert.equal(model.actors.find((a) => a.id === 'AC-WRK').kind, 'bot');
+  assert.match(renderMermaid(model), /^ {2}ACWRK\["🤖 작업봇<br\/>가상 현장관리자<br\/>AC-WRK"\]:::bot$/m);
+  assert.match(renderMermaid(model), /^ {2}ACWRK --> UCD03$/m);
+  assert.match(renderPlantUml(model), /^actor "작업봇\\nAC-WRK" as ACWRK <<가상 현장관리자>>$/m);
+  // 봇 키(SCH·DEV·STA·WRK·RPT)가 아닌 글자는 액터 ID가 아니다 — 새 봇은 봇 지도에 키부터 정한다
+  assert.ok(errorsOf(fakeDoc({ catalogExtra: '| AC-CLN | 청소봇 | 청소 |' })).some((e) => e.startsWith('액터 목록 줄이')));
 });
 
 test('시나리오 링크는 그 시나리오 절을 가리키고, 모든 시나리오가 표에 있고, 시험 근거가 있다', () => {

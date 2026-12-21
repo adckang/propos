@@ -37,7 +37,8 @@
     "prepare": "node scripts/setup-git-hooks.mjs",
     "erd": "node scripts/generate-erd.mjs",
     "erd:check": "node scripts/generate-erd.mjs --check",
-    "usecase": "node scripts/generate-usecase.mjs"
+    "usecase": "node scripts/generate-usecase.mjs",
+    "replacement": "node scripts/generate-replacement.mjs"
   },
   "dependencies": {
     "@vercel/analytics": "^2.0.1",

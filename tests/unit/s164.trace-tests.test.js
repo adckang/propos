@@ -1,4 +1,4 @@
-// s164 — 매니저 지도(documentation_traceability.md)의 "닿는 시험" 칸은 계산한 값이고, 지금 문서가 계산과 같다(TCR-07).
+// s164 — 봇 지도(documentation_traceability.md)의 "닿는 시험" 칸은 계산한 값이고, 지금 문서가 계산과 같다(TCR-07).
 // (이 파일의 예시 경로는 저장소에 없는 이름이다 — 실제 경로를 적으면 이 시험 자신이 그 코드에 "닿는" 것으로 계산된다.)
 // 예전 칸은 sNN 번호로만 적혀 같은 번호의 두 파일이 섞였고(s13 의 청소 거절 링크 시험이 예약 가져오기 SCH.1 에 닿는 것으로 나옴),
 // 다시 계산하는 도구가 없어 새 시험이 칸에 들어가지 않았다. 이제 칸에는 시험 목록 id 가 들어가고 도구가 다시 쓴다.
@@ -13,7 +13,7 @@ import { codeRefsOf, mentions, parseMapRows, rewriteDoc } from '../../scripts/li
 const ROOT = fileURLToPath(new URL('../../', import.meta.url));
 const read = file => readFileSync(path.join(ROOT, file), 'utf8');
 
-test('지금 매니저 지도의 "닿는 시험"은 모두 계산과 같다 — 시험이 불러오는 코드가 바뀌면 npm run trace:tests', () => {
+test('지금 봇 지도의 "닿는 시험"은 모두 계산과 같다 — 시험이 불러오는 코드가 바뀌면 npm run trace:tests', () => {
   const registry = parse(read('tests/tc-registry.yaml'));
   const { changed, rows } = rewriteDoc(read('documentation_traceability.md'), registry, read);
   assert.ok(rows.length >= 40, `지도에서 찾은 칸이 ${rows.length}개뿐 — 표 모양이 바뀌었는지 확인`);
@@ -23,7 +23,7 @@ test('지금 매니저 지도의 "닿는 시험"은 모두 계산과 같다 — 
 });
 
 const DOC = `# 지도
-## 4. 매니저별 지도
+## 4. 봇별 지도
 | 키 | 하위 기능 | 하는 일 | 코드 | 근거 규칙 | 닿는 시험 |
 | --- | --- | --- | --- | --- | --- |
 | <a id="sch-1"></a>\`SCH.1\` | 예약 | 가져온다 | [a.js](server/a.js), [b](api/b/%5B...slug%5D.js#L10) | D-1 | s1 · s2 |
@@ -37,7 +37,7 @@ const DOC = `# 지도
 | 화면 | \`src/widgets/\`, [t.js](src/utils/t.js) | s3 | 화면 |
 | 기반 시험 | — | s4 | 격리 |
 
-\`api/chores/*\`에 닿는 시험(여러 매니저): s5
+\`api/chores/*\`에 닿는 시험(여러 봇): s5
 ## 8. 다음
 | <a id="x"></a>\`X.1\` | 여긴 세지 않는다 | | | | s6 |
 `;

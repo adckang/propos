@@ -86,7 +86,7 @@ function violations(path, text) {
 
 test('검사 대상에 화면·서버 코드가 실제로 들어 있다', () => {
   const names = ALL.map(rel);
-  // 특정 업무 파일 이름을 적지 않는다 — 매니저 지도의 "닿는 시험" 계산이 이 시험을 그 업무 시험으로 셀 수 있다
+  // 특정 업무 파일 이름을 적지 않는다 — 봇 지도의 "닿는 시험" 계산이 이 시험을 그 업무 시험으로 셀 수 있다
   for (const dir of ['src', 'api', 'server', 'worker-app', 'public']) assert.ok(names.filter(n => n.startsWith(`${dir}/`)).length >= 5, `${dir} 폴더의 파일이 검사 대상에 거의 없다`);
   for (const expected of ['src/styles/main.css', 'index.html']) assert.ok(names.includes(expected), `${expected} 가 검사 대상에 없다`);
   const screens = names.filter(n => n.startsWith('src/components/') && n.endsWith('.jsx')).length;

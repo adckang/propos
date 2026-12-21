@@ -694,7 +694,7 @@ Pi 워처가 같은 규칙 함수로 실제 기기를 점검한다. 점검 한 �
 
 ## 16. 구현 참고 (개발자)
 
-**코드가 들어갈 자리** — [매니저 지도](../documentation_traceability.md)의 DEV(디바이스) 매니저. `DEV.4 센서 점검·기기 건강·정비 예외`에 넣었다(1단계, 2026-12-05).
+**코드가 들어갈 자리** — [봇 지도](../documentation_traceability.md)의 DEV 기기봇. `DEV.4 센서 점검·기기 건강·정비 예외`에 넣었다(1단계, 2026-12-05).
 
 - 규칙(순수 함수, 1단계 완료): `src/domain/deviceHealthDomain.js`(점검 목록·대장 형식), `deviceBatteryDomain.js`(B1~B6), `deviceCauseDomain.js`(원인표·문장 틀). 기존 `sensorHealthDomain.js`, `deviceMaintenanceDomain.js`(정비 중 제외), `futureReportDomain.js`(`assessDeviceReadiness`)와 이어서 쓴다.
 - Pi 실행: `server/occupancyWatcher.js`. 이미 HA WebSocket을 받고 있으므로 상태 변화 기록은 그 흐름에 붙인다. 워처 상태(`wsConnected`·`lastEventAt`·`eventDeliveryPending`·`statePersistenceFailed`)가 DM-17의 입력이다. 보내기는 기존 이벤트 전송·대기열(REC.1)을 쓴다.

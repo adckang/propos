@@ -7,7 +7,7 @@ import { parse } from '@babel/parser';
 import { LIVE_OPT_IN_VARS } from './verificationReport.mjs';
 
 export const DOMAINS = {
-  SCH: '스케줄', DEV: '디바이스', STA: '상태', WRK: '작업', RPT: '레포트',
+  SCH: '일정봇', DEV: '기기봇', STA: '상태봇', WRK: '작업봇', RPT: '레포트봇', // 봇 — 가상 현장관리자(documentation_traceability.md 4절 제목과 같다)
   REC: '기록', AUTH: '권한', ALR: '알림', CLK: '시계',
   UI: '화면', DEMO: 'v1 데모', UNUSED: '쓰이지 않는 코드', RUNTIME: '실행 보조', TEST: '기반 시험', EXT: '외부 연결',
 };

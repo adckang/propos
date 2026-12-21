@@ -14,7 +14,7 @@ export const STEPS = {
   integration: { id: 'integration', label: '통합 시험(연습용 DB)', kind: 'node-test', command: 'npm', args: ['run', 'test:integration'] },
   scenario: { id: 'scenario-sync', label: '시나리오 연결 검사', kind: 'check', command: 'npm', args: ['run', 'verify:scenarios'] },
   tc: { id: 'tc-registry', label: '시험 목록 검사', kind: 'check', command: 'npm', args: ['run', 'verify:tc'] },
-  trace: { id: 'trace-tests', label: '매니저 지도 닿는 시험 검사', kind: 'check', command: 'npm', args: ['run', 'verify:trace'] },
+  trace: { id: 'trace-tests', label: '봇 지도 닿는 시험 검사', kind: 'check', command: 'npm', args: ['run', 'verify:trace'] },
   deploy: { id: 'deploy-ready', label: '배포 준비 검사', kind: 'check', command: 'npm', args: ['run', 'verify:deploy'] },
   dist: { id: 'dist-sync', label: '빌드 결과 일치 검사', kind: 'check', command: 'npm', args: ['run', 'verify:dist'] },
   smoke: { id: 'smoke', label: '화면 smoke(가짜 API)', kind: 'playwright', command: 'npm', args: ['run', 'test:smoke', '--', '--reporter=list,json'] },

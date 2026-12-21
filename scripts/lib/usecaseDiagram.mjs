@@ -7,7 +7,7 @@
 // 다른 장의 유스케이스와 이어지는 관계는 양쪽 장 모두에 회색 참조 상자로 그린다.
 //
 // 함께 검사한다(문서가 바뀌면 그림·표가 따라오는지):
-//   - 액터 칸의 이름이 같은 문서 2.3·2.4절 액터 목록에 있는지, 사람 액터가 모두 어느 유스케이스에 나오는지
+//   - 액터 칸의 이름이 같은 문서 2.3~2.5절 액터 목록(사람·시스템·봇)에 있는지, 사람과 봇이 모두 어느 유스케이스에 나오는지
 //   - 시나리오 링크가 그 시나리오 절(### SCN-xx 바로 위의 <a id>)을 가리키는지, 모든 시나리오가 어느 유스케이스에 나오는지
 //   - 유스케이스가 지나가는 시나리오마다 "시나리오의 시험 근거" 표에 시험 링크가 있는지
 //     (그 링크가 시험 목록과 맞는지는 npm run verify:trace 가 본다)
@@ -40,16 +40,28 @@ const listOf = (cell) => (cell === NONE || cell === '' ? [] : cell.split(SEP).ma
 
 const isDataRow = (line, header) => line.startsWith('|') && !/^\|\s*-/.test(line) && !line.startsWith(header);
 
-// 2.3 사람 액터 · 2.4 시스템 액터. 모양이 틀린 줄은 조용히 빠지지 않게 errors 에 남긴다.
+// 액터 ID 모양 → 종류. 사람 AC-NN · 시스템 AC-SNN · 봇(가상 현장관리자) AC-<봇 키>.
+// 봇 키는 봇 지도(documentation_traceability.md 4절)의 다섯 키다 — 시험 id·시험 목록 domain 에 박혀 있어 바꾸지 않는다.
+export const BOT_KEYS = ['SCH', 'DEV', 'STA', 'WRK', 'RPT'];
+const ACTOR_KIND = [
+  [/^AC-\d{2}$/, 'person'],
+  [/^AC-S\d{2}$/, 'system'],
+  [new RegExp(`^AC-(?:${BOT_KEYS.join('|')})$`), 'bot'],
+];
+const kindOf = (id) => ACTOR_KIND.find(([re]) => re.test(id))?.[1] ?? null;
+const KIND_WORD = { person: '사람', system: '시스템', bot: '봇' };
+
+// 2.3 사람 액터 · 2.4 시스템 액터 · 2.5 봇. 모양이 틀린 줄은 조용히 빠지지 않게 errors 에 남긴다.
 export function parseActors(doc, errors = []) {
   const part = slice(doc, '<a id="actor-catalog"></a>', '<a id="permission-matrix"></a>') ?? '';
   const actors = [];
   for (const line of part.split('\n').filter((l) => l.startsWith('| AC-'))) {
-    const m = line.match(/^\| (AC-S?\d{2}) \| ([^|]+?) \|/);
-    if (!m) { errors.push(`액터 목록 줄이 "| AC-NN | 이름 |" 모양이 아니라 그림에서 빠진다: ${line.slice(0, 40)}`); continue; }
+    const m = line.match(/^\| (AC-[A-Z0-9]+) \| ([^|]+?) \|/);
+    const kind = m && kindOf(m[1]);
+    if (!kind) { errors.push(`액터 목록 줄이 "| AC-NN | 이름 |"·"| AC-SNN | 이름 |"·"| AC-<봇 키> | 이름 |" 모양이 아니라 그림에서 빠진다: ${line.slice(0, 40)}`); continue; }
     const name = m[2].trim();
     if (/["<>]/.test(name)) errors.push(`${m[1]}: 액터 이름에 " < > 는 쓰지 않는다(그림 글자가 깨진다)`);
-    actors.push({ id: m[1], name, kind: m[1].startsWith('AC-S') ? 'system' : 'person' });
+    actors.push({ id: m[1], name, kind });
   }
   return actors;
 }
@@ -133,7 +145,7 @@ function checkRow(uc, ctx) {
   for (const name of [...uc.primary, ...uc.secondary]) {
     const actor = byName.get(name);
     if (actor) usedActors.add(actor.id);
-    else errors.push(`${uc.id}: "${name}"은 2.3·2.4절 액터 목록에 없는 이름이다 — 목록의 이름 그대로 쓴다`);
+    else errors.push(`${uc.id}: "${name}"은 2.3~2.5절 액터 목록에 없는 이름이다 — 목록의 이름 그대로 쓴다`);
   }
   const both = uc.primary.filter((n) => uc.secondary.includes(n));
   if (both.length) errors.push(`${uc.id}: ${both.join(', ')}이 주 액터와 보조 액터에 함께 있다`);
@@ -179,7 +191,7 @@ export function buildModel(doc) {
   const scenarios = parseScenarios(doc);
   const scenarioTests = parseScenarioTests(doc, errors);
 
-  if (!actors.length) errors.push('2.3·2.4절 액터 목록을 찾지 못했다(<a id="actor-catalog"></a> ~ <a id="permission-matrix"></a>)');
+  if (!actors.length) errors.push('2.3~2.5절 액터 목록을 찾지 못했다(<a id="actor-catalog"></a> ~ <a id="permission-matrix"></a>)');
   if (!useCases.length) errors.push('핵심 유스케이스 표를 찾지 못했다(<a id="use-cases"></a> 아래, 그림 시작 표시 위)');
   if (!doc.includes(BEGIN) || !doc.includes(END) || doc.indexOf(BEGIN) > doc.indexOf(END)) {
     errors.push(`그림 자리 표시가 없다 — 표 아래에 ${BEGIN} 와 ${END} 를 둔다`);
@@ -196,7 +208,10 @@ export function buildModel(doc) {
   checkScenarioTable(ctx);
   for (const uc of useCases) checkRow(uc, ctx);
   checkRelations(useCases, errors);
-  for (const a of actors) if (a.kind === 'person' && !ctx.usedActors.has(a.id)) errors.push(`${a.id} ${a.name}: 사람 액터인데 어느 유스케이스에도 없다`);
+  // 사람과 봇은 모두 어느 유스케이스엔가 있어야 한다 — 봇이 빠지면 가상 현장관리자가 하는 일이 그림에서 사라진다
+  for (const a of actors) {
+    if (a.kind !== 'system' && !ctx.usedActors.has(a.id)) errors.push(`${a.id} ${a.name}: ${KIND_WORD[a.kind]} 액터인데 어느 유스케이스에도 없다`);
+  }
   for (const id of scenarios.headings) if (!ctx.coveredScenarios.has(id)) errors.push(`${id}: 어느 유스케이스에도 연결되지 않았다`);
 
   const actorId = (name) => ctx.byName.get(name)?.id;
@@ -267,11 +282,12 @@ function mermaidView(view) {
     'flowchart LR',
     '  classDef person fill:#eff6ff,stroke:#2563eb,color:#1e3a8a',
     '  classDef system fill:#f8fafc,stroke:#64748b,color:#334155,stroke-dasharray:4 3',
+    '  classDef bot fill:#f0fdf4,stroke:#16a34a,color:#14532d',
     '  classDef usecase fill:#ffffff,stroke:#0f766e,color:#134e4a',
     '  classDef ref fill:#f1f5f9,stroke:#94a3b8,color:#64748b,stroke-dasharray:4 3',
   ];
   for (const a of view.actors) {
-    const label = a.kind === 'person' ? ['👤 ' + a.name, a.id] : ['«시스템»', a.name, a.id];
+    const label = { person: ['👤 ' + a.name, a.id], system: ['«시스템»', a.name, a.id], bot: ['🤖 ' + a.name, '가상 현장관리자', a.id] }[a.kind];
     lines.push(`  ${nodeId(a.id)}["${label.join('<br/>')}"]:::${a.kind}`);
   }
   // PROPOS 상자(subgraph)는 그리지 않는다 — Mermaid 는 상자 바깥 액터를 상자 아래로 밀어 선이 상자를 가로지른다. 장 제목이 그 역할을 한다.
@@ -304,7 +320,8 @@ function plantUmlView(view) {
     'skinparam rectangleBorderColor #94a3b8',
     '',
   ];
-  for (const a of view.actors) lines.push(`actor ${q([a.name, a.id])} as ${nodeId(a.id)}${a.kind === 'system' ? ' <<시스템>>' : ''}`);
+  const stereotype = { person: '', system: ' <<시스템>>', bot: ' <<가상 현장관리자>>' };
+  for (const a of view.actors) lines.push(`actor ${q([a.name, a.id])} as ${nodeId(a.id)}${stereotype[a.kind]}`);
   lines.push('', `rectangle "PROPOS · ${view.area}" {`);
   for (const uc of view.useCases) lines.push(`  usecase ${q(useCaseLines(uc))} as ${nodeId(uc.id)}`);
   for (const uc of view.refs) lines.push(`  usecase ${q(refLines(uc))} as ${nodeId(uc.id)} #f1f5f9;line:94a3b8;line.dashed`);

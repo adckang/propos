@@ -1,4 +1,4 @@
-// 매니저 지도의 "닿는 시험" 칸 — TCR-07
+// 봇 지도의 "닿는 시험" 칸 — TCR-07
 //   npm run trace:tests    칸을 다시 계산해 documentation_traceability.md 에 쓴다
 //   npm run verify:trace   칸이 계산과 같은지 확인만 한다(verify:pr·verify:full). 다르면 실패
 import { readFileSync, writeFileSync } from 'node:fs';
@@ -46,7 +46,7 @@ const doc = readFileSync(DOC, 'utf8');
 const { doc: next, changed, rows } = rewriteDoc(doc, registry, file => readFileSync(path.join(root, file), 'utf8'));
 
 if (!changed.length) {
-  console.log(`[trace] 매니저 지도의 "닿는 시험" ${rows.length}칸이 계산과 같습니다.`);
+  console.log(`[trace] 봇 지도의 "닿는 시험" ${rows.length}칸이 계산과 같습니다.`);
   process.exit(0);
 }
 
@@ -56,7 +56,7 @@ if (write) {
   process.exit(0);
 }
 
-console.error(`[verify:trace] 매니저 지도의 "닿는 시험" ${changed.length}칸이 계산과 다릅니다 — npm run trace:tests 로 다시 계산하세요.`);
+console.error(`[verify:trace] 봇 지도의 "닿는 시험" ${changed.length}칸이 계산과 다릅니다 — npm run trace:tests 로 다시 계산하세요.`);
 for (const { key, before, after } of changed) {
   const b = new Set(before.split(' · ')), a = new Set(after.split(' · '));
   const added = [...a].filter(id => !b.has(id) && id !== '—');

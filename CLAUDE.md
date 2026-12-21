@@ -1,6 +1,6 @@
 # PROPOS
 > Airbnb 숙소 관리 시스템. Vite + React 18. Vercel + 라즈베리파이 + Tailscale.
-> 업데이트: 2026-12-10
+> 업데이트: 2026-12-21
 > 할 일·정할 것·끝난 일은 그 일을 다루는 주제 문서에 둔다 — 기기는 `docs/device_maintenance.md` 12절, 오류·관측은 `error_observability.md` 10절, 입실 준비는 `docs/pre-stay-optimization.md` PREP-07, 문서 정리는 `doc_plan.md`. 진행 경위는 커밋 메시지에.
 > `docs/refactoring.md`는 닫힌 문서다(2026-12-05·12-06 사용자 지시) — 이미 있는 항목·정해진 규칙(DEC)·ID 다음 번호 줄만 두고 새 일을 올리지 않는다. 맞는 주제 문서가 없으면 어디에 둘지 먼저 묻는다.
 
@@ -52,8 +52,9 @@ npm run verify:full  전체 격리 검증 (pr + 통합 + 화면 E2E) + 로그 �
 npm run verify:scenarios  시나리오 드리프트 확인 (v1 데모 S01~S05만 — 지금 운영 화면 지도는 documentation_traceability.md)
 npm run verify:tc    시험 목록 검사 — 새 시험 파일은 tests/tc-registry.yaml 에 한 줄 추가
                      (시험 안에서 fetch·환경변수를 바꿀 때는 tests/helpers/sandbox.js — 안 되돌리면 npm test 가 실패)
-npm run trace:tests  매니저 지도(documentation_traceability.md)의 "닿는 시험" 다시 계산 — 시험이 불러오는 코드가 바뀌면
+npm run trace:tests  봇 지도(documentation_traceability.md)의 "닿는 시험" 다시 계산 — 시험이 불러오는 코드가 바뀌면
 npm run usecase      유스케이스 그림 다시 그림 — actor_ui_scenarios.md 의 핵심 유스케이스 표·액터 목록·시나리오 절을 고치면
+npm run replacement  가상 현장관리자 대체율 다시 계산 — field_manager_replacement.md 의 일 표를 고치거나 봇 이름을 바꾸면
 ```
 
 ## Vercel 배포 현황 (2026-08-06 확정)

@@ -673,7 +673,7 @@ sequenceDiagram
 
 ## 8. 인터페이스 검증과 한계
 
-매니저 사이 인터페이스 키(`SCH>STA.1` 등)와 API 진입점 → 매니저 연결은 [매니저 지도 3·5절](documentation_traceability.md#interfaces)이 소유한다. 이 문서는 요청별 계약과 외부 연결(`IF-EXT`)을 소유한다.
+봇 사이 인터페이스 키(`SCH>STA.1` 등)·경계 규약(`BND-`)과 API 진입점 → 봇 연결은 [봇 지도 3·5절](documentation_traceability.md#interfaces)이 소유한다. 이 문서는 요청별 계약과 외부 연결(`IF-EXT`)을 소유한다.
 
 ### 8.1 현재 확인된 한계
 

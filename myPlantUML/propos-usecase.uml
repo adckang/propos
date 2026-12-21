@@ -14,7 +14,8 @@ skinparam rectangleBorderColor #94a3b8
 
 actor "ADMIN\nAC-01" as AC01
 actor "OPERATOR\nAC-02" as AC02
-actor "Pi watcher\nAC-S04" as ACS04 <<시스템>>
+actor "상태봇\nAC-STA" as ACSTA <<가상 현장관리자>>
+actor "레포트봇\nAC-RPT" as ACRPT <<가상 현장관리자>>
 
 rectangle "PROPOS · 운영 웹" {
   usecase "로그인한다\nUCD-01 · SCN-01·02" as UCD01
@@ -27,7 +28,8 @@ AC02 --> UCD01
 AC01 --> UCD02
 AC01 --> UCD03
 AC02 --> UCD03
-UCD03 -- ACS04
+UCD03 -- ACRPT
+UCD03 -- ACSTA
 UCD02 ..> UCD01 : <<include>>
 UCD03 ..> UCD01 : <<include>>
 @enduml
@@ -42,11 +44,14 @@ skinparam usecaseBorderColor #0f766e
 skinparam actorBorderColor #2563eb
 skinparam rectangleBorderColor #94a3b8
 
-actor "Google Calendar/Gmail\nAC-S02" as ACS02 <<시스템>>
-actor "Pi watcher\nAC-S04" as ACS04 <<시스템>>
-actor "Vercel cron\nAC-S05" as ACS05 <<시스템>>
+actor "일정봇\nAC-SCH" as ACSCH <<가상 현장관리자>>
+actor "기기봇\nAC-DEV" as ACDEV <<가상 현장관리자>>
+actor "상태봇\nAC-STA" as ACSTA <<가상 현장관리자>>
+actor "작업봇\nAC-WRK" as ACWRK <<가상 현장관리자>>
+actor "레포트봇\nAC-RPT" as ACRPT <<가상 현장관리자>>
 actor "게스트\nAC-05" as AC05
 actor "Airbnb iCal\nAC-S01" as ACS01 <<시스템>>
+actor "Google Calendar/Gmail\nAC-S02" as ACS02 <<시스템>>
 actor "Home Assistant\nAC-S03" as ACS03 <<시스템>>
 actor "Firebase/FCM\nAC-S06" as ACS06 <<시스템>>
 actor "Slack\nAC-S07" as ACS07 <<시스템>>
@@ -57,24 +62,41 @@ rectangle "PROPOS · 자동 실행" {
   usecase "캘린더 예약을 읽어\n배정을 확정한다\nUCD-08 · SCN-05·07" as UCD08
   usecase "일정대로 입실·퇴실을\n확인한다\nUCD-11 · SCN-06·07" as UCD11
   usecase "확인되지 않은 일을\n운영자에게 넘긴다\nUCD-12 · SCN-06·07" as UCD12
+  usecase "입실 전에 숙소를 준비한다\nUCD-13 · SCN-06" as UCD13
+  usecase "기기·센서를 미리 점검한다\nUCD-14 · SCN-07" as UCD14
+  usecase "아침·저녁에 운영\n결과를 보고한다\nUCD-15 · SCN-07" as UCD15
   usecase "청소 요청을 거절한다\nUCD-09 · Worker App 그림" as UCD09 #f1f5f9;line:94a3b8;line.dashed
 }
 
-ACS05 --> UCD04
+ACSCH --> UCD04
 UCD04 -- ACS01
-ACS04 -- UCD04
-ACS05 --> UCD05
+ACSTA -- UCD04
+ACWRK --> UCD05
 UCD05 -- ACS06
-ACS02 -- UCD05
-ACS02 --> UCD08
+UCD05 -- ACS02
+ACWRK --> UCD08
+UCD08 -- ACS02
 UCD08 -- ACS07
-ACS04 --> UCD11
+ACSTA --> UCD11
 UCD11 -- AC05
 UCD11 -- ACS03
+ACDEV -- UCD11
+ACSTA --> UCD12
+ACWRK --> UCD12
+ACDEV --> UCD12
 UCD12 -- ACS07
 UCD12 -- ACS03
+ACSTA --> UCD13
+ACDEV -- UCD13
+UCD13 -- ACS03
+ACDEV --> UCD14
+UCD14 -- ACS03
+ACRPT --> UCD15
+UCD15 -- ACS07
 UCD12 ..> UCD11 : <<extend>>
 UCD12 ..> UCD05 : <<extend>>
+UCD12 ..> UCD13 : <<extend>>
+UCD12 ..> UCD14 : <<extend>>
 UCD09 ..> UCD05 : <<include>>
 @enduml
 

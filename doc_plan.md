@@ -34,10 +34,11 @@
 | 액터·권한·UI·사용 시나리오 | [actor_ui_scenarios.md](actor_ui_scenarios.md) | 시나리오 ID와 링크만 제공 |
 | API·외부 인터페이스·Sequence·cron | [runtime_interfaces_and_collaboration.md](runtime_interfaces_and_collaboration.md) | 상위 경계와 링크만 제공 |
 | 예외·재시도·로그·Slack·마스킹 | [error_observability.md](error_observability.md) | 오류 계약 링크만 제공 |
-| 매니저 → 하위 기능 → 코드·테스트, 인터페이스 | [documentation_traceability.md](documentation_traceability.md) | 매니저·인터페이스 키와 링크만 제공 |
+| 봇 → 하위 기능 → 코드·테스트, 인터페이스, 두 봇에 걸친 일의 경계 규약 | [documentation_traceability.md](documentation_traceability.md) | 봇·인터페이스·`BND-` 키와 링크만 제공 |
+| 가상 현장관리자의 일 목록과 대체율 | [field_manager_replacement.md](field_manager_replacement.md) | `FM-` ID와 링크만 제공. 봇 이름·봇마다 대신하는 일은 actor_ui_scenarios.md 2.5절 |
 | 문서 충돌·중복·모호성 | [refactoring_mdfile.md](refactoring_mdfile.md) | MD-R ID와 링크만 제공 |
 | 시험 구조(폴더·수준·검증 단계)·판정 충실도 검토 | [refactoring_TC.md](refactoring_TC.md) | TC-R·TCR ID와 링크만 제공 |
-| 시험 파일별 id·주인 매니저·수준·검증 단계 | [tests/tc-registry.yaml](tests/tc-registry.yaml) | 시험 id와 링크만 제공 |
+| 시험 파일별 id·주인(봇·공통 기반)·수준·검증 단계 | [tests/tc-registry.yaml](tests/tc-registry.yaml) | 시험 id와 링크만 제공 |
 | 문서 작업 단계·검증 이력 | [doc_plan.md](doc_plan.md) | 진행 상태를 다른 문서에 복제하지 않음 |
 | 소스 작업 상태 | 그 일을 다루는 주제 문서의 할 일 절(기기 `docs/device_maintenance.md` 12절, 오류·관측 `error_observability.md` 10절, 입실 준비 `docs/pre-stay-optimization.md` PREP-07). 2026-12-06까지의 목록은 `docs/refactoring.md`(닫힌 문서) | 통합 문서는 링크만 제공 |
 
@@ -104,6 +105,7 @@
 | DP-13 | 코드와 어긋난 분야별 문서·매 세션 자동으로 읽히는 지시 파일 정리, 안 쓰는 문서 삭제 | 완료 · 2026-12-14 |
 | DP-14 | DP-13 뒤 코드 변경 3건을 통합 문서에 반영, ERD를 지금 DB로 다시 그림 | 완료 · 2026-12-14 |
 | DP-15 | 핵심 유스케이스 표(`actor_ui_scenarios.md`)와 그 표로 그리는 유스케이스 그림 — 사용자가 "문서와 상시 동기화·추적 가능하면 그려라"고 해서 3절의 "시험·설정 수정 금지" 밖의 생성 스크립트·시험(s185)·`npm run usecase`를 함께 더함 | 완료 · 2026-12-20 |
+| DP-16 | 가상 현장관리자 — L1 이름을 봇으로(일정봇·기기봇·상태봇·작업봇·레포트봇, 키는 그대로), 두 봇에 걸친 일의 경계 규약(청소 미배정·입실 준비), 봇을 유스케이스 액터로, 대체율 문서·계산 스크립트·시험(s186)·`npm run replacement` | 완료 · 2026-12-21 (일 목록·횟수·등급은 사용자 확인 전 초안) |
 
 ### DP-07 · 2026-11-17
 
@@ -203,6 +205,17 @@
 - DP-13 뒤 코드 변경 3건: 옛 이벤트 경로·KV 상태 삭제(`1559567`)는 분야별·통합 문서를 같은 커밋에서 고쳤다. smoke 시험 서버(`c45bf93`)는 문서에 적힌 곳이 없었다. 입실 준비 PREP-07(`2544d91` — 방 연결이 없으면 꺼짐, Pi 실패 알림 3번까지, 실패 Slack 한 번)은 분야별 문서를 `347a331`에서, 통합 문서를 이번에 고쳤다: [error_observability.md](error_observability.md) 4.2 재시도 표에 "입실 준비 실패 알림" 줄, [runtime_interfaces_and_collaboration.md](runtime_interfaces_and_collaboration.md) SEQ-07, [documentation_traceability.md](documentation_traceability.md) DEV.5.
 - ERD: 운영 DB 카탈로그(표 구조만, 데이터 행은 읽지 않음)와 비교하니 구조 파일(`.uml`)은 같았지만 표 9개(자동화 이상·숙박·청소 의무 등)에 설명·색·자리가 없었고, draw.io와 PNG는 2026-10-15판이라 그 뒤 생긴 표가 빠져 있었다. `scripts/erd.config.json`에 9개를 더하고 `npm run erd -- --force-drawio --png`로 다시 생성했다(표 22개). draw.io는 사람이 옮긴 기록이 없어 덮어썼다. `docs/data-architecture-and-simulator.md`의 표 개수(21개)는 빼고 ERD를 정본으로 가리키게 했다.
 
+<a id="dp-16"></a>
+
+### DP-16 · 2026-12-21
+
+사용자 지적: 문서가 액터를 사람과 눈에 보이는 시스템(Vercel·Pi 등)으로만 한정해, 가장 중요한 액터인 **PROPOS가 대신하는 가상 현장관리자**를 놓쳤다. 역할을 나눠 기능을 할당하면 PROPOS가 현장관리자의 몇 %를 대신하는지 잴 수 있다. 사용자가 정한 것: 역할은 업무 매니저 5개 그대로, "○○관리자"는 사람과 헷갈리니 다른 이름(추천안 "봇" 채택), 대체율은 업무 개수와 시간 가중 둘 다, 청소 미배정은 작업봇(경계는 양쪽 봇이 데이터·행동 모두 규약으로 안다), 입실 준비는 숙소 차원 상태봇·그 아래 기기 차원 기기봇. 문서 배치는 위임받아 정했다.
+
+- 이름·경계 정본은 봇 지도([documentation_traceability.md](documentation_traceability.md)) — 4절 제목이 이름, 3.3절이 경계 규약 `BND-01`(청소 미배정)·`BND-02`(입실 준비). `STA.4`에서 청소 미배정을 빼 `WRK.6`으로 옮기고 `STA.6` 입실 준비 판단을 새로 만들었다. 주인 없던 코드 파일 5개를 하위 기능에 넣었다. 시험 두 개는 주인이 바뀌어 id를 `TC-WRK-CLEANING-UNASSIGNED-DETECTOR(-SQL)`로 바꾸고 옛 id를 `legacy_ids`에 남겼다.
+- 봇이 대신하는 일과 액터 카탈로그는 [actor_ui_scenarios.md 2.5절](actor_ui_scenarios.md#virtual-actors)(`AC-SCH`~`AC-RPT`). 사람 없이 일어나는 유스케이스의 주 액터를 Vercel cron·Pi watcher에서 그 일을 하는 봇으로 바꾸고, 봇마다 주 액터인 일이 있도록 `UCD-13`~`15`(입실 준비·기기 점검·아침저녁 보고)를 더했다. SCN-07을 봇별로 다시 썼다.
+- 대체율은 새 문서 [field_manager_replacement.md](field_manager_replacement.md) — 운영·실물 상태를 적으므로 봇 지도(저장소 코드 기준, 상태를 적지 않는다)와 나눴다. 계산은 `npm run replacement`, 이름이 네 곳(봇 지도·actor 2.5절·시험 목록 이름표·대체율 문서)에서 다르거나 결과가 표와 다르면 s186이 실패한다.
+- 남은 것: 일 목록·한 달 횟수·분·등급 정의는 초안이라 사용자 확인이 필요하다([FM-Q1~Q4](field_manager_replacement.md#fm-open)). 입실 준비 코드를 두 봇으로 나누는 일은 [PREP-07](docs/pre-stay-optimization.md#prep-todo), 청소 "배정됨"의 정의가 세 곳에 있는 것은 봇 지도 `BND-01` 판정 △로 남겼다.
+
 ---
 
 <a id="maintenance-flow"></a>
@@ -212,7 +225,8 @@
 ```text
 변경 사실 확인
   → 상세 소유 문서 1개 수정
-    → documentation_traceability.md의 관련 매니저·인터페이스 줄 갱신
+    → documentation_traceability.md의 관련 봇·인터페이스·경계 규약 줄 갱신
+      (일을 맡는 봇이나 등급이 바뀌면 field_manager_replacement.md 일 표 → npm run replacement)
       → 충돌이 생긴 경우에만 refactoring_mdfile.md에 MD-R 추가
         → design_overview.md 메뉴·링크 검증
 ```

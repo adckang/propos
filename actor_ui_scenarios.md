@@ -2,19 +2,19 @@
 
 > 목적: 사람이 PROPOS를 **누가 왜 쓰는지**부터 이해한 뒤, 실제 화면·행동·시스템 연결까지 내려가도록 안내한다.  
 > 대상 독자: 운영 책임자, 호스트, 청소 담당자, 기획자, 개발자, 테스트 담당자  
-> 읽는 순서: [1. 역할 구분](#actor-role-boundary) → [2. 액터 지도](#actor-map) → [4. UI 트리](#ui-navigation) → [6. 핵심 유스케이스](#use-cases)·[시나리오](#actor-scenarios) → [8. 남은 결정](#evidence-index)  
-> 마지막 동기화: 2026-11-26 (Asia/Seoul) — DP-08, 검증 기준은 [doc_plan.md](doc_plan.md#validation) · 핵심 유스케이스 절 추가 2026-12-20(DP-15)  
+> 읽는 순서: [1. 역할 구분](#actor-role-boundary) → [2. 액터 지도](#actor-map)·[2.5 가상 현장관리자](#virtual-actors) → [4. UI 트리](#ui-navigation) → [6. 핵심 유스케이스](#use-cases)·[시나리오](#actor-scenarios) → [8. 남은 결정](#evidence-index)  
+> 마지막 동기화: 2026-11-26 (Asia/Seoul) — DP-08, 검증 기준은 [doc_plan.md](doc_plan.md#validation) · 핵심 유스케이스 절 추가 2026-12-20(DP-15) · 가상 현장관리자와 봇 다섯 2026-12-21(DP-16)  
 > 사실 범위: 현재 저장소 구현을 설명한다. 배포·환경·실기 상태는 날짜가 붙은 운영 근거 없이는 확정하지 않는다.  
 > 상위 문서: [design_overview.md](design_overview.md) · 계획: [doc_plan.md](doc_plan.md)  
-> 검색 키워드: `[AC-]` `[UI-]` `[UCD-]` `[SCN-]` `[MAP-]` `[CURRENT]` `[LIMIT]`
+> 검색 키워드: `[AC-]` `[AC-SCH]` `[UI-]` `[UCD-]` `[SCN-]` `[MAP-]` `[CURRENT]` `[LIMIT]` `가상 현장관리자` `봇`
 
 ---
 
 <a id="actor-role-boundary"></a>
 
-## 1. 먼저 구분할 것: 로그인 역할과 업무 역할
+## 1. 먼저 구분할 것: 로그인 역할, 업무 역할, 가상 액터
 
-PROPOS에서 `ADMIN`과 `OPERATOR`는 서버가 식별하는 **인증 역할**이다. `host`와 청소 담당자, 게스트는 업무 흐름에서의 **업무 역할**이다. 두 종류를 같은 권한 계층으로 해석하면 안 된다.
+PROPOS에서 `ADMIN`과 `OPERATOR`는 서버가 식별하는 **인증 역할**이다. `host`와 청소 담당자, 게스트는 업무 흐름에서의 **업무 역할**이다. 두 종류를 같은 권한 계층으로 해석하면 안 된다. 세 번째 종류인 **가상 액터**는 사람이 아니다 — PROPOS가 대신하는 현장관리자를 다섯 봇으로 나눈 것이다([2.5절](#virtual-actors)).
 
 | 종류 | 이름 | 현재 구현에서의 의미 | 주의점 |
 | --- | --- | --- | --- |
@@ -23,6 +23,7 @@ PROPOS에서 `ADMIN`과 `OPERATOR`는 서버가 식별하는 **인증 역할**�
 | 업무 역할 | host | 숙소 운영 정책·일정·청소 협의를 책임지는 사람 | 별도 `host` 세션 role은 현재 코드에서 확인되지 않음 |
 | 업무 역할 | 청소 담당자 | Worker App에서 요청을 받고 예약·거절·협의를 수행 | 웹 `OPERATOR`와 다른 앱·인증·업무 흐름 |
 | 업무 역할 | 게스트 | 예약·체크인·체류·체크아웃의 대상이자 이벤트 발생 주체 | 운영 웹이나 Worker App의 로그인 사용자가 아님 |
+| 가상 액터 | 가상 현장관리자 (일정봇·기기봇·상태봇·작업봇·레포트봇) | 예약 정리·청소 담당자 섭외·입실·퇴실 확인·기기 제어·보고를 사람 대신 한다 | 로그인하지 않는 PROPOS 안의 오브젝트. 확인되지 않은 일은 운영자에게 넘긴다 |
 
 현재 인증 동작은 `PROPOS_AUTH_MODE`에 의존한다. `off`·`log`에서는 전체 scope를 허용하고, `enforce`일 때 세션 인증이 실제 접근을 막는다. 따라서 코드에 로그인 화면이 있다는 사실만으로 특정 배포에서 인증이 강제된다고 단정하지 않는다. 운영(`www.proposonline.com`)은 2026-11-10~14 관측에서 로그인 없는 API 호출이 401로 거절돼 그 시점에 `enforce`였다([MD-R26](refactoring_mdfile.md#md-r26)). 근거: [operatorAuth.js](server/auth/operatorAuth.js), [AuthGate.jsx](src/components/AuthGate.jsx).
 
@@ -34,7 +35,7 @@ PROPOS에서 `ADMIN`과 `OPERATOR`는 서버가 식별하는 **인증 역할**�
 
 <a id="actor-context-diagram"></a>
 
-### 2.1 사람과 시스템의 관계
+### 2.1 사람·가상 현장관리자·시스템의 관계
 
 ```mermaid
 flowchart LR
@@ -52,6 +53,7 @@ flowchart LR
     API[Vercel API·서버 모듈]
     LEDGER[(Postgres\n운영 원장)]
     WATCHER[Pi watcher]
+    BOTS[가상 현장관리자\n일정봇·기기봇·상태봇\n작업봇·레포트봇]
   end
 
   subgraph External[외부 시스템 액터]
@@ -74,6 +76,8 @@ flowchart LR
   API <--> LEDGER
   API <--> WATCHER
   WATCHER <--> HA
+  API -. 서버에서 돈다 .- BOTS
+  WATCHER -. Pi에서 돈다 .- BOTS
   AIRBNB --> API
   API <--> GOOGLE
   API --> FCM
@@ -82,7 +86,7 @@ flowchart LR
   FCM --> WORKER
 ```
 
-- 보여주는 것: 사람의 진입 채널과 외부 시스템의 상위 협업 관계.
+- 보여주는 것: 사람의 진입 채널, 가상 현장관리자(봇)가 도는 곳, 외부 시스템의 상위 협업 관계.
 - 보여주지 않는 것: API method·path, 요청 필드, 재시도 규칙.
 - 구현 근거: [웹 루트](src/main.jsx), [Worker App 루트](worker-app/App.tsx), [API 진입점](api), [청소 서버 모듈](server/cleaning).
 - 미검증 범위: 실제 배포 환경변수 값(인증 모드는 [MD-R26](refactoring_mdfile.md#md-r26)의 날짜 붙은 관측만), 외부 계정 연결 상태, 실기 수신 상태.
@@ -134,11 +138,30 @@ flowchart TD
 | AC-S01 | Airbnb iCal | 예약 일정 원천 | iCal 동기화 요청 | 브라우저가 직접 원천을 읽지 않고 서버 동기화 후 Postgres를 읽음 |
 | AC-S02 | Google Calendar/Gmail | 청소 일정·참석자·예약 페이지·메일 연계 | 일정 생성·배정 확인·변경 | 외부 일정과 내부 청소 작업을 연결 |
 | AC-S03 | Home Assistant | 센서·기기 상태 | area 조회·서비스 제어 | Pi/서버·브라우저 client를 통해 숙소 상태와 제어에 사용 |
-| AC-S04 | Pi watcher | 숙소 watcher 상태·측정·스냅샷 | watcher 설정·이벤트 요청 | 예약 원장이 아니라 현장 HA watcher 메타데이터·측정 책임 |
-| AC-S05 | Vercel cron | 시간 기반 실행 신호 | morning/evening 및 하위 작업 실행 | 사람 없이 예약 동기화·청소·상태 점검을 시작 |
+| AC-S04 | Pi watcher | 숙소 watcher 상태·측정·스냅샷 | watcher 설정·이벤트 요청 | 예약 원장이 아니라 현장 HA watcher 메타데이터·측정 책임. 상태봇·기기봇이 도는 곳이라 유스케이스의 액터로는 그 봇을 쓴다([2.5](#virtual-actors)) |
+| AC-S05 | Vercel cron | 시간 기반 실행 신호 | morning/evening 및 하위 작업 실행 | 사람 없이 예약 동기화·청소·상태 점검을 시작. 봇을 깨우는 시계라 유스케이스의 액터로는 깨어난 봇을 쓴다([2.5](#virtual-actors)) |
 | AC-S06 | Firebase/FCM | 앱 토큰·푸시 전달 채널 | 청소 요청·토큰 갱신 | 접수 성공과 실제 사용자 확인은 구분해야 함 |
 | AC-S07 | Slack | 운영 알림 수신 채널 | 실패·보류·상태 알림 | 업무 원장이나 상세 로그의 대체물이 아님 |
 | AC-S08 | Postgres | 숙소·예약·청소·인증·운영 기록 | 조회·갱신·감사 근거 | 외부 원천을 복사한 캐시가 아니라 내부 업무 판단의 원장 |
+
+<a id="virtual-actors"></a>
+
+### 2.5 가상 액터 — 가상 현장관리자와 봇 다섯
+
+PROPOS가 대신하는 사람은 숙소 현장을 챙기던 **현장관리자**다 — 예약을 확인해 일정을 정리하고, 청소 담당자를 구하고, 입실·퇴실을 확인하고, 기기를 켜고 끄고, 결과를 보고하던 사람. 이 일을 다섯 봇으로 나눠 맡긴다. 봇은 사람이 아니라 PROPOS 안의 오브젝트라 로그인하지 않고, 확인되지 않은 일은 운영자에게 넘긴다(예외는 사람에게 — [CLAUDE.md](CLAUDE.md) 운영 원칙). 유스케이스 표에는 Pi watcher·Vercel cron 대신 그 일을 하는 봇을 액터로 쓴다 — Pi 워처는 봇이 도는 곳, 정기 작업은 봇을 깨우는 시계다.
+
+| ID | 봇 | 현장관리자의 어떤 일을 대신하나 | 일하는 곳 · 쓰는 도구 | 하위 기능 |
+| --- | --- | --- | --- | --- |
+| AC-SCH | 일정봇 | 예약을 확인하고 입실·퇴실·청소해야 할 때를 정리해 현장에 알린다 | Vercel 정기 작업·예약 메일 알림 · Airbnb iCal, Gmail, Google Calendar 청소 칸, Pi에 일정 | [SCH](documentation_traceability.md#sch) |
+| AC-DEV | 기기봇 | 기기를 켜고 끄고, 입실 전에 냉난방을 맞추고, 센서·배터리를 미리 점검한다 | Pi 워처·Vercel · Home Assistant, 날씨 | [DEV](documentation_traceability.md#dev) |
+| AC-STA | 상태봇 | 일정대로 숙소 상태를 바꾸고, 입실·퇴실·청소 담당자 입장을 확인하고, 체류 중 이상을 살피고, 입실 준비를 할지 정한다 | Pi 워처 30초 감시·서버 이상 판정 · Home Assistant 센서 | [STA](documentation_traceability.md#sta) |
+| AC-WRK | 작업봇 | 청소 담당자를 구하고, 배정을 확정하고, 전날 알려 주고, 못 구하면 운영자에게 넘긴다 | Vercel · Firebase/FCM, Google Calendar 예약 확인, Slack | [WRK](documentation_traceability.md#wrk) |
+| AC-RPT | 레포트봇 | 아침 브리핑·저녁 결산과 기간 레포트로 운영 결과를 보고한다 | Vercel·운영 웹 · 기록 읽기만, Slack | [RPT](documentation_traceability.md#rpt) |
+
+- 두 봇에 걸친 일은 주인 봇이 하나다. 청소 미배정은 작업봇, 입실 준비는 상태봇(그 아래 기기 판단은 기기봇)이다. 무엇을 주고받고 누가 무엇을 하지 않는지는 [봇 지도 3.3 경계 규약](documentation_traceability.md#boundaries)이 정본이다.
+- 기록·권한·알림·시계는 봇이 아니라 봇이 쓰는 도구다(공통 기반 — [봇 지도 1.1](documentation_traceability.md#trace-rules)).
+- 봇이 현장관리자의 일을 얼마나 대신하는지는 [field_manager_replacement.md](field_manager_replacement.md)가 잰다.
+- 봇 이름은 이 표, 봇 지도 4절 제목, 시험 목록 `domain` 이름표, 대체율 문서에서 같아야 한다 — 다르면 `npm test`가 실패한다.
 
 ---
 
@@ -331,28 +354,31 @@ flowchart LR
 
 ### 핵심 유스케이스 한눈에 보기 [UCD-]
 
-아래 시나리오 SCN-01~07에서 사람과 외부 시스템이 PROPOS로 하는 일을 열두 가지로 추렸다. **이 표가 정본이다.** 그림은 `npm run usecase`가 이 표로 그린다(아래 그림과 [myPlantUML/propos-usecase.uml](myPlantUML/propos-usecase.uml)). 표·그림·액터 목록(2.3·2.4절)·시나리오가 서로 어긋나면 `npm test`가 실패한다.
+아래 시나리오 SCN-01~07에서 사람·가상 현장관리자(봇)·외부 시스템이 하는 일을 열다섯 가지로 추렸다. **이 표가 정본이다.** 그림은 `npm run usecase`가 이 표로 그린다(아래 그림과 [myPlantUML/propos-usecase.uml](myPlantUML/propos-usecase.uml)). 표·그림·액터 목록(2.3~2.5절)·시나리오가 서로 어긋나면 `npm test`가 실패한다.
 
-- "어디서"는 그 일이 일어나는 곳이다. 운영 웹·Worker App은 사람이 쓰는 화면이고, 자동 실행은 서버 정기 작업·외부 알림·Pi가 사람 없이 하는 일이다. 그림은 이 칸마다 한 장씩 그린다. 한 장에 모두 넣으면 선이 서로 가로질러 읽을 수 없다. 다른 장의 유스케이스와 이어지는 관계는 회색 참조 상자로 보여 준다.
-- 액터 칸에는 [사람 액터](#actor-catalog)·[시스템 액터](#system-actors) 목록의 이름을 그대로 쓰고 ` · `로 잇는다.
+- "어디서"는 그 일이 일어나는 곳이다. 운영 웹·Worker App은 사람이 쓰는 화면이고, 자동 실행은 봇이 서버·Pi에서 사람 없이 하는 일이다. 그림은 이 칸마다 한 장씩 그린다. 한 장에 모두 넣으면 선이 서로 가로질러 읽을 수 없다. 다른 장의 유스케이스와 이어지는 관계는 회색 참조 상자로 보여 준다.
+- 액터 칸에는 [사람 액터](#actor-catalog)·[시스템 액터](#system-actors)·[봇](#virtual-actors) 목록의 이름을 그대로 쓰고 ` · `로 잇는다. 사람 없이 일어나는 일의 주 액터는 그 일을 맡은 봇이다.
 - 주 액터는 그 일을 시작하는 쪽(그림의 화살표), 보조 액터는 그 일에 함께 쓰이는 쪽(그림의 선)이다. 주 액터가 없는 줄은 다른 유스케이스에 포함·확장될 때만 일어난다.
 - 관계: `포함 UCD-NN`은 이 일을 하면 늘 그 일도 한다(«include»). `확장 UCD-NN`은 조건이 맞을 때만 그 일에 덧붙는다(«extend»).
-- 추적: 유스케이스 → 시나리오(이 절) → [대표 시험](#scenario-tests) → [매니저 지도 6절](documentation_traceability.md#user-paths)의 지나가는 키 → 코드.
+- 추적: 유스케이스 → 시나리오(이 절) → [대표 시험](#scenario-tests) → [봇 지도 6절](documentation_traceability.md#user-paths)의 지나가는 키 → 코드.
 
 | ID | 유스케이스 | 어디서 | 주 액터 | 보조 액터 | 관계 | 시나리오 |
 | --- | --- | --- | --- | --- | --- | --- |
 | <a id="ucd-01"></a>`UCD-01` | 로그인한다 | 운영 웹 | ADMIN · OPERATOR | — | — | [SCN-01](#admin-scenarios) · [SCN-02](#operator-scenarios) |
 | <a id="ucd-02"></a>`UCD-02` | 운영자 계정과 숙소 범위를 관리한다 | 운영 웹 | ADMIN | — | 포함 UCD-01 | [SCN-01](#admin-scenarios) |
-| <a id="ucd-03"></a>`UCD-03` | 숙소 현황·레포트·청소 상태를 본다 | 운영 웹 | ADMIN · OPERATOR | Pi watcher | 포함 UCD-01 | [SCN-02](#operator-scenarios) · [SCN-03](#host-scenarios) |
-| <a id="ucd-04"></a>`UCD-04` | 예약을 가져와 Pi에 일정을 보낸다 | 자동 실행 | Vercel cron | Airbnb iCal · Pi watcher | — | [SCN-03](#host-scenarios) · [SCN-07](#system-scenarios) |
-| <a id="ucd-05"></a>`UCD-05` | 청소 담당자에게 요청을 보낸다 | 자동 실행 | Vercel cron | Firebase/FCM · Google Calendar/Gmail | — | [SCN-03](#host-scenarios) · [SCN-07](#system-scenarios) |
+| <a id="ucd-03"></a>`UCD-03` | 숙소 현황·레포트·청소 상태를 본다 | 운영 웹 | ADMIN · OPERATOR | 레포트봇 · 상태봇 | 포함 UCD-01 | [SCN-02](#operator-scenarios) · [SCN-03](#host-scenarios) |
+| <a id="ucd-04"></a>`UCD-04` | 예약을 가져와 Pi에 일정을 보낸다 | 자동 실행 | 일정봇 | Airbnb iCal · 상태봇 | — | [SCN-03](#host-scenarios) · [SCN-07](#system-scenarios) |
+| <a id="ucd-05"></a>`UCD-05` | 청소 담당자에게 요청을 보낸다 | 자동 실행 | 작업봇 | Firebase/FCM · Google Calendar/Gmail | — | [SCN-03](#host-scenarios) · [SCN-07](#system-scenarios) |
 | <a id="ucd-06"></a>`UCD-06` | 담당자 앱을 연결한다 | Worker App | 청소 담당자 | Firebase/FCM | — | [SCN-04](#cleaner-scenarios) |
 | <a id="ucd-07"></a>`UCD-07` | 청소 요청을 수락한다 (캘린더 예약 화면을 연다) | Worker App | 청소 담당자 | Google Calendar/Gmail | — | [SCN-05](#cleaner-response-scenarios) |
-| <a id="ucd-08"></a>`UCD-08` | 캘린더 예약을 읽어 배정을 확정한다 | 자동 실행 | Google Calendar/Gmail | Slack | — | [SCN-05](#cleaner-response-scenarios) · [SCN-07](#system-scenarios) |
+| <a id="ucd-08"></a>`UCD-08` | 캘린더 예약을 읽어 배정을 확정한다 | 자동 실행 | 작업봇 | Google Calendar/Gmail · Slack | — | [SCN-05](#cleaner-response-scenarios) · [SCN-07](#system-scenarios) |
 | <a id="ucd-09"></a>`UCD-09` | 청소 요청을 거절한다 | Worker App | 청소 담당자 | — | 포함 UCD-05 | [SCN-05](#cleaner-response-scenarios) |
 | <a id="ucd-10"></a>`UCD-10` | host와 일정을 협의한다 | Worker App | 청소 담당자 | host | — | [SCN-03](#host-scenarios) · [SCN-05](#cleaner-response-scenarios) |
-| <a id="ucd-11"></a>`UCD-11` | 일정대로 입실·퇴실을 확인한다 | 자동 실행 | Pi watcher | 게스트 · Home Assistant | — | [SCN-06](#guest-scenarios) · [SCN-07](#system-scenarios) |
-| <a id="ucd-12"></a>`UCD-12` | 확인되지 않은 일을 운영자에게 넘긴다 | 자동 실행 | — | Slack · Home Assistant | 확장 UCD-11 · 확장 UCD-05 | [SCN-06](#guest-scenarios) · [SCN-07](#system-scenarios) |
+| <a id="ucd-11"></a>`UCD-11` | 일정대로 입실·퇴실을 확인한다 | 자동 실행 | 상태봇 | 게스트 · Home Assistant · 기기봇 | — | [SCN-06](#guest-scenarios) · [SCN-07](#system-scenarios) |
+| <a id="ucd-12"></a>`UCD-12` | 확인되지 않은 일을 운영자에게 넘긴다 | 자동 실행 | 상태봇 · 작업봇 · 기기봇 | Slack · Home Assistant | 확장 UCD-11 · 확장 UCD-05 · 확장 UCD-13 · 확장 UCD-14 | [SCN-06](#guest-scenarios) · [SCN-07](#system-scenarios) |
+| <a id="ucd-13"></a>`UCD-13` | 입실 전에 숙소를 준비한다 | 자동 실행 | 상태봇 | 기기봇 · Home Assistant | — | [SCN-06](#guest-scenarios) |
+| <a id="ucd-14"></a>`UCD-14` | 기기·센서를 미리 점검한다 | 자동 실행 | 기기봇 | Home Assistant | — | [SCN-07](#system-scenarios) |
+| <a id="ucd-15"></a>`UCD-15` | 아침·저녁에 운영 결과를 보고한다 | 자동 실행 | 레포트봇 | Slack | — | [SCN-07](#system-scenarios) |
 
 <!-- usecase-diagram:begin — 자동 생성. 위 표를 고치고 npm run usecase -->
 **PROPOS · 운영 웹** — UCD-01 · UCD-02 · UCD-03
@@ -361,11 +387,13 @@ flowchart LR
 flowchart LR
   classDef person fill:#eff6ff,stroke:#2563eb,color:#1e3a8a
   classDef system fill:#f8fafc,stroke:#64748b,color:#334155,stroke-dasharray:4 3
+  classDef bot fill:#f0fdf4,stroke:#16a34a,color:#14532d
   classDef usecase fill:#ffffff,stroke:#0f766e,color:#134e4a
   classDef ref fill:#f1f5f9,stroke:#94a3b8,color:#64748b,stroke-dasharray:4 3
   AC01["👤 ADMIN<br/>AC-01"]:::person
   AC02["👤 OPERATOR<br/>AC-02"]:::person
-  ACS04["«시스템»<br/>Pi watcher<br/>AC-S04"]:::system
+  ACSTA["🤖 상태봇<br/>가상 현장관리자<br/>AC-STA"]:::bot
+  ACRPT["🤖 레포트봇<br/>가상 현장관리자<br/>AC-RPT"]:::bot
   UCD01(["로그인한다<br/>UCD-01 · SCN-01·02"]):::usecase
   UCD02(["운영자 계정과 숙소<br/>범위를 관리한다<br/>UCD-02 · SCN-01"]):::usecase
   UCD03(["숙소 현황·레포트·청소<br/>상태를 본다<br/>UCD-03 · SCN-02·03"]):::usecase
@@ -374,24 +402,29 @@ flowchart LR
   AC01 --> UCD02
   AC01 --> UCD03
   AC02 --> UCD03
-  UCD03 --- ACS04
+  UCD03 --- ACRPT
+  UCD03 --- ACSTA
   UCD02 -. «include» .-> UCD01
   UCD03 -. «include» .-> UCD01
 ```
 
-**PROPOS · 자동 실행** — UCD-04 · UCD-05 · UCD-08 · UCD-11 · UCD-12
+**PROPOS · 자동 실행** — UCD-04 · UCD-05 · UCD-08 · UCD-11 · UCD-12 · UCD-13 · UCD-14 · UCD-15
 
 ```mermaid
 flowchart LR
   classDef person fill:#eff6ff,stroke:#2563eb,color:#1e3a8a
   classDef system fill:#f8fafc,stroke:#64748b,color:#334155,stroke-dasharray:4 3
+  classDef bot fill:#f0fdf4,stroke:#16a34a,color:#14532d
   classDef usecase fill:#ffffff,stroke:#0f766e,color:#134e4a
   classDef ref fill:#f1f5f9,stroke:#94a3b8,color:#64748b,stroke-dasharray:4 3
-  ACS02["«시스템»<br/>Google Calendar/Gmail<br/>AC-S02"]:::system
-  ACS04["«시스템»<br/>Pi watcher<br/>AC-S04"]:::system
-  ACS05["«시스템»<br/>Vercel cron<br/>AC-S05"]:::system
+  ACSCH["🤖 일정봇<br/>가상 현장관리자<br/>AC-SCH"]:::bot
+  ACDEV["🤖 기기봇<br/>가상 현장관리자<br/>AC-DEV"]:::bot
+  ACSTA["🤖 상태봇<br/>가상 현장관리자<br/>AC-STA"]:::bot
+  ACWRK["🤖 작업봇<br/>가상 현장관리자<br/>AC-WRK"]:::bot
+  ACRPT["🤖 레포트봇<br/>가상 현장관리자<br/>AC-RPT"]:::bot
   AC05["👤 게스트<br/>AC-05"]:::person
   ACS01["«시스템»<br/>Airbnb iCal<br/>AC-S01"]:::system
+  ACS02["«시스템»<br/>Google Calendar/Gmail<br/>AC-S02"]:::system
   ACS03["«시스템»<br/>Home Assistant<br/>AC-S03"]:::system
   ACS06["«시스템»<br/>Firebase/FCM<br/>AC-S06"]:::system
   ACS07["«시스템»<br/>Slack<br/>AC-S07"]:::system
@@ -400,29 +433,45 @@ flowchart LR
   UCD08(["캘린더 예약을 읽어<br/>배정을 확정한다<br/>UCD-08 · SCN-05·07"]):::usecase
   UCD11(["일정대로 입실·퇴실을<br/>확인한다<br/>UCD-11 · SCN-06·07"]):::usecase
   UCD12(["확인되지 않은 일을<br/>운영자에게 넘긴다<br/>UCD-12 · SCN-06·07"]):::usecase
+  UCD13(["입실 전에 숙소를 준비한다<br/>UCD-13 · SCN-06"]):::usecase
+  UCD14(["기기·센서를 미리 점검한다<br/>UCD-14 · SCN-07"]):::usecase
+  UCD15(["아침·저녁에 운영<br/>결과를 보고한다<br/>UCD-15 · SCN-07"]):::usecase
   UCD09(["청소 요청을 거절한다<br/>UCD-09 · Worker App 그림"]):::ref
-  ACS05 --> UCD04
+  ACSCH --> UCD04
   UCD04 --- ACS01
-  ACS04 --- UCD04
-  ACS05 --> UCD05
+  ACSTA --- UCD04
+  ACWRK --> UCD05
   UCD05 --- ACS06
-  ACS02 --- UCD05
-  ACS02 --> UCD08
+  UCD05 --- ACS02
+  ACWRK --> UCD08
+  UCD08 --- ACS02
   UCD08 --- ACS07
-  ACS04 --> UCD11
+  ACSTA --> UCD11
   UCD11 --- AC05
   UCD11 --- ACS03
+  ACDEV --- UCD11
+  ACSTA --> UCD12
+  ACWRK --> UCD12
+  ACDEV --> UCD12
   UCD12 --- ACS07
   UCD12 --- ACS03
+  ACSTA --> UCD13
+  ACDEV --- UCD13
+  UCD13 --- ACS03
+  ACDEV --> UCD14
+  UCD14 --- ACS03
+  ACRPT --> UCD15
+  UCD15 --- ACS07
   UCD12 -. «extend» .-> UCD11
   UCD12 -. «extend» .-> UCD05
+  UCD12 -. «extend» .-> UCD13
+  UCD12 -. «extend» .-> UCD14
   UCD09 -. «include» .-> UCD05
-  ACS02 ~~~ UCD12
-  ACS04 ~~~ UCD12
-  ACS05 ~~~ UCD12
-  ACS02 ~~~ UCD09
-  ACS04 ~~~ UCD09
-  ACS05 ~~~ UCD09
+  ACSCH ~~~ UCD09
+  ACDEV ~~~ UCD09
+  ACSTA ~~~ UCD09
+  ACWRK ~~~ UCD09
+  ACRPT ~~~ UCD09
 ```
 
 **PROPOS · Worker App** — UCD-06 · UCD-07 · UCD-09 · UCD-10
@@ -431,6 +480,7 @@ flowchart LR
 flowchart LR
   classDef person fill:#eff6ff,stroke:#2563eb,color:#1e3a8a
   classDef system fill:#f8fafc,stroke:#64748b,color:#334155,stroke-dasharray:4 3
+  classDef bot fill:#f0fdf4,stroke:#16a34a,color:#14532d
   classDef usecase fill:#ffffff,stroke:#0f766e,color:#134e4a
   classDef ref fill:#f1f5f9,stroke:#94a3b8,color:#64748b,stroke-dasharray:4 3
   AC04["👤 청소 담당자<br/>AC-04"]:::person
@@ -453,10 +503,10 @@ flowchart LR
 ```
 <!-- usecase-diagram:end -->
 
-- 보여주는 것: 누가(사람·외부 시스템) 어떤 일을 시작하고 어떤 시스템이 함께 쓰이는지, 일 사이의 포함·확장.
+- 보여주는 것: 누가(사람·봇·외부 시스템) 어떤 일을 시작하고 누가 함께하는지, 일 사이의 포함·확장. 봇(🤖)은 가상 현장관리자의 일부다([2.5절](#virtual-actors)).
 - 보여주지 않는 것: 화면 이동([4절](#ui-navigation)), API·실행 순서([런타임 문서](runtime_interfaces_and_collaboration.md#collaboration-sequences)), 운영에서 확인된 범위(각 시나리오 본문 — 예: 입·퇴실 확인 `UCD-11`은 현관 센서가 끊겨 퇴장을 확인할 수 없다, SCN-06).
 - 읽을 때 주의: 수락(`UCD-07`)은 캘린더 예약 화면을 여는 일이고, 배정 확정(`UCD-08`)은 서버가 그 예약을 읽은 뒤다([LIMIT-03](#evidence-index)). 거절(`UCD-09`)은 늘 다음 담당자에게 요청을 보내고, 더 보낼 사람이 없거나 기대한 일이 확인되지 않으면 운영자에게 넘긴다(`UCD-12`).
-- Postgres(AC-S08)는 PROPOS 안의 저장소라 그림에 넣지 않는다. 처음 제품 시나리오의 `UC-001`~`UC-005`(v1 데모, [7절](#legacy-scenarios))와 다른 번호다.
+- Postgres(AC-S08)는 PROPOS 안의 저장소라 그림에 넣지 않는다. Pi watcher(AC-S04)·Vercel cron(AC-S05)은 봇이 도는 곳·봇을 깨우는 시계라 그 자리에 봇을 그린다. 처음 제품 시나리오의 `UC-001`~`UC-005`(v1 데모, [7절](#legacy-scenarios))와 다른 번호다.
 
 <a id="admin-scenarios"></a>
 
@@ -534,24 +584,27 @@ flowchart LR
 | 단계 | 게스트 행동·상태 | PROPOS의 관측·처리 | 관련 기존 시나리오 |
 | --- | --- | --- | --- |
 | 예약 | Airbnb에서 예약 | iCal 동기화 후 내부 예약 원장 반영 | S01 준비 입력 |
-| 입실 전 | 체크인 예정 | D-1 준비, PIN·메시지·HA 준비 모델 | S01 |
+| 입실 전 | 체크인 예정 | 상태봇이 방이 준비 가능하고 입실이 가까우면 준비 구간을 열고, 기기봇이 실내 측정값으로 냉난방을 맞춘다(`UCD-13`, [경계 규약 BND-02](documentation_traceability.md#bnd-02)). 기기가 이상하면 끄고 운영자에게 넘긴다. PIN·메시지는 v1 데모에만 있다 | S01 |
 | 입실 | 입실 시각 도래·실제 입장 | 입실 시각에 체류로 바뀐다. 입장이 확인되면 체류 기기 제어, 그날 자정까지 확인되지 않으면 `입실 미감지` 문제와 운영자 알림 | S02 |
 | 체류 | 센서·메시지·기기 사용 | 이상·에너지·민원 관측과 운영자 대응 | S03 |
 | 퇴실 | 퇴실 시각 도래·실제 퇴장 | 퇴실 시각에 청소대기로 바뀐다. 퇴장이 확인되면 청소 모드 기기 제어, 20분 안에 확인되지 않으면 `퇴실 지연`, 센서가 꺼져 있으면 `확인 불가` — 기기 제어는 운영자에게 넘긴다. 청소는 일정의 시작 시각에 청소중, 끝 시각에 공실 | S04 |
 | 사후 | 매출·운영 결과 | 기간 리포트·정산 모델 | S05 |
 
-상태는 예약·청소 일정이 정하고, 센서 감지는 그 구간에서 기대한 일이 일어났는지 확인해 안 되면 문제로 남기는 데 쓴다(DEC-10·16·17, [room-state-machine.md 0절](docs/room-state-machine.md)). 이 표는 기존 S01~S05의 제품 시나리오를 현재 UI·데이터 구조에 연결하기 위한 상위 설명이다. 실제 운영에서 모든 단계가 자동 실행된다는 증거는 아니다. 운영에서 실제로 검증된 범위는 청소 자동화뿐이다(DEC-04). 입·퇴실 감지(S02·S04)는 현관 움직임 센서가 10월 30일부터 연결되지 않아, 입장은 문 뒤 스위치·조명 같은 보조 신호로 확인할 수 있지만(DEC-18) 퇴장은 확인할 수 없다. S01은 미검증, S03은 연결만 확인, S05 정산은 데모만 있다.
+상태는 예약·청소 일정이 정하고, 센서 감지는 그 구간에서 기대한 일이 일어났는지 확인해 안 되면 문제로 남기는 데 쓴다(DEC-10·16·17, [room-state-machine.md 0절](docs/room-state-machine.md)). 이 표는 기존 S01~S05의 제품 시나리오를 현재 UI·데이터 구조에 연결하기 위한 상위 설명이다. 실제 운영에서 모든 단계가 자동 실행된다는 증거는 아니다. 운영에서 실제로 검증된 범위는 청소 자동화뿐이다(DEC-04). 입·퇴실 감지(S02·S04)는 현관 움직임 센서가 10월 30일부터 연결되지 않아, 입장은 문 뒤 스위치·조명 같은 보조 신호로 확인할 수 있지만(DEC-18) 퇴장은 확인할 수 없다. S01 입실 준비는 Pi의 준비 설정이 비어 있어 운영에서 켜져 있지 않다([pre-stay-optimization.md](docs/pre-stay-optimization.md)). S03은 연결만 확인, S05 정산은 데모만 있다.
 
 <a id="system-scenarios"></a>
 
-### SCN-07 · 시스템이 사람 없이 동기화와 점검을 실행한다
+### SCN-07 · 가상 현장관리자가 사람 없이 동기화와 점검을 한다
 
-| 트리거 | 시스템 행동 | 사람이 확인하는 곳 | 실패 시 책임 |
-| --- | --- | --- | --- |
-| Vercel cron | morning/evening 및 하위 청소·동기화·헬스체크 action 호출 | 운영 웹, DB 상태, Slack | 작업별 로그·알림·운영자 개입 |
-| Pi watcher | 서버가 보낸 예약·청소 일정대로 숙소 상태를 바꾸고, 센서·HA로 기대한 일이 일어났는지 확인·snapshot 제공 | 숙소 상세, Slack, HA 앱 | 확인하지 못하면 기기 제어 없이 운영자에게 넘김(DEC-11·16); watcher·HA 연결 상태 확인 |
-| FCM | 청소 요청을 앱으로 전달 | Worker JobScreen | 전달 실패 분류·fallback·운영 알림 |
-| Google 연계 | 일정·참석자 변화로 청소 담당자 연결 | 청소 관리·Room State | webhook·동기화·담당자 매칭 확인 |
+봇 다섯이 사람 없이 하는 일이다. 깨우는 것은 정기 작업(Vercel cron)·외부 알림·Pi의 30초 감시이고, 확인되지 않거나 실패하면 운영자에게 넘긴다(`UCD-12`).
+
+| 봇 | 깨우는 것 | 하는 일 | 사람이 확인하는 곳 | 안 되면 |
+| --- | --- | --- | --- | --- |
+| 일정봇 | 08:00·22:00 정기 작업, 예약 메일 알림 | 예약을 가져와 숙박·청소 의무를 정리하고 Pi에 지금 예약·다음 청소 일정을 보낸다(`UCD-04`) | 운영 웹, Slack 브리핑 | 가져오지 못하면 브리핑·결산에 한 줄 |
+| 작업봇 | 정기 작업, Google Calendar 알림 | 청소 담당자에게 앱 푸시로 요청, 거절이면 다음 사람, 캘린더 예약으로 배정 확정, 전날 밤 알림(`UCD-05`·`UCD-08`) | 청소 관리, Worker JobScreen | 못 구하면 다음 체크인 12시간 전부터 미배정 이상·시작 시각에 문제로 남기고 운영자에게([BND-01](documentation_traceability.md#bnd-01)) |
+| 상태봇 | Pi 30초 감시 | 서버가 보낸 예약·청소 일정대로 숙소 상태를 바꾸고, 센서·HA로 기대한 일이 일어났는지 확인하고, 입실 준비를 할지 정한다(`UCD-11`·`UCD-13`) | 숙소 상세, Slack, HA 앱 | 확인하지 못하면 기기 제어 없이 운영자에게 넘김(DEC-11·16) |
+| 기기봇 | Pi 감시, 정기 작업 | 상태가 바뀌면 기기 동작, 감지 센서 하루 전·2시간 전 점검, 기기 건강 점검(`UCD-14`) | 기기 관리 화면, 아침 브리핑 기기 줄 | 지금 바로 한 번 알리고 아침 브리핑에 남김 |
+| 레포트봇 | 08:00·22:00 정기 작업 | 아침 브리핑·저녁 결산을 Slack으로 보낸다(`UCD-15`) | Slack | 정기 작업 실패는 서버 로그·결산 한 줄 |
 
 상세 실행 순서와 cron 하위 작업 구조는 [런타임 협업 문서](runtime_interfaces_and_collaboration.md#collaboration-sequences)에서 확인한다.
 
@@ -568,8 +621,8 @@ flowchart LR
 | [SCN-03](#host-scenarios) | [TC-SCH-RESERVATION-CHANGES-SQL](tests/integration/s115.reservation-changes-sql.test.js) · [TC-WRK-CLEANING-INITIAL-DELIVERY](tests/integration/s109.cleaning-initial-delivery.test.js) |
 | [SCN-04](#cleaner-scenarios) | [TC-WRK-WORKER-REGISTER-GUARD-SQL](tests/integration/s137.worker-register-guard-sql.test.js) · [TC-WRK-WORKER-APP-FLOW](tests/handler/s31.worker-app-flow.test.js) |
 | [SCN-05](#cleaner-response-scenarios) | [TC-WRK-WORKER-APP-FLOW](tests/handler/s31.worker-app-flow.test.js) · [TC-WRK-CLEANING-DECLINE](tests/handler/s13.cleaning-decline.test.js) · [TC-WRK-CALENDAR-CLEANING-TIMES-SQL](tests/integration/s89.calendar-cleaning-times.test.js) |
-| [SCN-06](#guest-scenarios) | [TC-STA-SCHEDULED-CHECKIN](tests/unit/s141.scheduled-checkin.test.js) · [TC-STA-SCHEDULED-CHECKOUT](tests/handler/s134.rf29-scheduled-checkout.test.js) · [TC-STA-SCHEDULED-CLEANING](tests/handler/s144.scheduled-cleaning.test.js) |
-| [SCN-07](#system-scenarios) | [TC-CLK-CRON-TICK](tests/handler/s34.cron-tick.test.js) · [TC-SCH-WATCHER-RESERVATION-SYNC](tests/handler/s125.rf27-watcher-reservation-sync.test.js) · [TC-WRK-CLEANING-INTEGRATION](tests/handler/s36.cleaning-integration.test.js) |
+| [SCN-06](#guest-scenarios) | [TC-STA-SCHEDULED-CHECKIN](tests/unit/s141.scheduled-checkin.test.js) · [TC-STA-SCHEDULED-CHECKOUT](tests/handler/s134.rf29-scheduled-checkout.test.js) · [TC-STA-SCHEDULED-CLEANING](tests/handler/s144.scheduled-cleaning.test.js) · [TC-DEV-PREPARATION-WATCHER](tests/handler/s97.preparation-watcher.test.js) |
+| [SCN-07](#system-scenarios) | [TC-CLK-CRON-TICK](tests/handler/s34.cron-tick.test.js) · [TC-SCH-WATCHER-RESERVATION-SYNC](tests/handler/s125.rf27-watcher-reservation-sync.test.js) · [TC-WRK-CLEANING-INTEGRATION](tests/handler/s36.cleaning-integration.test.js) · [TC-WRK-CLEANING-UNASSIGNED-DETECTOR](tests/handler/s152.rf25-cleaning-unassigned-detector.test.js) · [TC-DEV-SENSOR-PRECHECK](tests/handler/s142.sensor-precheck.test.js) |
 
 ---
 
@@ -601,7 +654,7 @@ flowchart LR
 
 ## 8. 근거와 남은 결정
 
-시나리오가 지나가는 매니저 키와 코드·테스트 매핑은 [매니저 지도 6절](documentation_traceability.md#user-paths)이 소유한다. 이 문서에서는 화면과 시나리오를 이해하는 데 필요한 근거만 본문 가까이에 연결한다.
+시나리오가 지나가는 봇 키와 코드·테스트 매핑은 [봇 지도 6절](documentation_traceability.md#user-paths)이 소유한다. 이 문서에서는 화면과 시나리오를 이해하는 데 필요한 근거만 본문 가까이에 연결한다.
 
 ### 남은 검증·결정
 

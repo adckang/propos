@@ -184,6 +184,7 @@ Pi의 실제 장치 최적화 매핑과 이벤트 전송 인증값은 기존에 
 | 순서 | 할 일 | 누가 | 바깥 영향 | 끝났다고 보는 기준 | 상태 |
 | --- | --- | --- | --- | --- | --- |
 | 1 | **Pi에 반영 — 사람.** 바뀐 Pi 런타임 파일 2개(`src/application/preStayOptimizationController.js`, `src/domain/preStayOptimizationDomain.js`)를 [런북](runbooks/pi-watcher-rollout.md)대로 옮기고 워처를 다시 켠다. 기기 2·3단계 Pi 반영([device_maintenance 12절](device_maintenance.md))과 한 번에 해도 된다. 서버 쪽(실패 Slack)은 푸시로 먼저 반영됐다 — 그 사이 Pi가 옛 코드로 준비를 시작해 실패하면 Slack이 예약마다 한 번 온다(Pi 반영 전이라는 표시) | 사람 | Pi 파일 교체·워처 재시작 | 다음 예약의 입실 전후에 운영 DB에 파주201의 `checkin_prep_time_reached`·`optimization_failed`·`optimization_skipped`가 새로 생기지 않는다(읽기 전용 조회) | 할 일 |
+| 2 | **입실 준비 코드를 두 봇으로 나눈다.** 이 예약을 준비할지·멈출지(상태봇 `STA.6` — 예약 키·방 상태·준비 구간·입장·퇴실·청소·정비)와 구간 안에서 기기를 언제 어떻게 움직일지(기기봇 `DEV.5` — 방 연결·목표·시작 시점·제어·고장·끄기 확인)가 지금 한 클래스 `PreStayOptimizationController`에 섞여 있다. 사용자 결정(2026-12-21): 숙소 차원은 상태봇, 그 아래 기기 차원은 기기봇 — 주고받는 것은 [봇 지도 BND-02](../documentation_traceability.md#bnd-02) | 개발, Pi 반영은 사람 | Pi 런타임 파일이 바뀐다 — [런북](runbooks/pi-watcher-rollout.md)대로 반영. 동작·기록·알림은 그대로여야 한다 | 두 판단이 다른 모듈에 있고 BND-02의 준비 구간으로만 주고받는다. 기존 입실 준비 시험이 그대로 통과하고, 봇 지도 `STA>DEV.5` 판정이 ✓가 된다 | 할 일 — 1번 Pi 반영 뒤(같은 파일) |
 
 **끝난 일**
 
