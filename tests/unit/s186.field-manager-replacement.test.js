@@ -53,11 +53,11 @@ const ACTORS = `# 액터
 <a id="virtual-actors"></a>
 | ID | 봇 | 일 |
 | --- | --- | --- |
-| AC-SCH | 일정봇 | 예약 |
-| AC-DEV | 기기봇 | 기기 |
-| AC-STA | 상태봇 | 상태 |
-| AC-WRK | 작업봇 | 청소 |
-| AC-RPT | 레포트봇 | 보고 |
+| BOT-SCH | 일정봇 | 예약 |
+| BOT-DEV | 기기봇 | 기기 |
+| BOT-STA | 상태봇 | 상태 |
+| BOT-WRK | 작업봇 | 청소 |
+| BOT-RPT | 레포트봇 | 보고 |
 <a id="permission-matrix"></a>
 `;
 
@@ -136,7 +136,7 @@ test('표를 고치고 다시 계산하지 않으면 stale — 다시 계산하�
 });
 
 test('봇 이름이 봇 지도·actor 2.5절·시험 목록 이름표 중 한 곳만 달라도 막는다', () => {
-  const renamed = errorsOf(fakeDoc(), { actorDoc: ACTORS.replace('| AC-WRK | 작업봇 |', '| AC-WRK | 청소봇 |') });
+  const renamed = errorsOf(fakeDoc(), { actorDoc: ACTORS.replace('| BOT-WRK | 작업봇 |', '| BOT-WRK | 청소봇 |') });
   assert.ok(renamed.some((e) => e.startsWith('WRK: 봇 이름이 문서마다 다르다') && e.includes('"청소봇"')));
   const domains = { ...DOMAINS, STA: '상태' };
   assert.ok(errorsOf(fakeDoc(), { domains }).some((e) => e.startsWith('STA: 봇 이름이 문서마다 다르다')));

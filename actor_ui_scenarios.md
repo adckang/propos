@@ -6,7 +6,7 @@
 > 마지막 동기화: 2026-11-26 (Asia/Seoul) — DP-08, 검증 기준은 [doc_plan.md](doc_plan.md#validation) · 핵심 유스케이스 절 추가 2026-12-20(DP-15) · 가상 현장관리자와 봇 다섯 2026-12-21(DP-16)  
 > 사실 범위: 현재 저장소 구현을 설명한다. 배포·환경·실기 상태는 날짜가 붙은 운영 근거 없이는 확정하지 않는다.  
 > 상위 문서: [design_overview.md](design_overview.md) · 계획: [doc_plan.md](doc_plan.md)  
-> 검색 키워드: `[AC-]` `[AC-SCH]` `[UI-]` `[UCD-]` `[SCN-]` `[MAP-]` `[CURRENT]` `[LIMIT]` `가상 현장관리자` `봇`
+> 검색 키워드: `[AC-]` `[BOT-]` `[UI-]` `[UCD-]` `[SCN-]` `[MAP-]` `[CURRENT]` `[LIMIT]` `가상 현장관리자` `봇`
 
 ---
 
@@ -152,12 +152,14 @@ PROPOS가 대신하는 사람은 숙소 현장을 챙기던 **현장관리자**�
 
 | ID | 봇 | 현장관리자의 어떤 일을 대신하나 | 일하는 곳 · 쓰는 도구 | 하위 기능 |
 | --- | --- | --- | --- | --- |
-| AC-SCH | 일정봇 | 예약을 확인하고 입실·퇴실·청소해야 할 때를 정리해 현장에 알린다 | Vercel 정기 작업·예약 메일 알림 · Airbnb iCal, Gmail, Google Calendar 청소 칸, Pi에 일정 | [SCH](documentation_traceability.md#sch) |
-| AC-DEV | 기기봇 | 기기를 켜고 끄고, 입실 전에 냉난방을 맞추고, 센서·배터리를 미리 점검한다 | Pi 워처·Vercel · Home Assistant, 날씨 | [DEV](documentation_traceability.md#dev) |
-| AC-STA | 상태봇 | 일정대로 숙소 상태를 바꾸고, 입실·퇴실·청소 담당자 입장을 확인하고, 체류 중 이상을 살피고, 입실 준비를 할지 정한다 | Pi 워처 30초 감시·서버 이상 판정 · Home Assistant 센서 | [STA](documentation_traceability.md#sta) |
-| AC-WRK | 작업봇 | 청소 담당자를 구하고, 배정을 확정하고, 전날 알려 주고, 못 구하면 운영자에게 넘긴다 | Vercel · Firebase/FCM, Google Calendar 예약 확인, Slack | [WRK](documentation_traceability.md#wrk) |
-| AC-RPT | 레포트봇 | 아침 브리핑·저녁 결산과 기간 레포트로 운영 결과를 보고한다 | Vercel·운영 웹 · 기록 읽기만, Slack | [RPT](documentation_traceability.md#rpt) |
+| BOT-SCH | 일정봇 | 예약을 확인하고 입실·퇴실·청소해야 할 때를 정리해 현장에 알린다 | Vercel 정기 작업·예약 메일 알림 · Airbnb iCal, Gmail, Google Calendar 청소 칸, Pi에 일정 | [SCH](documentation_traceability.md#sch) |
+| BOT-DEV | 기기봇 | 기기를 켜고 끄고, 입실 전에 냉난방을 맞추고, 센서·배터리를 미리 점검한다 | Pi 워처·Vercel · Home Assistant, 날씨 | [DEV](documentation_traceability.md#dev) |
+| BOT-STA | 상태봇 | 일정대로 숙소 상태를 바꾸고, 입실·퇴실·청소 담당자 입장을 확인하고, 체류 중 이상을 살피고, 입실 준비를 할지 정한다 | Pi 워처 30초 감시·서버 이상 판정 · Home Assistant 센서 | [STA](documentation_traceability.md#sta) |
+| BOT-WRK | 작업봇 | 청소 담당자를 구하고, 배정을 확정하고, 전날 알려 주고, 못 구하면 운영자에게 넘긴다 | Vercel · Firebase/FCM, Google Calendar 예약 확인, Slack | [WRK](documentation_traceability.md#wrk) |
+| BOT-RPT | 레포트봇 | 아침 브리핑·저녁 결산과 기간 레포트로 운영 결과를 보고한다 | Vercel·운영 웹 · 기록 읽기만, Slack | [RPT](documentation_traceability.md#rpt) |
 
+- 봇 번호는 `BOT-<봇 키>`다 — 사람(`AC-01`~)·시스템(`AC-S01`~) 번호와 한눈에 갈리게. 키는 [봇 지도](documentation_traceability.md) 4절의 키 그대로다.
+- 작업봇을 "청소봇"이라 부르지 않는 까닭: 나중에 설비·시설 작업 담당자의 일정도 작업봇이 배정한다(2026-12-21 사용자 결정). 지금 코드는 청소 담당자만 다룬다([봇 지도 4.4](documentation_traceability.md#wrk)).
 - 두 봇에 걸친 일은 주인 봇이 하나다. 청소 미배정은 작업봇, 입실 준비는 상태봇(그 아래 기기 판단은 기기봇)이다. 무엇을 주고받고 누가 무엇을 하지 않는지는 [봇 지도 3.3 경계 규약](documentation_traceability.md#boundaries)이 정본이다.
 - 기록·권한·알림·시계는 봇이 아니라 봇이 쓰는 도구다(공통 기반 — [봇 지도 1.1](documentation_traceability.md#trace-rules)).
 - 봇이 현장관리자의 일을 얼마나 대신하는지는 [field_manager_replacement.md](field_manager_replacement.md)가 잰다.
@@ -392,8 +394,8 @@ flowchart LR
   classDef ref fill:#f1f5f9,stroke:#94a3b8,color:#64748b,stroke-dasharray:4 3
   AC01["👤 ADMIN<br/>AC-01"]:::person
   AC02["👤 OPERATOR<br/>AC-02"]:::person
-  ACSTA["🤖 상태봇<br/>가상 현장관리자<br/>AC-STA"]:::bot
-  ACRPT["🤖 레포트봇<br/>가상 현장관리자<br/>AC-RPT"]:::bot
+  BOTSTA["🤖 상태봇<br/>가상 현장관리자<br/>BOT-STA"]:::bot
+  BOTRPT["🤖 레포트봇<br/>가상 현장관리자<br/>BOT-RPT"]:::bot
   UCD01(["로그인한다<br/>UCD-01 · SCN-01·02"]):::usecase
   UCD02(["운영자 계정과 숙소<br/>범위를 관리한다<br/>UCD-02 · SCN-01"]):::usecase
   UCD03(["숙소 현황·레포트·청소<br/>상태를 본다<br/>UCD-03 · SCN-02·03"]):::usecase
@@ -402,8 +404,8 @@ flowchart LR
   AC01 --> UCD02
   AC01 --> UCD03
   AC02 --> UCD03
-  UCD03 --- ACRPT
-  UCD03 --- ACSTA
+  UCD03 --- BOTRPT
+  UCD03 --- BOTSTA
   UCD02 -. «include» .-> UCD01
   UCD03 -. «include» .-> UCD01
 ```
@@ -417,11 +419,11 @@ flowchart LR
   classDef bot fill:#f0fdf4,stroke:#16a34a,color:#14532d
   classDef usecase fill:#ffffff,stroke:#0f766e,color:#134e4a
   classDef ref fill:#f1f5f9,stroke:#94a3b8,color:#64748b,stroke-dasharray:4 3
-  ACSCH["🤖 일정봇<br/>가상 현장관리자<br/>AC-SCH"]:::bot
-  ACDEV["🤖 기기봇<br/>가상 현장관리자<br/>AC-DEV"]:::bot
-  ACSTA["🤖 상태봇<br/>가상 현장관리자<br/>AC-STA"]:::bot
-  ACWRK["🤖 작업봇<br/>가상 현장관리자<br/>AC-WRK"]:::bot
-  ACRPT["🤖 레포트봇<br/>가상 현장관리자<br/>AC-RPT"]:::bot
+  BOTSCH["🤖 일정봇<br/>가상 현장관리자<br/>BOT-SCH"]:::bot
+  BOTDEV["🤖 기기봇<br/>가상 현장관리자<br/>BOT-DEV"]:::bot
+  BOTSTA["🤖 상태봇<br/>가상 현장관리자<br/>BOT-STA"]:::bot
+  BOTWRK["🤖 작업봇<br/>가상 현장관리자<br/>BOT-WRK"]:::bot
+  BOTRPT["🤖 레포트봇<br/>가상 현장관리자<br/>BOT-RPT"]:::bot
   AC05["👤 게스트<br/>AC-05"]:::person
   ACS01["«시스템»<br/>Airbnb iCal<br/>AC-S01"]:::system
   ACS02["«시스템»<br/>Google Calendar/Gmail<br/>AC-S02"]:::system
@@ -437,41 +439,41 @@ flowchart LR
   UCD14(["기기·센서를 미리 점검한다<br/>UCD-14 · SCN-07"]):::usecase
   UCD15(["아침·저녁에 운영<br/>결과를 보고한다<br/>UCD-15 · SCN-07"]):::usecase
   UCD09(["청소 요청을 거절한다<br/>UCD-09 · Worker App 그림"]):::ref
-  ACSCH --> UCD04
+  BOTSCH --> UCD04
   UCD04 --- ACS01
-  ACSTA --- UCD04
-  ACWRK --> UCD05
+  BOTSTA --- UCD04
+  BOTWRK --> UCD05
   UCD05 --- ACS06
   UCD05 --- ACS02
-  ACWRK --> UCD08
+  BOTWRK --> UCD08
   UCD08 --- ACS02
   UCD08 --- ACS07
-  ACSTA --> UCD11
+  BOTSTA --> UCD11
   UCD11 --- AC05
   UCD11 --- ACS03
-  ACDEV --- UCD11
-  ACSTA --> UCD12
-  ACWRK --> UCD12
-  ACDEV --> UCD12
+  BOTDEV --- UCD11
+  BOTSTA --> UCD12
+  BOTWRK --> UCD12
+  BOTDEV --> UCD12
   UCD12 --- ACS07
   UCD12 --- ACS03
-  ACSTA --> UCD13
-  ACDEV --- UCD13
+  BOTSTA --> UCD13
+  BOTDEV --- UCD13
   UCD13 --- ACS03
-  ACDEV --> UCD14
+  BOTDEV --> UCD14
   UCD14 --- ACS03
-  ACRPT --> UCD15
+  BOTRPT --> UCD15
   UCD15 --- ACS07
   UCD12 -. «extend» .-> UCD11
   UCD12 -. «extend» .-> UCD05
   UCD12 -. «extend» .-> UCD13
   UCD12 -. «extend» .-> UCD14
   UCD09 -. «include» .-> UCD05
-  ACSCH ~~~ UCD09
-  ACDEV ~~~ UCD09
-  ACSTA ~~~ UCD09
-  ACWRK ~~~ UCD09
-  ACRPT ~~~ UCD09
+  BOTSCH ~~~ UCD09
+  BOTDEV ~~~ UCD09
+  BOTSTA ~~~ UCD09
+  BOTWRK ~~~ UCD09
+  BOTRPT ~~~ UCD09
 ```
 
 **PROPOS · Worker App** — UCD-06 · UCD-07 · UCD-09 · UCD-10

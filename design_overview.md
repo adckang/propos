@@ -561,7 +561,7 @@ S01~S05는 기존 단계별 제품·데모 시나리오다. 세부 경로·서�
 | `MD-R01`~`MD-R29` | 문서 충돌·중복·형식 검토 항목 |
 | `SCN-01`~`SCN-07` | 현재 액터·UI·가상 현장관리자 사용 시나리오 |
 | `UCD-01`~`UCD-15` | 핵심 유스케이스 — 표가 정본, 그림은 생성([actor_ui_scenarios.md](actor_ui_scenarios.md#use-cases)). 옛 `UC-001`~`UC-005`는 v1 데모 번호 |
-| `AC-01`~`AC-05` / `AC-S01`~`AC-S08` / `AC-SCH`~`AC-RPT` | 사람 액터 / 시스템 액터 / 봇 ([actor_ui_scenarios.md](actor_ui_scenarios.md#actor-catalog)). `ACT-`는 `docs/refactoring.md`의 실행 작업 번호 |
+| `AC-01`~`AC-05` / `AC-S01`~`AC-S08` / `BOT-SCH`~`BOT-RPT` | 사람 액터 / 시스템 액터 / 봇 ([actor_ui_scenarios.md](actor_ui_scenarios.md#actor-catalog)). `ACT-`는 `docs/refactoring.md`의 실행 작업 번호 |
 | `T0`~`T6` | 시험 수준 — 폴더와 [시험 목록](tests/tc-registry.yaml)의 `levels` ([refactoring_TC.md](refactoring_TC.md#current-inventory)). 테스트 파일 주석의 `L0`~`L3`은 기존 뜻 |
 | `FM-01`~`FM-26` / `FM-Q` | 현장관리자의 일 / 대체율 남은 결정 ([field_manager_replacement.md](field_manager_replacement.md)) |
 | `IF-` | API·외부 인터페이스 계약 |

@@ -40,13 +40,14 @@ const listOf = (cell) => (cell === NONE || cell === '' ? [] : cell.split(SEP).ma
 
 const isDataRow = (line, header) => line.startsWith('|') && !/^\|\s*-/.test(line) && !line.startsWith(header);
 
-// 액터 ID 모양 → 종류. 사람 AC-NN · 시스템 AC-SNN · 봇(가상 현장관리자) AC-<봇 키>.
+// 액터 ID 모양 → 종류. 사람 AC-NN · 시스템 AC-SNN · 봇(가상 현장관리자) BOT-<봇 키>.
+// 봇만 BOT- 로 시작한다 — 사람·시스템 번호와 한눈에 갈리게(2026-12-21 사용자 제안).
 // 봇 키는 봇 지도(documentation_traceability.md 4절)의 다섯 키다 — 시험 id·시험 목록 domain 에 박혀 있어 바꾸지 않는다.
 export const BOT_KEYS = ['SCH', 'DEV', 'STA', 'WRK', 'RPT'];
 const ACTOR_KIND = [
   [/^AC-\d{2}$/, 'person'],
   [/^AC-S\d{2}$/, 'system'],
-  [new RegExp(`^AC-(?:${BOT_KEYS.join('|')})$`), 'bot'],
+  [new RegExp(`^BOT-(?:${BOT_KEYS.join('|')})$`), 'bot'],
 ];
 const kindOf = (id) => ACTOR_KIND.find(([re]) => re.test(id))?.[1] ?? null;
 const KIND_WORD = { person: '사람', system: '시스템', bot: '봇' };
@@ -55,10 +56,10 @@ const KIND_WORD = { person: '사람', system: '시스템', bot: '봇' };
 export function parseActors(doc, errors = []) {
   const part = slice(doc, '<a id="actor-catalog"></a>', '<a id="permission-matrix"></a>') ?? '';
   const actors = [];
-  for (const line of part.split('\n').filter((l) => l.startsWith('| AC-'))) {
-    const m = line.match(/^\| (AC-[A-Z0-9]+) \| ([^|]+?) \|/);
+  for (const line of part.split('\n').filter((l) => /^\| (?:AC|BOT)-/.test(l))) {
+    const m = line.match(/^\| ((?:AC|BOT)-[A-Z0-9]+) \| ([^|]+?) \|/);
     const kind = m && kindOf(m[1]);
-    if (!kind) { errors.push(`액터 목록 줄이 "| AC-NN | 이름 |"·"| AC-SNN | 이름 |"·"| AC-<봇 키> | 이름 |" 모양이 아니라 그림에서 빠진다: ${line.slice(0, 40)}`); continue; }
+    if (!kind) { errors.push(`액터 목록 줄이 "| AC-NN | 이름 |"·"| AC-SNN | 이름 |"·"| BOT-<봇 키> | 이름 |" 모양이 아니라 그림에서 빠진다: ${line.slice(0, 40)}`); continue; }
     const name = m[2].trim();
     if (/["<>]/.test(name)) errors.push(`${m[1]}: 액터 이름에 " < > 는 쓰지 않는다(그림 글자가 깨진다)`);
     actors.push({ id: m[1], name, kind });

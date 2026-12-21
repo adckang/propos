@@ -5,7 +5,7 @@
 // 업무 개수 기준과 시간 가중 기준의 대체율을 이 모듈이 계산해 같은 문서의 결과 자리에 쓴다.
 //
 // 함께 검사한다(이름과 경계가 문서마다 같은지):
-//   - 봇 이름: 봇 지도 4절 제목(### 4.N SCH 일정봇) = actor_ui_scenarios.md 2.5절(| AC-SCH | 일정봇 |) = 시험 목록 domain 이름표(DOMAINS)
+//   - 봇 이름: 봇 지도 4절 제목(### 4.N SCH 일정봇) = actor_ui_scenarios.md 2.5절(| BOT-SCH | 일정봇 |) = 시험 목록 domain 이름표(DOMAINS)
 //   - 일 표의 봇 칸은 그 이름, 키 칸은 그 봇의 하위 기능(봇 지도 4절에 있는 SCH.1 등)
 //   - 등급은 0~3 정수이고 실물 ≤ 운영 ≤ 코드(운영에 없는 것을 실물로 확인할 수 없다)
 //   - 맡는 봇이 없는 일("없음")은 키가 — 이고 등급이 모두 0, 봇마다 일이 하나는 있다
@@ -43,13 +43,13 @@ export function botNamesFromTrace(traceDoc) {
   return names;
 }
 
-// actor_ui_scenarios.md 2.5절 "| AC-SCH | 일정봇 |"
+// actor_ui_scenarios.md 2.5절 "| BOT-SCH | 일정봇 |"
 export function botNamesFromActors(actorDoc) {
   const doc = lf(actorDoc);
   const from = doc.indexOf('<a id="virtual-actors"></a>');
   const part = from < 0 ? '' : doc.slice(from, doc.indexOf('<a id="permission-matrix"></a>', from));
   const names = {};
-  for (const m of part.matchAll(/^\| AC-([A-Z]+) \| ([^|]+?) \|/gm)) if (BOT_KEYS.includes(m[1])) names[m[1]] = m[2].trim();
+  for (const m of part.matchAll(/^\| BOT-([A-Z]+) \| ([^|]+?) \|/gm)) if (BOT_KEYS.includes(m[1])) names[m[1]] = m[2].trim();
   return names;
 }
 

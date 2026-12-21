@@ -14,8 +14,8 @@ skinparam rectangleBorderColor #94a3b8
 
 actor "ADMIN\nAC-01" as AC01
 actor "OPERATOR\nAC-02" as AC02
-actor "상태봇\nAC-STA" as ACSTA <<가상 현장관리자>>
-actor "레포트봇\nAC-RPT" as ACRPT <<가상 현장관리자>>
+actor "상태봇\nBOT-STA" as BOTSTA <<가상 현장관리자>>
+actor "레포트봇\nBOT-RPT" as BOTRPT <<가상 현장관리자>>
 
 rectangle "PROPOS · 운영 웹" {
   usecase "로그인한다\nUCD-01 · SCN-01·02" as UCD01
@@ -28,8 +28,8 @@ AC02 --> UCD01
 AC01 --> UCD02
 AC01 --> UCD03
 AC02 --> UCD03
-UCD03 -- ACRPT
-UCD03 -- ACSTA
+UCD03 -- BOTRPT
+UCD03 -- BOTSTA
 UCD02 ..> UCD01 : <<include>>
 UCD03 ..> UCD01 : <<include>>
 @enduml
@@ -44,11 +44,11 @@ skinparam usecaseBorderColor #0f766e
 skinparam actorBorderColor #2563eb
 skinparam rectangleBorderColor #94a3b8
 
-actor "일정봇\nAC-SCH" as ACSCH <<가상 현장관리자>>
-actor "기기봇\nAC-DEV" as ACDEV <<가상 현장관리자>>
-actor "상태봇\nAC-STA" as ACSTA <<가상 현장관리자>>
-actor "작업봇\nAC-WRK" as ACWRK <<가상 현장관리자>>
-actor "레포트봇\nAC-RPT" as ACRPT <<가상 현장관리자>>
+actor "일정봇\nBOT-SCH" as BOTSCH <<가상 현장관리자>>
+actor "기기봇\nBOT-DEV" as BOTDEV <<가상 현장관리자>>
+actor "상태봇\nBOT-STA" as BOTSTA <<가상 현장관리자>>
+actor "작업봇\nBOT-WRK" as BOTWRK <<가상 현장관리자>>
+actor "레포트봇\nBOT-RPT" as BOTRPT <<가상 현장관리자>>
 actor "게스트\nAC-05" as AC05
 actor "Airbnb iCal\nAC-S01" as ACS01 <<시스템>>
 actor "Google Calendar/Gmail\nAC-S02" as ACS02 <<시스템>>
@@ -68,30 +68,30 @@ rectangle "PROPOS · 자동 실행" {
   usecase "청소 요청을 거절한다\nUCD-09 · Worker App 그림" as UCD09 #f1f5f9;line:94a3b8;line.dashed
 }
 
-ACSCH --> UCD04
+BOTSCH --> UCD04
 UCD04 -- ACS01
-ACSTA -- UCD04
-ACWRK --> UCD05
+BOTSTA -- UCD04
+BOTWRK --> UCD05
 UCD05 -- ACS06
 UCD05 -- ACS02
-ACWRK --> UCD08
+BOTWRK --> UCD08
 UCD08 -- ACS02
 UCD08 -- ACS07
-ACSTA --> UCD11
+BOTSTA --> UCD11
 UCD11 -- AC05
 UCD11 -- ACS03
-ACDEV -- UCD11
-ACSTA --> UCD12
-ACWRK --> UCD12
-ACDEV --> UCD12
+BOTDEV -- UCD11
+BOTSTA --> UCD12
+BOTWRK --> UCD12
+BOTDEV --> UCD12
 UCD12 -- ACS07
 UCD12 -- ACS03
-ACSTA --> UCD13
-ACDEV -- UCD13
+BOTSTA --> UCD13
+BOTDEV -- UCD13
 UCD13 -- ACS03
-ACDEV --> UCD14
+BOTDEV --> UCD14
 UCD14 -- ACS03
-ACRPT --> UCD15
+BOTRPT --> UCD15
 UCD15 -- ACS07
 UCD12 ..> UCD11 : <<extend>>
 UCD12 ..> UCD05 : <<extend>>
