@@ -1929,6 +1929,16 @@
   mode: [isolated]
   legacy_ids: [s186]
 
+- id: TC-TEST-STRUCTURE-BASELINE
+  file: tests/unit/s187.structure-baseline.test.js
+  title: "봇 영역끼리 직접 부르기·청소 작업 상태 값 직접 해석·표에 직접 쓰기가 구조 기준선(tests/structure-baseline.json)보다 늘지 않는다"
+  domain: TEST
+  levels: [T1]
+  runner: node-test
+  gate: pr
+  mode: [isolated]
+  legacy_ids: [s187]
+
 - id: TC-TEST-ISOLATION-GUARD
   file: tests/handler/s165.isolation-guard.test.js
   title: "시험끼리 환경변수·fetch·시계·임시 파일·타이머가 새지 않게 지키는 장치와 되돌리기 도우미"

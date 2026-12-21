@@ -1,7 +1,7 @@
 # PROPOS
 > Airbnb 숙소 관리 시스템. Vite + React 18. Vercel + 라즈베리파이 + Tailscale.
 > 업데이트: 2026-12-21
-> 할 일·정할 것·끝난 일은 그 일을 다루는 주제 문서에 둔다 — 기기는 `docs/device_maintenance.md` 12절, 오류·관측은 `error_observability.md` 10절, 입실 준비는 `docs/pre-stay-optimization.md` PREP-07, 문서 정리는 `doc_plan.md`. 진행 경위는 커밋 메시지에.
+> 할 일·정할 것·끝난 일은 그 일을 다루는 주제 문서에 둔다 — 기기는 `docs/device_maintenance.md` 12절, 오류·관측은 `error_observability.md` 10절, 입실 준비는 `docs/pre-stay-optimization.md` PREP-07, 구조 개선·효과 측정은 `docs/maintainability_plan.md`, 문서 정리는 `doc_plan.md`. 진행 경위는 커밋 메시지에.
 > `docs/refactoring.md`는 닫힌 문서다(2026-12-05·12-06 사용자 지시) — 이미 있는 항목·정해진 규칙(DEC)·ID 다음 번호 줄만 두고 새 일을 올리지 않는다. 맞는 주제 문서가 없으면 어디에 둘지 먼저 묻는다.
 
 ## 코드 규칙 (절대)

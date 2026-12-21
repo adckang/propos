@@ -36,11 +36,12 @@
 | 예외·재시도·로그·Slack·마스킹 | [error_observability.md](error_observability.md) | 오류 계약 링크만 제공 |
 | 봇 → 하위 기능 → 코드·테스트, 인터페이스, 두 봇에 걸친 일의 경계 규약 | [documentation_traceability.md](documentation_traceability.md) | 봇·인터페이스·`BND-` 키와 링크만 제공 |
 | 가상 현장관리자의 일 목록과 대체율 | [field_manager_replacement.md](field_manager_replacement.md) | `FM-` ID와 링크만 제공. 봇 이름·봇마다 대신하는 일은 actor_ui_scenarios.md 2.5절 |
+| 유지보수 구조 개선의 단계·구조 기준선·효과 측정 | [docs/maintainability_plan.md](docs/maintainability_plan.md) — 기준선 숫자 자체는 [tests/structure-baseline.json](tests/structure-baseline.json) | `MP-` ID와 링크만 제공 |
 | 문서 충돌·중복·모호성 | [refactoring_mdfile.md](refactoring_mdfile.md) | MD-R ID와 링크만 제공 |
 | 시험 구조(폴더·수준·검증 단계)·판정 충실도 검토 | [refactoring_TC.md](refactoring_TC.md) | TC-R·TCR ID와 링크만 제공 |
 | 시험 파일별 id·주인(봇·공통 기반)·수준·검증 단계 | [tests/tc-registry.yaml](tests/tc-registry.yaml) | 시험 id와 링크만 제공 |
 | 문서 작업 단계·검증 이력 | [doc_plan.md](doc_plan.md) | 진행 상태를 다른 문서에 복제하지 않음 |
-| 소스 작업 상태 | 그 일을 다루는 주제 문서의 할 일 절(기기 `docs/device_maintenance.md` 12절, 오류·관측 `error_observability.md` 10절, 입실 준비 `docs/pre-stay-optimization.md` PREP-07). 2026-12-06까지의 목록은 `docs/refactoring.md`(닫힌 문서) | 통합 문서는 링크만 제공 |
+| 소스 작업 상태 | 그 일을 다루는 주제 문서의 할 일 절(기기 `docs/device_maintenance.md` 12절, 오류·관측 `error_observability.md` 10절, 입실 준비 `docs/pre-stay-optimization.md` PREP-07, 구조 개선·효과 측정 `docs/maintainability_plan.md`). 2026-12-06까지의 목록은 `docs/refactoring.md`(닫힌 문서) | 통합 문서는 링크만 제공 |
 
 ### 중복 판정 기준
 
