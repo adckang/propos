@@ -1,7 +1,7 @@
 # PROPOS 통합 도큐멘테이션 유지보수 계획
 
-> 상태: DP-00~DP-14 완료  
-> 최초 작성: 2026-11-16 · 중복 제거 갱신: 2026-11-17 · 동기화(DP-08): 2026-11-26 · 분야별 문서 중복 정리(DP-09): 2026-12-04 · 시험 구조 반영(DP-10): 2026-12-05 · 기기 유지보수(DP-11)·오류 경계(DP-12) 반영: 2026-12-06 · 코드와 어긋난 문서 정리(DP-13): 2026-12-10~12-14 · DP-13 뒤 코드 변경·ERD 반영(DP-14): 2026-12-14 (Asia/Seoul)  
+> 상태: DP-00~DP-17 완료  
+> 최초 작성: 2026-11-16 · 중복 제거 갱신: 2026-11-17 · 동기화(DP-08): 2026-11-26 · 분야별 문서 중복 정리(DP-09): 2026-12-04 · 시험 구조 반영(DP-10): 2026-12-05 · 기기 유지보수(DP-11)·오류 경계(DP-12) 반영: 2026-12-06 · 코드와 어긋난 문서 정리(DP-13): 2026-12-10~12-14 · DP-13 뒤 코드 변경·ERD 반영(DP-14): 2026-12-14 · 유스케이스(DP-15): 2026-12-20 · 봇·대체율·유지보수 계획 동기화(DP-16·17): 2026-12-21 (Asia/Seoul)  
 > 목적: 완성 문서의 내용을 복제하지 않고, 문서 소유권·작업 순서·검증 결과만 관리한다.  
 > 단일 시작점: [design_overview.md](design_overview.md)  
 > 문서 충돌·중복 대장: [refactoring_mdfile.md](refactoring_mdfile.md)  
@@ -34,9 +34,11 @@
 | 액터·권한·UI·사용 시나리오 | [actor_ui_scenarios.md](actor_ui_scenarios.md) | 시나리오 ID와 링크만 제공 |
 | API·외부 인터페이스·Sequence·cron | [runtime_interfaces_and_collaboration.md](runtime_interfaces_and_collaboration.md) | 상위 경계와 링크만 제공 |
 | 예외·재시도·로그·Slack·마스킹 | [error_observability.md](error_observability.md) | 오류 계약 링크만 제공 |
-| 봇 → 하위 기능 → 코드·테스트, 인터페이스, 두 봇에 걸친 일의 경계 규약 | [documentation_traceability.md](documentation_traceability.md) | 봇·인터페이스·`BND-` 키와 링크만 제공 |
+| 봇 → 하위 기능·규칙 → 코드·테스트, 인터페이스, 두 봇에 걸친 일의 경계 규약 | [documentation_traceability.md](documentation_traceability.md) | 봇·인터페이스·규칙·`BND-` 키와 링크만 제공 |
 | 가상 현장관리자의 일 목록과 대체율 | [field_manager_replacement.md](field_manager_replacement.md) | `FM-` ID와 링크만 제공. 봇 이름·봇마다 대신하는 일은 actor_ui_scenarios.md 2.5절 |
-| 유지보수 구조 개선의 단계·구조 관찰 지표·효과 측정 | [docs/maintainability_plan.md](docs/maintainability_plan.md) — 관찰 지표의 2026-12-21 기록은 [tests/structure-baseline.json](tests/structure-baseline.json) | `MP-` ID와 링크만 제공 |
+| 유지보수 구조 개선의 단계·구조 관찰 지표·규칙이 적힌 자리·변형 검사 결과 | [docs/maintainability_plan.md](docs/maintainability_plan.md) — 관찰 지표의 2026-12-21 기록은 [tests/structure-baseline.json](tests/structure-baseline.json) | `MP-` ID와 링크만 제공 |
+| Slack 알림을 받은 뒤 운영자가 할 일 | [docs/operator-runbook.md](docs/operator-runbook.md) | 알림·운영 안내에서 해당 조치 절로 연결 |
+| 새 기기 설치 검수 절차 | [docs/runbooks/device-commissioning.md](docs/runbooks/device-commissioning.md) | 기기 유지보수 설계에서 절차로 연결 |
 | 문서 충돌·중복·모호성 | [refactoring_mdfile.md](refactoring_mdfile.md) | MD-R ID와 링크만 제공 |
 | 시험 구조(폴더·수준·검증 단계)·판정 충실도 검토 | [refactoring_TC.md](refactoring_TC.md) | TC-R·TCR ID와 링크만 제공 |
 | 시험 파일별 id·주인(봇·공통 기반)·수준·검증 단계 | [tests/tc-registry.yaml](tests/tc-registry.yaml) | 시험 id와 링크만 제공 |
@@ -107,6 +109,7 @@
 | DP-14 | DP-13 뒤 코드 변경 3건을 통합 문서에 반영, ERD를 지금 DB로 다시 그림 | 완료 · 2026-12-14 |
 | DP-15 | 핵심 유스케이스 표(`actor_ui_scenarios.md`)와 그 표로 그리는 유스케이스 그림 — 사용자가 "문서와 상시 동기화·추적 가능하면 그려라"고 해서 3절의 "시험·설정 수정 금지" 밖의 생성 스크립트·시험(s185)·`npm run usecase`를 함께 더함 | 완료 · 2026-12-20 |
 | DP-16 | 가상 현장관리자 — L1 이름을 봇으로(일정봇·기기봇·상태봇·작업봇·레포트봇, 키는 그대로), 두 봇에 걸친 일의 경계 규약(청소 미배정·입실 준비), 봇을 유스케이스 액터로, 대체율 문서·계산 스크립트·시험(s186)·`npm run replacement` | 완료 · 2026-12-21 (일 목록·횟수·등급도 같은 날 사용자 확인) |
+| DP-17 | 유지보수 구조 개선 계획·관찰 도구·규칙 연결을 문서 지도에 반영, 누락된 운영자 조치 안내·기기 설치 검수·대체율 문서 링크 등록 | 문서 동기화 완료 · 2026-12-21 (소스 작업은 [MP](docs/maintainability_plan.md#mp-phases)) |
 
 ### DP-07 · 2026-11-17
 
@@ -227,7 +230,7 @@
 ```text
 변경 사실 확인
   → 상세 소유 문서 1개 수정
-    → documentation_traceability.md의 관련 봇·인터페이스·경계 규약 줄 갱신
+    → documentation_traceability.md의 관련 봇·규칙·인터페이스·경계 규약 줄 갱신
       (일을 맡는 봇이나 등급이 바뀌면 field_manager_replacement.md 일 표 → npm run replacement)
       → 충돌이 생긴 경우에만 refactoring_mdfile.md에 MD-R 추가
         → design_overview.md 메뉴·링크 검증
@@ -235,6 +238,7 @@
 
 - 같은 내용을 다른 문서에 붙여 넣지 않는다.
 - 요약이 필요하면 한 문장과 링크만 둔다.
+- Markdown을 추가·이동·삭제하면 2절의 소유권과 `design_overview.md`의 메뉴·파일 가이드·7절 문서 목록에서 해당 항목을 확인하고, 관련 문서 링크와 검색 인덱스도 갱신한다. 새 명령은 README, 새 시험 파일·ID는 시험 목록에서 확인한다. 6절 기준으로 변경 범위를 검증한다.
 - 시험 파일 목록·id는 `tests/tc-registry.yaml`, 기능별로 닿는 시험은 추적성 문서(`npm run trace:tests`로 계산), 실행 명령은 README/package.json이 소유한다.
 - 완료 체크리스트는 이 계획의 단계 기록에만 둔다.
 - 구현·배포·운영 관측·제안을 서로 다른 근거로 표시한다. “완료”는 로컬 완료 / 운영 반영 / 실물 검증 세 단계로만 쓴다([MD-R15](refactoring_mdfile.md#md-r15)).
@@ -257,7 +261,7 @@
 5. `CURRENT`, 정책, 날짜가 붙은 운영 관측, `TARGET · 미구현`이 섞이지 않았다.
 6. 허용된 Markdown 외 파일을 수정하지 않았다.
 
-### 최신 검증 기준점
+### 문서 검증 기준점
 
 | 항목 | 값 |
 | --- | --- |
@@ -265,6 +269,8 @@
 | 검증일 | 2026-12-14 (Asia/Seoul) — git에 있는 Markdown 전체의 링크·앵커 0건 깨짐. git에 없는 곳을 가리키는 링크는 `refactoring_TC.md`의 `artifacts/` 8개뿐(이 컴퓨터에서만 열린다고 문서에 적음). `verify:trace`·`verify:tc`·`verify:scenarios`·`verify:deploy`·`erd:check` 통과, `npm test` 3,912건·통합 247건 통과(DP-13 때 3,932건 — 옛 이벤트 경로 시험을 지우고 입실 준비 시험을 더했다) |
 | Markdown 인벤토리 | git에 있는 것 34개(빌드 생성본 `dist/icons/icon-style-guide.md` 포함) · 2026-12-14. DP-13에서 3개 지움(상태 스냅샷 2개·WebSocket 전환 설계). DP-08의 45개는 git 밖 파일까지 센 값이라 비교하지 않는다 |
 | 변경 범위 | DP-14: 위 [DP-14 기록](#dp-14). DP-13 범위는 [DP-13 기록](#dp-13) |
+
+DP-17 부분 동기화 검증(2026-12-21): git 추적 Markdown 37개를 `design_overview.md` 7절 목록과 대조해 누락 0개, 로컬 파일 링크·Markdown 앵커 확인. `verify:tc`, `verify:trace`, `usecase -- --check`, `replacement -- --check` 통과. 전체 격리 검증 기록은 위 기준점과 각 작업의 검증 결과를 참조한다.
 
 실제 배포 환경값·외부 계정·실기 수신 상태는 별도 운영 근거 없이는 확정하지 않는다.
 
@@ -274,7 +280,7 @@
 
 ## 7. 다음 작업
 
-통합 문서 내부 중복 제거(DP-07), 2026-11-26까지의 동기화(DP-08), 분야별 문서 중복 정리(DP-09), 시험 구조 반영(DP-10), 기기 유지보수 반영(DP-11), 오류 경계 반영(DP-12), 코드와 어긋난 문서 정리(DP-13), 그 뒤 코드 변경·ERD 반영(DP-14)은 완료됐다. 남은 일은 그 일을 다루는 주제 문서의 할 일 절에만 있다 — 기기는 `docs/device_maintenance.md` 12절, 오류·관측은 `error_observability.md` 10절, 입실 준비(Pi 반영)는 `docs/pre-stay-optimization.md` PREP-07. 2026-12-14 기준 셋 다 사람 몫(현장·Pi 반영·계정)이거나 특정 상황이 생길 때 시작하는 일이다. 닫힌 `docs/refactoring.md`에 남은 두 줄(Pi 감지기 반영 확인 3절 4번 — 사람 몫, v1 데모 메시지 시각 RF-61 — v1 유지가 정해질 때)은 그 문서에 그대로 있다.
+문서 작업 단계(DP-00~17)는 완료됐다. 남은 일은 그 일을 다루는 주제 문서의 할 일 절에만 있다 — 기기는 `docs/device_maintenance.md` 12절, 오류·관측은 `error_observability.md` 10절, 입실 준비(Pi 반영)는 `docs/pre-stay-optimization.md` PREP-07, 구조 개선은 [유지보수 계획 3절](docs/maintainability_plan.md#mp-phases). 닫힌 `docs/refactoring.md`에 남은 두 줄(Pi 감지기 반영 확인 3절 4번 — 사람 몫, v1 데모 메시지 시각 RF-61 — v1 유지가 정해질 때)은 그 문서에 그대로 있다.
 
 DP-13에서 남겼던 것은 2026-12-14에 정했다(사용자 위임 "면밀히 검토해서 결정"):
 

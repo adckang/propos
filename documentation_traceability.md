@@ -3,7 +3,7 @@
 > 작성일: 2026-11-13 · **매니저 지도로 재구성: 2026-11-27** (DEC-25) · **봇 이름·경계 규약: 2026-12-21** (DP-16) (Asia/Seoul)  
 > 목적: 변하지 않는 기능(봇 — 가상 현장관리자의 일을 나눈 것)에서 시작해 하위 기능 → 규칙 → 코드 → 시험으로 한 단계씩 내려가고, 봇 사이 약속(인터페이스)과 두 봇에 걸친 일의 경계 규약을 키로 찾는다  
 > 프로젝트·문서 탐색: [design_overview.md](design_overview.md) · 사람·화면·봇이 대신하는 일: [actor_ui_scenarios.md](actor_ui_scenarios.md) · 대체율: [field_manager_replacement.md](field_manager_replacement.md) · API·외부·순서도: [runtime_interfaces_and_collaboration.md](runtime_interfaces_and_collaboration.md) · 오류·로그: [error_observability.md](error_observability.md)  
-> 작업·결정 상태: [docs/refactoring.md](docs/refactoring.md#sec-02) (이 문서에는 상태를 적지 않는다) · 문서 충돌: [refactoring_mdfile.md](refactoring_mdfile.md)  
+> 작업·결정 상태: 주제별 문서([문서 지도](design_overview.md#source-of-truth)) · 구조 개선: [docs/maintainability_plan.md](docs/maintainability_plan.md#mp-phases) · 문서 충돌: [refactoring_mdfile.md](refactoring_mdfile.md)  
 > 검색 키워드: `SCH` `DEV` `STA` `WRK` `RPT` `REC` `AUTH` `ALR` `CLK` `A>B` `BND-` `IF-EXT` `일정봇` `기기봇` `상태봇` `작업봇` `레포트봇`
 
 <a id="trace-rules"></a>
@@ -600,6 +600,6 @@ Vercel 함수 12개 한도 때문에 주소 묶음과 봇이 일치하지 않는
 - 새 코드 파일은 하위 기능 하나에 넣는다. 넣을 곳이 없으면 새 하위 기능을 만들거나 7절에 이유와 함께 적는다.
 - [구조 관찰 지표](docs/maintainability_plan.md#mp-baseline)(봇 영역끼리 직접 부르기 등, 관찰용이라 실패하지 않는다)는 봇 영역을 4절 코드 칸에서 읽는다. 코드 칸을 고치면 숫자가 달라질 수 있다 — `node scripts/check-structure.mjs`.
 - [3.4절](#rule-owners)에 규칙을 올리거나 그 규칙의 글자 모양이 바뀌면 [structureCheck.mjs](scripts/lib/structureCheck.mjs)의 `RULES`도 함께 고친다 — 표를 읽어 맞추는 장치는 두지 않는다(측정 도구를 따로 유지보수하지 않으려고). 둘이 어긋나도 시험은 실패하지 않는다.
-- 인터페이스를 새로 만들거나 바꾸면 3절 표와 그림을 함께 고친다. 판정(`✓`·`△`·`✗`)은 코드 모양이고, 작업 진행 상태는 [docs/refactoring.md](docs/refactoring.md#sec-02)에만 적는다.
+- 인터페이스를 새로 만들거나 바꾸면 3절 표와 그림을 함께 고친다. 판정(`✓`·`△`·`✗`)은 코드 모양이고, 작업 진행 상태는 [해당 주제 문서](design_overview.md#source-of-truth)에 적는다.
 - 닿는 시험 칸(4절·7절·표 밖 "닿는 시험:" 목록)은 손으로 고치지 않고 `npm run trace:tests`로 다시 계산한다. 시험을 더하거나 코드 경로를 바꾸면 계산이 달라져 `verify:trace`가 알린다.
-- 이 문서에 설계 설명을 복사하지 않는다. 설명은 분야별 설계 문서와 통합 문서에 두고 여기에는 키와 링크만 둔다.
+- 이 문서에 설계 설명을 복사하지 않는다. 설명은 분야별 설계 문서와 통합 문서에 두고 여기에는 키와 링크만 둔다. 문서 동기화는 [doc_plan.md 5절](doc_plan.md#maintenance-flow)을 따른다.

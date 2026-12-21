@@ -4,7 +4,7 @@
 > 목적: 비개발자가 사람의 사용 시나리오부터 이해하고, 개발자가 UI·인터페이스·데이터·코드·오류 근거까지 내려가는 단일 시작점  
 > 대상 독자: 운영자, 호스트, 청소 담당자, 기획자, 개발자, 테스트·운영 담당자  
 > 권장 읽기 순서: 이 문서 → [액터·UI·시나리오](actor_ui_scenarios.md) → [런타임 인터페이스](runtime_interfaces_and_collaboration.md) → [오류·관측](error_observability.md) → [추적성](documentation_traceability.md)  
-> 마지막 동기화: 2026-12-14 — 코드와 어긋난 문서 정리와 그 뒤 코드 변경·ERD 반영(DP-13·14, [doc_plan.md](doc_plan.md#dp-14)) · 가상 현장관리자·봇 이름·대체율 2026-12-21(DP-16) · 저장소 구현과 운영 배포 상태는 구분  
+> 마지막 동기화: 2026-12-14 — 코드와 어긋난 문서 정리와 그 뒤 코드 변경·ERD 반영(DP-13·14, [doc_plan.md](doc_plan.md#dp-14)) · 가상 현장관리자·봇 이름·대체율·유지보수 계획 2026-12-21(DP-16·17, [문서 계획](doc_plan.md#phases)) · 저장소 구현과 운영 배포 상태는 구분  
 > 문서 정합성 문제와 리팩터링 제안: [refactoring_mdfile.md](refactoring_mdfile.md)  
 > 시험 구조와 판정 검토: [refactoring_TC.md](refactoring_TC.md) · 시험 파일별 목록: [tests/tc-registry.yaml](tests/tc-registry.yaml)  
 > 실제 소스 리팩터링 상태: [docs/refactoring.md](docs/refactoring.md#sec-02)  
@@ -29,6 +29,7 @@
 | 현재 완료·진행·대기 작업 | 그 일을 다루는 주제 문서 — 기기 [docs/device_maintenance.md 12절](docs/device_maintenance.md#todo), 오류·관측 [error_observability.md 10절](error_observability.md#err-todo), 입실 준비 [docs/pre-stay-optimization.md PREP-07](docs/pre-stay-optimization.md#prep-todo), 구조 개선·효과 측정 [docs/maintainability_plan.md](docs/maintainability_plan.md#mp-phases), 문서 정리 [doc_plan.md](doc_plan.md#phases). 2026-12-06까지의 소스 작업은 [docs/refactoring.md](docs/refactoring.md#sec-02)(닫힌 문서 — 새 일을 올리지 않는다) | 커밋 메시지(경위·검증) |
 | 시험 폴더·수준·검증 단계와 판정 검토 | [현재 TC 구조](refactoring_TC.md#current-inventory) | [시험 목록](tests/tc-registry.yaml), [판정 충실도 검토](refactoring_TC.md#tc-verdict-review) |
 | 전체 Markdown 문서 목록 | [7. 전체 Markdown 가이드](#markdown-guide) | [6. 정본과 근거](#source-of-truth) |
+| 변경된 코드·문서를 어떻게 동기화하는가 | [doc_plan.md 5절](doc_plan.md#maintenance-flow) | [검증 기준](doc_plan.md#validation) |
 | 전체 파일·폴더 구조 | [3. 저장소 아키텍처](#repository-architecture) | [4. 계층별 파일 가이드](#folder-guide) |
 | 시스템이 어떻게 연결되는가 | [2. 시스템 아키텍처](#system-architecture) | [5. 주요 데이터 흐름](#core-flows) |
 | 시나리오와 코드·테스트 연결 | [8. 사용자 시나리오](#scenario-map) | [docs/scenarios.yaml](docs/scenarios.yaml) |
@@ -62,8 +63,9 @@ design_overview.md                         ← 모든 독자의 단일 시작점
 ├─ actor_ui_scenarios.md                   누가·왜·어떤 화면에서 무엇을 하는가
 ├─ runtime_interfaces_and_collaboration.md API·외부 시스템·컴포넌트가 어떻게 협업하는가
 ├─ error_observability.md                  실패·예외·재시도·로그·Slack은 어떻게 처리되는가
-├─ documentation_traceability.md           봇 지도 — 봇·하위 기능·인터페이스·경계 규약 키 → 코드·시험
+├─ documentation_traceability.md           봇 지도 — 봇·하위 기능·규칙·인터페이스·경계 규약 키 → 코드·시험
 ├─ field_manager_replacement.md            가상 현장관리자 대체율 — 현장관리자의 일 목록 → 업무 개수·시간 가중 대체율
+├─ docs/maintainability_plan.md            유지보수 구조 개선의 단계·관찰 지표·효과 측정
 ├─ refactoring_mdfile.md                   Markdown 중복·충돌·모호성·정리 순서
 ├─ refactoring_TC.md                       시험 구조(정리 완료)·판정 충실도 검토·중복·폐기 후보
 ├─ doc_plan.md                             통합 문서 소유권·유지보수 계획
@@ -190,7 +192,8 @@ propos-project-v2/
 ├─ scripts/                검증·마이그레이션·seed·ERD·운영 도구, Pi 워처 시작 파일
 ├─ tests/                  contract·unit·handler·functional·integration·browser(smoke·e2e)·live, 시험 목록 tc-registry.yaml
 ├─ worker-app/             React Native 청소 담당자 앱
-├─ docs/                   설계·감사·인수인계 문서
+├─ docs/                   설계·감사·인수인계·유지보수 계획 문서
+│  └─ maintainability_plan.md  유지보수 구조 개선 계획·측정
 ├─ public/                 정적 이미지·SVG 아이콘
 ├─ myPlantUML/             시나리오·구조 다이어그램 원본, 생성된 ERD·유스케이스 그림
 ├─ dist/                   Vite 생성물
@@ -315,6 +318,7 @@ flowchart LR
 | `scripts/run-verification.mjs` | 검증 체인(빠른 격리·전체 격리) | `npm run verify:pr`, `verify:full`(= `verify:all`) |
 | `scripts/verify-*.mjs` | 시나리오·배포·dist·시험 목록 검사 | CI/로컬 공용, `npm run verify:tc` |
 | `scripts/trace-tests.mjs` | 봇 지도의 "닿는 시험" 칸 계산·검사 | `npm run trace:tests`, `verify:trace` |
+| `scripts/check-structure.mjs` | 봇 경계와 규칙이 적힌 자리의 관찰 지표 | [측정 방법](docs/maintainability_plan.md#mp-measure) |
 | `scripts/generate-erd.mjs` | 스키마에서 ERD 생성·검사 | `npm run erd`, `erd:check` |
 | `scripts/generate-usecase.mjs` | 유스케이스 표에서 그림(문서 안 Mermaid·PlantUML) 생성 | `npm run usecase` — 표와 그림이 어긋나면 `npm test`가 실패 |
 | `scripts/generate-replacement.mjs` | 현장관리자의 일 표에서 대체율 계산 | `npm run replacement` — 표와 결과, 봇 이름이 어긋나면 `npm test`가 실패 |
@@ -427,6 +431,7 @@ flowchart LR
 | 대체율 | [field_manager_replacement.md](field_manager_replacement.md) | 현장관리자의 일 목록·봇·등급(코드·운영·실물). 결과는 `npm run replacement`가 계산 |
 | 런타임 해설 | [runtime_interfaces_and_collaboration.md](runtime_interfaces_and_collaboration.md) | API·외부 인터페이스·sequence·cron의 코드 근거 연결 |
 | 오류·관측 해설 | [error_observability.md](error_observability.md) | 현재 오류·재시도·로그와 미구현 목표의 분리 |
+| 운영자 조치 안내 | [docs/operator-runbook.md](docs/operator-runbook.md) | Slack 알림의 뜻·먼저 볼 곳·할 일 |
 | 시험 구조·판정 검토 | [refactoring_TC.md](refactoring_TC.md) | 시험 폴더·수준·검증 단계(구조 정리는 2026-12-02 완료)와 판정 충실도 검토·중복·폐기 후보 |
 | 시험 목록 | [tests/tc-registry.yaml](tests/tc-registry.yaml) | 시험 파일마다 바뀌지 않는 id·주인(봇·공통 기반)·수준·검증 단계. `npm run verify:tc`가 실제 파일과 대조 |
 | 문서 유지보수 계획 | [doc_plan.md](doc_plan.md) | 통합 문서의 소유권·변경 순서·검증 기준 |
@@ -458,11 +463,13 @@ flowchart LR
 | [error_observability.md](error_observability.md) | 예외·업무 실패·HTTP·재시도·로그·Slack | `CURRENT`와 `TARGET · 미구현`을 구분 |
 | [docs/refactoring.md](docs/refactoring.md) | 2026-12-06까지의 할 일·사용자 결정·현장 확인·완료·정해진 규칙(DEC) 목록. 닫힌 문서 — 새 일은 그 주제 문서에(기기 device_maintenance.md 12절, 오류·관측 error_observability.md 10절, 문서 정리 doc_plan.md) | 목록만 둔다. 경위는 커밋 메시지, 2026-11-19 이전 상세는 `git show ca41eb4:docs/refactoring.md` |
 | [docs/runbooks/pi-watcher-rollout.md](docs/runbooks/pi-watcher-rollout.md) | Pi 워처 런타임 파일 교체·확인·되돌리기 절차(사람용) | Git/Vercel 배포로 바뀌지 않는 Pi만 다룸 |
-| [documentation_traceability.md](documentation_traceability.md) | 정책·설계·코드·데이터·테스트 연결 | 작업 상태나 새 제품 정본으로 사용하지 않음 |
+| [documentation_traceability.md](documentation_traceability.md) | 봇·규칙·인터페이스·경계 규약과 코드·시험 연결 | 작업 상태나 새 제품 정본으로 사용하지 않음 |
+| [field_manager_replacement.md](field_manager_replacement.md) | 현장관리자 일 목록과 대체율 | 업무 개수·시간 가중, 코드·운영·실물 단계 |
+| [docs/operator-runbook.md](docs/operator-runbook.md) | Slack 알림별 운영자 조치 안내 | 알림을 받은 뒤의 절차 |
 | [refactoring_mdfile.md](refactoring_mdfile.md) | Markdown 충돌·중복·용어·정리 순서 | 실제 작업 상태는 각 주제 문서의 할 일 절에서 확인 |
 | [refactoring_TC.md](refactoring_TC.md) | 시험 구조(폴더·수준·검증 단계)와 판정 충실도 검토·중복·폐기 후보 | 구조 정리는 2026-12-02 완료. 시험 파일별 정보는 [시험 목록](tests/tc-registry.yaml)이 정본 |
 | [doc_plan.md](doc_plan.md) | 통합 문서 작업 단계·검증 기준 | 제품 설계 정본이 아니라 작업 계획 |
-| [docs/maintainability_plan.md](docs/maintainability_plan.md) | 봇 경계를 정리하는 유지보수 구조 개선(MP-0~7)·구조 관찰 지표·효과 측정 | 할 일·진행·측정만. 봇·인터페이스·경계 규약의 정본은 봇 지도. 구조 관찰 지표는 비교용이고 실패 조건이 아니다(2026-12-21 기록은 [tests/structure-baseline.json](tests/structure-baseline.json)) |
+| [docs/maintainability_plan.md](docs/maintainability_plan.md) | 봇 경계를 정리하는 유지보수 구조 개선(MP-0~7)·구조 관찰 지표·규칙 보호 측정 | 할 일·진행·측정만. 규칙 연결은 봇 지도. [측정 방법](docs/maintainability_plan.md#mp-measure) |
 | `docs/handoff-to-claude.md` (git에 없던 로컬 파일) | 2026-11-10 인수인계 스냅샷 | 2026-12-14에 프로젝트 폴더 밖(상위 폴더의 `propos-archive-2026-12-14/`)으로 옮겼다 — 다른 세션이 지금 상태로 읽지 않게. 배포 ID가 있어 공개 저장소에 올리지 않는다. 현재 상태는 각 주제 문서의 할 일 절 |
 
 ### 7.2 결정·콘텐츠·시나리오
@@ -500,6 +507,7 @@ flowchart LR
 | [docs/pre-stay-field-review.md](docs/pre-stay-field-review.md) | 실제 센서·IR·날씨·인증·기초 시험 조사 |
 | [docs/ha-integration-test-setup.md](docs/ha-integration-test-setup.md) | HA 통합/E2E 시험 환경 설정 |
 | [docs/device_maintenance.md](docs/device_maintenance.md) | 기기 건강 점검·원인 추정·배터리 예측·정비 목록·감시의 감시·기기 레포트 설계 정본. 기기 관련 할 일·정할 것·끝난 일도 12절에만 둔다 |
+| [docs/runbooks/device-commissioning.md](docs/runbooks/device-commissioning.md) | 새 기기 설치 검수와 기기 대장 등록 절차 |
 
 ### 7.6 레포트·분석
 
@@ -565,7 +573,7 @@ S01~S05는 기존 단계별 제품·데모 시나리오다. 세부 경로·서�
 | `AC-01`~`AC-05` / `AC-S01`~`AC-S08` / `BOT-SCH`~`BOT-RPT` | 사람 액터 / 시스템 액터 / 봇 ([actor_ui_scenarios.md](actor_ui_scenarios.md#actor-catalog)). `ACT-`는 `docs/refactoring.md`의 실행 작업 번호 |
 | `T0`~`T6` | 시험 수준 — 폴더와 [시험 목록](tests/tc-registry.yaml)의 `levels` ([refactoring_TC.md](refactoring_TC.md#current-inventory)). 테스트 파일 주석의 `L0`~`L3`은 기존 뜻 |
 | `FM-01`~`FM-26` / `FM-Q` | 현장관리자의 일 / 대체율 남은 결정 ([field_manager_replacement.md](field_manager_replacement.md)) |
-| `MP-0`~`MP-7` / `MP-Q` / `구조 관찰 지표` | 유지보수 구조 개선 단계 / 남은 결정 / 봇 영역끼리 직접 부르기·상태 값 직접 해석·표 직접 쓰기 숫자 ([docs/maintainability_plan.md](docs/maintainability_plan.md)) |
+| `MP-0`~`MP-7` / `MP-Q` / `구조 관찰 지표` / `규칙이 적힌 자리` | 유지보수 구조 개선 단계 / 남은 결정 / [전후 측정 방법](docs/maintainability_plan.md#mp-measure) |
 | `IF-` | API·외부 인터페이스 계약 |
 | `DM-01`~`DM-22` / `DMC-01`~`DMC-11` | 기기 점검 항목 / 기기 원인 추정 규칙 ([device_maintenance.md](docs/device_maintenance.md#checks)) |
 | `ERR-` | 현재 오류·업무 실패·관측 패턴 |
