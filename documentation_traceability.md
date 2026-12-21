@@ -586,7 +586,7 @@ Vercel 함수 12개 한도 때문에 주소 묶음과 봇이 일치하지 않는
 - 봇 키(L1)는 바꾸지 않는다. 바꿀 일이 생기면 사용자에게 다시 묻는다(DEC-25). 이름(일정봇 등)은 2026-12-21 사용자가 정했다(DP-16) — 이름을 바꾸면 4절 제목, [actor_ui_scenarios.md 2.5절](actor_ui_scenarios.md#virtual-actors), [시험 목록](tests/tc-registry.yaml) `domain` 이름표([tcRegistry.mjs](scripts/lib/tcRegistry.mjs)), [대체율 문서](field_manager_replacement.md)를 함께 고친다. 넷이 다르면 `npm test`가 실패한다.
 - 두 봇에 걸친 일이 새로 생기면 [3.3절](#boundaries)에 주인 봇과 데이터·행동 규약을 먼저 적는다.
 - 새 코드 파일은 하위 기능 하나에 넣는다. 넣을 곳이 없으면 새 하위 기능을 만들거나 7절에 이유와 함께 적는다.
-- 봇 영역끼리 직접 부르기·청소 작업 상태 값 직접 해석·표에 직접 쓰기는 [구조 기준선](docs/maintainability_plan.md#mp-baseline)보다 늘면 `npm test`(s187)가 실패한다. 봇 영역은 4절 코드 칸에서 읽으므로, 코드 칸을 고치면 `node scripts/check-structure.mjs`로 숫자를 다시 본다.
+- [구조 관찰 지표](docs/maintainability_plan.md#mp-baseline)(봇 영역끼리 직접 부르기 등, 관찰용이라 실패하지 않는다)는 봇 영역을 4절 코드 칸에서 읽는다. 코드 칸을 고치면 숫자가 달라질 수 있다 — `node scripts/check-structure.mjs`.
 - 인터페이스를 새로 만들거나 바꾸면 3절 표와 그림을 함께 고친다. 판정(`✓`·`△`·`✗`)은 코드 모양이고, 작업 진행 상태는 [docs/refactoring.md](docs/refactoring.md#sec-02)에만 적는다.
 - 닿는 시험 칸(4절·7절·표 밖 "닿는 시험:" 목록)은 손으로 고치지 않고 `npm run trace:tests`로 다시 계산한다. 시험을 더하거나 코드 경로를 바꾸면 계산이 달라져 `verify:trace`가 알린다.
 - 이 문서에 설계 설명을 복사하지 않는다. 설명은 분야별 설계 문서와 통합 문서에 두고 여기에는 키와 링크만 둔다.

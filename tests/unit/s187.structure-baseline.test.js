@@ -1,32 +1,40 @@
-// s187 — 구조 기준선(docs/maintainability_plan.md MP-1). 봇 영역끼리 직접 부르기·청소 작업 상태 값 직접 해석·표에 직접 쓰기가
-// 기준선(tests/structure-baseline.json)보다 늘지 않는다. 줄면 기준선에서 지워 숫자가 내려가기만 하게 한다.
-// 시나리오: AI가 작업봇 코드에서 레포트봇 파일의 날짜 도구를 새로 불러 쓰거나, 새 파일에서 'ASSIGNED'를 직접 비교하거나,
-// 청소 작업 표에 쓰는 SQL 을 새 파일에 만든다 → 이 시험이 무엇이 새로 생겼고 어떻게 고칠지 알려 준다.
+// s187 — 구조 관찰 지표(docs/maintainability_plan.md 3.1절, MP-1). 봇 영역끼리 직접 부르기·청소 작업 상태 값 직접 해석·
+// 표에 직접 쓰기를 세는 도구가 맞게 세는지 본다. 관찰용이라 저장소의 숫자가 늘거나 줄어도 이 시험은 실패하지 않는다 —
+// 실패 조건은 사용자와 합의한 구체적 규칙만 따로 둔다(MP-3).
+// 시나리오: 효과를 잴 때 node scripts/check-structure.mjs 로 2026-12-21 기록과 비교한다 → 봇 지도나 ERD 모양이 바뀌어
+// 도구가 조용히 0을 세면 측정이 틀어진다. 이 시험이 그것과 세는 규칙(무엇을 세고 무엇을 세지 않나)을 지킨다.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { existsSync, readFileSync, statSync } from 'node:fs';
+import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
-  BASELINE_PATH, KINDS,
-  areaOwners, collect, compare, crossBotImports, formatProblems, importsOf, jobStatusFiles, readRepo, shrink, tableWriters, tablesFromErd,
+  BASELINE_PATH, BOT_AREAS, ERD_PATH, KINDS, TRACE_PATH,
+  areaOwners, collect, compare, crossBotImports, formatChanges, importsOf, jobStatusFiles, readRepo, tableWriters, tablesFromErd,
 } from '../../scripts/lib/structureCheck.mjs';
 
 const ROOT = fileURLToPath(new URL('../../', import.meta.url));
+const readRoot = (file) => readFileSync(path.join(ROOT, file), 'utf8');
+const isRootFile = (file) => { const p = path.join(ROOT, file); return existsSync(p) && statSync(p).isFile(); };
 
 // 봇 지도 4절 모양의 작은 문서 — 행마다 하위 기능 키와 코드 칸
 const row = (key, code) => `| <a id="${key.toLowerCase().replace('.', '-')}"></a>\`${key}\` | 이름 | 하는 일 | ${code} | — | — |`;
-const traceDoc = (rows) => ['## 4. 봇별 지도', '', '| 키 | 하위 기능 | 하는 일 | 코드 | 근거 규칙 | 닿는 시험 |', '| --- | --- | --- | --- | --- | --- |', ...rows, '', '## 5. 진입점'].join('\n');
+const traceDoc = (rows, outside = []) => [
+  '## 4. 봇별 지도', '', '| 키 | 하위 기능 | 하는 일 | 코드 | 근거 규칙 | 닿는 시험 |', '| --- | --- | --- | --- | --- | --- |', ...rows,
+  '', '## 7. 지도 밖', '', '| 무엇 | 파일 | 닿는 시험 | 이유 |', '| --- | --- | --- | --- |', ...outside, '', '## 8. 이전 키',
+].join('\n');
 const repo = (files) => ({ readSource: (f) => files[f], isFile: (f) => Object.hasOwn(files, f) });
 
-test('지금 저장소는 기준선과 같다 — 새로 생기면 고치거나 사용자 확인 뒤 기준선에 더하고, 줄면 --shrink', () => {
+test('지금 저장소에서 세 지표를 잴 수 있다 — 봇 지도·ERD를 못 읽어 조용히 0을 세지 않는다', () => {
   const { current, baseline } = readRepo(ROOT);
   assert.ok(baseline, `${BASELINE_PATH} 가 없다`);
-  const diff = compare(current, baseline);
-  assert.deepEqual(formatProblems(diff), []);
-  // 기준선이 비어 있으면 검사가 아무것도 지키지 않는다 — 2026-12-21 측정값(15·24·36)이 들어 있어야 한다
-  for (const { key } of KINDS) assert.ok(baseline[key].length > 0, `${key} 기준선이 비었다`);
+  for (const { key } of KINDS) assert.ok(Array.isArray(current[key]), key);
+  const owners = areaOwners(readRoot(TRACE_PATH), isRootFile);
+  for (const area of BOT_AREAS) assert.ok([...owners.values()].some((areas) => areas.has(area)), `봇 지도 4절에서 ${area} 영역 파일을 못 읽었다`);
+  assert.ok(tablesFromErd(readRoot(ERD_PATH)).includes('cleaning_jobs'), 'ERD에서 표 이름을 못 읽었다');
 });
 
-test('기준선 파일 모양 — 세 목록 모두 정렬돼 있고 겹치지 않으며, 기준일이 있다', () => {
+test('기록 파일 모양 — 세 목록 모두 정렬돼 있고 겹치지 않으며, 기준일이 있다', () => {
   const { baseline } = readRepo(ROOT);
   assert.match(baseline['기준일'], /^\d{4}-\d{2}-\d{2}$/);
   for (const { key } of KINDS) {
@@ -43,7 +51,7 @@ test('봇 영역끼리 직접 부르기 — 다른 봇 영역 파일을 부르�
     row('WRK.1', '[b](server/wrk/b.js) · [shared](server/shared.js)'),
     row('REC.1', '[rec](server/rec.js)'),
     row('RPT.1', '`src/rpt/r.mjs`'),
-  ]);
+  ], ['| 실행 보조 | [out](server/outside.js) | — | 지도 밖 파일은 어느 영역에도 속하지 않는다 |']);
   const files = {
     'server/sch/a.js': [
       "import { x } from '../wrk/b.js';", // 다른 봇 → 센다
@@ -57,10 +65,12 @@ test('봇 영역끼리 직접 부르기 — 다른 봇 영역 파일을 부르�
     'server/wrk/b.js': "import {\n  multi,\n} from '../sch/a.js';", // 여러 줄 import → 센다
     'server/rec.js': "import { a } from './sch/a.js';", // 공통 기반이 봇을 부르는 것 → 안 센다
     'server/shared.js': "import './rec.js';",
+    'server/outside.js': "import { b } from './wrk/b.js';", // 지도 밖 → 영역이 없어 세지 않는다
     'src/rpt/r.mjs': "import '../../server/sch/a2.js';", // 부작용 import → 센다
   };
   const { readSource, isFile } = repo(files);
   const owners = areaOwners(doc, isFile);
+  assert.deepEqual([...owners.keys()].sort(), ['server/rec.js', 'server/sch/a.js', 'server/sch/a2.js', 'server/shared.js', 'server/wrk/b.js', 'src/rpt/r.mjs']);
   assert.deepEqual([...owners.get('server/shared.js')].sort(), ['SCH', 'WRK']);
   assert.deepEqual(importsOf('server/sch/a.js', files['server/sch/a.js'], isFile),
     ['server/rec.js', 'server/sch/a2.js', 'server/shared.js', 'server/wrk/b.js', 'src/rpt/r.mjs']);
@@ -113,15 +123,16 @@ test('collect 는 src·server·api 의 코드 파일만 본다 — 시험·스�
   assert.deepEqual(result, { crossBotImports: [], jobStatusFiles: ['api/b.jsx', 'src/a.js'], tableWriters: [] });
 });
 
-test('비교와 --shrink — 새로 생긴 것은 실패로 알리고, 없어진 것은 지우되 새 항목은 기준선에 더하지 않는다', () => {
-  const baseline = { 설명: '유지', crossBotImports: ['a -> b', 'c -> d'], jobStatusFiles: ['x.js'], tableWriters: [] };
+test('비교 — 기록 뒤 늘어난 것과 줄어든 것을 보여 준다', () => {
+  const baseline = { crossBotImports: ['a -> b', 'c -> d'], jobStatusFiles: ['x.js'], tableWriters: [] };
   const current = { crossBotImports: ['a -> b', 'e -> f'], jobStatusFiles: ['x.js'], tableWriters: ['t: y.js'] };
   const diff = compare(current, baseline);
   assert.deepEqual(diff.added, { crossBotImports: ['e -> f'], jobStatusFiles: [], tableWriters: ['t: y.js'] });
   assert.deepEqual(diff.gone, { crossBotImports: ['c -> d'], jobStatusFiles: [], tableWriters: [] });
-  const lines = formatProblems(diff);
-  assert.ok(lines.some((l) => l.startsWith('새로 생긴 봇 영역끼리 직접 부르기 1건') && l.includes('사용자 확인')));
-  assert.ok(lines.includes('  + e -> f') && lines.includes('  - c -> d') && lines.includes('  + t: y.js'));
-  assert.ok(lines.some((l) => l.startsWith('줄어든 봇 영역끼리 직접 부르기 1건') && l.includes('--shrink')));
-  assert.deepEqual(shrink(baseline, current), { 설명: '유지', crossBotImports: ['a -> b'], jobStatusFiles: ['x.js'], tableWriters: [] });
+  assert.deepEqual(formatChanges(diff), [
+    '기록 뒤 늘어난 봇 영역끼리 직접 부르기 1건:', '  + e -> f',
+    '기록 뒤 줄어든 봇 영역끼리 직접 부르기 1건:', '  - c -> d',
+    '기록 뒤 늘어난 표에 직접 쓰는 곳(표·파일 쌍) 1건:', '  + t: y.js',
+  ]);
+  assert.deepEqual(formatChanges(compare(baseline, baseline)), []);
 });

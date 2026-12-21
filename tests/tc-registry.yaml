@@ -1931,7 +1931,7 @@
 
 - id: TC-TEST-STRUCTURE-BASELINE
   file: tests/unit/s187.structure-baseline.test.js
-  title: "봇 영역끼리 직접 부르기·청소 작업 상태 값 직접 해석·표에 직접 쓰기가 구조 기준선(tests/structure-baseline.json)보다 늘지 않는다"
+  title: "구조 관찰 지표(봇 영역끼리 직접 부르기·청소 작업 상태 값 직접 해석·표에 직접 쓰기)를 세는 도구가 봇 지도·ERD를 읽어 규칙대로 센다 — 관찰용이라 숫자가 늘어도 실패하지 않는다"
   domain: TEST
   levels: [T1]
   runner: node-test

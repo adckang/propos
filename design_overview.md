@@ -462,7 +462,7 @@ flowchart LR
 | [refactoring_mdfile.md](refactoring_mdfile.md) | Markdown 충돌·중복·용어·정리 순서 | 실제 작업 상태는 각 주제 문서의 할 일 절에서 확인 |
 | [refactoring_TC.md](refactoring_TC.md) | 시험 구조(폴더·수준·검증 단계)와 판정 충실도 검토·중복·폐기 후보 | 구조 정리는 2026-12-02 완료. 시험 파일별 정보는 [시험 목록](tests/tc-registry.yaml)이 정본 |
 | [doc_plan.md](doc_plan.md) | 통합 문서 작업 단계·검증 기준 | 제품 설계 정본이 아니라 작업 계획 |
-| [docs/maintainability_plan.md](docs/maintainability_plan.md) | 봇 경계를 정리하는 유지보수 구조 개선(MP-0~7)·구조 기준선·효과 측정 실험 | 할 일·진행·측정만. 봇·인터페이스·경계 규약의 정본은 봇 지도. 구조 기준선 숫자는 [tests/structure-baseline.json](tests/structure-baseline.json) |
+| [docs/maintainability_plan.md](docs/maintainability_plan.md) | 봇 경계를 정리하는 유지보수 구조 개선(MP-0~7)·구조 관찰 지표·효과 측정 | 할 일·진행·측정만. 봇·인터페이스·경계 규약의 정본은 봇 지도. 구조 관찰 지표는 비교용이고 실패 조건이 아니다(2026-12-21 기록은 [tests/structure-baseline.json](tests/structure-baseline.json)) |
 | `docs/handoff-to-claude.md` (git에 없던 로컬 파일) | 2026-11-10 인수인계 스냅샷 | 2026-12-14에 프로젝트 폴더 밖(상위 폴더의 `propos-archive-2026-12-14/`)으로 옮겼다 — 다른 세션이 지금 상태로 읽지 않게. 배포 ID가 있어 공개 저장소에 올리지 않는다. 현재 상태는 각 주제 문서의 할 일 절 |
 
 ### 7.2 결정·콘텐츠·시나리오
@@ -565,7 +565,7 @@ S01~S05는 기존 단계별 제품·데모 시나리오다. 세부 경로·서�
 | `AC-01`~`AC-05` / `AC-S01`~`AC-S08` / `BOT-SCH`~`BOT-RPT` | 사람 액터 / 시스템 액터 / 봇 ([actor_ui_scenarios.md](actor_ui_scenarios.md#actor-catalog)). `ACT-`는 `docs/refactoring.md`의 실행 작업 번호 |
 | `T0`~`T6` | 시험 수준 — 폴더와 [시험 목록](tests/tc-registry.yaml)의 `levels` ([refactoring_TC.md](refactoring_TC.md#current-inventory)). 테스트 파일 주석의 `L0`~`L3`은 기존 뜻 |
 | `FM-01`~`FM-26` / `FM-Q` | 현장관리자의 일 / 대체율 남은 결정 ([field_manager_replacement.md](field_manager_replacement.md)) |
-| `MP-0`~`MP-7` / `MP-Q` / `구조 기준선` | 유지보수 구조 개선 단계 / 남은 결정 / 봇 영역끼리 직접 부르기·상태 값 직접 해석·표 직접 쓰기 숫자 ([docs/maintainability_plan.md](docs/maintainability_plan.md)) |
+| `MP-0`~`MP-7` / `MP-Q` / `구조 관찰 지표` | 유지보수 구조 개선 단계 / 남은 결정 / 봇 영역끼리 직접 부르기·상태 값 직접 해석·표 직접 쓰기 숫자 ([docs/maintainability_plan.md](docs/maintainability_plan.md)) |
 | `IF-` | API·외부 인터페이스 계약 |
 | `DM-01`~`DM-22` / `DMC-01`~`DMC-11` | 기기 점검 항목 / 기기 원인 추정 규칙 ([device_maintenance.md](docs/device_maintenance.md#checks)) |
 | `ERR-` | 현재 오류·업무 실패·관측 패턴 |

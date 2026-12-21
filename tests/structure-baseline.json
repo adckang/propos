@@ -1,5 +1,5 @@
 {
-  "설명": "구조 기준선 — 2026-12-21 커밋 21987a7 의 모습. 새로 생기면 npm test(s187)가 실패하고, 없어지면 node scripts/check-structure.mjs --shrink 로 지운다. 더하는 것은 사용자 확인 뒤 손으로. 무엇을 세는지는 scripts/lib/structureCheck.mjs, 왜 세는지는 docs/maintainability_plan.md MP-1",
+  "설명": "구조 관찰 지표의 기록 — 2026-12-21 커밋 21987a7 의 모습(효과 측정 조건 A). 관찰용이라 늘어도 시험이 실패하지 않는다. node scripts/check-structure.mjs 가 지금 모습과 비교해 보여 준다. 무엇을 세는지는 scripts/lib/structureCheck.mjs, 왜 세는지는 docs/maintainability_plan.md 3.1절",
   "기준일": "2026-12-21",
   "crossBotImports": [
     "server/cleaning/_calendar.js -> src/domain/cleaningDispatchRule.js",

@@ -1,8 +1,9 @@
-// 구조 기준선 — docs/maintainability_plan.md MP-1.
+// 구조 관찰 지표 — docs/maintainability_plan.md 3.1절(MP-1).
 //
-// 봇 영역(일정·기기·상태·작업·레포트)이 서로의 안을 얼마나 건드리는지 세 가지로 센다.
-// 지금 있는 것은 기준선(tests/structure-baseline.json)에 등록돼 있고, 새로 생기면 npm test(s187)가 실패한다.
-// 줄어들면 기준선에서 지워야 한다(숫자는 내려가기만 한다).
+// 봇 영역(일정·기기·상태·작업·레포트)이 서로의 안을 얼마나 건드리는지 세 가지로 센다. **관찰용이다 — 시험을 실패시키지 않는다.**
+// 센 것은 위반이 아니라 "다시 볼 후보"다. 다른 봇의 공개 함수를 부르는 것은 허용이고(계획 2.1절), 숫자를 줄이는 것은 목표가 아니다
+// (여러 일을 한 파일에 합치면 숫자는 줄지만 유지보수는 나빠진다). 실패 조건은 사용자와 합의한 구체적 규칙만 따로 시험으로 둔다(MP-3).
+// tests/structure-baseline.json 은 2026-12-21(커밋 21987a7) 모습의 기록이다 — 측정할 때 이것과 비교해 무엇이 늘고 줄었는지 본다.
 //
 //   1. 봇 영역끼리 직접 부르기 — 한 봇 영역의 코드 파일이 다른 봇 영역의 코드 파일을 import 한다.
 //      영역은 봇 지도(documentation_traceability.md) 4절의 "코드" 칸이 정한다. 공통 기반(REC·AUTH·ALR·CLK)을
@@ -10,12 +11,12 @@
 //   2. 청소 작업 상태 값을 직접 해석하는 파일 — 청소 작업에만 쓰는 상태 글자('ASSIGNED' 등)가 따옴표째 나온다.
 //      "배정됨"의 뜻이 여러 곳에 흩어지는 것을 본다(봇 지도 BND-01 △).
 //   3. 표에 직접 쓰는 곳 — (표, 파일) 쌍. SQL 로 그 표에 INSERT·UPDATE·DELETE 한다. 표 목록은 DB 카탈로그에서 만든
-//      ERD(myPlantUML/propos-db-erd-full.uml)에서 읽는다. 허락 없는 데이터 변경을 본다.
+//      ERD(myPlantUML/propos-db-erd-full.uml)에서 읽는다.
 //
-// 한계: 글자로 찾으므로 변수로 만든 SQL 표 이름, DB 함수를 거친 쓰기(배정 이력은 record_cleaning_assignment_history()로
-// 쓴다), 함수 인자나 DB 표를 거쳐 생기는 결합은 놓친다.
-// 위반이 아니라 "지금 모습"을 등록한 목록이다 — 무엇이 위반인지는 MP-2(배정 의미)·MP-4(리팩터링)에서 정하고 목록을 줄인다.
-// 실행: node scripts/check-structure.mjs (보기) · --shrink (없어진 항목을 기준선에서 지운다. 더하지는 않는다).
+// 한계: 글자로 찾으므로 주석 속 글자도 세고, 변수로 만든 SQL 표 이름, DB 함수를 거친 쓰기(배정 이력은
+// record_cleaning_assignment_history()로 쓴다), 함수 인자나 DB 표를 거쳐 생기는 결합은 놓친다. 봇 지도 4절에 없는 파일은
+// 어느 영역에도 속하지 않아 1번에서 세지 않는다.
+// 실행: node scripts/check-structure.mjs — 지금 숫자와 기록 대비 늘고 준 항목을 보여 준다.
 
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import path from 'node:path';
@@ -29,9 +30,9 @@ export const BOT_AREAS = ['SCH', 'DEV', 'STA', 'WRK', 'RPT'];
 // 청소 작업에만 쓰는 상태 글자. 'PENDING'·'COMPLETED'·'CANCELLED'는 다른 기록(예약 등)도 써서 뺐다.
 export const JOB_STATUS_LITERALS = ['NOTIFYING_VIP_1', 'NOTIFYING_VIP_2', 'NOTIFYING_VIP_3', 'NOTIFYING_BULK', 'BULK_REMINDED', 'ESCALATED', 'ASSIGNED'];
 export const KINDS = [
-  { key: 'crossBotImports', label: '봇 영역끼리 직접 부르기', fix: '부르는 쪽이 정말 그 영역의 일을 해야 하는지, 공통 기반(시계·기록)으로 옮길 도구인지 먼저 본다' },
-  { key: 'jobStatusFiles', label: '청소 작업 상태 값을 직접 해석하는 파일', fix: '상태 글자를 직접 비교하지 말고 이미 있는 판단 함수를 쓴다(배정 의미는 MP-2에서 정한다)' },
-  { key: 'tableWriters', label: '표에 직접 쓰는 곳(표·파일 쌍)', fix: '그 표에 이미 쓰는 파일의 함수를 거쳐 쓴다' },
+  { key: 'crossBotImports', label: '봇 영역끼리 직접 부르기' },
+  { key: 'jobStatusFiles', label: '청소 작업 상태 값을 직접 해석하는 파일' },
+  { key: 'tableWriters', label: '표에 직접 쓰는 곳(표·파일 쌍)' },
 ];
 const SOURCE_EXT = /\.(?:js|mjs|jsx)$/;
 
@@ -133,7 +134,7 @@ export function readRepo(root) {
   return { current, baseline };
 }
 
-// 지금 모습과 기준선 비교 — added 는 새로 생긴 것(실패), gone 은 없어진 것(기준선에서 지운다)
+// 지금 모습과 기록 비교 — added 는 기록 뒤 새로 생긴 것, gone 은 없어진 것
 export function compare(current, baseline) {
   const added = {};
   const gone = {};
@@ -146,21 +147,11 @@ export function compare(current, baseline) {
   return { added, gone };
 }
 
-// 없어진 항목만 지운다. 새 항목은 더하지 않는다 — 더하는 것은 사람이 확인하고 손으로 한다
-export function shrink(baseline, current) {
-  const next = { ...baseline };
-  for (const { key } of KINDS) {
-    const now = new Set(current[key] ?? []);
-    next[key] = (baseline[key] ?? []).filter((x) => now.has(x));
-  }
-  return next;
-}
-
-export function formatProblems({ added, gone }) {
+export function formatChanges({ added, gone }) {
   const lines = [];
-  for (const { key, label, fix } of KINDS) {
-    if (added[key].length) lines.push(`새로 생긴 ${label} ${added[key].length}건 — ${fix}. 꼭 필요하면 사용자 확인 뒤 ${BASELINE_PATH}에 더한다:`, ...added[key].map((x) => `  + ${x}`));
-    if (gone[key].length) lines.push(`줄어든 ${label} ${gone[key].length}건 — node scripts/check-structure.mjs --shrink 로 기준선에서 지운다:`, ...gone[key].map((x) => `  - ${x}`));
+  for (const { key, label } of KINDS) {
+    if (added[key].length) lines.push(`기록 뒤 늘어난 ${label} ${added[key].length}건:`, ...added[key].map((x) => `  + ${x}`));
+    if (gone[key].length) lines.push(`기록 뒤 줄어든 ${label} ${gone[key].length}건:`, ...gone[key].map((x) => `  - ${x}`));
   }
   return lines;
 }
