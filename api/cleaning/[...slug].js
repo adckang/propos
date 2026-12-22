@@ -391,11 +391,12 @@ async function runFollowupChecks() {
     await advanceJob(db, job).catch(e => console.error("[followup] VIP advance 실패:", e.message));
   }
 
-  // BULK 3시간 경과 → ESCALATED + Slack
+  // BULK 3시간 경과 → ESCALATED + Slack. 3시간은 전체 요청을 처음 보낸 때부터(BUG-001 — 1순위 요청부터 세면
+  // 1~3순위가 답하지 않은 청소는 전체 요청이 나가자마자 넘어간다). 정기 작업(api/cron cleaning-followup)과 같은 기준
   const { rows: bulkJobs } = await db.query(
     `SELECT j.id, j.property_id, j.cleaning_start_at, j.checkout_at, j.reservation_uid FROM cleaning_jobs j
      JOIN LATERAL (
-       SELECT MIN(sent_at) AS first_sent FROM cleaning_notifs WHERE job_id=j.id
+       SELECT MIN(sent_at) AS first_sent FROM cleaning_notifs WHERE job_id=j.id AND tier='BULK'
      ) n ON true
      WHERE j.status IN ('NOTIFYING_BULK','BULK_REMINDED')
        AND j.data_origin = 'REAL'

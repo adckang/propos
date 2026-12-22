@@ -320,8 +320,8 @@ sequenceDiagram
 |------|------|
 | **원인** | `MIN(sent_at)` 전체 알림 기준 → VIP_1 발송 3시간 후 = BULK 발송 즉시 ESCALATED |
 | **수정** | `WHERE tier='BULK'` 조건 추가 → BULK 첫 발송 기준 3시간으로 변경 |
-| **파일** | `api/cron/[...slug].js` ESCALATED 쿼리 |
-| **현재 상태** | ✅ 수정 완료 |
+| **파일** | `api/cron/[...slug].js` ESCALATED 쿼리. 같은 넘김이 청소 일정 목록을 열어 두면 1분마다 도는 화면 후속 처리(`api/cleaning/[...slug].js`의 `runFollowupChecks`)에도 있었는데, 그쪽은 고치지 않은 채 남아 있었다 — 2026-12-22 고침 |
+| **현재 상태** | ✅ 수정 완료 — 두 곳 모두 실제 SQL로 [s189](../tests/integration/s189.bulk-escalation-start-sql.test.js)가 지킨다 |
 
 ---
 

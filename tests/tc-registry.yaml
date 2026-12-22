@@ -2321,6 +2321,17 @@
   db: pglite-or-temp-schema
   legacy_ids: [s188, RF-32]
 
+- id: TC-WRK-BULK-ESCALATION-SQL
+  file: tests/integration/s189.bulk-escalation-start-sql.test.js
+  title: "전체 요청 3시간 뒤 배정 실패 — 실제 SQL. 3시간은 전체 요청을 처음 보낸 때부터(1순위 요청부터 세지 않음, BUG-001). 정기 작업과 청소 일정 목록을 열어 두면 도는 화면 후속 처리 둘 다"
+  domain: WRK
+  levels: [T3]
+  runner: node-test
+  gate: full
+  mode: [isolated]
+  db: pglite-or-temp-schema
+  legacy_ids: [s189, BUG-001]
+
 - id: TC-STA-NOISE-DETECTOR-SQL
   file: tests/integration/s153.rf25-noise-detector-sql.test.js
   title: "소음 감지 — 실제 SQL"

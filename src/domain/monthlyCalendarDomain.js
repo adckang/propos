@@ -275,7 +275,8 @@ export function buildFutureCalendarDays(properties = [], range, cleaningItems = 
   return days;
 }
 
-// 서버 SQL(api/cleaning/[...slug].js)과 같은 분류 — "아직 자동으로 진행 중"인 상태들
+// "아직 자동으로 진행 중"인 상태들 — 서버의 "같은 날 다른 요청을 받고 있는 담당자" 검사(_dispatch.js·_initialDelivery.js)도
+// 같은 분류를 쓴다(끝난 상태 넷을 빼는 꼴로 적는다)
 const REQUESTING_CLEANING_STATUSES = new Set([
   'PENDING', 'NOTIFYING_VIP_1', 'NOTIFYING_VIP_2', 'NOTIFYING_VIP_3',
   'NOTIFYING_BULK', 'BULK_REMINDED',
