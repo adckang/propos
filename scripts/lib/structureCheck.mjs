@@ -61,6 +61,19 @@ export const RULES = [
     // 문서: "전체 요청(BULK) … 3시간"과 상태 그림의 "… --> ESCALATED : 3시간 경과". 13시간 같은 다른 값은 세지 않는다
     docs: /(?:(?:전체 요청|BULK)[^|\n]{0,20}|ESCALATED[^|\n]*)(?<!\d)3 ?시간/,
   },
+  {
+    key: 'WRK.2.2', label: '같은 날 요청 하나 — 담당자 한 명에게 한국 날짜 하루 한 건',
+    // 그 담당자의 다른 청소가 같은 날(한국 날짜)인지 비교하는 SQL(MP-7 K2, 2026-12-22)
+    code: /to_char\(\s*j2?\.checkout_at AT TIME ZONE 'Asia\/Seoul', 'YYYY-MM-DD'\)\s*=\s*to_char\(/,
+    docs: /그날 다른 청소로 바쁨|같은 날[^|\n]{0,12}요청은 하나/,
+  },
+  {
+    key: 'WRK.2.3', label: '요청 중 — 끝난 네 상태(배정 완료·청소 완료·배정 실패·취소)가 아닌 청소',
+    // 네 상태를 한 줄에 함께 적은 목록(MP-7 K3, 2026-12-22). 요청 단계 상태가 같이 있으면 다른 묶음이라 세지 않는다.
+    // 요청 단계를 하나씩 적는 "들어가는" 목록(monthlyCalendarDomain.js REQUESTING_CLEANING_STATUSES)은 여러 줄이라 세지 못한다
+    code: /^(?=.*'ASSIGNED')(?=.*'COMPLETED')(?=.*'ESCALATED')(?=.*'CANCELLED')(?!.*'(?:PENDING|NOTIFYING_[A-Z0-9_]+|BULK_REMINDED)')/,
+    docs: /(?:배정 완료|`?ASSIGNED`?)[·,/ ]{1,3}(?:청소 완료|`?COMPLETED`?)[·,/ ]{1,3}(?:배정 실패|`?ESCALATED`?)[·,/ ]{1,3}(?:취소|`?CANCELLED`?)/,
+  },
 ];
 export const PLACE_KINDS = [
   { key: 'code', label: '코드' },
