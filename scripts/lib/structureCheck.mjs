@@ -54,6 +54,13 @@ export const RULES = [
     code: /[[(]\s*['"](?:ASSIGNED['"]\s*,\s*['"]COMPLETED|COMPLETED['"]\s*,\s*['"]ASSIGNED)['"]\s*\\?[\])]|===\s*['"](?:ASSIGNED['"]\s*\|\|[^|\n]*?===\s*['"]COMPLETED|COMPLETED['"]\s*\|\|[^|\n]*?===\s*['"]ASSIGNED)['"]/,
     docs: /ASSIGNED`?\s*[·+/]\s*`?COMPLETED|\(\s*'ASSIGNED'\s*,\s*'COMPLETED'\s*\)/,
   },
+  {
+    key: 'WRK.2.1', label: '전체 요청 3시간 뒤 배정 실패',
+    // 넘김 후보를 고르는 SQL의 3시간(MP-7 K1, 2026-12-22)
+    code: /INTERVAL\s*'3 hours'/,
+    // 문서: "전체 요청(BULK) … 3시간"과 상태 그림의 "… --> ESCALATED : 3시간 경과". 13시간 같은 다른 값은 세지 않는다
+    docs: /(?:(?:전체 요청|BULK)[^|\n]{0,20}|ESCALATED[^|\n]*)(?<!\d)3 ?시간/,
+  },
 ];
 export const PLACE_KINDS = [
   { key: 'code', label: '코드' },
