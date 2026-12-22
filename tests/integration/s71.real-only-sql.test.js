@@ -9,7 +9,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { createCleaningSqlFixture } from '../helpers/cleaningDeliveryFixture.js';
+import { actualCleaningModule, createCleaningSqlFixture, installDeliveryIO } from '../helpers/cleaningDeliveryFixture.js';
 import { actualCronModule, cronResponse, installCronIO } from '../helpers/cronHandlerFixture.js';
 import { calcCleaningTimes, planJobDispatch, toKstDateKey } from '../../server/cleaning/_dispatch.js';
 import { cleaningDaysToKeepOpen, getNextMonthDates, listBlockedCleaningDays } from '../../server/cleaning/_calendar.js';
@@ -81,12 +81,18 @@ test('[TC-REC-REAL-ONLY-SQL-001] SQL: the follow-up job requests, reopens, remin
     status: 'PENDING', startAt: now - 2 * HOUR, dispatchAfter: new Date(now - 3 * HOUR),
   });
   const advanced = [], reopened = [], reminded = [], slack = [];
+  // 배정 실패 넘기기는 두 후속 처리가 같이 쓰는 공용 함수(_dispatch.js, MP-7 K1) — 실제 모듈을 같은 격리 DB로 돌리고 Slack만 가로챈다
+  const dispatch = await actualCleaningModule('server/cleaning/_dispatch.js');
+  const delivery = installDeliveryIO();
+  t.after(() => delivery.restore());
+  globalThis.__cleaningDeliveryIO.slack = async text => { slack.push(text); };
   const res = await runCron(t, sql, 'cleaning-followup', {
     advanceJob: async (_db, j) => { advanced.push(j.id); return { ok: true }; },
     openCleaningSlot: async (_db, slot) => { reopened.push(slot); },
     listBlockedCleaningDays: db => listBlockedCleaningDays(db), // 실제 SQL — 막힌 청소 날 찾기
     notify: async (_db, _cleaner, message) => { reminded.push(message.notifId); return { ok: true }; },
     postSlack: async text => { slack.push(text); return true; },
+    escalateExpiredBulkRequests: db => dispatch.escalateExpiredBulkRequests(db),
   });
 
   assert.equal(res.code, 200);
@@ -95,7 +101,8 @@ test('[TC-REC-REAL-ONLY-SQL-001] SQL: the follow-up job requests, reopens, remin
   assert.deepEqual(advanced, [ids.realReady]);
   assert.deepEqual(reopened.map(s => s.propertyId), [REAL]);
   assert.deepEqual(reminded, [ids.realRemindNotif]);
-  assert.equal(slack.length, 1); assert.ok(slack[0].includes(REAL)); assert.ok(!slack[0].includes(SIM));
+  // 공용 넘김은 숙소 이름으로 알린다(실제 숙소 설정 읽기)
+  assert.equal(slack.length, 1); assert.ok(slack[0].includes('Fixture Property')); assert.ok(!slack[0].includes('Sim Property'));
   // DB: 실제 일정만 바뀌고 가상 일정은 그대로
   assert.equal(await statusOf(pool, ids.realRemind), 'BULK_REMINDED');
   assert.equal(await statusOf(pool, ids.simRemind), 'NOTIFYING_BULK');

@@ -51,7 +51,8 @@ export function evaluateMemo(rel, name, scope, args = []) {
 }
 
 /**
- * 컴포넌트 파일 안의 export 되지 않은 최상위 함수(`function <name>(...)`)를 꺼내 실행 가능한 함수로 돌려준다.
+ * 파일 안의 최상위 함수(`function <name>(...)`, `export function <name>(...)`도)를 꺼내 실행 가능한 함수로 돌려준다.
+ * 바깥 변수는 scope로 바꿔 넣는다 — 같은 모듈의 다른 함수를 부르는 export 함수도 그 함수만 따로 돌려 볼 수 있다.
  * @param {string} rel
  * @param {string} name
  * @param {Record<string, unknown>} [scope]  그 함수가 참조하는 바깥 변수들
@@ -59,7 +60,9 @@ export function evaluateMemo(rel, name, scope, args = []) {
 export function extractFunction(rel, name, scope = {}) {
   const source = readSource(rel);
   const ast = parse(source, { sourceType: 'module', plugins: ['jsx'] });
-  const node = ast.program.body.find(item => item.type === 'FunctionDeclaration' && item.id?.name === name);
+  const node = ast.program.body
+    .map(item => (item.type === 'ExportNamedDeclaration' ? item.declaration : item))
+    .find(item => item?.type === 'FunctionDeclaration' && item.id?.name === name);
   if (!node) throw new Error(`${rel} 에서 function ${name} 을 찾지 못함`);
   const names = Object.keys(scope);
   // eslint-disable-next-line no-new-func

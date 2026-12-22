@@ -12,6 +12,7 @@ import {
   advanceJob,
   getVipFollowupJobs,
   recoverInitialDeliveries,
+  escalateExpiredBulkRequests,
   buildSmsRemind,
   calcCleaningTimes,
   planJobDispatch,
@@ -523,37 +524,8 @@ async function handleCleaningFollowup(db, res) {
     reminded++;
   }
 
-  // 에스컬레이션: BULK 발송 3시간 경과
-  const { rows: bulkJobs } = await db.query(
-    `SELECT j.id, j.property_id, j.cleaning_start_at, j.checkout_at, j.reservation_uid
-     FROM cleaning_jobs j
-     JOIN LATERAL (
-       SELECT MIN(sent_at) AS first_sent FROM cleaning_notifs WHERE job_id = j.id AND tier = 'BULK'
-     ) n ON true
-     WHERE j.data_origin = 'REAL'
-       AND j.status IN ('NOTIFYING_BULK','BULK_REMINDED')
-       AND n.first_sent < NOW() - INTERVAL '3 hours'`
-  );
-
-  for (const job of bulkJobs) {
-    // RF-16: 그날 퇴실이 없어졌으면 "배정 실패 — 수동 처리" 로 넘기지 않는다(없는 퇴실에 사람을 구하지 않게). 운영자 알림은 동기화가 보낸다
-    if (await isCheckoutCancelled(db, job)) continue;
-    const { rows } = await db.query(
-      `UPDATE cleaning_jobs SET status='ESCALATED', updated_at=NOW()
-       WHERE id=$1 AND status IN ('NOTIFYING_BULK','BULK_REMINDED')
-       RETURNING id`,
-      [job.id]
-    );
-    if (!rows.length) continue;
-
-    const cfg = await getPropertyConfig(db, job.property_id);
-    const propName = cfg?.name ?? job.property_id;
-    const date = toKstDateKey(job.cleaning_start_at);
-    await postSlack(
-      `[PROPOS] 🚨 ${propName} ${date} 청소 배정 실패. 수동 처리 필요.`, { runbook: RUNBOOK.assignFailed }
-    );
-    escalated++;
-  }
+  // 전체 요청 3시간 경과 → 배정 실패 + Slack. 화면 후속 처리(api/cleaning runFollowupChecks)와 같은 공용 함수(MP-7 K1)
+  escalated += await escalateExpiredBulkRequests(db);
 
   return res.status(200).json({ ok: true, advanced, reminded, escalated });
 }

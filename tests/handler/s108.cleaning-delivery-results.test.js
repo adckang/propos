@@ -135,7 +135,9 @@ test('Initial SMS: missing configuration is a definite failure without network a
   } finally { io.restore(); }
 });
 
-test('Both actual followup handlers use the shared receipt clock and recovery implementation', async () => {
+// 두 후속 처리(화면·정기 작업)는 응답 시계·복구·전체 요청 3시간 넘김을 같은 공용 함수로 한다 — 한쪽에만 고친 넘김이
+// 석 달 남아 있던 일(BUG-001 화면 쪽, MP-7 K1)이 다시 생기지 않게. 넘김 동작은 s189가 실제 SQL로 본다
+test('Both actual followup handlers use the shared receipt clock, recovery and bulk escalation implementation', async () => {
   for (const [file, name] of [['../../api/cleaning/[...slug].js', 'runFollowupChecks'], ['../../api/cron/[...slug].js', 'handleCleaningFollowup']]) {
     const source = readFileSync(new URL(file, import.meta.url), 'utf8');
     const node = parse(source, { sourceType: 'module' }).program.body.find(n => n.type === 'FunctionDeclaration' && n.id.name === name);
@@ -145,13 +147,14 @@ test('Both actual followup handlers use the shared receipt clock and recovery im
       db,
       getVipFollowupJobs: async received => { assert.equal(received, db); stages.push('clock'); return { rows: [] }; },
       recoverInitialDeliveries: async received => { assert.equal(received, db); stages.push('recovery'); return 0; },
+      escalateExpiredBulkRequests: async received => { assert.equal(received, db); stages.push('escalate'); return 0; },
       recordUnassignedAtStart: async () => 0,
       listBlockedCleaningDays: async () => [],
     };
     const actual = new Function(...Object.keys(deps), `return (${source.slice(node.start, node.end)});`)(...Object.values(deps));
     const res = { status() { return this; }, json() {} };
     await actual(db, res);
-    assert.deepEqual(stages, ['recovery', 'clock'], name);
+    assert.deepEqual(stages, ['recovery', 'clock', 'escalate'], name);
   }
 });
 

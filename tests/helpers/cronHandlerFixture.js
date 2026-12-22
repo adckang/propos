@@ -16,6 +16,7 @@ export async function actualCronModule() {
         export const advanceJob = (...args) => call('advanceJob', args);
         export const getVipFollowupJobs = (...args) => call('getVipFollowupJobs', args);
         export const recoverInitialDeliveries = (...args) => call('recoverInitialDeliveries', args);
+        export const escalateExpiredBulkRequests = (...args) => call('escalateExpiredBulkRequests', args);
         export const buildSmsRemind = (...args) => call('buildSmsRemind', args);
         export const calcCleaningTimes = (...args) => call('calcCleaningTimes', args);
         export const planJobDispatch = (...args) => call('planJobDispatch', args);
@@ -105,6 +106,7 @@ export function installCronIO({ behavior = {}, profile = 'hybrid', silent = true
     getStatsForPeriod: async () => ({ stats: { ...EMPTY_STATS } }),
     postSlack: async () => true,
     recoverInitialDeliveries: async () => 0,
+    escalateExpiredBulkRequests: async () => 0,
     getVipFollowupJobs: async () => ({ rows: [] }),
     getGoogleToken: async () => null,
     getNextMonthDates: () => ['2026-12-01'],

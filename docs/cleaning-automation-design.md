@@ -126,7 +126,7 @@ stateDiagram-v2
     NOTIFYING_VIP_1 --> NOTIFYING_VIP_2 : 접수 1시간 뒤 무응답·거절\n[VIP_2 요청]
     NOTIFYING_VIP_2 --> NOTIFYING_VIP_3 : 접수 1시간 뒤 무응답·거절\n[VIP_3 요청]
     NOTIFYING_VIP_3 --> NOTIFYING_BULK  : 접수 1시간 뒤 무응답·거절\n[BULK 전원 동시 요청]
-    NOTIFYING_VIP_3 --> ESCALATED       : BULK에 받을 사람 없음
+    NOTIFYING_VIP_3 --> ESCALATED       : BULK에 받을 사람 없음\nor 요청 기록을 하나도 못 남김
 
     NOTIFYING_BULK  --> BULK_REMINDED   : 1시간 경과\n[미응답자 리마인드]
     NOTIFYING_BULK  --> ESCALATED       : 전원 거절 즉시\nor 3시간 경과
@@ -155,6 +155,7 @@ stateDiagram-v2
 그림에 다 담지 않은 규칙(코드 기준 — `server/cleaning/_dispatch.js`, `_calendarAssign.js`, `api/cleaning/[...slug].js`):
 
 - **단계 건너뛰기**: 그 단계에 요청을 보낼 담당자가 없으면(등록 없음·그날 다른 청소로 바쁨·앱 연결이 없어 닿을 수 없음) 바로 다음 단계로 넘긴다. 앱 연결이 없어 건너뛴 담당자가 있으면 운영자에게 Slack 한 줄(RF-56). 그래서 `PENDING`에서 `NOTIFYING_VIP_2`·`NOTIFYING_BULK`로 바로 갈 수 있다.
+- **전체 요청에서 받을 사람이 없으면** 기다리지 않고 바로 배정 실패(`ESCALATED`, 수동배정 필요)로 넘기고 운영자에게 알린다(RF-56). 요청 기록을 하나도 남기지 못한 경우도 같다 — 기록이 없으면 3시간 넘김이 그 청소를 찾지 못해 "요청 중"에 남기 때문이다(2026-12-22 [MP-Q7](maintainability_plan.md#mp-open)). 전체 요청 3시간 넘김은 정기 작업과 화면 후속 처리가 같은 함수(`escalateExpiredBulkRequests`)로 한다.
 - **그날 퇴실이 없어지면**(예약 취소·날짜 변경) 요청을 보내지 않고 상태를 그대로 둔다. 취소할지는 운영자가 정한다(RF-16). 배정된 청소도 시작 전이면 화면에서 취소할 수 있다(DEC-39).
 - <a id="mass-vanish"></a>**앞으로의 예약이 한꺼번에 사라지면**(3건 이상이면서 절반 넘게, 또는 전부) 취소로 보지 않고 그대로 둔다(RF-16). 달력이 잘못 온 것과 진짜 취소를 구별할 수 없어서다. 잘못 취소하면 다음 손님이 청소 안 된 방에 들어가고, 진짜 취소를 놓치면 담당자가 한 번 헛걸음한다 — 덜 나쁜 쪽을 골랐다. 운영자에게 따로 알리지 않는다(앞의 경우만 서버 로그 한 줄). 근거: [_reservationSync.js](../server/cleaning/_reservationSync.js) `retireVanishedReservations`.
 - **`ASSIGNED` 확정 시점**: 앱의 "수락"이 아니라 담당자의 구글 캘린더 예약을 Webhook 또는 수동 스캔이 읽어 담당자를 찾았을 때다([SEQ-03](../runtime_interfaces_and_collaboration.md#seq-03)). 청소 칸은 일정이 생길 때부터 열려 있어(DEC-26) 요청 전이나 배정 실패 상태에서 예약해도 배정된다.

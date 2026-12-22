@@ -2,6 +2,7 @@
 import { describe, test } from "node:test";
 import assert from "node:assert/strict";
 import { actualCronModule, cronResponse, installCronIO } from '../helpers/cronHandlerFixture.js';
+import { actualCleaningModule, installDeliveryIO } from '../helpers/cleaningDeliveryFixture.js';
 
 async function actualFollowup(t, { dbQuery, behavior = {} } = {}) {
   const { default: handler } = await actualCronModule();
@@ -13,13 +14,11 @@ async function actualFollowup(t, { dbQuery, behavior = {} } = {}) {
   return { fixture, res };
 }
 
-function followupDb({ bulkNotifs = [], bulkJobs = [], escalationRows = [] } = {}) {
+function followupDb({ bulkNotifs = [] } = {}) {
   return async (sql) => {
     if (/status = 'PENDING' AND dispatch_after/.test(sql)) return { rows: [] };
     if (/SELECT DISTINCT j\.property_id, b\.block_date/.test(sql)) return { rows: [] };
     if (/FROM cleaning_notifs n[\s\S]*n\.reminded_at IS NULL/.test(sql)) return { rows: bulkNotifs };
-    if (/SELECT j\.id, j\.property_id[\s\S]*JOIN LATERAL/.test(sql)) return { rows: bulkJobs };
-    if (/UPDATE cleaning_jobs SET status='ESCALATED'/.test(sql)) return { rows: escalationRows };
     if (/^\s*UPDATE cleaning_(?:notifs|jobs)/.test(sql)) return { rows: [], rowCount: 1 };
     throw new Error(`Unexpected followup SQL: ${sql}`);
   };
@@ -65,51 +64,77 @@ describe('actual cleaning-followup handler — reminder and escalation', () => {
     assert.deepEqual(jobUpdate.args[1], ['fixture-job']);
   });
 
+  test('adds what the shared bulk escalation moved to the response, using the same DB connection (MP-7 K1)', async t => {
+    let received;
+    const { fixture, res } = await actualFollowup(t, { dbQuery: followupDb(),
+      behavior: { escalateExpiredBulkRequests: async db => { received = db; return 2; } } });
+    assert.deepEqual(res.body, { ok: true, advanced: 0, reminded: 0, escalated: 2 });
+    assert.equal(received, globalThis.__cronHandlerIO.db, 'the handler passes its own DB connection');
+    assert.equal(fixture.names().filter(name => name === 'escalateExpiredBulkRequests').length, 1);
+  });
+});
+
+// ── 전체 요청 3시간 넘김 — 두 후속 처리(정기 작업·화면)가 같이 부르는 공용 함수(server/cleaning/_dispatch.js, MP-7 K1) ──
+// 실제 모듈을 가짜 DB 로 돌린다(퇴실 확인·숙소 설정 읽기도 실제 함수). 연습 DB 로 돌리는 시험은 tests/integration/s189
+
+async function actualEscalation(t, { bulkJobs = [], escalationRows = [], gone = false } = {}) {
+  const io = installDeliveryIO();
+  t.after(() => io.restore());
+  const { escalateExpiredBulkRequests } = await actualCleaningModule('server/cleaning/_dispatch.js');
+  const calls = [];
+  const db = { async query(sql, params) {
+    calls.push([sql, params]);
+    if (/SELECT j\.id, j\.property_id[\s\S]*JOIN LATERAL/.test(sql)) return { rows: bulkJobs };
+    if (/AS gone/.test(sql)) return { rows: [{ gone }] };
+    if (/FROM property_cleaning_config WHERE property_id/.test(sql)) return { rows: [] };
+    if (/UPDATE cleaning_jobs SET status='ESCALATED'/.test(sql)) return { rows: escalationRows };
+    throw new Error(`Unexpected escalation SQL: ${sql}`);
+  } };
+  const escalated = await escalateExpiredBulkRequests(db);
+  assert.deepEqual(io.blocked, []);
+  return { escalated, calls, io, slack: io.calls.slack };
+}
+
+describe('shared bulk escalation — three hours after the first bulk request', () => {
   test('escalates only the actual three-hour BULK candidates and sends the production Slack text', async t => {
     const job = { id: 'fixture-job', property_id: 'fixture-property',
       cleaning_start_at: '2026-11-20T02:00:00.000Z', checkout_at: '2026-11-20T02:00:00.000Z',
       reservation_uid: 'fixture-reservation' };
-    const { fixture, res } = await actualFollowup(t, {
-      dbQuery: followupDb({ bulkJobs: [job], escalationRows: [{ id: job.id }] }),
-    });
-    assert.deepEqual(res.body, { ok: true, advanced: 0, reminded: 0, escalated: 1 });
-    const dbCalls = fixture.calls.filter(call => call.name === 'db.query');
-    const candidates = dbCalls.find(call => call.args[0].includes('MIN(sent_at)'));
-    assert.match(candidates.args[0], /tier = 'BULK'[\s\S]*status IN \('NOTIFYING_BULK','BULK_REMINDED'\)[\s\S]*first_sent < NOW\(\) - INTERVAL '3 hours'/);
-    const update = dbCalls.find(call => call.args[0].includes("SET status='ESCALATED'"));
-    assert.match(update.args[0], /WHERE id=\$1 AND status IN \('NOTIFYING_BULK','BULK_REMINDED'\)[\s\S]*RETURNING id/);
-    assert.deepEqual(update.args[1], ['fixture-job']);
-    assert.deepEqual(fixture.calls.filter(call => call.name === 'postSlack').map(call => call.args),
-      [['[PROPOS] 🚨 fixture-property 2026-11-20 청소 배정 실패. 수동 처리 필요.', { runbook: 'assign-failed' }]]);
+    const { escalated, calls, slack } = await actualEscalation(t, { bulkJobs: [job], escalationRows: [{ id: job.id }] });
+    assert.equal(escalated, 1);
+    const candidates = calls.find(([sql]) => sql.includes('MIN(sent_at)'));
+    assert.match(candidates[0], /tier\s*=\s*'BULK'[\s\S]*status IN \('NOTIFYING_BULK','BULK_REMINDED'\)[\s\S]*first_sent < NOW\(\) - INTERVAL '3 hours'/);
+    const update = calls.find(([sql]) => sql.includes("SET status='ESCALATED'"));
+    assert.match(update[0], /WHERE id=\$1 AND status IN \('NOTIFYING_BULK','BULK_REMINDED'\)[\s\S]*RETURNING id/);
+    assert.deepEqual(update[1], ['fixture-job']);
+    assert.deepEqual(slack, [['[PROPOS] 🚨 fixture-property 2026-11-20 청소 배정 실패. 수동 처리 필요.', { runbook: 'assign-failed' }]]);
   });
 
   test('the escalation Slack names the Korean date — 08:30 KST on 11-20 is 11-20 (RF-49)', async t => {
     const job = { id: 'fixture-job', property_id: 'fixture-property',
       cleaning_start_at: '2026-11-19T23:30:00.000Z', checkout_at: '2026-11-19T23:30:00.000Z', reservation_uid: 'fixture-reservation' };
-    const { fixture } = await actualFollowup(t, { dbQuery: followupDb({ bulkJobs: [job], escalationRows: [{ id: job.id }] }) });
-    assert.deepEqual(fixture.calls.find(call => call.name === 'postSlack').args, ['[PROPOS] 🚨 fixture-property 2026-11-20 청소 배정 실패. 수동 처리 필요.', { runbook: 'assign-failed' }]);
+    const { slack } = await actualEscalation(t, { bulkJobs: [job], escalationRows: [{ id: job.id }] });
+    assert.deepEqual(slack, [['[PROPOS] 🚨 fixture-property 2026-11-20 청소 배정 실패. 수동 처리 필요.', { runbook: 'assign-failed' }]]);
   });
 
   test('does not announce escalation when the conditional update loses a race', async t => {
     const job = { id: 'fixture-job', property_id: 'fixture-property',
       cleaning_start_at: '2026-11-20T02:00:00.000Z', checkout_at: '2026-11-20T02:00:00.000Z' };
-    const { fixture, res } = await actualFollowup(t, { dbQuery: followupDb({ bulkJobs: [job] }) });
-    assert.equal(res.body.escalated, 0);
-    assert.ok(!fixture.names().includes('postSlack'));
-    assert.deepEqual(fixture.calls.filter(call => call.name === 'db.query' && call.args[0].includes("SET status='ESCALATED'"))
-      .map(call => call.args[1]), [['fixture-job']]);
+    const { escalated, calls, slack } = await actualEscalation(t, { bulkJobs: [job] });
+    assert.equal(escalated, 0);
+    assert.deepEqual(slack, []);
+    assert.deepEqual(calls.filter(([sql]) => sql.includes("SET status='ESCALATED'")).map(([, params]) => params), [['fixture-job']]);
   });
 
   test('skips escalation when the reservation cancellation guard fires', async t => {
     const job = { id: 'fixture-job', property_id: 'fixture-property',
       cleaning_start_at: '2026-11-20T02:00:00.000Z', checkout_at: '2026-11-20T02:00:00.000Z' };
-    const { fixture, res } = await actualFollowup(t, { dbQuery: followupDb({ bulkJobs: [job] }),
-      behavior: { isCheckoutCancelled: async () => true } });
-    assert.equal(res.body.escalated, 0);
-    assert.ok(!fixture.names().includes('postSlack'));
-    assert.deepEqual(fixture.calls.filter(call => call.name === 'isCheckoutCancelled').map(call => call.args[1]), [job]);
-    assert.equal(fixture.calls.filter(call => call.name === 'db.query'
-      && /UPDATE cleaning_jobs SET status='ESCALATED'/.test(call.args[0])).length, 0);
+    const { escalated, calls, slack } = await actualEscalation(t, { bulkJobs: [job], gone: true });
+    assert.equal(escalated, 0);
+    assert.deepEqual(slack, []);
+    // 퇴실 확인은 고른 청소의 숙소·퇴실 시각으로 묻는다
+    assert.deepEqual(calls.find(([sql]) => /AS gone/.test(sql))[1], ['fixture-property', '2026-11-20T02:00:00.000Z', null]);
+    assert.equal(calls.filter(([sql]) => /UPDATE cleaning_jobs SET status='ESCALATED'/.test(sql)).length, 0);
   });
 });
 

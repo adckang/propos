@@ -15,6 +15,8 @@ import { alertGoneCheckoutJobs, alertGoneCheckouts, describeOrphanedJobs, goneAl
 
 const api = readFileSync(new URL('../../api/cleaning/[...slug].js', import.meta.url), 'utf8');
 const cron = readFileSync(new URL('../../api/cron/[...slug].js', import.meta.url), 'utf8');
+// 전체 요청 3시간 넘김은 두 후속 처리가 같이 쓰는 공용 함수다(MP-7 K1)
+const dispatchSource = readFileSync(new URL('../../server/cleaning/_dispatch.js', import.meta.url), 'utf8');
 // 예약 가져오기는 화면 API·정기 작업이 같이 쓰도록 공용 모듈로 옮겼다(RF-20)
 const icalSync = readFileSync(new URL('../../server/cleaning/_icalSync.js', import.meta.url), 'utf8');
 const syncBlock = icalSync.slice(icalSync.indexOf('export async function syncAllPropertiesIcal')); // 전체 + 숙소 하나(syncOneProperty)
@@ -343,11 +345,10 @@ describe('발송 전 확인 — 퇴실이 없어진 날만 막는다', () => {
     assert.equal(await isCheckoutCancelled(failing, job), false);
   });
 
-  test('화면이 열릴 때 도는 후속 처리(runFollowupChecks)도 퇴실이 없어진 날은 "배정 실패"로 넘기지 않는다 (실제 함수)', async () => {
+  test('전체 요청 3시간 넘김(화면 후속 처리·정기 작업 공용)도 퇴실이 없어진 날은 "배정 실패"로 넘기지 않는다 (실제 함수)', async () => {
     const { extractFunction } = await import('../helpers/sourceCode.js');
     const escalated = [], slack = [];
-    const runFollowupChecks = extractFunction('api/cleaning/[...slug].js', 'runFollowupChecks', {
-      recoverInitialDeliveries: async () => 0, getVipFollowupJobs: async () => ({ rows: [] }), advanceJob: async () => ({}),
+    const escalateExpiredBulkRequests = extractFunction('server/cleaning/_dispatch.js', 'escalateExpiredBulkRequests', {
       // 쿼리가 고른 칸만 넘어온다(아래 가짜 DB) — 퇴실 시각·예약 번호가 빠지면 실제 확인은 늘 "퇴실 있음"이 된다
       isCheckoutCancelled: async (_db, j) => {
         assert.ok(j.checkout_at && j.reservation_uid, `퇴실 확인에 쓸 칸이 쿼리에서 빠졌다: ${JSON.stringify(j)}`);
@@ -355,18 +356,17 @@ describe('발송 전 확인 — 퇴실이 없어진 날만 막는다', () => {
       },
       getPropertyConfig: async () => ({ name: '파주201' }), toKstDateKey: () => '2026-12-20',
       RUNBOOK: (await import('../../server/cleaning/_runbook.js')).RUNBOOK,
-      postSlack: async (text) => { slack.push(text); },
+      sendSlack: async (text) => { slack.push(text); },
       console,
-      db: { async query(sql, params) {
-        if (/FROM cleaning_jobs j\s+JOIN LATERAL/.test(sql)) {
-          const picked = row => Object.fromEntries(sql.match(/SELECT ([\s\S]*?) FROM/)[1].split(',').map(c => c.trim().replace(/^j\./, '')).map(c => [c, row[c]]));
-          return { rows: [picked({ ...job, id: 'gone' }), picked({ ...job, id: 'kept' })] };
-        }
-        if (/SET status='ESCALATED'/.test(sql)) { escalated.push(params[0]); return { rows: [{ id: params[0] }] }; }
-        return { rows: [] };
-      } },
     });
-    await runFollowupChecks();
+    await escalateExpiredBulkRequests({ async query(sql, params) {
+      if (/FROM cleaning_jobs j\s+JOIN LATERAL/.test(sql)) {
+        const picked = row => Object.fromEntries(sql.match(/SELECT ([\s\S]*?) FROM/)[1].split(',').map(c => c.trim().replace(/^j\./, '')).map(c => [c, row[c]]));
+        return { rows: [picked({ ...job, id: 'gone' }), picked({ ...job, id: 'kept' })] };
+      }
+      if (/SET status='ESCALATED'/.test(sql)) { escalated.push(params[0]); return { rows: [{ id: params[0] }] }; }
+      return { rows: [] };
+    } });
     assert.deepEqual(escalated, ['kept']);
     assert.equal(slack.length, 1);
     assert.match(slack[0], /파주201 2026-12-20 청소 배정 실패/);
@@ -375,14 +375,15 @@ describe('발송 전 확인 — 퇴실이 없어진 날만 막는다', () => {
   test('"배정 실패"로 넘기는 곳은 모두 바로 앞에서 퇴실을 확인한다 — 새로 만든 넘김이 확인을 빠뜨리면 깨진다', () => {
     // 각 넘김 바로 앞(같은 파일의 앞 넘김 뒤부터, 최대 700자)만 본다 — 앞 넘김의 확인으로 새 넘김이 통과하지 않게
     const sites = [];
-    for (const [file, text] of [['api/cleaning', api], ['api/cron', cron]]) {
+    for (const [file, text] of [['api/cleaning', api], ['api/cron', cron], ['server/cleaning/_dispatch.js', dispatchSource]]) {
       let previousEnd = 0;
       for (const match of text.matchAll(/SET status='ESCALATED'/g)) {
         sites.push([file, text.slice(Math.max(previousEnd, match.index - 700), match.index)]);
         previousEnd = match.index + match[0].length;
       }
     }
-    assert.equal(sites.length, 3, '넘김 위치 수가 바뀌었다 — 새 위치도 퇴실 확인을 넣고 이 숫자를 고칠 것');
+    // 전원 거절(화면 거절 링크)과 전체 요청 3시간 넘김(공용 함수, 두 후속 처리가 부른다)
+    assert.equal(sites.length, 2, '넘김 위치 수가 바뀌었다 — 새 위치도 퇴실 확인을 넣고 이 숫자를 고칠 것');
     for (const [file, before] of sites) assert.match(before, /isCheckoutCancelled\(db, /, `${file} 의 "배정 실패" 넘김 앞에 퇴실 확인이 없음`);
   });
 

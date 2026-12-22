@@ -27,7 +27,8 @@ describe('청소가 있는 날은 칸이 열려 있다 (DEC-26)', () => {
     const opened = [];
     const db = { query: async () => ({ rows: [] }) };
     const deps = {
-      recoverInitialDeliveries: async () => 0, advanceJob: async () => ({ ok: true }), makeCronBlockerDeleter: () => async () => {},
+      recoverInitialDeliveries: async () => 0, escalateExpiredBulkRequests: async () => 0,
+      advanceJob: async () => ({ ok: true }), makeCronBlockerDeleter: () => async () => {},
       getVipFollowupJobs: async () => ({ rows: [] }), isCheckoutCancelled: async () => false, notify: async () => ({}),
       buildSmsRemind: () => '', postSlack: async () => true, getPropertyConfig: async () => null, kv: {},
       openCleaningSlot: async (_db, { propertyId, date }) => { opened.push(`${propertyId}/${date}`); return true; },

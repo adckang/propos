@@ -10,6 +10,7 @@ import {
   advanceJob,
   getVipFollowupJobs,
   recoverInitialDeliveries,
+  escalateExpiredBulkRequests,
   getPropertyConfig,
   calcCleaningTimes,
   planJobDispatch,
@@ -391,32 +392,8 @@ async function runFollowupChecks() {
     await advanceJob(db, job).catch(e => console.error("[followup] VIP advance 실패:", e.message));
   }
 
-  // BULK 3시간 경과 → ESCALATED + Slack. 3시간은 전체 요청을 처음 보낸 때부터(BUG-001 — 1순위 요청부터 세면
-  // 1~3순위가 답하지 않은 청소는 전체 요청이 나가자마자 넘어간다). 정기 작업(api/cron cleaning-followup)과 같은 기준
-  const { rows: bulkJobs } = await db.query(
-    `SELECT j.id, j.property_id, j.cleaning_start_at, j.checkout_at, j.reservation_uid FROM cleaning_jobs j
-     JOIN LATERAL (
-       SELECT MIN(sent_at) AS first_sent FROM cleaning_notifs WHERE job_id=j.id AND tier='BULK'
-     ) n ON true
-     WHERE j.status IN ('NOTIFYING_BULK','BULK_REMINDED')
-       AND j.data_origin = 'REAL'
-       AND n.first_sent < NOW() - INTERVAL '3 hours'`
-  );
-  for (const job of bulkJobs) {
-    // RF-16: 그날 퇴실이 없어졌으면 "배정 실패 — 수동 처리"로 넘기지 않는다(크론·거절 링크와 같은 규칙). 운영자 알림은 동기화가 보낸다
-    if (await isCheckoutCancelled(db, job)) continue;
-    const { rows } = await db.query(
-      `UPDATE cleaning_jobs SET status='ESCALATED', updated_at=NOW()
-       WHERE id=$1 AND status IN ('NOTIFYING_BULK','BULK_REMINDED') RETURNING id`,
-      [job.id]
-    );
-    if (!rows.length) continue;
-    const cfg = await getPropertyConfig(db, job.property_id).catch(() => null);
-    const date = toKstDateKey(job.cleaning_start_at);
-    await postSlack(
-      `[PROPOS] 🚨 ${cfg?.name ?? job.property_id} ${date} 청소 배정 실패. 수동 처리 필요.`, { runbook: RUNBOOK.assignFailed }
-    ).catch(() => {});
-  }
+  // 전체 요청 3시간 경과 → 배정 실패 + Slack. 정기 작업(api/cron cleaning-followup)과 같은 공용 함수(MP-7 K1)
+  await escalateExpiredBulkRequests(db);
 }
 
 async function listJobs(req, res, scope) {

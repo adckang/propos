@@ -14,6 +14,7 @@
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { actualCronModule, cronResponse, installCronIO } from '../helpers/cronHandlerFixture.js';
+import { actualCleaningModule, installDeliveryIO } from '../helpers/cleaningDeliveryFixture.js';
 import { cleaningDeclineFixture } from '../helpers/cleaningDeclineFixture.js';
 import { createSessionToken } from '../../server/auth/operatorAuth.js';
 
@@ -34,14 +35,28 @@ describe('actual cron jobs pick real work only', () => {
     const { res, picks, calls } = await runCron(t, 'cleaning-followup');
     assert.equal(res.code, 200);
     assert.deepEqual(res.body, { ok: true, advanced: 0, reminded: 0, escalated: 0 });
-    // 요청 전 일정의 첫 요청 / 단체 재안내 / 배정 실패 넘기기
-    assert.equal(picks.length, 3);
+    // 요청 전 일정의 첫 요청 / 단체 재안내
+    assert.equal(picks.length, 2);
     for (const sql of picks) assert.match(sql, REAL_ONLY, sql.trim().split('\n')[0]);
     assert.match(picks[0], /status = 'PENDING' AND dispatch_after <= NOW\(\)/);
     assert.match(picks[1], /n\.reminded_at IS NULL\s+AND n\.response IS NULL/);
-    assert.match(picks[2], /n\.first_sent < NOW\(\) - INTERVAL '3 hours'/);
+    // 배정 실패 넘기기는 화면 후속 처리와 같이 쓰는 공용 함수(_dispatch.js escalateExpiredBulkRequests) — 실제 숙소만 고르는지는
+    // 아래 시험과 tests/integration/s71·s189 가 실제 SQL 로 확인
+    assert.equal(calls.filter(c => c.name === 'escalateExpiredBulkRequests').length, 1);
     // 아직 막힌 청소 날 다시 열기는 공용 함수(_calendar.js listBlockedCleaningDays) — 실제 숙소만 고르는지는 s158 이 실제 SQL 로 확인
     assert.equal(calls.filter(c => c.name === 'listBlockedCleaningDays').length, 1);
+  });
+
+  test('shared bulk escalation (both follow-ups): the jobs it picks to escalate are REAL only', async t => {
+    const io = installDeliveryIO();
+    t.after(() => io.restore());
+    const { escalateExpiredBulkRequests } = await actualCleaningModule('server/cleaning/_dispatch.js');
+    const picked = [];
+    assert.equal(await escalateExpiredBulkRequests({ async query(sql) { picked.push(sql); return { rows: [] }; } }), 0);
+    assert.equal(picked.length, 1);
+    assert.match(picked[0], REAL_ONLY);
+    assert.match(picked[0], /n\.first_sent < NOW\(\) - INTERVAL '3 hours'/);
+    assert.deepEqual(io.calls.slack, []);
   });
 
   test('monthly batch: the properties it blocks and polls, and the jobs it schedules, are REAL only', async t => {

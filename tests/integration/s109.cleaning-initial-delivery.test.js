@@ -149,6 +149,23 @@ test('SQL: when no bulk cleaner can be reached the operator is told to contact s
   assert.equal(io.calls.slack.length, 1);
 }));
 
+test('SQL: when no bulk request could be saved nobody got one, so the job goes straight to manual handling (MP-Q7)', { skip: !enabled }, () => run({ fcm: true }, async (f, io, advance) => {
+  await f.pool.query("UPDATE cleaners SET tier='BULK'");
+  await f.pool.query("UPDATE cleaning_jobs SET status='NOTIFYING_VIP_3' WHERE id=$1", [f.jobId]);
+  const query = f.pool.query.bind(f.pool);
+  f.pool.query = async (sql, params) => {
+    if (sql.trimStart().startsWith('INSERT INTO cleaning_notifs')) throw new Error('Fixture request record unavailable');
+    return query(sql, params);
+  };
+  await advance(await f.currentJob());
+  f.pool.query = query;
+  // 앱이 연결된 담당자가 있어도 요청 기록을 못 남겼으면 아무도 받지 못했다 — "요청 중"으로 두면 3시간 넘김도 이 청소를
+  // 찾지 못해(넘김은 전체 요청 기록의 시각으로 센다) 체크인 12시간 전에야 운영자가 안다. 받을 사람이 없을 때와 같이 바로 배정 실패
+  assert.equal((await f.notifications()).length, 0); assert.equal(io.calls.push.length, 0);
+  assert.equal((await f.currentJob()).status, 'ESCALATED');
+  assert.deepEqual(io.calls.slack, [['[PROPOS] 🚨 Fixture Property 2026-11-10 청소 배정 실패. 수동 처리 필요.', { runbook: 'assign-failed' }]]);
+}));
+
 test('SQL: concurrent calls deliver once and share one notification row', { skip: !enabled }, () => run({}, async (f, io, advance) => {
   const job = await f.currentJob(); await Promise.all([advance(job), advance(job)]);
   assert.equal(io.calls.sms.length, 1);

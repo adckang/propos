@@ -266,9 +266,11 @@ async function dispatchBulk(db, job, propertyName, propCfg) {
   // RF-56: 닿을 수 없는 담당자(앱 연결 없음 + 문자 설정 없음)에게는 보내지 않고, 상태가 넘어간 뒤 운영자에게 한 번 알린다
   const reachable = cleaners.filter(c => canReachInitially(c));
   const unreachable = cleaners.filter(c => !canReachInitially(c));
+  let recorded = 0;
   for (const cleaner of reachable) {
     try {
       const notif = await createNotif(db, { jobId: job.id, cleanerId: cleaner.id, tier: "BULK", dataOrigin: job.data_origin });
+      recorded++;
       await notify(db, cleaner, {
         title: "[PROPOS] 청소 아르바이트 안내",
         body: `${propertyName} ${dt} 선착순`,
@@ -282,9 +284,12 @@ async function dispatchBulk(db, job, propertyName, propCfg) {
     }
   }
 
-  // 받을 수 있는 사람이 한 명도 없으면 기다릴 응답이 없다 — 전원 거절과 같이 바로 배정 실패(수동배정 필요)로.
-  // 단체 요청 기록이 없으면 3시간 뒤 실패로 넘기는 크론도 이 청소를 찾지 못해 "배정 요청중"에 계속 남는다
-  const nobody = reachable.length === 0;
+  // 받을 수 있는 사람이 한 명도 없거나 요청 기록을 하나도 남기지 못했으면 기다릴 응답이 없다 — 전원 거절과 같이 바로
+  // 배정 실패(수동배정 필요)로. 단체 요청 기록이 없으면 3시간 뒤 실패로 넘기는 공용 넘김(escalateExpiredBulkRequests)도
+  // 이 청소를 찾지 못해 "배정 요청중"에 계속 남는다(MP-Q7). 기록을 남기고 알림만 실패한 요청은 3시간 넘김이 맡는다
+  const nobody = recorded === 0;
+  // 아무도 못 받은 까닭이 "앱 연결 없음"뿐이면 아래 앱 연결 알림 한 줄이 같은 할 일(직접 연락)을 알린다
+  const unreachableOnly = !reachable.length && unreachable.length > 0;
   const updated = await db.query(
     `UPDATE cleaning_jobs SET status=$6, updated_at=NOW() WHERE id=$1 AND status=$2
       AND checkout_at=$3 AND cleaning_start_at=$4 AND property_id=$5
@@ -293,7 +298,7 @@ async function dispatchBulk(db, job, propertyName, propCfg) {
     [job.id, job.status, job.checkout_at, job.cleaning_start_at, job.property_id, nobody ? 'ESCALATED' : 'NOTIFYING_BULK']
   );
   if (!updated.rows.length) return { ok: false, state: 'CANCELLED', errorCode: 'JOB_STATE_CHANGED' };
-  if (nobody && !unreachable.length) {
+  if (nobody && !unreachableOnly) {
     await sendSlack(`[PROPOS] 🚨 ${propertyName} ${toKstDateKey(job.cleaning_start_at)} 청소 배정 실패. 수동 처리 필요.`, { runbook: RUNBOOK.assignFailed })
       .catch(error => console.error('[dispatch] 배정 실패 Slack 실패:', error?.message ?? error));
   }
@@ -307,6 +312,47 @@ async function dispatchBulk(db, job, propertyName, propCfg) {
       .catch(error => console.error('[dispatch] 단체 요청 Slack 실패:', error?.message ?? error));
   }
   return { ok: true };
+}
+
+/**
+ * 전체 요청 3시간이 지나도 아무도 받지 않은 청소를 배정 실패(수동배정 필요)로 넘기고 운영자에게 알린다(WRK.2.1).
+ * 아침·저녁 정기 작업(api/cron cleaning-followup)과 화면 후속 처리(api/cleaning runFollowupChecks)가 이 함수 하나를 부른다 —
+ * 두 곳이 따로 적던 때 한쪽만 고쳐진 결함이 석 달 남아 있었다(MP-7 K1).
+ * - 3시간은 전체 요청을 처음 보낸 때부터 센다(BUG-001 — 1순위 요청부터 세면 1~3순위가 답하지 않은 청소는 전체 요청이
+ *   나가자마자 넘어간다). 재알림까지 보낸 청소(BULK_REMINDED)도 같다.
+ * - 그날 퇴실이 없어졌으면 넘기지 않는다(RF-16, 없는 퇴실에 사람을 구하지 않게). 운영자 알림은 예약 동기화가 보낸다.
+ * - 고른 뒤 그사이 누가 받았거나 운영자가 상태를 바꿨으면 덮지 않는다.
+ * - 한 청소의 숙소 설정 읽기·알림이 실패해도 남은 청소는 계속 넘긴다. 이른 청소부터 넘긴다.
+ * @returns {Promise<number>} 넘긴 청소 수
+ */
+export async function escalateExpiredBulkRequests(db) {
+  const { rows: bulkJobs } = await db.query(
+    `SELECT j.id, j.property_id, j.cleaning_start_at, j.checkout_at, j.reservation_uid FROM cleaning_jobs j
+     JOIN LATERAL (
+       SELECT MIN(sent_at) AS first_sent FROM cleaning_notifs WHERE job_id=j.id AND tier='BULK'
+     ) n ON true
+     WHERE j.status IN ('NOTIFYING_BULK','BULK_REMINDED')
+       AND j.data_origin = 'REAL'
+       AND n.first_sent < NOW() - INTERVAL '3 hours'
+     ORDER BY j.cleaning_start_at, j.id`
+  );
+  let escalated = 0;
+  for (const job of bulkJobs) {
+    if (await isCheckoutCancelled(db, job)) continue;
+    const { rows } = await db.query(
+      `UPDATE cleaning_jobs SET status='ESCALATED', updated_at=NOW()
+       WHERE id=$1 AND status IN ('NOTIFYING_BULK','BULK_REMINDED') RETURNING id`,
+      [job.id]
+    );
+    if (!rows.length) continue;
+    escalated++;
+    const cfg = await getPropertyConfig(db, job.property_id).catch(() => null);
+    await sendSlack(
+      `[PROPOS] 🚨 ${cfg?.name ?? job.property_id} ${toKstDateKey(job.cleaning_start_at)} 청소 배정 실패. 수동 처리 필요.`,
+      { runbook: RUNBOOK.assignFailed }
+    ).catch(error => console.error('[followup] 배정 실패 Slack 실패:', error?.message ?? error));
+  }
+  return escalated;
 }
 
 /** 배정 완료 시 나머지 청소자들에게 완료 알림 발송 (FCM + SMS 듀얼 모드) */
