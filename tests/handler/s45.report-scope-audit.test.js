@@ -431,7 +431,7 @@ describe('FutureMatrixPanel — 청소 통계 요청/렌더 (L2)', () => {
     assert.deepEqual(hookCalls.at(-1), ['next_week', ['A', 'B']]);
     const urls = [];
     await requestFutureCleaningStats('next_week', ['A', 'B'], async url => { urls.push(url); return { ok: true, json: async () => ({}) }; });
-    assert.deepEqual(urls, ['/api/cleaning/stats?period=next_week&items=true&property_ids=A%2CB']);
+    assert.deepEqual(urls, ['/api/cleaning/stats?period=next_week&property_ids=A%2CB']);
   });
 
   test('선택 변경 중 늦게 도착한 이전 응답이 최신 값을 덮어쓰지 않는다', () => {

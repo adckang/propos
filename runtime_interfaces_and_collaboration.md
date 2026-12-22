@@ -222,7 +222,7 @@ Pi는 환경파일에 적은 전체 `/api/events/write` 주소로만 보낸다. 
 | `POST /api/cleaning/jobs` | 청소 관리 | ADMIN | 예약 기반 job 동기화 | unique key 기반 조건부 멱등 |
 | `PATCH /api/cleaning/jobs/:id` | 청소 관리 | ADMIN; OPERATOR는 `CANCELLED`만 | 취소·수동 배정·테스트 reset | 실제 숙소 수동 배정은 활동 중인 담당자 필수; 담당자 오류 400, 상태 충돌 409 |
 | `POST /api/cleaning/dispatch/:id` | 청소 관리 | ADMIN / OPERATOR scope | PENDING job 첫 요청 → `{ok}` 또는 `202 SENDING` | 상태·delivery 선점 기반 조건부 멱등; 잘못된 상태 409 |
-| `GET /api/cleaning/stats` | 미래 보고 | scope | `period`, `items`, `property_ids` → 배정 집계·items | 읽기 |
+| `GET /api/cleaning/stats` | 미래 보고 | scope | `period`, `property_ids` → 작업 목록 `items`·배정 실패 `failedItems`·재요청 `needsRequestItems`(숫자 칸 없음 — 화면이 목록으로 센다) | 읽기 |
 | `POST /api/cleaning/ical-sync` | RoomState·cron과 별도 수동 흐름 | ADMIN 전체 / OPERATOR 자기 숙소 | `{property_id?}` → 생성 수·assignment repair | upsert/unique 기반 조건부 멱등; OP 전체 sync 금지 |
 | `GET /api/cleaning/anomaly-policy?property_id=` | 청소 관리(이상 감지 기준) | ADMIN | → 공통 기준·숙소별 기준 | 읽기; 숙소 없음 404 |
 | `POST /api/cleaning/anomaly-policy` | 청소 관리(이상 감지 기준) | ADMIN | `{property_id,master_values,property_values}` → 저장된 기준 | 같은 값 반복은 안정; 입력 오류 400 |

@@ -1,5 +1,5 @@
 /**
- * useFutureCleaningStats — 앞으로 할 청소 작업 목록(/api/cleaning/stats?items=true)을 가져온다.
+ * useFutureCleaningStats — 앞으로 할 청소 작업 목록(/api/cleaning/stats)을 가져온다.
  *
  * 레포트 [예정](FutureMatrixPanel)과 대시보드 캘린더(MonthlyCalendar)가 같이 쓴다. 대시보드는 두 부품이 같은
  * 기간·숙소를 그리는데, 예전엔 각자 같은 요청을 한 번씩 보냈다(ACT-14). 이제 대시보드(MonthlyView)가
@@ -22,7 +22,7 @@ const idsKeyOf = propertyIds => (Array.isArray(propertyIds) ? propertyIds.join('
  * @returns {Promise<object>} 서버 응답 JSON
  */
 export function requestFutureCleaningStats(period, propertyIds = null, fetchImpl = globalThis.fetch) {
-  const params = new URLSearchParams({ period, items: 'true' });
+  const params = new URLSearchParams({ period });
   if (Array.isArray(propertyIds) && propertyIds.length > 0) params.set('property_ids', propertyIds.join(','));
   const url = `/api/cleaning/stats?${params}`;
   const pending = inFlight.get(url);

@@ -78,16 +78,9 @@ describe('공통 demo 데이터 — 항목, 합계, 필터, 출처가 일치한�
       && row.google_calendar_id === null && row.google_calendar_booking_url === null && row.host_phone === null));
   });
 
-  test('청소 통계 합계는 항목에서 재계산한 값과 정확히 같다', () => {
-    const result = getDemoCleaningStats('next_month', { withItems: true, now: NOW });
+  test('청소 작업 목록 — 실패·재요청 목록은 전체 목록에서 거른 것과 정확히 같다', () => {
+    const result = getDemoCleaningStats('next_month', { now: NOW });
     assert.ok(result.items.length > 0, '예약 fixture와 조회 기간이 어긋나 빈 결과를 검수하면 안 됨');
-    const count = status => result.items.filter(item => item.status === status).length;
-    assert.equal(result.assigned, count('ASSIGNED'));
-    assert.equal(result.requesting, count('PENDING'));
-    assert.equal(result.failed, count('ESCALATED'));
-    assert.equal(result.needsRequest, count('CANCELLED'));
-    assert.equal(result.total, result.assigned + result.requesting + result.failed);
-    assert.equal(result.items.length, result.total + result.needsRequest);
     assert.deepEqual(result.failedItems, result.items.filter(item => item.status === 'ESCALATED'));
     assert.deepEqual(result.needsRequestItems, result.items.filter(item => item.status === 'CANCELLED'));
     assert.ok(result.items.every(item => item.data_origin === 'DEMO'));
@@ -97,7 +90,7 @@ describe('공통 demo 데이터 — 항목, 합계, 필터, 출처가 일치한�
 
   test('숙소 필터 밖의 항목·인사이트는 응답에 섞이지 않는다', () => {
     const selected = ['P003'];
-    const cleaning = getDemoCleaningStats('next_month', { propertyIds: selected, withItems: true, now: NOW });
+    const cleaning = getDemoCleaningStats('next_month', { propertyIds: selected, now: NOW });
     assert.ok(cleaning.items.length > 0, '선택한 숙소에 실제로 검수할 항목이 있어야 함');
     const stats = getDemoStats('this_month', { propertyIds: selected, now: NOW });
     assert.ok(cleaning.items.every(item => selected.includes(item.property_id)));

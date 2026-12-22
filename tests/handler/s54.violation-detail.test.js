@@ -688,12 +688,12 @@ describe('demo 공통 서비스 — 실제 서버 응답과 같은 키로 화면
     assert.ok([...cleaning.items, ...vacant.items, ...checkout.items].every(item => item.data_origin === 'DEMO'));
   });
   test('cleaning/stats 샘플: 목업 숙소도 상태가 다양하지만 대부분(80%)은 배정완료', () => {
-    const result = getDemoCleaningStats('next_month', { withItems: true, now });
-    const ratio = result.assigned / result.items.length;
+    const result = getDemoCleaningStats('next_month', { now });
+    const ratio = result.items.filter(item => item.status === 'ASSIGNED').length / result.items.length;
     assert.ok(ratio > 0.70 && ratio < 0.90, `배정완료 비율: ${(ratio * 100).toFixed(1)}%`);
     assert.equal(result.dataProfile, 'demo');
     assert.deepEqual(new Set(result.items.map(item => item.status)), new Set(['ASSIGNED', 'PENDING', 'ESCALATED', 'CANCELLED']));
-    assert.equal(result.failedItems.length, result.failed);
-    assert.equal(result.needsRequestItems.length, result.needsRequest);
+    assert.equal(result.failedItems.length, result.items.filter(item => item.status === 'ESCALATED').length);
+    assert.equal(result.needsRequestItems.length, result.items.filter(item => item.status === 'CANCELLED').length);
   });
 });

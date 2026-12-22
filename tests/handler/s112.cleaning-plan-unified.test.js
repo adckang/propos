@@ -45,15 +45,14 @@ const ITEMS = [
   job('B', '2026-12-07T11:00', 'ESCALATED'),
   job('C', '2026-12-08T11:00', 'CANCELLED'),
 ];
-// 서버 응답 모양 그대로 — 집계 숫자는 넘긴 작업 목록을 사람이 센 고정값 (서버 SQL 과 같은 모양: total 은 취소 제외)
-const response = (items, { assigned = 0, requesting = 0, failed = 0, needsRequest = 0 }) => ({
-  total: assigned + requesting + failed, assigned, requesting, failed, needsRequest, unassigned: requesting + failed,
+// 서버 응답 모양 그대로 — 작업 목록과, 그 목록에서 거른 실패·재요청 목록 (숫자 칸은 없다, MP-Q4)
+const response = items => ({
   items,
   failedItems: items.filter(item => item.status === 'ESCALATED'),
   needsRequestItems: items.filter(item => item.status === 'CANCELLED'),
 });
-const RESPONSE = response(ITEMS, { assigned: 1, requesting: 1, failed: 1, needsRequest: 1 });
-const ONLY_A_ASSIGNED = response([ITEMS[0]], { assigned: 1 });
+const RESPONSE = response(ITEMS);
+const ONLY_A_ASSIGNED = response([ITEMS[0]]);
 
 function hookReturning(data, calls = []) {
   return {
@@ -142,7 +141,7 @@ describe('A. 레포트 미배정 = 배정 요청중 + 수동배정 필요 + 청�
 
   test('이번달 레포트([예정] = 지금 ~ 월말)도 같은 달 캘린더의 오늘 이후 칸 합계와 같다', () => withFrozenNow('2026-12-06T12:00', async () => {
     // 지금 이후 퇴실: B 12/7 실패, C 12/8 취소, A 12/10 계획 없음, C 12/12 계획 없음 → 배정완료 0, 미배정 4
-    const data = response([ITEMS[2], ITEMS[3]], { failed: 1, needsRequest: 1 });
+    const data = response([ITEMS[2], ITEMS[3]]);
     const report = await renderReport('this_month', { data });
     const calendar = await renderCalendar('this_month', { data });
     assert.deepEqual(calendar, { checkOuts: 4, assigned: 0, unassigned: 4 });
@@ -220,7 +219,7 @@ describe('B. 같은 청소 데이터를 한 번만 받는다', () => {
     release();
     const [a, b] = await Promise.all([first, second]);
     assert.equal(a, b, '두 화면이 같은 응답을 쓴다');
-    assert.deepEqual(urls, ['/api/cleaning/stats?period=next_month&items=true&property_ids=A%2CB%2CC']);
+    assert.deepEqual(urls, ['/api/cleaning/stats?period=next_month&property_ids=A%2CB%2CC']);
   });
 
   test('끝난 요청은 저장하지 않는다 — 화면을 다시 열면 새로 받는다 (실패도 기억하지 않음)', async () => {
@@ -248,10 +247,10 @@ describe('B. 같은 청소 데이터를 한 번만 받는다', () => {
       requestFutureCleaningStats('next_month', null, fetchImpl),
     ]);
     assert.deepEqual(urls, [
-      '/api/cleaning/stats?period=next_month&items=true&property_ids=A',
-      '/api/cleaning/stats?period=next_month&items=true&property_ids=B',
-      '/api/cleaning/stats?period=this_month&items=true&property_ids=A',
-      '/api/cleaning/stats?period=next_month&items=true',
+      '/api/cleaning/stats?period=next_month&property_ids=A',
+      '/api/cleaning/stats?period=next_month&property_ids=B',
+      '/api/cleaning/stats?period=this_month&property_ids=A',
+      '/api/cleaning/stats?period=next_month',
     ]);
   });
 });
@@ -332,7 +331,7 @@ describe('C. 공통 집계 함수 summarizeFutureCleaning', () => {
 //   ② 같은 숙소·같은 날의 예약 여러 건은 입실·퇴실 1건
 describe('D. DEC-05 — 퇴실과 청소 작업을 1:1 로 맞춘다', () => {
   // 손님이 날짜를 바꾸거나 취소해도 동기화는 이미 만든 청소 작업을 지우지 않는다(api/cleaning syncAllIcal, RF-16)
-  const ORPHAN = response([...ITEMS, job('A', '2026-12-20T11:00', 'ASSIGNED')], { assigned: 2, requesting: 1, failed: 1, needsRequest: 1 });
+  const ORPHAN = response([...ITEMS, job('A', '2026-12-20T11:00', 'ASSIGNED')]);
   // 같은 숙소·같은 퇴실 시각의 예약 두 건 → 청소 작업은 (숙소, 퇴실 시각)마다 하나(UNIQUE). DEMO 의 P020 11/16 과 같은 모양
   const DUPLICATED = [...PROPERTIES.slice(0, 2), {
     ...PROPERTIES[2], reservations: [...PROPERTIES[2].reservations, stay('2026-12-06T18:00', '2026-12-08T11:00')],

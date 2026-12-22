@@ -67,37 +67,35 @@ test('SQL: property list — DEMO rows carry every production field except the d
   assert.deepEqual(mismatches(names.body[0], (await call(t, 'demo', '/api/cleaning/properties?view=names', sql)).body[0]), []);
 });
 
-test('SQL: cleaning stats — the totals and every item list match in fields and kinds', { skip: !enabled }, async t => {
+test('SQL: cleaning stats — every item list matches in fields and kinds; neither side has count fields (MP-Q4)', { skip: !enabled }, async t => {
   const sql = await database(t);
   // 데모 청소의 상태는 날짜로 정해져, 다음 주에 배정 실패가 0건인 날도 있다 — 칸 모양은 기간과 무관하므로 다른 기간의 데모 줄로도 비교한다
   const demoSamples = [];
   for (const period of ['next_week', 'next_month', 'this_month', 'weeks_ahead_2', 'weeks_ahead_3']) {
-    demoSamples.push((await call(t, 'demo', `/api/cleaning/stats?period=${period}&items=true`, sql)).body);
+    demoSamples.push((await call(t, 'demo', `/api/cleaning/stats?period=${period}`, sql)).body);
   }
-  for (const url of ['/api/cleaning/stats?period=next_week', '/api/cleaning/stats?period=next_week&items=true']) {
-    const prod = await call(t, 'hybrid', url, sql);
-    const demo = await call(t, 'demo', url, sql);
-    assert.equal(prod.code, 200); assert.equal(demo.code, 200);
-    assert.deepEqual(mismatches(prod.body, demo.body), [], url);
-    for (const list of ['items', 'failedItems', 'needsRequestItems']) {
-      if (!prod.body[list]) continue;
-      const demoRow = demo.body[list][0] ?? demoSamples.find(body => body[list]?.length)?.[list][0];
-      assert.ok(prod.body[list].length > 0 && demoRow, `${list} has rows on both sides to compare`);
-      assert.deepEqual(mismatches(prod.body[list][0], demoRow), [], `${url} ${list}`);
-    }
+  const url = '/api/cleaning/stats?period=next_week';
+  const prod = await call(t, 'hybrid', url, sql);
+  const demo = await call(t, 'demo', url, sql);
+  assert.equal(prod.code, 200); assert.equal(demo.code, 200);
+  const LISTS = ['items', 'failedItems', 'needsRequestItems'];
+  for (const body of [prod.body, demo.body]) assert.deepEqual(Object.keys(body).sort(), ['dataProfile', ...LISTS].sort());
+  assert.deepEqual(mismatches(prod.body, demo.body), [], url);
+  for (const list of LISTS) {
+    const demoRow = demo.body[list][0] ?? demoSamples.find(body => body[list]?.length)?.[list][0];
+    assert.ok(prod.body[list].length > 0 && demoRow, `${list} has rows on both sides to compare`);
+    assert.deepEqual(mismatches(prod.body[list][0], demoRow), [], `${url} ${list}`);
   }
 });
 
 test('SQL: choosing one property scopes both answers to that property', { skip: !enabled }, async t => {
   const sql = await database(t);
-  const prod = await call(t, 'hybrid', '/api/cleaning/stats?period=next_week&items=true&property_ids=fixture-property', sql);
-  const demo = await call(t, 'demo', '/api/cleaning/stats?period=next_week&items=true&property_ids=P001', sql);
-  assert.ok(prod.body.items.length > 0 && prod.body.items.every(i => i.property_id === 'fixture-property'));
-  assert.deepEqual(
-    [prod.body.total, prod.body.assigned, prod.body.requesting, prod.body.failed, prod.body.needsRequest, prod.body.unassigned],
-    [3, 1, 1, 1, 1, 2],
-  );
-  assert.ok(demo.body.items.length > 0 && demo.body.items.every(i => i.property_id === 'P001'));
-  assert.equal(prod.body.unassigned, prod.body.total - prod.body.assigned);
-  assert.equal(demo.body.unassigned, demo.body.total - demo.body.assigned, 'the same "unassigned = total - assigned" rule');
+  const prod = await call(t, 'hybrid', '/api/cleaning/stats?period=next_week&property_ids=fixture-property', sql);
+  const demo = await call(t, 'demo', '/api/cleaning/stats?period=next_week&property_ids=P001', sql);
+  const all = body => [...body.items, ...body.failedItems, ...body.needsRequestItems];
+  assert.ok(prod.body.items.length > 0 && all(prod.body).every(i => i.property_id === 'fixture-property'));
+  // 시험 데이터의 작업 4건이 퇴실 순서대로 그대로 온다 — 취소된 청소도 목록에 남는다(화면이 미배정으로 센다)
+  assert.deepEqual(prod.body.items.map(i => i.status), ['ASSIGNED', 'PENDING', 'ESCALATED', 'CANCELLED']);
+  assert.deepEqual([prod.body.failedItems.length, prod.body.needsRequestItems.length], [1, 1]);
+  assert.ok(demo.body.items.length > 0 && all(demo.body).every(i => i.property_id === 'P001'));
 });

@@ -291,20 +291,22 @@ describe('담당자·통계·동기화', () => {
   });
   test('통계: 허용 밖 숙소만 요청하면 일치하는 숙소가 없는 id 로 조회된다 (남의 숙소 통계를 못 본다)', async () => {
     setAuth('enforce');
-    const db = fakeDb({ answer: (_sql, [, , ids]) => ({ rows: [
-      ids?.includes('A')
-        ? { total: 1, assigned: 1, requesting: 0, failed: 0, needs_request: 0 }
-        : { total: 0, assigned: 0, requesting: 0, failed: 0, needs_request: 0 },
-    ] }) });
+    // 가짜 DB 는 숙소 A 를 묻는 전체 목록 쿼리에만 A 의 작업 한 건을 준다 (실패·재요청 목록은 비어 있음)
+    const job = { property_id: 'A', checkout_at: '2026-12-01T02:00:00.000Z', status: 'ASSIGNED', data_origin: 'REAL', property_name: 'A', cleaner_name: null };
+    const db = fakeDb({ answer: (sql, [, , ids]) => ({
+      rows: ids?.includes('A') && !/j\.status = '(ESCALATED|CANCELLED)'/.test(sql) ? [job] : [],
+    }) });
     _setDbForTest(db);
-    for (const [requested, ids, total] of [['Z', ['__no_access__'], 0], ['A,Z', ['A'], 1]]) {
+    for (const [requested, ids, items] of [['Z', ['__no_access__'], []], ['A,Z', ['A'], [job]]]) {
       db.log.length = 0;
       const res = await call({ resource: 'stats', query: { period: 'next_week', property_ids: requested }, cookie: opCookie() });
       assert.equal(res.statusCode, 200);
-      assert.deepEqual(res.body, { total, assigned: total, requesting: 0, failed: 0, needsRequest: 0, unassigned: 0, dataProfile: 'hybrid' });
-      assert.equal(db.log.length, 1);
-      assert.match(db.log[0].sql, /AND property_id = ANY\(\$3::text\[\]\)/);
-      assert.deepEqual(db.log[0].params[2], ids);
+      assert.deepEqual(res.body, { items, failedItems: [], needsRequestItems: [], dataProfile: 'hybrid' });
+      assert.equal(db.log.length, 3, '목록 쿼리 3개 — 셋 다 같은 숙소 범위');
+      for (const q of db.log) {
+        assert.match(q.sql, /AND j\.property_id = ANY\(\$3::text\[\]\)/);
+        assert.deepEqual(q.params[2], ids);
+      }
     }
   });
   test('iCal 동기화: 운영자는 숙소를 지정해야 하고 허용 밖 숙소는 404 (전체 동기화는 관리자)', async () => {

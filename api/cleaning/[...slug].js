@@ -630,13 +630,13 @@ async function handleDecline(req, res, token) {
   return respond(200, "거절 처리 완료", "거절 처리됐습니다. 감사합니다.");
 }
 
-// ── 청소 배정 통계 ───────────────────────────────────────────────────────────
-// 레포트 [예정] 섹션(FutureMatrixPanel)의 청소 배정 4분류·드릴다운에 사용
+// ── 앞으로 할 청소 작업 목록 ─────────────────────────────────────────────────
+// 레포트 [예정](FutureMatrixPanel)·대시보드 캘린더가 목록으로 배정 분류·상세를 직접 센다(summarizeFutureCleaning).
+// 숫자 칸(전체·배정·요청중·실패·미배정)은 화면이 읽지 않아 지웠다 — 서버·데모·정한 규칙(취소도 미배정)이 서로 달랐다(MP-Q4, 2026-12-22)
 
 async function getCleaningStats(req, res, scope) {
   if (req.method !== "GET") return sendJson(res, 405, { error: "Method Not Allowed" });
   const period    = req.query?.period;
-  const withItems = req.query?.items === "true";
   // 예정 구간: 미래 기간은 전체, 진행 중 기간(this_week/this_month)은 지금 ~ 기간 끝
   const range     = periodToRemainingRange(period);
   if (!range) return sendJson(res, 400, { error: `지원하지 않는 period: ${period}` });
@@ -646,36 +646,9 @@ async function getCleaningStats(req, res, scope) {
   // D-034: 요청한 숙소와 허용된 숙소의 교집합 (관리자는 요청 그대로, 요청이 없으면 전체)
   const filterIds = scopeQueryIds(scope, rawIds ? rawIds.split(",").map(s => s.trim()).filter(Boolean) : null);
 
-  // 기본 필터 조건 (날짜 범위 + 선택 숙소)
-  let baseWhere = "checkout_at >= $1 AND checkout_at < $2";
+  // 날짜 범위 + 선택 숙소
   const baseVals = [range.from.toISOString(), range.to.toISOString()];
-  if (filterIds) {
-    baseWhere += ` AND property_id = ANY($3::text[])`;
-    baseVals.push(filterIds);
-  }
-
-  const { rows } = await db.query(
-    `SELECT
-       COUNT(*) FILTER (WHERE status NOT IN ('CANCELLED'))          AS total,
-       COUNT(*) FILTER (WHERE status IN ('ASSIGNED','COMPLETED'))   AS assigned,
-       COUNT(*) FILTER (WHERE status IN ('PENDING','NOTIFYING_VIP_1','NOTIFYING_VIP_2','NOTIFYING_VIP_3','NOTIFYING_BULK','BULK_REMINDED')) AS requesting,
-       COUNT(*) FILTER (WHERE status = 'ESCALATED')                 AS failed,
-       COUNT(*) FILTER (WHERE status = 'CANCELLED')                 AS needs_request
-     FROM cleaning_jobs
-     WHERE ${baseWhere}`,
-    baseVals
-  );
-  const total        = parseInt(rows[0].total,        10);
-  const assigned     = parseInt(rows[0].assigned,     10);
-  const requesting   = parseInt(rows[0].requesting,   10);
-  const failed       = parseInt(rows[0].failed,       10);
-  const needsRequest = parseInt(rows[0].needs_request, 10);
-
-  if (!withItems) {
-    return sendJson(res, 200, { total, assigned, requesting, failed, needsRequest, unassigned: total - assigned, dataProfile: resolveServerDataProfile(process.env) });
-  }
-
-  // items=true: 드릴다운용 개별 잡 목록 포함
+  if (filterIds) baseVals.push(filterIds);
   let itemWhere = "j.checkout_at >= $1 AND j.checkout_at < $2";
   if (filterIds) itemWhere += " AND j.property_id = ANY($3::text[])";
   const [failedResult, needsRequestResult, itemResult] = await Promise.all([
@@ -720,7 +693,6 @@ async function getCleaningStats(req, res, scope) {
   const items = itemResult.rows;
 
   return sendJson(res, 200, {
-    total, assigned, requesting, failed, needsRequest, unassigned: total - assigned,
     items,
     dataProfile: resolveServerDataProfile(process.env),
     // COUNT(*) 는 pg 가 문자열로 돌려주므로 숫자로 바꿔 보낸다
@@ -1477,9 +1449,8 @@ async function handler(req, res) {
       const rawIds = req.query?.property_ids ?? "";
       const propertyIds = rawIds ? rawIds.split(",").map(value => value.trim()).filter(Boolean) : null;
       const period = req.query?.period; // 운영과 같이 기간이 없으면 400(기본값 없음, QA-06)
-      const withItems = req.query?.items === "true";
       try {
-        return sendJson(res, 200, getDemoCleaningStats(period, { propertyIds, withItems }));
+        return sendJson(res, 200, getDemoCleaningStats(period, { propertyIds }));
       } catch (error) {
         return sendJson(res, 400, { error: error.message, dataProfile: "demo" });
       }

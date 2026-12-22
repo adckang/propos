@@ -296,7 +296,7 @@ export function getDemoDrilldown(metric, period, { propertyIds = null, now = new
   return { metric, period, failCount: items.length, items, dataProfile: 'demo' };
 }
 
-export function getDemoCleaningStats(period, { propertyIds = null, withItems = false, now = new Date() } = {}) {
+export function getDemoCleaningStats(period, { propertyIds = null, now = new Date() } = {}) {
   const { rooms } = makeDemoScope(propertyIds);
   const range = periodToRemainingRange(period, now.getTime());
   if (!range) throw new Error(`지원하지 않는 period: ${period}`);
@@ -344,22 +344,8 @@ export function getDemoCleaningStats(period, { propertyIds = null, withItems = f
       return item;
     });
   });
-  const assigned = items.filter(item => item.status === 'ASSIGNED').length;
-  const requesting = items.filter(item => item.status === 'PENDING').length;
-  const failed = items.filter(item => item.status === 'ESCALATED').length;
-  const needsRequest = items.filter(item => item.status === 'CANCELLED').length;
-  const base = {
-    total: assigned + requesting + failed,
-    assigned,
-    requesting,
-    failed,
-    needsRequest,
-    unassigned: requesting + failed,
-    dataProfile: 'demo',
-  };
-  if (!withItems) return base;
   return {
-    ...base,
+    dataProfile: 'demo',
     items,
     failedItems: items.filter(item => item.status === 'ESCALATED'),
     needsRequestItems: items.filter(item => item.status === 'CANCELLED'),

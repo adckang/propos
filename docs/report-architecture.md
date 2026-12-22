@@ -1031,7 +1031,7 @@ DrilldownSheet → EventMatrixPanel(onSelectRoom)
 |---|---------|------------|------------------|
 | 1 | 체크인 예정 N건 | `properties[].reservations` → `countWeekCheckIns` | — (클릭 없음) |
 | 2 | 퇴실예정 N건 | `properties[].reservations` → `countWeekCheckOuts` | — (클릭 없음, 청소 배정과 섞지 않음. 1·2는 각자 한 줄씩 순차적으로 — 나란히 아님) |
-| 3 | 배정완료 M건 | `GET /api/cleaning/stats?period=&items=true`의 `items` + 예약 → `summarizeFutureCleaning` | — (클릭 없음) |
+| 3 | 배정완료 M건 | `GET /api/cleaning/stats?period=`의 `items` + 예약 → `summarizeFutureCleaning` | — (클릭 없음) |
 | 4 | 미배정 K건 (K>0이면 빨강) | 위와 동일, 아래 "청소 배정 값 재계산" 참고 | **배정 요청중 / 수동배정 필요 / 청소 계획 없음** 3줄(배정완료는 3에서 이미 보이므로 팝업엔 없음) → 각 항목의 숙소별 상세 목록 |
 | 5 | 공실률 NN% | `properties[].reservations` → `getOccupancyForecast` (`vacancyRate`) | 숙소별 공실률 높은 순 목록(10개씩), 숙소 행을 누르면 상세 화면 |
 | 조건부 | 퇴실 없는 청소 N건 | `summarizeFutureCleaning().orphan` | 퇴실과 맞지 않는 살아 있는 청소 작업 목록. 있을 때만 헤드라인에 표시 |
@@ -1039,7 +1039,7 @@ DrilldownSheet → EventMatrixPanel(onSelectRoom)
 > ACT-14 이후 `배정완료 + 미배정 = 퇴실예정`이다. 잡이 없는 퇴실은 `청소 계획 없음`으로 미배정에 포함한다.
 > DEC-05의 `퇴실 없는 청소`는 이 등식 밖에 따로 표시한다.
 
-**청소 배정 값 재계산 (`GET /api/cleaning/stats` 응답을 화면에서 다시 묶음):**
+**청소 배정 값 재계산 (`GET /api/cleaning/stats`의 작업 목록을 화면에서 묶음 — 응답에 숫자 칸은 없다, 2026-12-22 [MP-Q4](maintainability_plan.md#mp-open)):**
 
 | 화면 값 | 계산 |
 |---|---|
@@ -1057,7 +1057,7 @@ DrilldownSheet → EventMatrixPanel(onSelectRoom)
 `buildManualCleaningRows(entries, details, now)` (`src/domain/violationDetailDomain.js`)로 급한(체크아웃이 가까운) 순 정렬.
 그리기는 D-018과 같은 `ViolationRow` (신호등 색, 등급 글자 없음).
 
-**배정 요청중 상세 목록:** 서버를 추가로 부르지 않고, `/api/cleaning/stats?items=true`가 이미 주는 `items`(전체 잡,
+**배정 요청중 상세 목록:** 서버를 추가로 부르지 않고, `/api/cleaning/stats`가 이미 주는 `items`(전체 잡,
 상태 포함)를 개수와 같은 집계 `summarizeFutureCleaning`(`src/domain/monthlyCalendarDomain.js`)의 `requesting`(PENDING~BULK_REMINDED)으로
 나눠 `buildCleaningIssueRows('requesting', rows, now)`로 만든다. `describeCleaningIssue('requesting', …)`는 **항상 회색(info)** — 아직 시스템이 정상 진행 중인 상태라 급함을
 표시하지 않는다. 줄 문장은 `cleaning_jobs.status` 코드를 그대로 보여주지 않고 "담당자를 찾고 있어요" 같은 문장으로

@@ -30,7 +30,7 @@
  *
  * 데이터 소스:
  *   체크인/아웃, 공실/체류 → properties[].reservations (gantt와 동일)
- *   청소 배정 → /api/cleaning/stats?period=&items=true (DB, items=true 응답의 items[] 는 전체 잡을
+ *   청소 배정 → /api/cleaning/stats?period= (DB, 응답의 items[] 는 전체 잡을
  *   상태 그대로 담고 있어 "배정 요청중" 목록도 서버 추가 없이 여기서 상태로 걸러 쓴다). 개수는 items 와 예약을
  *   퇴실 날짜로 맞춘 summarizeFutureCleaning(캘린더와 같은 규칙)으로 센다. 요청은 useFutureCleaningStats 가
  *   대시보드 캘린더와 함께 쓴다(같은 요청은 한 번만).

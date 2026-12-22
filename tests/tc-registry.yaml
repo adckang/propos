@@ -677,7 +677,7 @@
 
 - id: TC-DEMO-CLEANING-STATS
   file: tests/unit/s56.demo-cleaning-stats.test.js
-  title: "데모 청소 통계의 상세 목록, 상태 분포와 집계"
+  title: "데모 청소 통계의 상세 목록, 상태 분포와 응답 모양(숫자 칸 없음)"
   domain: DEMO
   levels: [T1]
   runner: node-test
@@ -2433,7 +2433,7 @@
 
 - id: TC-SCH-CLEANING-DAY-SLOTS-SQL
   file: tests/integration/s158.cleaning-day-slots-sql.test.js
-  title: "청소가 있는 날의 칸과 청소 통계(숙소 범위·취소 집계·담당자 이름)의 실제 SQL"
+  title: "청소가 있는 날의 칸과 청소 통계(숙소 범위·취소 목록·담당자 이름)의 실제 SQL"
   domain: SCH
   levels: [T3]
   runner: node-test

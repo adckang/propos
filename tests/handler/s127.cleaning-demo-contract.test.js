@@ -48,7 +48,7 @@ async function viteDemo(url) {
 
 describe('cleaning stats: DEMO checks the period exactly like production', () => {
   for (const [label, url, error] of [
-    ['no period', '/api/cleaning/stats?items=true', '지원하지 않는 period: undefined'],
+    ['no period', '/api/cleaning/stats', '지원하지 않는 period: undefined'],
     ['an unknown period', '/api/cleaning/stats?period=bogus', '지원하지 않는 period: bogus'],
   ]) {
     test(`${label}: production, the DEMO API and the local DEMO server all answer 400 with the same message, before any DB read`, async t => {
@@ -65,15 +65,20 @@ describe('cleaning stats: DEMO checks the period exactly like production', () =>
   }
 
   test('a valid period still answers 200 in all three', async t => {
-    const row = { total: '6', assigned: '2', requesting: '3', failed: '1', needs_request: '1' };
-    const prod = await api(t, 'hybrid', '/api/cleaning/stats?period=next_week', [[row]]);
+    t.mock.timers.enable({ apis: ['Date'], now: Date.now() }); // 데모 목록은 "지금" 기준 시각을 쓴다 — 같은 순간에 비교
+    // 운영은 목록 쿼리 3개(배정 실패·재요청·전체)만 — 숫자 칸·숫자 쿼리는 없다(MP-Q4, 2026-12-22)
+    const failed = { property_id: 'A', checkout_at: '2026-12-01T02:00:00.000Z', updated_at: '2026-11-30T02:00:00.000Z',
+      data_origin: 'REAL', property_name: 'A', notified_count: '2', declined_count: '1' };
+    const item = { property_id: 'A', checkout_at: '2026-12-01T02:00:00.000Z', status: 'ESCALATED', data_origin: 'REAL', property_name: 'A', cleaner_name: null };
+    const prod = await api(t, 'hybrid', '/api/cleaning/stats?period=next_week', [[failed], [], [item]]);
     const demo = await api(t, 'demo', '/api/cleaning/stats?period=next_week');
     const local = await viteDemo('/api/cleaning/stats?period=next_week');
     assert.deepEqual([prod.code, demo.code, local.code], [200, 200, 200]);
-    assert.equal(prod.queries, 1);
+    assert.equal(prod.queries, 3);
     assert.deepEqual(prod.body, {
-      total: 6, assigned: 2, requesting: 3, failed: 1, needsRequest: 1, unassigned: 4, dataProfile: 'hybrid',
+      items: [item], failedItems: [{ ...failed, notified_count: 2, declined_count: 1 }], needsRequestItems: [], dataProfile: 'hybrid',
     });
+    assert.deepEqual(Object.keys(demo.body).sort(), Object.keys(prod.body).sort(), 'DEMO answers with the same fields');
     assert.deepEqual(local.body, demo.body, 'the local DEMO server gives the same answer as the DEMO API');
   });
 });
@@ -82,7 +87,7 @@ describe('로컬 Vite 데모 중계는 청소·숙소 API의 데모 응답을 �
   // 예전엔 Vite 설정이 같은 데모 응답을 따로 다시 만들어, 한쪽만 바뀌면 어긋났다(RF-37: 기간 없는 요청이 데모만 200).
   for (const [url, status] of [
     ['/api/cleaning/properties', 200],
-    ['/api/cleaning/stats?period=this_month&items=true&property_ids=P001,P003', 200],
+    ['/api/cleaning/stats?period=this_month&property_ids=P001,P003', 200],
     ['/api/cleaning/jobs', 403],
     ['/api/cleaning/cleaners', 403],
   ]) {
