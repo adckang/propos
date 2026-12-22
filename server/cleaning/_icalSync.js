@@ -20,7 +20,7 @@ import { saveReservationIdentity } from './_reservationIdentity.js';
 import { alertGoneCheckouts, isCompleteCalendar, reservationUidOf, retireAfterSync } from './_reservationSync.js';
 import { sameDayJobAtOtherTime } from './_slotChange.js';
 import { airbnbEventsToReservations, parseVEvents } from '../../src/domain/room-state/icalParser.js';
-import { ASSIGNED_STATUSES_SQL } from '../../src/domain/cleaningStatsDomain.js';
+import { ASSIGNED_STATUSES_SQL } from '../../src/domain/cleaningAssignedStatus.js';
 
 export async function syncAllPropertiesIcal(db, { kv, filterPropertyId = null } = {}) {
   const goneAlertDeps = { store: kv, send: postSlack };

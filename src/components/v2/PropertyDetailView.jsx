@@ -11,7 +11,7 @@ import DailyActivityReportPanel from './reporting/DailyActivityReportPanel.jsx';
 import { periodForOffset, periodToDateRange, describePeriod } from '../../domain/periodDomain.js';
 import { toKstDateKey } from '../../domain/monthlyCalendarDomain.js';
 import { lastPastReservation } from '../../application/calendarSyncService.js';
-import { ASSIGNED_STATUSES } from '../../domain/cleaningStatsDomain.js';
+import { ASSIGNED_STATUSES } from '../../domain/cleaningAssignedStatus.js';
 
 const PAST_HOURS    = 7 * 24;      // 현재 시각 이전 7일 (168h)
 const FUTURE_HOURS  = 7 * 24;      // 현재 시각 이후 7일 (168h)

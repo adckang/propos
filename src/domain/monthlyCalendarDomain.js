@@ -3,7 +3,7 @@ import {
   FOLLOW_EVENT_TYPES,
 } from './roomStateFromEventsDomain.js';
 import { getNextRoomState, isValidTransition } from './room-state/roomStateDomain.js';
-import { ASSIGNED_STATUSES } from './cleaningStatsDomain.js';
+import { ASSIGNED_STATUSES } from './cleaningAssignedStatus.js';
 import {
   detectCleaningTimeFailures,
   detectPreStayOptimizationFailures,

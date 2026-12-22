@@ -9,7 +9,7 @@
  */
 import { BLOCK_AHEAD_MONTHS, planJobDispatch } from './cleaningDispatchRule.js';
 import { toKstDateKey } from './monthlyCalendarDomain.js';
-import { ASSIGNED_STATUSES } from './cleaningStatsDomain.js';
+import { ASSIGNED_STATUSES } from './cleaningAssignedStatus.js';
 
 const DAY_MS = 86_400_000;
 const KST_MS = 9 * 3_600_000;

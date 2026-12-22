@@ -2,7 +2,7 @@ import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { buildLiveProperty, deriveCurrentState, deriveTimeline, lastPastReservation } from '../../src/application/calendarSyncService.js';
 import { getWindowSegments, getGanttSegments } from '../../src/data/roomStateMockData.js';
-import { ASSIGNED_STATUSES } from '../../src/domain/cleaningStatsDomain.js';
+import { ASSIGNED_STATUSES } from '../../src/domain/cleaningAssignedStatus.js';
 import { mergeOverlappingStays } from '../../src/domain/reservationHistoryDomain.js';
 import { kst, withFrozenNow } from '../helpers/testTime.js';
 import { evaluateMemo, extractFunction } from '../helpers/sourceCode.js';

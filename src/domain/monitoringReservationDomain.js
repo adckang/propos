@@ -5,7 +5,7 @@
  * 예약이 Pi로 갔다 — 아무도 화면을 열지 않으면 Pi 예약이 낡았다(DEC-04, 2026-11-17 Pi 11-14→11-15, DB 다음 예약 11-20→11-23).
  * 이제 서버 정기 작업도 iCal 동기화 뒤 같은 예약을 보낸다. 고르는 규칙은 이 파일 한 곳.
  */
-import { ASSIGNED_STATUSES } from './cleaningStatsDomain.js';
+import { ASSIGNED_STATUSES } from './cleaningAssignedStatus.js';
 
 // 입실 시각 순, 같으면 uid 순 — 같은 예약이 uid 만 다르게 두 줄 있어도(Airbnb 재발행) 매번 같은 줄을 고른다.
 // 워처의 입실 준비 식별값에 uid 가 들어가서, 고른 줄이 바뀌면 진행 중인 준비가 "예약 변경"으로 취소된다.

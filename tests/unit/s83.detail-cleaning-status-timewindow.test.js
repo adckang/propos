@@ -40,7 +40,7 @@ import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 
 import { buildLiveProperty, lastPastReservation, deriveCurrentState, deriveTimeline } from '../../src/application/calendarSyncService.js';
-import { ASSIGNED_STATUSES } from '../../src/domain/cleaningStatsDomain.js';
+import { ASSIGNED_STATUSES } from '../../src/domain/cleaningAssignedStatus.js';
 import { evaluateMemo } from '../helpers/sourceCode.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');

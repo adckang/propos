@@ -12,7 +12,7 @@ import assert from 'node:assert/strict';
 import { buildReservationHistorySegments, segmentsBefore } from '../../src/domain/reservationHistoryDomain.js';
 import { buildLiveProperty, deriveCurrentState, deriveTimeline, lastPastReservation } from '../../src/application/calendarSyncService.js';
 import { getWindowSegments, getGanttSegments } from '../../src/data/roomStateMockData.js';
-import { ASSIGNED_STATUSES } from '../../src/domain/cleaningStatsDomain.js';
+import { ASSIGNED_STATUSES } from '../../src/domain/cleaningAssignedStatus.js';
 import { buildFutureReservationSegments } from '../../src/domain/monthlyCalendarDomain.js';
 import { periodToRemainingRange } from '../../src/domain/periodDomain.js';
 import { kst, withFrozenNow } from '../helpers/testTime.js';

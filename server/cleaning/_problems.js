@@ -10,7 +10,7 @@ import { randomUUID } from "node:crypto";
 import { insertEvent } from "../../src/infrastructure/eventRepository.js";
 import { isCheckoutCancelled } from "./_reservationSync.js";
 import { SERVER_PROBLEM_EVENT_TYPES } from "../../src/config/eventTypes.js";
-import { ASSIGNED_STATUSES_SQL } from "../../src/domain/cleaningStatsDomain.js";
+import { ASSIGNED_STATUSES_SQL } from "../../src/domain/cleaningAssignedStatus.js";
 
 const { CLEANING_UNASSIGNED_AT_START } = SERVER_PROBLEM_EVENT_TYPES;
 export { CLEANING_UNASSIGNED_AT_START };

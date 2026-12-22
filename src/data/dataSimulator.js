@@ -5,7 +5,7 @@
  * DB 연결은 scripts/data-simulator.mjs가 어댑터로 담당하고, 이 모듈은 동일한
  * 행 집합을 로컬 파일·테스트·운영 DB 어디서든 같은 규칙으로 검사한다.
  */
-import { ASSIGNED_STATUSES } from '../domain/cleaningStatsDomain.js';
+import { ASSIGNED_STATUSES } from '../domain/cleaningAssignedStatus.js';
 
 export const DATA_ORIGINS = Object.freeze({
   REAL: 'REAL',

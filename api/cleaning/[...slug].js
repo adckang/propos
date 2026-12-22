@@ -41,7 +41,7 @@ import { handleGmailNotification, isHistoryId, rememberGmailStart } from "../../
 import { markRenewed, reportTokenSuccess } from "../../server/cleaning/_tokenHealth.js";
 import { calendarWatchLabel, calendarWatchName, listWatchedCalendars } from "../../server/cleaning/_calendarWatch.js";
 import { canCancelCleaningJob } from "../../src/domain/cleaningCancelDomain.js";
-import { ASSIGNED_STATUSES } from "../../src/domain/cleaningStatsDomain.js";
+import { ASSIGNED_STATUSES } from "../../src/domain/cleaningAssignedStatus.js";
 import { periodToRemainingRange } from "../../src/domain/periodDomain.js";
 import { validatePropertyName } from "../../src/domain/propertyIdentityDomain.js";
 import { renamePropertyId, PropertyRenameError } from "../../src/infrastructure/propertyRenameRepository.js";

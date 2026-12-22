@@ -17,7 +17,7 @@ import {
 import { summarizeOperationalMetrics } from '../domain/operationalMetricsDomain.js';
 import { buildMonthlyInsights, buildWeeklyInsights } from '../domain/insightDomain.js';
 import { toKstDateKey } from '../domain/monthlyCalendarDomain.js';
-import { ASSIGNED_STATUSES } from '../domain/cleaningStatsDomain.js';
+import { ASSIGNED_STATUSES } from '../domain/cleaningAssignedStatus.js';
 
 export const DEMO_PROPERTY_IDS = Object.freeze(DEMO_PROPERTIES.map(property => property.id));
 

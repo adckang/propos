@@ -5,7 +5,7 @@
 
 import { cleaningAssignmentIssueLabel } from "../domain/monthlyCalendarDomain.js";
 import { checkoutGoneSql } from "./checkoutGoneSql.js";
-import { ASSIGNED_STATUSES_SQL } from "../domain/cleaningStatsDomain.js";
+import { ASSIGNED_STATUSES_SQL } from "../domain/cleaningAssignedStatus.js";
 
 // 예약이 사라져 퇴실이 없어진 날의 청소는 세지 않는다 — 그날은 청소할 일이 없었다(상태 = 스케줄, DEC-39). 취소했든 그대로 뒀든
 // 배정률·지난 청소 문제에 들어가지 않는다. 판단은 서버의 발송 확인·운영자 알림과 같은 규칙. 예약 기록이 없는 날은 그대로 센다

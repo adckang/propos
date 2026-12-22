@@ -16,7 +16,7 @@ import { reservationUidOf } from '../../server/cleaning/_reservationSync.js';
 import { parseCheckoutsFromIcal } from '../../server/cleaning/_calendar.js';
 import { RUNBOOK } from '../../server/cleaning/_runbook.js';
 import { parseVEvents, airbnbEventsToReservations } from '../../src/domain/room-state/icalParser.js';
-import { ASSIGNED_STATUSES_SQL } from '../../src/domain/cleaningStatsDomain.js';
+import { ASSIGNED_STATUSES_SQL } from '../../src/domain/cleaningAssignedStatus.js';
 
 const { calcCleaningTimes, toKstDateKey } = dispatchModule;
 const planJobDispatch = (...args) => {
