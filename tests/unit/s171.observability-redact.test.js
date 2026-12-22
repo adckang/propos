@@ -62,6 +62,39 @@ describe('TC-RUNTIME-REDACT: 자유 문장(오류 message) 가리기', () => {
     assert.equal(text.length, 501);
     assert.ok(text.endsWith('…'));
   });
+  test('@ 가 없는 아주 긴 줄도 바로 끝난다 — 이메일 검사가 글자 수의 제곱으로 느려지지 않는다', () => {
+    // 시험 도구는 핸들러를 data: 주소(코드의 base64)로 불러와 호출 위치 한 줄이 30만 자가 된다. 글자로 된 코드의 base64 는
+    // `/`·`+` 가 거의 없어 이메일 앞부분 글자가 끊기지 않고 이어진다. 전에는 이런 줄 하나에 몇 초씩 걸려 오류를 기록하는
+    // 시험(TC-WRK-WORKER-TOKEN-RECOVERY 등)이 파일 하나에 50초를 넘겼다(2026-12-22 CPU 기록으로 확인). 아래 5만 자 줄은 전에 4초쯤
+    const code = Buffer.from('export const x = 1;\n'.repeat(2000)).toString('base64');
+    const line = `at handler (data:text/javascript;base64,${code})`;
+    const started = performance.now();
+    const text = maskText(line, 300);
+    const took = performance.now() - started;
+    assert.equal(text, `${line.slice(0, 300)}…`);
+    assert.ok(took < 1000, `${Math.round(took)}ms`);
+  });
+  test('@ 가 섞인 아주 긴 줄도 바로 끝나고, 이메일 앞부분은 길이와 상관없이 통째로 가린다', () => {
+    // 코드 리뷰 지적: `node_modules/@vercel/kv` 같은 경로 하나만 섞여도 몇 초씩 걸렸다.
+    // 앞부분 길이에 상한(64자)을 두면 빨라지지만 그보다 긴 앞부분의 앞쪽이 드러난다 — 두 번째 리뷰 지적
+    const code = Buffer.from('export const x = 1;\n'.repeat(2000)).toString('base64');
+    for (const line of [
+      `at handler (data:text/javascript;base64,${code}) node_modules/@vercel/kv`,
+      `${'a'.repeat(50_000)}@`,
+      `${'a'.repeat(1000)}@`.repeat(50),
+    ]) {
+      const started = performance.now();
+      maskText(line, 300);
+      const took = performance.now() - started;
+      assert.ok(took < 1000, `${Math.round(took)}ms`);
+    }
+    assert.equal(maskText(`owner ${'c'.repeat(200)}@example.com`), 'owner c***@example.com');
+    // 빠르게 바꾸기 전 정규식과 같은 자리를 가린다(바꾸기 전 코드로 계산한 값)
+    assert.equal(maskText('a@b.com.x@c.org'), 'a***@b.com.***@c.org');
+    assert.equal(maskText('a@b@c.com'), 'a@b***@c.com');
+    assert.equal(maskText('x a@b.com@c.org'), 'x a***@b.com@c.org');
+    assert.equal(maskText('a@b..co x@y.z @foo.com a@'), 'a@b..co x@y.z @foo.com a@');
+  });
 });
 
 describe('TC-RUNTIME-REDACT: 칸 이름으로 가리기(redactFields)', () => {

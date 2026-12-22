@@ -21,7 +21,10 @@ const URL_KEY = /(url|uri|href|link|ical)$/i;
 // http·webcal 뿐 아니라 postgres://user:pw@host 같은 접속 문자열도 — 출처만 남기면 사용자·비밀번호가 빠진다.
 // file:// 은 뺀다 — 호출 위치(at handler (file:///var/task/api/x.js:12:3))가 사라지면 5xx 를 찾을 수 없다. 괄호에서 끊는다.
 const URL_RE = /\b(?!file:\/\/)[a-z][a-z0-9+.-]{1,20}:\/\/[^\s"'<>`()]+/gi;
-const EMAIL_RE = /[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}/g;
+// 이메일 = 앞부분 글자([A-Za-z0-9._%+-]) 한 줄 + @ + 도메인. 한 정규식(앞부분+@+도메인)으로 찾으면 @ 없이 이어진
+// 긴 글자 줄에서 시작 자리마다 줄 끝까지 다시 읽어 글자 수의 제곱만큼 걸린다 — maskEmails 가 @ 에서 거슬러 찾는다
+const EMAIL_LOCAL_CHAR = /[A-Za-z0-9._%+-]/;
+const EMAIL_DOMAIN_RE = /[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}/y;
 const AUTH_RE = /\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]+/gi;
 // 한국 휴대전화·지역번호·+82 형식. 날짜(2026-12-06)·시각·UUID 는 0 이나 +82 로 시작하지 않아 걸리지 않는다.
 const PHONE_RE = /(?<![\d-])(?:\+?82[-\s]?0?|0)(?:1[016789]|[2-6]\d?)[-\s.]?\d{3,4}[-\s.]?\d{4}(?![\d-])/g;
@@ -55,13 +58,32 @@ export function safeUrl(value) {
   }
 }
 
+/**
+ * 문장 안의 이메일을 maskEmail 로 가린다. @ 마다 바로 앞의 앞부분 글자 줄을 (앞에서 가린 자리까지만) 거슬러 읽고,
+ * 뒤에 도메인이 이어지면 그 줄 전체를 가린다 — 앞부분이 아무리 길어도 통째로 가리고, 글자 수에 비례해 끝난다.
+ */
+function maskEmails(text) {
+  let out = '';
+  let done = 0;
+  for (let at = text.indexOf('@'); at !== -1; at = text.indexOf('@', at + 1)) {
+    let start = at;
+    while (start > done && EMAIL_LOCAL_CHAR.test(text[start - 1])) start -= 1;
+    if (start === at) continue;
+    EMAIL_DOMAIN_RE.lastIndex = at + 1;
+    if (!EMAIL_DOMAIN_RE.test(text)) continue;
+    out += text.slice(done, start) + maskEmail(text.slice(start, EMAIL_DOMAIN_RE.lastIndex));
+    done = EMAIL_DOMAIN_RE.lastIndex;
+    at = done - 1;
+  }
+  return out + text.slice(done);
+}
+
 /** 자유 문장(오류 message 등) 안의 URL·이메일·인증 헤더 값·전화번호를 가린다. */
 export function maskText(value, maxLength = MAX_TEXT) {
-  const text = String(value ?? '')
+  const unmasked = String(value ?? '')
     .replace(URL_RE, match => safeUrl(match))
-    .replace(AUTH_RE, (_, scheme) => `${scheme} ${REDACTED}`)
-    .replace(EMAIL_RE, match => maskEmail(match))
-    .replace(PHONE_RE, match => maskPhone(match));
+    .replace(AUTH_RE, (_, scheme) => `${scheme} ${REDACTED}`);
+  const text = maskEmails(unmasked).replace(PHONE_RE, match => maskPhone(match));
   return text.length > maxLength ? `${text.slice(0, maxLength)}…` : text;
 }
 
