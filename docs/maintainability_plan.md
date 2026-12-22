@@ -1,6 +1,6 @@
 # PROPOS 유지보수 구조 개선 계획
 
-> 작성: 2026-12-21 (Asia/Seoul) · 상태: MP-0·MP-1·MP-2·MP-4 완료 — MP-4(2026-12-22)는 따로 적은 "배정됨" 목록을 공용 값으로 모으고, 화면이 읽지 않는 청소 통계 API 숫자 칸을 지웠다([6.4절](#mp-protect-mp4)). MP-3 진행. 다음은 MP-5 — 같은 스크립트로 다시 재기  
+> 작성: 2026-12-21 (Asia/Seoul) · 상태: MP-0~MP-5 완료 — MP-5(2026-12-22)는 정리 뒤 커밋을 같은 스크립트·변형 검사로 다시 쟀다. 청소 배정 규칙을 바꿀 때 고칠 코드 자리가 16곳에서 1곳으로 줄었고, 시험이 못 잡는 자리는 10곳에서 2곳(가상 데이터·데모)이 됐다([6.5절](#mp-remeasure)). 정할 것: [MP-Q5](#mp-open) 정본의 자리 · MP-7 넓힐지  
 > 목적: AI와 함께 PROPOS를 고쳐 나갈 때 ① 바꿀 곳을 빨리 찾고 ② 기존 기능을 깨지 않게, 봇 다섯을 기준으로 코드의 경계를 정리한다. 정리 전후는 같은 스크립트로 재 비교한다  
 > 정본 관계: 봇·하위 기능·인터페이스·경계 규약은 [봇 지도](../documentation_traceability.md), 봇 이름과 봇마다 대신하는 일은 [actor_ui_scenarios.md 2.5절](../actor_ui_scenarios.md#virtual-actors), 대체율은 [field_manager_replacement.md](../field_manager_replacement.md). 이 문서는 **할 일·진행·측정**만 갖는다. 경위는 커밋 메시지에  
 > 상위 문서: [design_overview.md](../design_overview.md) · 검색 키워드: `MP-` `구조 관찰 지표` `효과 측정` `규칙이 적힌 자리` `규칙 보호` `배정됨`
@@ -63,11 +63,11 @@
 | MP-0 | 이 계획 문서 | 문서와 등록 | 완료 · 2026-12-21 |
 | MP-1 | 정리 전 모습을 잰다 — 구조 관찰 지표, 규칙이 적힌 자리, 규칙 보호(변형 검사) | 커밋 `21987a7`의 숫자와 변형 결과가 [6절](#mp-results)에 있다(세는 도구는 s187이 지킨다) | 완료 · 2026-12-21 |
 | MP-2 | 청소 "배정됨"의 뜻을 정하고, 기획(문서)과 구현을 대조한다 | 질문 넷의 뜻과 정본이 정해진다([MP-Q1](#mp-open)) | 완료 · 2026-12-21 ([3.2절](#mp-assigned)) |
-| MP-3 | MP-2에서 정한 뜻을 시험으로 지킨다. 실패 조건으로 올리는 것은 사용자와 합의한 구체적 규칙만, 하나씩. 봇 지도에 없는 파일을 모두 분류하지 않는다 — 문제가 확인된 경계부터. 출발점은 [6.2절](#mp-protect)에서 바꿔도 시험이 못 잡은 자리 | 정한 뜻마다 시험이 있다. 변형 검사에서 살아남은 변형은 이유를 설명할 수 있다 | 진행 — ② s188·④ s181 경계 사례(2026-12-21). ① 시험이 없던 자리에 시험을 더했다(2026-12-22, [6.4절](#mp-protect-mp4)) |
+| MP-3 | MP-2에서 정한 뜻을 시험으로 지킨다. 실패 조건으로 올리는 것은 사용자와 합의한 구체적 규칙만, 하나씩. 봇 지도에 없는 파일을 모두 분류하지 않는다 — 문제가 확인된 경계부터. 출발점은 [6.2절](#mp-protect)에서 바꿔도 시험이 못 잡은 자리 | 정한 뜻마다 시험이 있다. 변형 검사에서 살아남은 변형은 이유를 설명할 수 있다 | 완료 · 2026-12-22 (청소 배정 규칙) — ② s188·④ s181 경계 사례(2026-12-21), ① 시험이 없던 자리에 시험(12-22, [6.4절](#mp-protect-mp4)). 살아남은 변형 둘은 가상 데이터·데모라 청소 완료를 만들지 않는다([6.5절](#mp-remeasure)) |
 | MP-4 | 청소 배정 리팩터링: 방안 제안 → 사용자 선택 → 구현 | 정한 뜻마다 정본이 한 곳이고, 모든 시험이 통과한다. 구조 관찰 지표는 비교만 하고 목표로 삼지 않는다 | 완료 · 2026-12-22 — 안 쓰는 함수 둘을 지웠다(12-21). 따로 적은 목록 13곳을 공용 값으로 모으고, 청소 통계 API 숫자 칸을 지웠다([MP-Q4](#mp-open), [6.4절](#mp-protect-mp4)) |
-| MP-5 | MP-4 뒤에 같은 스크립트와 같은 변형 검사로 다시 잰다 | [6절](#mp-results)에 한 줄 | 대기 |
+| MP-5 | MP-4 뒤에 같은 스크립트와 같은 변형 검사로 다시 잰다 | [6절](#mp-results)에 한 줄 | 완료 · 2026-12-22 — 커밋 `202b502`([6.1절](#mp-results) 표·[6.5절](#mp-remeasure)). 정본 파일의 자리를 묻는다([MP-Q5](#mp-open)) |
 | MP-6 | AI가 문서를 찾는 길을 고친다. 예: 결정 기록은 관련 작업을 할 때만 읽히게 한다 | 항상 읽히는 맥락의 줄 수가 줄고, 기존 규칙 시험은 통과한다 | 대기. 지시 파일을 바꾸므로 사용자 확인을 받는다 |
-| MP-7 | 다른 규칙·봇으로 넓힐지는 MP-5 결과를 보고 정한다. 넓히면 그 규칙을 봇 지도 3.4절에 올리고 같은 방식으로 잰다 | — | 대기 |
+| MP-7 | 다른 규칙·봇으로 넓힐지는 MP-5 결과를 보고 정한다. 넓히면 그 규칙을 봇 지도 3.4절에 올리고 같은 방식으로 잰다 | — | 묻는 중 — MP-5 끝(2026-12-22) |
 
 MP-6 출발점(2026-12-21): 매 세션 항상 읽히는 맥락은 `CLAUDE.md` 78줄과 `.claude/rules/decisions.md` 334줄, 합쳐 412줄(약 94KB)이다. `CLAUDE.md`의 절대 규칙은 이미 [s166](../tests/contract/s166.code-rules.test.js)이 강제한다.
 
@@ -152,7 +152,8 @@ MP-4(2026-12-22 사용자가 방안 선택 — [MP-Q4](#mp-open)): ① 따로 �
 
 - 코드·시험·문서는 더하지 않는다. 시험은 정본과 따로 기대값을 적어야 정본이 틀렸을 때 잡는다. 운영 문서도 운영자가 읽을 기준값을 적어야 할 수 있다. 정본 하나로 모으는 것은 코드 쪽 일이다.
 - 숫자가 늘거나 문서와 어긋나도 시험은 실패하지 않는다(관찰용). 실패 조건은 합의한 구체적 규칙에만 둔다(MP-3).
-- 변형 검사는 한 자리에 3분쯤 걸려서 `npm test`에 넣지 않는다. 저장소 밖 작업 사본(`git worktree`)에서 돌리고 결과를 6절에 적는다. 바꾼 자리와 바꾼 값도 6절에 그대로 적어, 같은 커밋에서 다시 돌릴 수 있게 한다.
+- 변형 검사는 한 자리에 2~3분쯤 걸려서 `npm test`에 넣지 않는다. 저장소 밖 작업 사본(`git worktree`)에서 돌리고 결과를 6절에 적는다. 바꾼 자리와 바꾼 값도 6절에 그대로 적어, 같은 커밋에서 다시 돌릴 수 있게 한다.
+- 작업 사본을 여러 개 동시에 돌리지 않고 차례로 돌린다. 2026-12-22에 넷을 동시에 돌렸더니 통합 시험(PGlite)이 서로 다퉈, 혼자 2분쯤인 통합 시험이 19분쯤 걸렸다.
 - 한계
   - 이 숫자는 구조와 변경 범위를 볼 뿐이다. 사람이나 AI가 실제로 더 빨리, 덜 틀리게 고치는지를 직접 재지는 않는다.
   - 글자 모양으로 찾으므로 다르게 적은 곳(예: 12시간을 `43200000`으로)은 놓친다.
@@ -167,22 +168,25 @@ MP-4(2026-12-22 사용자가 방안 선택 — [MP-Q4](#mp-open)): ① 따로 �
 | MP-Q1 | **청소 "배정됨"의 뜻.** 기본 정의는 네 곳이 같다(`ASSIGNED`·`COMPLETED`). 하지만 묻는 질문이 다르다. ① 지금 배정됐나: Pi로 보내는 일정. ② 시작 시각에 미배정이었나: `_problems.js`. 취소는 미배정으로 세고, 퇴실이 사라진 청소는 뺀다. ③ 체크인 12시간 전부터 언제까지 비어 있었나: 배정 이력. ④ 기간 배정률: 취소는 뺀다. ①~③은 작업봇, ④는 레포트봇의 일이다. 덧붙여, `_problems.js` 주석은 "상태 이력이 없어 점검할 때의 상태로 판단한다"고 적혀 있다. 하지만 배정 이력 표(`cleaning_assignment_history`)는 이미 있다. 봇 지도 [BND-01](../documentation_traceability.md#bnd-01)의 판정 줄은 "세 곳"으로 적혀 있다 | [3.2절](#mp-assigned): ①·③ 그대로, ② 배정 이력으로, ④ 퇴실이 남은 날의 취소는 미배정으로. 안 쓰는 코드는 지운다 | 확정 · 2026-12-21 사용자 — 추천안 모두 |
 | MP-Q2 | 효과를 AI 세션 실험으로 잴까 | — | 종료 · 2026-12-21 사용자: 매번 AI를 돌리는 것은 비효율적이고 일관되지 않다. 스크립트·정해 둔 글자 모양·변형 검사로 정확하게 잰다([4절](#mp-measure)) |
 | MP-Q3 | 구조 숫자를 실패 조건에서 관찰용으로 바꾼 것, 2.1절의 최소 변경 원칙. 2026-12-21 Codex 검토를 받아 바꿨다 | 그대로 둔다 | 확정 · 2026-12-21 사용자 |
+| MP-Q5 | **"배정됨" 정본의 자리.** 정본 `ASSIGNED_STATUSES`·`ASSIGNED_STATUSES_SQL`만 든 [cleaningStatsDomain.js](../src/domain/cleaningStatsDomain.js)를 봇 지도는 레포트봇(`RPT.1`)에 둔다. 그런데 [BND-01](../documentation_traceability.md#bnd-01)은 배정 여부를 작업봇이 정한다고 약속한다. MP-4 뒤 작업봇 코드 둘이 레포트봇 파일에서 자기 규칙을 읽는다 — 방향이 거꾸로다([6.5절](#mp-remeasure)) | 작업봇 영역(`WRK.4`)으로 옮기고 이름을 뜻에 맞게 바꾼다(예: `cleaningAssignedStatus.js`). 코드 import 10곳·시험 4개·문서 3개를 고친다. Pi 워처가 부르는 `monitoringReservationDomain.js`도 이 파일을 부르지만 아직 Pi에 보내지 않았으므로 지금 옮기는 비용이 가장 적다. 버린 안: 공통 기반(`REC`)으로 — 직접 부르기 숫자는 줄지만 BND-01(주인 = 작업봇)과 어긋난다 / 봇 지도 칸만 옮기기 — 통계라는 파일 이름이 뜻과 어긋난 채 남는다 / 그대로 두기 | 묻는 중 |
 | MP-Q4 | **MP-4 방안.** "배정됨 = 배정 완료·청소 완료" 목록을 코드 13곳(코드 7·SQL 6)이 따로 적는다. 그중 5곳은 바꿔도 실패하는 시험이 없다. 청소 통계 API는 화면이 읽지 않는 숫자 칸을 돌려주는데, 서버·데모·정한 규칙(취소도 미배정)이 서로 다르다 | 전부 공용 값으로 — 코드는 `ASSIGNED_STATUSES`, SQL은 그 값에서 만든 조각. 시험 없는 자리에 시험을 더한다. 숫자 칸은 지운다. 버린 안: 코드만 모으고 SQL은 그대로 / 시험만 더하기 / 숫자 칸을 규칙에 맞춰 남기기 | 확정 · 2026-12-22 사용자 — 추천안 모두 |
 
 <a id="mp-results"></a>
 
 ## 6. 측정 결과
 
-같은 커밋이면 다시 재도 같은 숫자가 나온다. MP-5에서 정리 뒤 커밋을 재면 표마다 줄을 더한다.
+같은 커밋이면 다시 재도 같은 숫자가 나온다. 정리 뒤 커밋을 다시 재면 6.1절 표에 줄을 더하고, 변형 검사는 절을 새로 둔다(6.5절).
 
 ### 6.1 구조 관찰 지표와 규칙이 적힌 자리
 
-2026-12-21 정리 전 커밋 `21987a7`을 풀어 현재 관찰 스크립트(`node scripts/check-structure.mjs --root <풀어 둔 폴더>`)로 측정한 값이다.
+2026-12-21 정리 전 커밋 `21987a7`을 풀어 현재 관찰 스크립트(`node scripts/check-structure.mjs --root <풀어 둔 폴더>`)로 측정한 값이다. 정리 뒤 커밋 `202b502`(MP-4 끝)도 같은 방법으로 쟀다(2026-12-22, MP-5 — 읽는 법은 [6.5절](#mp-remeasure)).
 
 | 조건 | 구조 지표(직접 부르기·상태 파일·표 쓰기) | 규칙 | 코드(줄·파일) | 시험(줄·파일) | 문서(줄·파일) |
 | --- | --- | --- | --- | --- | --- |
 | 정리 전 `21987a7` | 15·24·36 | WRK.6.1 | 4·1 | 4·2 | 11·7 |
 | 정리 전 `21987a7` | 15·24·36 | WRK.4.1 | 16·11 | 8·5 | 6·5 |
+| 정리 뒤 `202b502` | 19·21·36 | WRK.6.1 | 4·1 | 5·2 | 11·7 |
+| 정리 뒤 `202b502` | 19·21·36 | WRK.4.1 | 1·1 | 9·6 | 6·5 |
 
 <a id="mp-protect"></a>
 
@@ -255,3 +259,37 @@ MP-4(2026-12-22 사용자가 방안 선택 — [MP-Q4](#mp-open)): ① 따로 �
 | S15 가상 데이터·S16 데모 | 없음 — 둘 다 청소 완료를 만들지 않아 시험이 닿지 않는다. 공용 값으로 바꿔도 동작은 같다 |
 
 바꾼 뒤 정본 한 곳에서 `COMPLETED`를 빼면 실패하는 시험: TC-STA-SCHEDULED-CLEANING · TC-WRK-CLEANING-PROCESS-CHECK · TC-WRK-CLEANING-DECLINE · TC-STA-CLEANING-PROBLEMS · TC-RPT-CALENDAR-DAY-ACTIONS · TC-REC-DATA-SIMULATOR · TC-SCH-RESERVATION-HISTORY-TIMELINE · TC-RPT-CHECKOUT-GONE-SQL(통합) · TC-SCH-CHECKOUT-TIME-CHANGE-SQL(통합).
+
+<a id="mp-remeasure"></a>
+
+### 6.5 정리 뒤 다시 잰 결과 (MP-5, 2026-12-22)
+
+커밋 `202b502`(MP-4 끝)를 6.1·6.2절과 같은 방법으로 쟀다. 변형 검사는 그 커밋의 작업 사본에서 한 자리씩 바꾸고 `npm test`와 `npm run test:integration`을 모두 돌렸다. 바꾸지 않았을 때는 둘 다 모두 통과했다. 6.2절의 자리를 다시 바꿨고, S05(MP-2)·S13(MP-4)은 지운 자리라 없다. 공용 값을 쓰는 자리는 "공용 값 대신 `'ASSIGNED'` 하나만"으로 바꿨다 — 6.2절의 "`COMPLETED`를 뺌"과 같은 뜻이다.
+
+| 번호 | 6.2절 | 바꾼 자리 | 바꾼 것 | 실패한 시험 |
+| --- | --- | --- | --- | --- |
+| H1 | H1 | `server/cleaning/_unassignedAnomalies.js:18` | 12 → 13시간 | TC-WRK-CLEANING-UNASSIGNED-DETECTOR-SQL(통합) |
+| H2 | H2 | `server/cleaning/_unassignedAnomalies.js:134` | `'12 hours'` → `'13 hours'` | TC-WRK-CLEANING-UNASSIGNED-DETECTOR-SQL(통합) |
+| H3 | H3 | `server/cleaning/_unassignedAnomalies.js:45·46` | 문구의 12시간 → 13시간 | TC-WRK-CLEANING-UNASSIGNED-DETECTOR · TC-WRK-CLEANING-UNASSIGNED-DETECTOR-SQL(통합) |
+| C0 | S08 | `src/domain/cleaningStatsDomain.js:7` (정본) | `COMPLETED`를 뺌 | 9개 — [6.4절](#mp-protect-mp4) 마지막 줄과 같다 |
+| U01 | S01 | `src/data/dataSimulator.js:221` | 공용 값 대신 `'ASSIGNED'` | TC-REC-DATA-SIMULATOR |
+| U02 | S02 | `src/infrastructure/cleaningJobRepository.js:41` | 같음 | TC-RPT-CHECKOUT-GONE-SQL(통합) |
+| U03 | S03 | `src/infrastructure/cleaningJobRepository.js:70` | 같음 | TC-RPT-CHECKOUT-GONE-SQL(통합) |
+| U04 | S04 | `src/infrastructure/cleaningJobRepository.js:97` | 같음 | TC-RPT-CHECKOUT-GONE-SQL(통합) |
+| U06 | S06 | `src/domain/monitoringReservationDomain.js:81` | 같음 | TC-STA-SCHEDULED-CLEANING |
+| U07 | S07 | `src/domain/cleaningProcessCheckDomain.js:101` | 같음 | TC-WRK-CLEANING-PROCESS-CHECK |
+| U09 | S09 | `server/cleaning/_problems.js:74` | 같음 | TC-STA-CLEANING-PROBLEMS |
+| U10 | S10 | `server/cleaning/_icalSync.js:152` | 같음 | TC-SCH-CHECKOUT-TIME-CHANGE-SQL(통합) |
+| U11 | S11 | `server/cleaning/_icalSync.js:154` | 같음 | TC-SCH-CHECKOUT-TIME-CHANGE-SQL(통합) |
+| U12 | S12 | `api/cleaning/[...slug].js:604` | 같음 | TC-WRK-CLEANING-DECLINE |
+| U14 | S14 | `src/domain/monthlyCalendarDomain.js:286` | 같음 | TC-RPT-CALENDAR-DAY-ACTIONS · TC-SCH-SCREEN-RESERVATION-SYNC |
+| U15 | S15 | `src/data/dataSimulator.js:395` | 같음 | **없음** |
+| U16 | S16 | `src/application/demoReportingService.js:340` | 같음 | **없음** |
+| P1 | — | `src/components/v2/PropertyDetailView.jsx:650` | 같음 | TC-SCH-RESERVATION-HISTORY-TIMELINE |
+| P2 | — | `src/components/v2/PropertyDetailView.jsx:956` | 같음 | TC-SCH-RESERVATION-HISTORY-TIMELINE |
+
+- **규칙 보호.** 6.2절에서 시험이 못 잡던 10곳 중 지운 S13을 빼면 7곳(S02·S03·S04·S06·S07·S10·S11)이 이제 잡힌다. 남은 둘(U15·U16)은 가상 데이터와 데모다. 둘 다 청소 완료를 만들지 않아 시험이 닿지 않는다 — 공용 값을 쓰든 `'ASSIGNED'`만 보든 동작이 같다(6.4절). P1·P2는 MP-4 전에도 정본을 쓰던 자리라 6.2절에 없었다.
+- **고칠 자리.** "배정됨"의 뜻을 바꿀 때 고칠 코드 자리가 16곳(11개 파일)에서 1곳(정본)으로 줄었다. 정본 하나를 바꾸면 9개 시험이 실패한다. 시험 자리는 8줄·5개 파일에서 9줄·6개 파일로 늘었다 — 시험은 정본과 따로 기대값을 적는다(4절).
+- **구조 관찰(15·24·36 → 19·21·36).** 상태 글자를 직접 해석하는 파일은 셋 줄었다(`futureWeekDomain.js`·`monitoringReservationDomain.js`·`cleaningJobRepository.js`). 직접 부르기는 넷 늘었고, 모두 정본 파일 `cleaningStatsDomain.js`를 부른다 — `_icalSync.js`(일정봇 `SCH.1`)·`monitoringReservationDomain.js`(일정봇 `SCH.5`)·`_problems.js`·`cleaningProcessCheckDomain.js`(둘 다 작업봇 `WRK.6`). 봇 지도가 이 파일을 레포트봇(`RPT.1`)에 두기 때문이다. BND-01은 배정 여부를 작업봇이 정한다고 약속하므로, 작업봇 코드 둘이 레포트봇 파일에서 자기 규칙을 읽는 모양이다.
+- **옮기면(모의).** 봇 지도 사본에서 이 파일을 `WRK.4`로 옮기고 같은 스크립트로 재면 직접 부르기는 20이다. 기록(15)보다 늘어난 다섯 곳은 일정봇 둘(`_icalSync.js`·`monitoringReservationDomain.js`)과 레포트봇 셋(`cleaningJobRepository.js`·`monthlyCalendarDomain.js`·`demoReportingService.js`)이고, 모두 주인(작업봇)에게 묻는 방향이다. 다른 봇의 공개 값을 읽는 것은 허용된다(2.1절). 숫자는 하나 늘지만 숫자는 목표가 아니다(3.1절). 옮길지는 [MP-Q5](#mp-open)로 묻는다.
+- 처음 돌릴 때 `npm test`가 61초 걸렸다. 로그 가리기의 이메일 검사가, 시험이 data: 주소로 부른 코드의 긴 호출 위치 줄(30만 자쯤)에서 글자 수의 제곱만큼 걸렸다. 결과는 같게 두고 빠르게 고쳤다(19초, 커밋 `be57df3`).
