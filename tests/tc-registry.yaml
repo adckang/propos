@@ -2444,7 +2444,7 @@
 
 - id: TC-SCH-CHECKOUT-TIME-CHANGE-SQL
   file: tests/integration/s160.checkout-time-change-sql.test.js
-  title: "체크아웃 시각이 바뀌어도 퇴실 하나에 청소 작업 하나 — 실제 SQL"
+  title: "체크아웃 시각이 바뀌어도 퇴실 하나에 청소 작업 하나 — 실제 SQL. 새 퇴실 의무로 이을 때 이력에 그때 배정 상태(청소 완료도 담당자와 함께 배정)"
   domain: SCH
   levels: [T3]
   runner: node-test

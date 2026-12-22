@@ -112,6 +112,27 @@ test('체크아웃 시각 11시 → 12시: 요청 전 일정은 옮기고, 배�
   } finally { await h.close(); }
 });
 
+test('새 퇴실 의무로 이을 때 이력에 그때 배정 상태를 남긴다 — 배정 완료·청소 완료는 담당자와 함께 배정, 요청 전은 미배정', { skip: !enabled }, async () => {
+  const h = await harness();
+  try {
+    await h.importReservations();
+    // 50일 뒤는 청소를 마친 것으로(작업 번호가 붙은 배정 기록이 시작 시 담당자 없음 판단의 근거가 된다, MP-Q1 ②)
+    const [finished] = await h.jobsOn(50);
+    await h.f.pool.query(`UPDATE cleaning_jobs SET status='COMPLETED', assigned_cleaner_id=$1 WHERE id=$2`, [h.f.cleanerId, finished.id]);
+    // 설정 저장을 거치지 않고 체크아웃 시각만 12시로 — 다음 가져오기가 옛 의무를 닫고 새 의무로 그날 일정을 잇는다
+    await h.f.pool.query(`UPDATE property_cleaning_config SET checkout_hour=12 WHERE property_id=$1`, [PROPERTY]);
+    await h.importReservations();
+    const rebound = async job => (await h.f.pool.query(
+      `SELECT assignment_state, assigned_cleaner_id FROM cleaning_assignment_history
+        WHERE cleaning_job_id=$1 AND change_reason='JOB_REBOUND'`, [job.id])).rows;
+    assert.deepEqual(await rebound(finished), [{ assignment_state: 'ASSIGNED', assigned_cleaner_id: h.f.cleanerId }], '청소 완료는 배정');
+    assert.equal((await h.jobsOn(50))[0].cleaning_obligation_id, await h.currentObligation('assigned@airbnb'));
+    const [pending] = await h.jobsOn(40);
+    assert.equal(pending.cleaning_obligation_id, await h.currentObligation('pending@airbnb'));
+    assert.deepEqual(await rebound(pending), [], '요청 전은 새 의무의 "생김(미배정)"과 같아 따로 남기지 않는다');
+  } finally { await h.close(); }
+});
+
 test('청소 시간만 바꾸면(3 → 4시간) 요청 전 일정의 끝 시각만 바뀌고, 체크아웃 시각이 같은 배정된 일정은 알리지 않는다', { skip: !enabled }, async () => {
   const h = await harness();
   try {

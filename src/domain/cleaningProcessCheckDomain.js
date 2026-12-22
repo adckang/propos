@@ -9,11 +9,11 @@
  */
 import { BLOCK_AHEAD_MONTHS, planJobDispatch } from './cleaningDispatchRule.js';
 import { toKstDateKey } from './monthlyCalendarDomain.js';
+import { ASSIGNED_STATUSES } from './cleaningStatsDomain.js';
 
 const DAY_MS = 86_400_000;
 const KST_MS = 9 * 3_600_000;
 const REQUESTING = new Set(['NOTIFYING_VIP_1', 'NOTIFYING_VIP_2', 'NOTIFYING_VIP_3', 'NOTIFYING_BULK', 'BULK_REMINDED', 'ESCALATED']);
-const DONE = new Set(['ASSIGNED', 'COMPLETED']);
 
 /** Date/ISO → 한국 날짜 'YYYY-MM-DD' — 서버의 칸(블로커) 날짜와 같은 함수 */
 export const kstDay = toKstDateKey;
@@ -98,7 +98,7 @@ function judgeDay({ job, isBlocked, monthDue, now }) {
       ? { level: 'bad', note: '요청이 나갔는데 칸이 막혀 있어요 — 담당자가 예약할 수 없어요(다음 요청 작업 때 다시 열어요)' }
       : { level: 'ok', note: '퇴실 · 요청 중 · 칸 열림' };
   }
-  if (DONE.has(job.status)) {
+  if (ASSIGNED_STATUSES.has(job.status)) {
     return isBlocked
       ? { level: 'warn', note: '배정됐는데 칸 막힘 기록이 남아 있어요(다음 요청 작업 때 정리돼요)' }
       : { level: 'ok', note: `퇴실 · 배정 완료${job.cleaner_name ? ` (${job.cleaner_name})` : ''}` };

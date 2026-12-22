@@ -17,6 +17,7 @@ import {
 import { summarizeOperationalMetrics } from '../domain/operationalMetricsDomain.js';
 import { buildMonthlyInsights, buildWeeklyInsights } from '../domain/insightDomain.js';
 import { toKstDateKey } from '../domain/monthlyCalendarDomain.js';
+import { ASSIGNED_STATUSES } from '../domain/cleaningStatsDomain.js';
 
 export const DEMO_PROPERTY_IDS = Object.freeze(DEMO_PROPERTIES.map(property => property.id));
 
@@ -336,7 +337,7 @@ export function getDemoCleaningStats(period, { propertyIds = null, withItems = f
         updated_at: new Date(now.getTime() - (slot % 5 + 1) * 3_600_000).toISOString(),
         notified_count: status === 'ESCALATED' ? 3 + (slot % 3) : 0,
         declined_count: status === 'ESCALATED' ? slot % 3 : 0,
-        cleaner_name: status === 'ASSIGNED' || status === 'COMPLETED' ? cleanerNames[slot % cleanerNames.length] : null,
+        cleaner_name: ASSIGNED_STATUSES.has(status) ? cleanerNames[slot % cleanerNames.length] : null,
         data_origin: 'DEMO',
       };
       slot += 1;

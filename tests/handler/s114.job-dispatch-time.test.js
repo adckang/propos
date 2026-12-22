@@ -16,6 +16,7 @@ import { reservationUidOf } from '../../server/cleaning/_reservationSync.js';
 import { parseCheckoutsFromIcal } from '../../server/cleaning/_calendar.js';
 import { RUNBOOK } from '../../server/cleaning/_runbook.js';
 import { parseVEvents, airbnbEventsToReservations } from '../../src/domain/room-state/icalParser.js';
+import { ASSIGNED_STATUSES_SQL } from '../../src/domain/cleaningStatsDomain.js';
 
 const { calcCleaningTimes, toKstDateKey } = dispatchModule;
 const planJobDispatch = (...args) => {
@@ -202,7 +203,7 @@ describe('iCal 동기화 — 실제 핸들러 실행(같은 규칙을 쓰는지)
       reservationUidOf, retireAfterSync: async () => ({}), isCompleteCalendar: () => true,
       saveReservationIdentity: async () => ({ stayId: 'stay-fixture', cleaningObligationId: 'obligation-fixture' }),
       alertGoneCheckouts: async () => {},
-      toKstDateKey, calcCleaningTimes, planJobDispatch, sameDayJobAtOtherTime: async (_db, target) => sameDay(target),
+      toKstDateKey, ASSIGNED_STATUSES_SQL, calcCleaningTimes, planJobDispatch, sameDayJobAtOtherTime: async (_db, target) => sameDay(target),
       advanceJob: async () => {}, postSlack: async () => true,
       console: { error() {} },
     };
@@ -236,7 +237,7 @@ describe('iCal 동기화 — 실제 핸들러 실행(같은 규칙을 쓰는지)
         return { stayId: 'stay-fixture', cleaningObligationId: 'obligation-fixture' };
       },
       reservationUidOf, retireAfterSync: async () => ({}), isCompleteCalendar: () => true, alertGoneCheckouts: async () => {},
-      toKstDateKey, calcCleaningTimes, planJobDispatch, sameDayJobAtOtherTime: async () => null, advanceJob: async () => {}, postSlack: async () => true,
+      toKstDateKey, ASSIGNED_STATUSES_SQL, calcCleaningTimes, planJobDispatch, sameDayJobAtOtherTime: async () => null, advanceJob: async () => {}, postSlack: async () => true,
       console: { error: (...a) => errors.push(a.join(' ')) },
     };
     await loadSync(deps)(db, { kv: {} });
@@ -261,7 +262,7 @@ describe('iCal 동기화 — 실제 핸들러 실행(같은 규칙을 쓰는지)
         checkIn: new Date(new Date(`${date}T15:00:00+09:00`).getTime() - 2 * DAY), checkOut: new Date(`${date}T11:00:00+09:00`) }],
       saveReservationIdentity: async (_db, input) => { saved.push(input); return { stayId: 'stay-fixture', cleaningObligationId: 'obligation-fixture' }; },
       reservationUidOf, retireAfterSync: async () => ({}), isCompleteCalendar: () => true, alertGoneCheckouts: async () => {},
-      toKstDateKey, calcCleaningTimes, planJobDispatch, sameDayJobAtOtherTime: async () => null, advanceJob: async () => {}, postSlack: async () => true,
+      toKstDateKey, ASSIGNED_STATUSES_SQL, calcCleaningTimes, planJobDispatch, sameDayJobAtOtherTime: async () => null, advanceJob: async () => {}, postSlack: async () => true,
       console: { error() {} },
     };
     await loadSync(deps)(db, { kv: {} });

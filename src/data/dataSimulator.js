@@ -5,6 +5,7 @@
  * DB 연결은 scripts/data-simulator.mjs가 어댑터로 담당하고, 이 모듈은 동일한
  * 행 집합을 로컬 파일·테스트·운영 DB 어디서든 같은 규칙으로 검사한다.
  */
+import { ASSIGNED_STATUSES } from '../domain/cleaningStatsDomain.js';
 
 export const DATA_ORIGINS = Object.freeze({
   REAL: 'REAL',
@@ -217,7 +218,7 @@ export function validateDataset(dataset = {}, options = {}) {
     if (hasValue(row.assigned_cleaner_id) && !cleanerIndex.has(text(row.assigned_cleaner_id))) {
       addIssue(issues, 'JOB_CLEANER_MISSING', 'cleaning_jobs', key, '청소작업의 assigned_cleaner_id가 cleaners에 없습니다.');
     }
-    const assignedLike = ['ASSIGNED', 'COMPLETED'].includes(status);
+    const assignedLike = ASSIGNED_STATUSES.has(status);
     if (assignedLike && !hasValue(row.assigned_cleaner_id)) {
       if (!hasValue(row.google_event_id)) {
         addWarning(warnings, 'JOB_ASSIGNMENT_TRACE_MISSING', 'cleaning_jobs', key, '배정 완료 상태지만 담당자 또는 Google 이벤트 추적키가 없습니다.');
@@ -391,7 +392,7 @@ export function buildSimulatedDataset(properties = [], options = {}) {
         { id: generatedEventId(propertyId, uid, 'checkin'), property_id: propertyId, type: 'check_in_detected', device_time: checkIn, source_ref: uid, data: reservation, source_system: 'SIMULATED_FIXTURE', data_origin: DATA_ORIGINS.SIMULATED, status: 'complete' },
         { id: generatedEventId(propertyId, uid, 'checkout'), property_id: propertyId, type: 'check_out_detected', device_time: checkOut, source_ref: uid, data: reservation, source_system: 'SIMULATED_FIXTURE', data_origin: DATA_ORIGINS.SIMULATED, status: 'complete' },
       );
-      if (status === 'ASSIGNED' || status === 'COMPLETED') {
+      if (ASSIGNED_STATUSES.has(status)) {
         rows.events.push({
           id: generatedEventId(propertyId, uid, 'cleaning'),
           property_id: propertyId,

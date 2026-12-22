@@ -10,6 +10,7 @@ import { randomUUID } from "node:crypto";
 import { insertEvent } from "../../src/infrastructure/eventRepository.js";
 import { isCheckoutCancelled } from "./_reservationSync.js";
 import { SERVER_PROBLEM_EVENT_TYPES } from "../../src/config/eventTypes.js";
+import { ASSIGNED_STATUSES_SQL } from "../../src/domain/cleaningStatsDomain.js";
 
 const { CLEANING_UNASSIGNED_AT_START } = SERVER_PROBLEM_EVENT_TYPES;
 export { CLEANING_UNASSIGNED_AT_START };
@@ -70,7 +71,7 @@ export async function recordUnassignedAtStart(db, now = new Date()) {
                  WHEN EXISTS (SELECT 1 FROM cleaning_assignment_history h
                                WHERE (h.cleaning_obligation_id = j.cleaning_obligation_id OR h.cleaning_job_id = j.id)
                                  AND h.change_reason <> 'MIGRATION_BASELINE') THEN TRUE
-                 ELSE j.status NOT IN ('ASSIGNED','COMPLETED') END
+                 ELSE j.status NOT IN ${ASSIGNED_STATUSES_SQL} END
         AND j.cleaning_start_at <= $1::timestamptz
         AND j.cleaning_start_at > $1::timestamptz - INTERVAL '${UNASSIGNED_LOOKBACK}'
         AND NOT EXISTS (SELECT 1 FROM events e

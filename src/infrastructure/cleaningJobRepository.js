@@ -5,6 +5,7 @@
 
 import { cleaningAssignmentIssueLabel } from "../domain/monthlyCalendarDomain.js";
 import { checkoutGoneSql } from "./checkoutGoneSql.js";
+import { ASSIGNED_STATUSES_SQL } from "../domain/cleaningStatsDomain.js";
 
 // 예약이 사라져 퇴실이 없어진 날의 청소는 세지 않는다 — 그날은 청소할 일이 없었다(상태 = 스케줄, DEC-39). 취소했든 그대로 뒀든
 // 배정률·지난 청소 문제에 들어가지 않는다. 판단은 서버의 발송 확인·운영자 알림과 같은 규칙. 예약 기록이 없는 날은 그대로 센다
@@ -37,7 +38,7 @@ export async function queryCleaningJobCounts(db, range, propertyIds = null) {
   const { rows } = await db.query(
     `SELECT
        COUNT(*)                                                       AS created,
-       COUNT(*) FILTER (WHERE j.status IN ('ASSIGNED','COMPLETED'))  AS assigned
+       COUNT(*) FILTER (WHERE j.status IN ${ASSIGNED_STATUSES_SQL})  AS assigned
      FROM cleaning_jobs j
      WHERE ${where}`,
     params
@@ -66,7 +67,7 @@ export async function queryCleaningJobCountsByProperty(db, range, propertyIds) {
     `SELECT
        j.property_id,
        COUNT(*)                                                       AS created,
-       COUNT(*) FILTER (WHERE j.status IN ('ASSIGNED','COMPLETED'))  AS assigned
+       COUNT(*) FILTER (WHERE j.status IN ${ASSIGNED_STATUSES_SQL})  AS assigned
      FROM cleaning_jobs j
      WHERE j.checkout_at >= $1 AND j.checkout_at <= $2
        AND j.property_id = ANY($3::text[])
@@ -93,7 +94,7 @@ export async function queryCleaningIssueItems(db, range, propertyIds = null, now
   if (cappedTo < range.from) return [];
 
   const params = [range.from, cappedTo];
-  let where = `j.checkout_at >= $1 AND j.checkout_at <= $2 AND j.status NOT IN ('ASSIGNED','COMPLETED') AND ${CHECKOUT_STILL_THERE}`;
+  let where = `j.checkout_at >= $1 AND j.checkout_at <= $2 AND j.status NOT IN ${ASSIGNED_STATUSES_SQL} AND ${CHECKOUT_STILL_THERE}`;
   if (Array.isArray(propertyIds)) {
     where += " AND j.property_id = ANY($3::text[])";
     params.push(propertyIds);

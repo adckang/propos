@@ -41,6 +41,7 @@ import { handleGmailNotification, isHistoryId, rememberGmailStart } from "../../
 import { markRenewed, reportTokenSuccess } from "../../server/cleaning/_tokenHealth.js";
 import { calendarWatchLabel, calendarWatchName, listWatchedCalendars } from "../../server/cleaning/_calendarWatch.js";
 import { canCancelCleaningJob } from "../../src/domain/cleaningCancelDomain.js";
+import { ASSIGNED_STATUSES } from "../../src/domain/cleaningStatsDomain.js";
 import { periodToRemainingRange } from "../../src/domain/periodDomain.js";
 import { validatePropertyName } from "../../src/domain/propertyIdentityDomain.js";
 import { renamePropertyId, PropertyRenameError } from "../../src/infrastructure/propertyRenameRepository.js";
@@ -600,7 +601,7 @@ async function handleDecline(req, res, token) {
     if (notif.response) return respond(200, "이미 처리됨", "이미 처리된 링크입니다.");
     if (notif.job_status === "CANCELLED")
       return respond(200, "취소된 일정", "해당 청소 일정은 이미 취소됐습니다. 감사합니다.");
-    if (["ASSIGNED", "COMPLETED"].includes(notif.job_status)) {
+    if (ASSIGNED_STATUSES.has(notif.job_status)) {
       await db.query(`UPDATE cleaning_notifs SET response='DECLINED_AFTER_ASSIGNED',response_at=NOW() WHERE token=$1`, [t]);
       return respond(200, "배정 완료", "이미 배정 완료된 건입니다. 감사합니다.");
     }

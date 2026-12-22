@@ -266,6 +266,8 @@ describe('서버가 보낼 청소 일정 고르기', () => {
       jobId: 'now', checkoutAt: new Date(START).toISOString(), startAt: new Date(START).toISOString(), endAt: new Date(START + 2 * HOUR).toISOString(), assigned: true,
     });
     assert.equal(pickCurrentCleaning([row('c', START, END, 'CANCELLED')], now).assigned, false);
+    assert.equal(pickCurrentCleaning([row('finished', START, END, 'COMPLETED')], now).assigned, true,
+      '청소 완료도 배정 — 워처가 담당자 미감지를 판정한다(배정됨의 기본 뜻, MP-Q1 ①)');
     assert.equal(pickCurrentCleaning([row('done', START - 5 * HOUR, START - 2 * HOUR)], now), null);
     assert.equal(pickCurrentCleaning([], now), null);
   });

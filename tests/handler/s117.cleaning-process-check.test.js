@@ -98,6 +98,8 @@ describe('② 날짜별 칸 상태 — 절차(DEC-26): 청소가 있는 날은 �
     assert.equal(rowOf(result, '2026-11-29').checkout, false);
     assert.equal(rowOf(result, '2026-11-29').level, 'ok');
     assert.match(rowOf(result, '2026-11-30').note, /배정 완료 \(김담당\)/);
+    const completed = slotDayRows({ today, days: 3, blockedDays: [], jobs: [job('2026-11-30', 'COMPLETED', { cleaner_name: '김담당' })] });
+    assert.match(rowOf(completed, '2026-11-30').note, /배정 완료 \(김담당\)/, '청소 완료도 배정(배정됨의 기본 뜻, MP-Q1 ①)');
   });
 
   test('그 달 칸 막기는 날짜로 판단 — 15일 작업은 1년 앞까지 막는다(DEC-27), 실패한 달은 숨지 않고 빨강', () => {

@@ -20,6 +20,7 @@ import { saveReservationIdentity } from './_reservationIdentity.js';
 import { alertGoneCheckouts, isCompleteCalendar, reservationUidOf, retireAfterSync } from './_reservationSync.js';
 import { sameDayJobAtOtherTime } from './_slotChange.js';
 import { airbnbEventsToReservations, parseVEvents } from '../../src/domain/room-state/icalParser.js';
+import { ASSIGNED_STATUSES_SQL } from '../../src/domain/cleaningStatsDomain.js';
 
 export async function syncAllPropertiesIcal(db, { kv, filterPropertyId = null } = {}) {
   const goneAlertDeps = { store: kv, send: postSlack };
@@ -148,9 +149,9 @@ async function syncOneProperty(db, { prop, kv, now, syncStartedAt, goneAlertDeps
            )
            SELECT u.id,record_cleaning_assignment_history(
              u.property_id,u.cleaning_obligation_id,u.id,
-             CASE WHEN u.status IN ('ASSIGNED','COMPLETED') AND u.assigned_cleaner_id IS NOT NULL
+             CASE WHEN u.status IN ${ASSIGNED_STATUSES_SQL} AND u.assigned_cleaner_id IS NOT NULL
                   THEN 'ASSIGNED' ELSE 'UNASSIGNED' END,
-             CASE WHEN u.status IN ('ASSIGNED','COMPLETED') THEN u.assigned_cleaner_id ELSE NULL END,
+             CASE WHEN u.status IN ${ASSIGNED_STATUSES_SQL} THEN u.assigned_cleaner_id ELSE NULL END,
              'SYSTEM','JOB_REBOUND','job:'||u.id::text||':obligation-rebound:'||u.cleaning_obligation_id::text,
              u.updated_at,'{}'::jsonb
            ) AS assignment_history_recorded FROM updated u`,

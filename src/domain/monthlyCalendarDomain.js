@@ -3,6 +3,7 @@ import {
   FOLLOW_EVENT_TYPES,
 } from './roomStateFromEventsDomain.js';
 import { getNextRoomState, isValidTransition } from './room-state/roomStateDomain.js';
+import { ASSIGNED_STATUSES } from './cleaningStatsDomain.js';
 import {
   detectCleaningTimeFailures,
   detectPreStayOptimizationFailures,
@@ -282,7 +283,7 @@ const REQUESTING_CLEANING_STATUSES = new Set([
 
 // 같은 숙소·같은 날 청소 작업이 여럿이면 퇴실과 맞추는 하나 — 배정완료 > 요청중 > 배정 실패 > 취소
 function cleaningRank(item) {
-  if (item.status === 'ASSIGNED' || item.status === 'COMPLETED') return 0;
+  if (ASSIGNED_STATUSES.has(item.status)) return 0;
   if (REQUESTING_CLEANING_STATUSES.has(item.status)) return 1;
   if (item.status === 'ESCALATED') return 2;
   if (item.status === 'CANCELLED') return 3;
