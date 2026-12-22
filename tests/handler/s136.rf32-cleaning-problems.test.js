@@ -38,12 +38,15 @@ function fakeDb({ candidates = [], gone = new Set(), insertFails = false } = {})
 const inserts = db => db.queries.filter(q => /INSERT INTO events/.test(q.sql));
 
 describe('RF-32 청소 시작 시 담당자 없음 기록', () => {
-  test('찾는 조건: 실제 청소, 배정완료·완료 아님, 시작 시각이 지났고 이틀 안, 이미 기록한 청소(출처 번호) 제외', async () => {
+  test('찾는 조건: 실제 청소, 시작 시각에 배정완료·완료 아님(배정 이력 — 시작 전 기록이 없으면 미배정, 이력 수집 전 청소는 지금 상태), 시작 시각이 지났고 이틀 안, 이미 기록한 청소(출처 번호) 제외', async () => {
     const db = fakeDb();
     assert.equal(await recordUnassignedAtStart(db, NOW), 0);
     const [{ sql, params }] = db.queries;
     assert.match(sql, /j\.data_origin = 'REAL'/);
-    assert.match(sql, /j\.status NOT IN \('ASSIGNED','COMPLETED'\)/);
+    assert.match(sql, /LEFT JOIN LATERAL \([\s\S]*FROM cleaning_assignment_history h[\s\S]*WHERE h\.cleaning_job_id = j\.id AND h\.occurred_at <= j\.cleaning_start_at AND h\.assignment_state <> 'TARGET_REMOVED'[\s\S]*ORDER BY h\.occurred_at DESC, h\.recorded_at DESC, h\.id DESC LIMIT 1\s*\) at_start ON TRUE/,
+      '시작 시각까지의 이 작업 번호의 마지막 배정 이력(MP-Q1 ②). 실제 판단은 s188 통합 시험');
+    assert.match(sql, /CASE WHEN at_start\.assignment_state IS NOT NULL THEN at_start\.assignment_state <> 'ASSIGNED'\s*WHEN EXISTS \(SELECT 1 FROM cleaning_assignment_history h\s*WHERE \(h\.cleaning_obligation_id = j\.cleaning_obligation_id OR h\.cleaning_job_id = j\.id\)\s*AND h\.change_reason <> 'MIGRATION_BASELINE'\) THEN TRUE\s*ELSE j\.status NOT IN \('ASSIGNED','COMPLETED'\) END/,
+      '이력은 있는데 시작 전 기록이 없으면 미배정, 이력 수집 전 청소(이력 없음·기준선뿐)는 지금 상태로');
     assert.match(sql, /j\.cleaning_start_at <= \$1::timestamptz/);
     assert.match(sql, /j\.cleaning_start_at > \$1::timestamptz - INTERVAL '2 days'/);
     assert.match(sql, /NOT EXISTS \(SELECT 1 FROM events e[\s\S]*e\.type = 'cleaning_unassigned_at_start'[\s\S]*e\.source_ref = 'cleaning_job:' \|\| j\.id \|\| ':unassigned_at_start'\)/,

@@ -1001,7 +1001,7 @@ DrilldownSheet → EventMatrixPanel(onSelectRoom)
 | 4 | 빈방 절전 유지 | `cleaningFinished - vacantEnergyWaste` | `cleaningFinished` | rateExcluded | `vacant_energy` |
 | 5 | 빈방 보안 유지 | `cleaningFinished - postCleaningSecurityBreach` | `cleaningFinished` | rateExcluded | `post_cleaning_security` |
 | 6 | 청소시간 준수 | `cleaningOnTime` (= 청소 완료 − 3시간 초과 건. 드릴다운 실패 목록과 동일 기준) | `cleaningFinished` | ratio | `cleaning_time` |
-| 7 | 청소 담당자 배정 | `cleaningAssigned` (ASSIGNED+COMPLETED) | `cleaningCreated` (CANCELLED 제외 생성 잡, `cleaning_jobs.checkout_at` 기준·체크아웃이 지난 건만). 조회 실패 시 null → "데이터 없음" | ratio | — (드릴다운 미지원) |
+| 7 | 청소 담당자 배정 | `cleaningAssigned` (ASSIGNED+COMPLETED) | `cleaningCreated` (퇴실이 남은 날의 청소 잡 — 퇴실이 남은 날 취소한 청소도 미배정으로 센다(2026-12-21 사용자 결정, [MP-Q1](maintainability_plan.md#mp-assigned)). `cleaning_jobs.checkout_at` 기준·체크아웃이 지난 건만). 조회 실패 시 null → "데이터 없음" | ratio | — (드릴다운 미지원) |
 
 > **역산 패턴 (지표 #2~#5):** 위반 건수를 분모에서 빼서 달성 건수로 환산.
 > `max(0, 분모 - 위반건수)` — 음수 방지.
@@ -1058,8 +1058,8 @@ DrilldownSheet → EventMatrixPanel(onSelectRoom)
 그리기는 D-018과 같은 `ViolationRow` (신호등 색, 등급 글자 없음).
 
 **배정 요청중 상세 목록:** 서버를 추가로 부르지 않고, `/api/cleaning/stats?items=true`가 이미 주는 `items`(전체 잡,
-상태 포함)를 `REQUESTING_STATUSES`(PENDING~BULK_REMINDED)로 걸러 `buildCleaningIssueRows('requesting', items, now)`
-로 만든다. `describeCleaningIssue('requesting', …)`는 **항상 회색(info)** — 아직 시스템이 정상 진행 중인 상태라 급함을
+상태 포함)를 개수와 같은 집계 `summarizeFutureCleaning`(`src/domain/monthlyCalendarDomain.js`)의 `requesting`(PENDING~BULK_REMINDED)으로
+나눠 `buildCleaningIssueRows('requesting', rows, now)`로 만든다. `describeCleaningIssue('requesting', …)`는 **항상 회색(info)** — 아직 시스템이 정상 진행 중인 상태라 급함을
 표시하지 않는다. 줄 문장은 `cleaning_jobs.status` 코드를 그대로 보여주지 않고 "담당자를 찾고 있어요" 같은 문장으로
 옮긴다(`REQUESTING_STAGE_TEXT`, content-guide 내부 상태명 노출 금지 원칙).
 
@@ -1091,7 +1091,7 @@ src/components/v2/reporting/
 **TC 커버리지:**
 - `tests/handler/s38.metric-drilldown.test.js` — 28개 (Template-P 드릴다운 도메인)
 - `tests/unit/s39.future-report.test.js` — Template-F 도메인
-- `tests/unit/s40.shared-components.test.js` — 34개 (computeMetricRowDisplay + computeCleaningStats)
+- `tests/unit/s40.shared-components.test.js` — 19개 (computeMetricRowDisplay)
 - `tests/unit/s42.active-matrix.test.js` — 38개 (periodToDateRange 기간 경계 + splitActiveStats + 패널 배선)
 
 ---

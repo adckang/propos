@@ -1,18 +1,6 @@
 /**
- * 청소 할당율 도메인 로직
- * CANCELLED 제외, ASSIGNED + COMPLETED = 배정 완료
+ * 청소 "배정됨"의 기본 뜻 — 담당자가 정해진 청소 = 배정 완료(ASSIGNED)·청소 완료(COMPLETED).
+ * 정본은 이 값이다(MP-Q1 ①, docs/maintainability_plan.md 3.2절). 실제 숙소는 이 두 상태면 담당자가 있다 —
+ * 캘린더 배정·관리자 직접 배정 모두 담당자를 함께 넣는다. 다른 파일에 따로 적힌 같은 목록은 MP-4에서 이 값을 쓰게 바꾼다.
  */
-
-/** 담당자가 정해진 청소 상태 — 레포트·캘린더·숙소 상세가 같은 정의를 쓴다 */
 export const ASSIGNED_STATUSES = new Set(['ASSIGNED', 'COMPLETED']);
-
-/**
- * @param {Array<{ status: string }>} jobs
- * @returns {{ total: number, assigned: number, unassigned: number }}
- */
-export function computeCleaningStats(jobs) {
-  const active   = jobs.filter(j => j.status !== 'CANCELLED');
-  const total    = active.length;
-  const assigned = active.filter(j => ASSIGNED_STATUSES.has(j.status)).length;
-  return { total, assigned, unassigned: total - assigned };
-}

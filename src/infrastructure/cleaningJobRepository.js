@@ -12,7 +12,9 @@ const CHECKOUT_STILL_THERE = `NOT (${checkoutGoneSql({ property: "j.property_id"
 
 /**
  * 기간 내 체크아웃(checkout_at) 기준 청소 잡 수.
- *   created  = 취소(CANCELLED)를 제외한 생성 잡 수 (지표 7 분모)
+ *   created  = 퇴실이 남은 날의 청소 잡 수 (지표 7 분모). 취소(CANCELLED)한 청소도 센다 — 다시 배정해야 하는 미배정이다
+ *              (MP-Q1 ④, 2026-12-21 사용자 결정. 지난 캘린더의 "청소 미배정(취소)"처럼 작업마다 센다 — 같은 숙소·같은 날
+ *              작업이 둘 이상인 드문 날도 작업마다다. 미래 레포트는 그날 하나를 고른다(DEC-05, classifyDayCleaningItems))
  *   assigned = 그 중 ASSIGNED + COMPLETED (지표 7 분자)
  *
  * @param {object} db
@@ -34,7 +36,7 @@ export async function queryCleaningJobCounts(db, range, propertyIds = null) {
 
   const { rows } = await db.query(
     `SELECT
-       COUNT(*) FILTER (WHERE j.status <> 'CANCELLED')               AS created,
+       COUNT(*)                                                       AS created,
        COUNT(*) FILTER (WHERE j.status IN ('ASSIGNED','COMPLETED'))  AS assigned
      FROM cleaning_jobs j
      WHERE ${where}`,
@@ -63,7 +65,7 @@ export async function queryCleaningJobCountsByProperty(db, range, propertyIds) {
   const { rows } = await db.query(
     `SELECT
        j.property_id,
-       COUNT(*) FILTER (WHERE j.status <> 'CANCELLED')               AS created,
+       COUNT(*)                                                       AS created,
        COUNT(*) FILTER (WHERE j.status IN ('ASSIGNED','COMPLETED'))  AS assigned
      FROM cleaning_jobs j
      WHERE j.checkout_at >= $1 AND j.checkout_at <= $2

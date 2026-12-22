@@ -3,20 +3,17 @@
  *
  * 다루는 단위:
  *   A. computeMetricRowDisplay  — src/domain/metricRowDomain.js
- *   B. computeCleaningStats     — src/domain/cleaningStatsDomain.js
  *
  * 설계 원칙:
  *   - 순수함수만 테스트 (React 없음)
  *   - 경계값 중심: 0/null/undefined, threshold 정확히 70/90
  *   - isCount / noData / ratio 세 모드 완전 분리
- *   - CANCELLED 제외 여부, COMPLETED 포함 여부 명시
  */
 
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 
 import { computeMetricRowDisplay } from '../../src/domain/metricRowDomain.js';
-import { computeCleaningStats }    from '../../src/domain/cleaningStatsDomain.js';
 
 // ══════════════════════════════════════════════════════════════════════════════
 // A. computeMetricRowDisplay
@@ -174,137 +171,5 @@ describe('computeMetricRowDisplay — 모드 우선순위', () => {
     const counted = computeMetricRowDisplay({ numerator: 3, denominator: 10, isCount: true, noData: true });
     assert.equal(counted.countText, '3건');
     assert.equal(counted.failCount, 3);
-  });
-});
-
-// ══════════════════════════════════════════════════════════════════════════════
-// B. computeCleaningStats
-//    입력: cleaning_jobs 배열 (status 필드 필수)
-//    반환: { total, assigned, unassigned }
-//    - CANCELLED 제외
-//    - ASSIGNED + COMPLETED = 배정 완료
-//    - PENDING / NOTIFYING_* / ESCALATED = 미배정
-// ══════════════════════════════════════════════════════════════════════════════
-
-describe('computeCleaningStats — 기본', () => {
-
-  test('빈 배열 → { total:0, assigned:0, unassigned:0 }', () => {
-    const r = computeCleaningStats([]);
-    assert.deepEqual(r, { total: 0, assigned: 0, unassigned: 0 });
-  });
-
-  test('전부 ASSIGNED', () => {
-    const jobs = [
-      { status: 'ASSIGNED' },
-      { status: 'ASSIGNED' },
-      { status: 'ASSIGNED' },
-    ];
-    const r = computeCleaningStats(jobs);
-    assert.deepEqual(r, { total: 3, assigned: 3, unassigned: 0 });
-  });
-
-  test('전부 PENDING', () => {
-    const jobs = [
-      { status: 'PENDING' },
-      { status: 'PENDING' },
-    ];
-    const r = computeCleaningStats(jobs);
-    assert.deepEqual(r, { total: 2, assigned: 0, unassigned: 2 });
-  });
-
-  test('혼합: ASSIGNED + PENDING + COMPLETED', () => {
-    const jobs = [
-      { status: 'ASSIGNED' },
-      { status: 'PENDING' },
-      { status: 'COMPLETED' },
-      { status: 'PENDING' },
-    ];
-    const r = computeCleaningStats(jobs);
-    // ASSIGNED + COMPLETED = 2 배정 완료
-    assert.equal(r.total,      4);
-    assert.equal(r.assigned,   2);
-    assert.equal(r.unassigned, 2);
-  });
-});
-
-describe('computeCleaningStats — CANCELLED 제외', () => {
-
-  test('CANCELLED만 있으면 total=0', () => {
-    const jobs = [
-      { status: 'CANCELLED' },
-      { status: 'CANCELLED' },
-    ];
-    const r = computeCleaningStats(jobs);
-    assert.deepEqual(r, { total: 0, assigned: 0, unassigned: 0 });
-  });
-
-  test('CANCELLED는 total에서 제외, 나머지 집계 정상', () => {
-    const jobs = [
-      { status: 'ASSIGNED' },
-      { status: 'CANCELLED' },
-      { status: 'PENDING' },
-      { status: 'CANCELLED' },
-    ];
-    const r = computeCleaningStats(jobs);
-    assert.equal(r.total,      2);  // CANCELLED 2개 제외
-    assert.equal(r.assigned,   1);
-    assert.equal(r.unassigned, 1);
-  });
-});
-
-describe('computeCleaningStats — 미배정 상태 분류', () => {
-
-  test('NOTIFYING_VIP_1 → 미배정', () => {
-    const r = computeCleaningStats([{ status: 'NOTIFYING_VIP_1' }]);
-    assert.deepEqual(r, { total: 1, assigned: 0, unassigned: 1 });
-  });
-
-  test('NOTIFYING_VIP_2 → 미배정', () => {
-    const r = computeCleaningStats([{ status: 'NOTIFYING_VIP_2' }]);
-    assert.deepEqual(r, { total: 1, assigned: 0, unassigned: 1 });
-  });
-
-  test('NOTIFYING_VIP_3 → 미배정', () => {
-    const r = computeCleaningStats([{ status: 'NOTIFYING_VIP_3' }]);
-    assert.deepEqual(r, { total: 1, assigned: 0, unassigned: 1 });
-  });
-
-  test('NOTIFYING_BULK → 미배정', () => {
-    const r = computeCleaningStats([{ status: 'NOTIFYING_BULK' }]);
-    assert.deepEqual(r, { total: 1, assigned: 0, unassigned: 1 });
-  });
-
-  test('BULK_REMINDED → 미배정', () => {
-    const r = computeCleaningStats([{ status: 'BULK_REMINDED' }]);
-    assert.deepEqual(r, { total: 1, assigned: 0, unassigned: 1 });
-  });
-
-  test('ESCALATED → 미배정 (배정 시도 실패 상태)', () => {
-    const r = computeCleaningStats([{ status: 'ESCALATED' }]);
-    assert.deepEqual(r, { total: 1, assigned: 0, unassigned: 1 });
-  });
-
-  test('COMPLETED → 배정 완료 (청소 완료 = 배정됨)', () => {
-    const r = computeCleaningStats([{ status: 'COMPLETED' }]);
-    assert.deepEqual(r, { total: 1, assigned: 1, unassigned: 0 });
-  });
-});
-
-describe('computeCleaningStats — 불변성', () => {
-
-  test('원본 배열 변경 없음', () => {
-    const jobs = Object.freeze([Object.freeze({ status: 'ASSIGNED' }), Object.freeze({ status: 'PENDING' })]);
-    assert.deepEqual(computeCleaningStats(jobs), { total: 2, assigned: 1, unassigned: 1 });
-  });
-
-  test('total === assigned + unassigned 항등식', () => {
-    const jobs = [
-      { status: 'ASSIGNED' }, { status: 'COMPLETED' },
-      { status: 'PENDING' }, { status: 'ESCALATED' },
-      { status: 'CANCELLED' },
-    ];
-    const r = computeCleaningStats(jobs);
-    assert.equal(r.total, r.assigned + r.unassigned);
-    assert.deepEqual(r, { total: 4, assigned: 2, unassigned: 2 });
   });
 });

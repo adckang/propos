@@ -1730,7 +1730,7 @@
 
 - id: TC-RPT-CHECKOUT-GONE-SQL
   file: tests/integration/s181.report-checkout-gone-sql.test.js
-  title: "예약이 사라져 퇴실이 없어진 날의 청소는 취소했든 그대로 뒀든 지난 청소 문제·배정률에 세지 않는다 — 서버와 같은 규칙의 실제 SQL. 예약 기록이 없는 날은 그대로 센다(DEC-39)"
+  title: "예약이 사라져 퇴실이 없어진 날의 청소는 취소했든 그대로 뒀든 지난 청소 문제·배정률에 세지 않는다 — 서버와 같은 규칙의 실제 SQL. 예약 기록이 없는 날은 그대로 센다(DEC-39). 퇴실이 남은 날 취소한 청소는 배정률에서 미배정, 청소 완료는 배정(MP-Q1 ④)"
   domain: RPT
   levels: [T3]
   runner: node-test
@@ -2309,6 +2309,17 @@
   mode: [isolated]
   db: pglite-or-temp-schema
   legacy_ids: [s152, RF-25, TC-STA-CLEANING-UNASSIGNED-DETECTOR-SQL]
+
+- id: TC-WRK-CLEANING-UNASSIGNED-AT-START-SQL
+  file: tests/integration/s188.cleaning-unassigned-at-start-history-sql.test.js
+  title: "청소 시작 시 담당자 없음 — 실제 SQL. 시작 시각의 배정 이력으로 판단(시작 뒤 배정·취소는 남고 시작 전 배정·뒤에 빠진 담당자는 남지 않음), 시작 때 상태는 작업 번호의 기록으로(새 퇴실 의무로 이어진 청소 포함, 닫힌 기록은 건너뜀), 시작 전 기록이 없으면 미배정, 이력 수집 전 청소(이력 없음·기준선뿐)는 지금 상태(MP-Q1 ②)"
+  domain: WRK
+  levels: [T3]
+  runner: node-test
+  gate: full
+  mode: [isolated]
+  db: pglite-or-temp-schema
+  legacy_ids: [s188, RF-32]
 
 - id: TC-STA-NOISE-DETECTOR-SQL
   file: tests/integration/s153.rf25-noise-detector-sql.test.js

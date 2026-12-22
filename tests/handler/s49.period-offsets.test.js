@@ -24,7 +24,6 @@ import {
 import { getPeriodRange } from '../../src/domain/reportingDomain.js';
 import { getStatsForPeriod, generateSummary, getDrilldownForMetric } from '../../src/application/reportingService.js';
 import { futureSummaryFor } from '../../src/domain/futureWeekDomain.js';
-import { classifyCleaningAssignments } from '../../src/domain/futureWeekDomain.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const read = (rel) => readFileSync(path.join(ROOT, rel), 'utf8');
@@ -430,16 +429,9 @@ describe('타임라인 위치 → 레포트 기간 배선', () => {
 });
 
 // ══════════════════════════════════════════════════════════════════════════
-// G. 청소가 취소되면 다시 배정 요청이 필요하다 (사용자 결정)
+// G. 청소가 취소되면 다시 배정 요청이 필요하다 (사용자 결정, D-017)
 // ══════════════════════════════════════════════════════════════════════════
-describe('청소 취소 → "배정 요청 필요"', () => {
-  const CHECKOUT = { propertyId: 'A', checkoutDate: new Date('2026-09-29T02:00:00Z') };
-
-  test('취소된 청소가 있는 체크아웃은 배정 요청 필요로 분류', () => {
-    const r = classifyCleaningAssignments([CHECKOUT], [], [{ propertyId: 'A', checkoutDate: CHECKOUT.checkoutDate, status: 'CANCELLED' }]);
-    assert.deepEqual(r, { assigned: 0, needsRequest: 1, requesting: 0, failed: 0 });
-  });
-
-  // 통계 API 가 취소를 "배정 요청 필요"로만 세고(요청 중·전체 제외) 상세 목록에 싣는 것은 tests/integration/s158 "청소 통계"가
-  // 연습용 DB 로 실제 집계를 돌려 본다(TCR-05 — 예전엔 SQL 글자 검사 3개)
-});
+// 미래 레포트·캘린더가 취소를 "수동배정 필요"로 세는 것은 실제 화면 함수(classifyDayCleaningItems·summarizeFutureCleaning)로
+// s56 "ESCALATED/CANCELLED → manual"과 s112가 본다. 예전 이 자리의 시험은 화면이 쓰지 않는 함수를 불러 2026-12-21에 지웠다(MP-Q1).
+// 통계 API 가 취소를 "배정 요청 필요"로만 세고(요청 중·전체 제외) 상세 목록에 싣는 것은 tests/integration/s158 "청소 통계"가
+// 연습용 DB 로 실제 집계를 돌려 본다(TCR-05 — 예전엔 SQL 글자 검사 3개)

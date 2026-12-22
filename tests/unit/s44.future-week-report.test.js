@@ -6,8 +6,6 @@
  *   countWeekCheckOuts(properties, weekStart, weekEnd)  → number
  *   getOccupancyForecast(properties, weekStart, weekEnd)
  *     → { occupiedRooms, vacantRooms, occupiedNights, vacantNights, totalNights, occupancyRate, vacancyRate }
- *   classifyCleaningAssignments(weekCheckouts, calendarEvents, dbJobs)
- *     → { assigned, needsRequest, requesting, failed }
  */
 
 import { describe, it } from 'node:test';
@@ -16,7 +14,6 @@ import {
   countWeekCheckIns,
   countWeekCheckOuts,
   getOccupancyForecast,
-  classifyCleaningAssignments,
   futureSummaryFor,
 } from '../../src/domain/futureWeekDomain.js';
 import { periodToRemainingRange, periodToDateRange } from '../../src/domain/periodDomain.js';
@@ -42,22 +39,6 @@ const res = (ciOffset, coOffset, ciHour = 15, coHour = 11) => ({
   checkOut: dt(coOffset, coHour),
 });
 
-/** 주간 체크아웃 항목 */
-const co = (propertyId, offsetDays, coHour = 11) =>
-  ({ propertyId, checkoutDate: dt(offsetDays, coHour) });
-
-/** 캘린더 청소 일정 (날짜만 의미있음) */
-const cal = (offsetDays) => ({ date: dt(offsetDays, 10) }); // 10시 청소 가정
-
-/** DB cleaning_jobs 레코드 */
-const dbJob = (propertyId, offsetDays, status) =>
-  ({ propertyId, checkoutDate: dt(offsetDays, 11), status });
-
-// 요청중 상태 전체 목록
-const REQUESTING_STATUSES = [
-  'PENDING', 'NOTIFYING_VIP_1', 'NOTIFYING_VIP_2', 'NOTIFYING_VIP_3',
-  'NOTIFYING_BULK', 'BULK_REMINDED',
-];
 
 // ── A: countWeekCheckIns ───────────────────────────────────────────────────────
 describe('A: countWeekCheckIns', () => {
@@ -265,114 +246,6 @@ describe('C: getOccupancyForecast', () => {
     assert.equal(r.totalNights, 21);
   });
 });
-
-// ── D: classifyCleaningAssignments ────────────────────────────────────────────
-describe('D: classifyCleaningAssignments', () => {
-  it('D1 체크아웃 없음 → 모두 0', () => {
-    assert.deepEqual(classifyCleaningAssignments([], [], []), {
-      assigned: 0, needsRequest: 0, requesting: 0, failed: 0,
-    });
-  });
-
-  it('D2 캘린더 청소 일정 있음 → assigned', () => {
-    const r = classifyCleaningAssignments([co('P1', 2)], [cal(2)], []);
-    assert.deepEqual(r, { assigned: 1, needsRequest: 0, requesting: 0, failed: 0 });
-  });
-
-  it('D3 캘린더 없음, DB 없음 → needsRequest', () => {
-    const r = classifyCleaningAssignments([co('P1', 2)], [], []);
-    assert.deepEqual(r, { assigned: 0, needsRequest: 1, requesting: 0, failed: 0 });
-  });
-
-  it('D4 DB ESCALATED → failed', () => {
-    const r = classifyCleaningAssignments([co('P1', 2)], [], [dbJob('P1', 2, 'ESCALATED')]);
-    assert.equal(r.failed, 1);
-    assert.equal(r.requesting, 0);
-    assert.equal(r.assigned, 0);
-  });
-
-  it('D5 DB ASSIGNED → assigned (자동 배정 완료)', () => {
-    const r = classifyCleaningAssignments([co('P1', 2)], [], [dbJob('P1', 2, 'ASSIGNED')]);
-    assert.deepEqual(r, { assigned: 1, needsRequest: 0, requesting: 0, failed: 0 });
-  });
-
-  it('D6 DB COMPLETED → assigned', () => {
-    const r = classifyCleaningAssignments([co('P1', 2)], [], [dbJob('P1', 2, 'COMPLETED')]);
-    assert.deepEqual(r, { assigned: 1, needsRequest: 0, requesting: 0, failed: 0 });
-  });
-
-  // PENDING ~ BULK_REMINDED 전부 → requesting
-  for (const status of REQUESTING_STATUSES) {
-    it(`D7_${status} → requesting`, () => {
-      const r = classifyCleaningAssignments(
-        [co('P1', 2)], [], [dbJob('P1', 2, status)]
-      );
-      assert.equal(r.requesting, 1, `${status}는 requesting이어야 함`);
-      assert.equal(r.failed, 0);
-      assert.equal(r.assigned, 0);
-      assert.equal(r.needsRequest, 0);
-    });
-  }
-
-  it('D8 캘린더 있음 + DB ESCALATED → 캘린더 우선 → assigned (failed 아님)', () => {
-    const r = classifyCleaningAssignments(
-      [co('P1', 2)], [cal(2)], [dbJob('P1', 2, 'ESCALATED')]
-    );
-    assert.deepEqual(r, { assigned: 1, needsRequest: 0, requesting: 0, failed: 0 });
-  });
-
-  it('D9 DB CANCELLED → needsRequest (청소 취소됨, 다시 배정 필요)', () => {
-    const r = classifyCleaningAssignments([co('P1', 2)], [], [dbJob('P1', 2, 'CANCELLED')]);
-    assert.deepEqual(r, { assigned: 0, needsRequest: 1, requesting: 0, failed: 0 });
-  });
-
-  it('D10 캘린더 날짜 불일치 → 매칭 안됨 → needsRequest', () => {
-    const r = classifyCleaningAssignments([co('P1', 2)], [cal(3)], []); // 3일, 체크아웃은 2일
-    assert.deepEqual(r, { assigned: 0, needsRequest: 1, requesting: 0, failed: 0 });
-  });
-
-  it('D11 DB propertyId 불일치 → 매칭 안됨 → needsRequest', () => {
-    const r = classifyCleaningAssignments(
-      [co('P1', 2)], [], [dbJob('P99', 2, 'ASSIGNED')] // 다른 숙소 ID
-    );
-    assert.deepEqual(r, { assigned: 0, needsRequest: 1, requesting: 0, failed: 0 });
-  });
-
-  it('D12 같은 날 체크아웃 2개, 캘린더 1개 → 1 assigned, 1 needsRequest (1:1 소모)', () => {
-    const r = classifyCleaningAssignments(
-      [co('P1', 2), co('P2', 2)],
-      [cal(2)], // 캘린더 이벤트 1개
-      []
-    );
-    assert.deepEqual(r, { assigned: 1, needsRequest: 1, requesting: 0, failed: 0 });
-  });
-
-  it('D13 같은 날 체크아웃 2개, 캘린더 2개 → 2 assigned', () => {
-    const r = classifyCleaningAssignments(
-      [co('P1', 2), co('P2', 2)],
-      [cal(2), cal(2)],
-      []
-    );
-    assert.deepEqual(r, { assigned: 2, needsRequest: 0, requesting: 0, failed: 0 });
-  });
-
-  it('D14 4가지 상태 혼합 → 각각 분류, 합산 = 체크아웃 수', () => {
-    const r = classifyCleaningAssignments(
-      [co('P1', 1), co('P2', 2), co('P3', 3), co('P4', 4)],
-      [cal(1)],                              // P1 → assigned
-      [                                      // P2 → nothing → needsRequest
-        dbJob('P3', 3, 'PENDING'),           // P3 → requesting
-        dbJob('P4', 4, 'ESCALATED'),         // P4 → failed
-      ]
-    );
-    assert.equal(r.assigned, 1);
-    assert.equal(r.needsRequest, 1);
-    assert.equal(r.requesting, 1);
-    assert.equal(r.failed, 1);
-    assert.equal(r.assigned + r.needsRequest + r.requesting + r.failed, 4);
-  });
-});
-
 
 // ── E: KST 일 경계 (박수는 한국 달력 날짜 기준) ─────────────────────────────────
 describe('E: getOccupancyForecast — KST 일 경계', () => {

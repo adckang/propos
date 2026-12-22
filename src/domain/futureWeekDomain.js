@@ -11,7 +11,7 @@ import { periodToRemainingRange, describePeriod } from './periodDomain.js';
 const DAY = 86_400_000;
 const KST_OFFSET_MS = 9 * 3_600_000;
 
-/** KST 기준 일(day) 인덱스 — 박수·청소 일정 매칭은 한국 달력 날짜 기준 (periodDomain 경계와 동일) */
+/** KST 기준 일(day) 인덱스 — 박수·입실·퇴실은 한국 달력 날짜 기준 (periodDomain 경계와 동일) */
 function dayOf(date) {
   return Math.floor((date.getTime() + KST_OFFSET_MS) / DAY);
 }
@@ -116,78 +116,6 @@ export function getPropertyVacancyRates(properties, weekStart, weekEnd) {
       vacancyRate,
     };
   });
-}
-
-// 청소 배정 완료 상태 (캘린더 우선, DB 보조)
-const ASSIGNED_STATUSES  = new Set(['ASSIGNED', 'COMPLETED']);
-// 자동 배정 진행 중 상태
-const REQUESTING_STATUSES = new Set([
-  'PENDING', 'NOTIFYING_VIP_1', 'NOTIFYING_VIP_2', 'NOTIFYING_VIP_3',
-  'NOTIFYING_BULK', 'BULK_REMINDED',
-]);
-
-/**
- * 청소 배정 4분류
- *
- * 우선순위:
- *   1. 캘린더 청소 일정 있음 (날짜 일치, 1:1 소모) → assigned
- *   2. DB ASSIGNED/COMPLETED                        → assigned
- *   3. DB ESCALATED                                 → failed
- *   4. DB PENDING ~ BULK_REMINDED                   → requesting
- *   5. 해당 없음                                    → needsRequest
- *
- * @param {Array<{propertyId: string, checkoutDate: Date}>} weekCheckouts
- * @param {Array<{date: Date}>} calendarEvents - iCal 청소 일정
- * @param {Array<{propertyId: string, checkoutDate: Date, status: string}>} dbJobs
- * @returns {{ assigned: number, needsRequest: number, requesting: number, failed: number }}
- */
-export function classifyCleaningAssignments(weekCheckouts, calendarEvents, dbJobs) {
-  // 캘린더 이벤트 풀 — dayIndex → 남은 이벤트 수 (1:1 소모)
-  const calPool = {};
-  for (const ev of calendarEvents) {
-    const d = dayOf(ev.date);
-    calPool[d] = (calPool[d] ?? 0) + 1;
-  }
-
-  // DB 잡 — propertyId → job (중복 시 마지막 우선, 실운영에서 1개 가정)
-  const dbByProp = new Map();
-  for (const job of dbJobs) {
-    dbByProp.set(job.propertyId, job);
-  }
-
-  let assigned = 0, needsRequest = 0, requesting = 0, failed = 0;
-
-  for (const checkout of weekCheckouts) {
-    const dayIdx = dayOf(checkout.checkoutDate);
-
-    // 1. 캘린더 이벤트 매칭 (날짜 일치, 소모)
-    if ((calPool[dayIdx] ?? 0) > 0) {
-      calPool[dayIdx]--;
-      assigned++;
-      continue;
-    }
-
-    // 2. DB 매칭 (propertyId 기준)
-    const job = dbByProp.get(checkout.propertyId);
-    if (job) {
-      if (ASSIGNED_STATUSES.has(job.status)) {
-        assigned++;
-      } else if (job.status === 'ESCALATED') {
-        failed++;
-      } else if (REQUESTING_STATUSES.has(job.status)) {
-        requesting++;
-      } else {
-        // CANCELLED 또는 알 수 없는 상태 → 다시 배정 필요
-        needsRequest++;
-      }
-      continue;
-    }
-
-    // 3. 아무것도 없음 → 배정 요청 필요
-    needsRequest++;
-  }
-
-  return { assigned, needsRequest, requesting, failed };
 }
 
 // ── 미래 기간 요약 문장 ────────────────────────────────────────────────────────

@@ -78,7 +78,7 @@ export function countCurrentStats(properties) {
  *   cleaningFinished   — cleaning_finished (청소 완료, 지표 4~6 분모)
  *   cleaningOnTime     — 3시간 이내 완료 건수 (API 레이어에서 주입)
  *   cleaningAssigned   — 할당된 cleaning_job 수 (reportingService.getStatsForPeriod가 주입)
- *   cleaningCreated    — 생성된 cleaning_job 수 (CANCELLED 제외, reportingService가 주입)
+ *   cleaningCreated    — 퇴실이 남은 날의 cleaning_job 수 (취소한 청소도 미배정으로 센다, reportingService가 주입)
  *
  * HA 센서 기반 감지 이벤트 (퇴실 후 / 청소 완료 후):
  *   postCheckoutEnergyWaste   — post_checkout_energy_waste_detected (퇴실 후 조명/냉난방 감지)

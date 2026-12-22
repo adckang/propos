@@ -41,6 +41,7 @@ test('지난 청소 문제·배정률 — 퇴실이 없어진 날의 청소는 �
     const db = rows(f.pool);
     const [pendingReal, cancelledReal, pendingGone, cancelledGone, assignedGone, assignedReal, noRecord, moved, movedTo] =
       [-10, -9, -8, -7, -6, -5, -4, -3, -2].map(kstDate);
+    const completedReal = kstDate(-11);
     const withReservation = async (day, status, reservationStatus) => {
       await db.reservation(`uid-${day}`, day, reservationStatus);
       await db.job(day, status, `uid-${day}`);
@@ -51,6 +52,7 @@ test('지난 청소 문제·배정률 — 퇴실이 없어진 날의 청소는 �
     await withReservation(cancelledGone, 'CANCELLED', 'CANCELLED');   // 손님이 취소, 운영자가 청소도 취소 — 청소할 일이 없었다
     await withReservation(assignedGone, 'ASSIGNED', 'CANCELLED');     // 손님이 취소, 배정된 채 남음 — 배정률에 넣지 않는다
     await withReservation(assignedReal, 'ASSIGNED', 'ACTIVE');        // 정상 배정
+    await withReservation(completedReal, 'COMPLETED', 'ACTIVE');      // 청소를 마쳤다 — 배정으로 센다, 문제 아님
     await db.job(noRecord, 'PENDING');                                // 예약 기록이 없는 날 — 판단 근거가 없어 지금처럼 문제
     await db.reservation(`uid-${moved}`, movedTo, 'ACTIVE');          // 같은 예약이 다른 날로 옮겨짐 — 옛 날짜의 청소는 할 일이 없었다
     await db.job(moved, 'PENDING', `uid-${moved}`);
@@ -64,9 +66,10 @@ test('지난 청소 문제·배정률 — 퇴실이 없어진 날의 청소는 �
       [cancelledReal, '청소 미배정(취소)'],
       [noRecord, '청소 미배정'],
     ]);
-    // 배정률: 분모 = 퇴실이 있는(또는 판단 근거가 없는) 날의 취소 안 된 청소, 분자 = 그중 배정·완료
-    assert.deepEqual(await queryCleaningJobCounts(f.pool, range, [PROPERTY]), { created: 4, assigned: 2 });
-    assert.deepEqual(await queryCleaningJobCounts(f.pool, range, null), { created: 4, assigned: 2 }, '전체 숙소도 같은 규칙');
-    assert.deepEqual(await queryCleaningJobCountsByProperty(f.pool, range, [PROPERTY]), [{ property_id: PROPERTY, created: 4, assigned: 2 }]);
+    // 배정률: 분모 = 퇴실이 있는(또는 판단 근거가 없는) 날의 청소 — 퇴실이 남은 날 취소한 청소도 미배정으로 센다
+    // (MP-Q1 ④, 2026-12-21 사용자 결정 — 캘린더의 "청소 미배정(취소)"·미래 레포트의 "수동배정 필요"와 같다). 분자 = 그중 배정·완료
+    assert.deepEqual(await queryCleaningJobCounts(f.pool, range, [PROPERTY]), { created: 6, assigned: 3 });
+    assert.deepEqual(await queryCleaningJobCounts(f.pool, range, null), { created: 6, assigned: 3 }, '전체 숙소도 같은 규칙');
+    assert.deepEqual(await queryCleaningJobCountsByProperty(f.pool, range, [PROPERTY]), [{ property_id: PROPERTY, created: 6, assigned: 3 }]);
   } finally { await f.close(); }
 });
