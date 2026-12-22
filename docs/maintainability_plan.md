@@ -1,6 +1,6 @@
 # PROPOS 유지보수 구조 개선 계획
 
-> 작성: 2026-12-21 (Asia/Seoul) · 상태: MP-0~MP-5 완료 — MP-5(2026-12-22)는 정리 뒤 커밋을 같은 스크립트·변형 검사로 다시 쟀다. 청소 배정 규칙을 바꿀 때 고칠 코드 자리가 16곳에서 1곳으로 줄었고, 시험이 못 잡는 자리는 10곳에서 2곳(가상 데이터·데모)이 됐다([6.5절](#mp-remeasure)). 같은 날 정본을 작업봇 영역으로 옮겼다([MP-Q5](#mp-open)). MP-7 후보 여섯을 찾았고([3.3절](#mp-candidates)), 그중 하나는 석 달 남아 있던 결함이라 바로 고쳤다. K1(후속 처리 두 벌)부터 정리한다([MP-Q6](#mp-open)). 전체 요청 3시간 넘김을 공용 함수 하나로 모았다([MP-Q7](#mp-open)) — 정리 뒤를 같은 방법으로 잰다  
+> 작성: 2026-12-21 (Asia/Seoul) · 상태: MP-0~MP-5 완료 — MP-5(2026-12-22)는 정리 뒤 커밋을 같은 스크립트·변형 검사로 다시 쟀다. 청소 배정 규칙을 바꿀 때 고칠 코드 자리가 16곳에서 1곳으로 줄었고, 시험이 못 잡는 자리는 10곳에서 2곳(가상 데이터·데모)이 됐다([6.5절](#mp-remeasure)). 같은 날 정본을 작업봇 영역으로 옮겼다([MP-Q5](#mp-open)). MP-7 후보 여섯을 찾았고([3.3절](#mp-candidates)), 그중 하나는 석 달 남아 있던 결함이라 바로 고쳤다. K1(후속 처리 두 벌)부터 정리한다([MP-Q6](#mp-open)). 전체 요청 3시간 넘김을 공용 함수 하나로 모았다([MP-Q7](#mp-open)) — 고칠 코드 자리 2곳→1곳, 화면 쪽에서 살아남던 변형 둘이 이제 잡힌다([3.3절](#mp-candidates)). 다음은 K2·K3  
 > 목적: AI와 함께 PROPOS를 고쳐 나갈 때 ① 바꿀 곳을 빨리 찾고 ② 기존 기능을 깨지 않게, 봇 다섯을 기준으로 코드의 경계를 정리한다. 정리 전후는 같은 스크립트로 재 비교한다  
 > 정본 관계: 봇·하위 기능·인터페이스·경계 규약은 [봇 지도](../documentation_traceability.md), 봇 이름과 봇마다 대신하는 일은 [actor_ui_scenarios.md 2.5절](../actor_ui_scenarios.md#virtual-actors), 대체율은 [field_manager_replacement.md](../field_manager_replacement.md). 이 문서는 **할 일·진행·측정**만 갖는다. 경위는 커밋 메시지에  
 > 상위 문서: [design_overview.md](../design_overview.md) · 검색 키워드: `MP-` `구조 관찰 지표` `효과 측정` `규칙이 적힌 자리` `규칙 보호` `배정됨`
@@ -67,7 +67,7 @@
 | MP-4 | 청소 배정 리팩터링: 방안 제안 → 사용자 선택 → 구현 | 정한 뜻마다 정본이 한 곳이고, 모든 시험이 통과한다. 구조 관찰 지표는 비교만 하고 목표로 삼지 않는다 | 완료 · 2026-12-22 — 안 쓰는 함수 둘을 지웠다(12-21). 따로 적은 목록 13곳을 공용 값으로 모으고, 청소 통계 API 숫자 칸을 지웠다([MP-Q4](#mp-open), [6.4절](#mp-protect-mp4)) |
 | MP-5 | MP-4 뒤에 같은 스크립트와 같은 변형 검사로 다시 잰다 | [6절](#mp-results)에 한 줄 | 완료 · 2026-12-22 — 커밋 `202b502`([6.1절](#mp-results) 표·[6.5절](#mp-remeasure)). 정본은 작업봇 영역으로 옮겼다([MP-Q5](#mp-open)) |
 | MP-6 | AI가 문서를 찾는 길을 고친다. 예: 결정 기록은 관련 작업을 할 때만 읽히게 한다 | 항상 읽히는 맥락의 줄 수가 줄고, 기존 규칙 시험은 통과한다 | 대기. 지시 파일을 바꾸므로 사용자 확인을 받는다 |
-| MP-7 | 다른 규칙·봇으로 넓힐지는 MP-5 결과를 보고 정한다. 넓히면 그 규칙을 봇 지도 3.4절에 올리고 같은 방식으로 잰다 | — | 진행 — 2026-12-22 사용자: 후보만 찾아 보고한다. 후보 여섯([3.3절](#mp-candidates)), K1부터([MP-Q6](#mp-open)). 정리 전을 쟀고([3.3절](#mp-candidates)) 넘김을 공용 함수로 모았다([MP-Q7](#mp-open)) |
+| MP-7 | 다른 규칙·봇으로 넓힐지는 MP-5 결과를 보고 정한다. 넓히면 그 규칙을 봇 지도 3.4절에 올리고 같은 방식으로 잰다 | — | 진행 — 2026-12-22 사용자: 후보만 찾아 보고한다. 후보 여섯([3.3절](#mp-candidates)), K1부터([MP-Q6](#mp-open)). 정리 전을 쟀고([3.3절](#mp-candidates)) 넘김을 공용 함수로 모으고(`bdb2289`, [MP-Q7](#mp-open)) 정리 뒤를 쟀다([3.3절](#mp-candidates)). 다음 K2·K3 |
 
 MP-6 출발점(2026-12-21): 매 세션 항상 읽히는 맥락은 `CLAUDE.md` 78줄과 `.claude/rules/decisions.md` 334줄, 합쳐 412줄(약 94KB)이다. `CLAUDE.md`의 절대 규칙은 이미 [s166](../tests/contract/s166.code-rules.test.js)이 강제한다.
 
@@ -171,6 +171,26 @@ MP-4(2026-12-22 사용자가 방안 선택 — [MP-Q4](#mp-open)): ① 따로 �
 - 같은 규칙인데 지키는 정도가 다르다. 정기 작업 쪽은 여섯 모두 잡히고, 화면 쪽은 둘이 살아남는다. 화면 쪽은 이날 s189를 더하기 전에는 퇴실 확인 하나만 잡혔다.
 - 2026-12-22 사용자가 [MP-Q7](#mp-open) 추천안 둘을 골랐다. 넘김 한 단계를 `server/cleaning/_dispatch.js`의 `escalateExpiredBulkRequests`로 모으고 두 곳이 부른다(정기 작업의 단계 순서·응답 모양은 그대로, 숙소 설정 읽기·알림이 실패해도 남은 넘김을 계속). 리뷰가 찾은 틈도 닫았다 — 전체 요청에서 요청 기록을 하나도 못 남기면 받을 사람이 없을 때와 같이 바로 배정 실패로 넘긴다.
 
+**K1 정리 뒤(2026-12-22, 커밋 `bdb2289`).** 같은 방법으로 쟀다. 코드 1줄(1개 파일)·시험 2줄(2개 파일)·문서 7줄(2개 파일)이다(문서 하나는 이번에 설계 문서에 더한 줄). 정리 전 여섯 변형을 공용 함수 한 곳에서 다시 하고, 새로 생긴 자리(두 곳의 호출, 실패해도 계속 넘기기, 요청 기록을 못 남긴 전체 요청)도 바꿨다. 바꾸지 않았을 때는 모두 통과했다.
+
+| 바꾼 것 | 자리 | 실패한 시험 |
+| --- | --- | --- |
+| 3시간 → 4시간 | `_dispatch.js` 336 | TC-WRK-BULK-ESCALATION-SQL(통합) · TC-WRK-CLEANING-FOLLOWUP-HANDLER · TC-REC-SOURCE-AWARE-DATA-CONTRACT |
+| 전체 요청 첫 발송 기준(`tier='BULK'`)을 뺌 | 332 | TC-WRK-BULK-ESCALATION-SQL(통합) · TC-WRK-CLEANING-FOLLOWUP-HANDLER |
+| 후보에서 재알림 보낸 청소를 뺌 | 334 | TC-WRK-BULK-ESCALATION-SQL(통합) · TC-WRK-CLEANING-FOLLOWUP-HANDLER · TC-SCH-VANISHED-RESERVATIONS-SQL(통합) · TC-REC-REAL-ONLY-SQL(통합) |
+| 넘기기 직전 상태 확인을 뺌 | 344 | TC-WRK-BULK-ESCALATION-SQL(통합) · TC-WRK-CLEANING-FOLLOWUP-HANDLER |
+| 퇴실 확인을 뺌 | 341 | TC-SCH-VANISHED-RESERVATIONS · TC-SCH-VANISHED-RESERVATIONS-SQL(통합) · TC-WRK-CLEANING-FOLLOWUP-HANDLER |
+| 알림 문구를 바꿈 | 351 | TC-WRK-BULK-ESCALATION-SQL(통합) · TC-WRK-CLEANING-FOLLOWUP-HANDLER |
+| 숙소 설정 읽기가 실패하면 멈춤 | 349 | TC-WRK-BULK-ESCALATION-SQL(통합) |
+| 알림이 실패하면 멈춤 | 353 | TC-WRK-BULK-ESCALATION-SQL(통합) |
+| 화면 후속 처리가 부르지 않음 | `api/cleaning` 396 | TC-WRK-BULK-ESCALATION-SQL(통합) · TC-WRK-CLEANING-DELIVERY-RESULTS · TC-WRK-CLEANING-DISPATCH |
+| 정기 작업이 넘긴 수를 응답에 더하지 않음 | `api/cron` 528 | TC-WRK-BULK-ESCALATION-SQL(통합) · TC-WRK-CLEANING-FOLLOWUP-HANDLER · TC-SCH-VANISHED-RESERVATIONS-SQL(통합) · TC-REC-REAL-ONLY-SQL(통합) |
+| 정기 작업이 부르지 않음 | `api/cron` 528 | TC-WRK-BULK-ESCALATION-SQL(통합) · TC-WRK-CLEANING-FOLLOWUP-HANDLER · TC-WRK-CLEANING-DELIVERY-RESULTS · TC-REC-SOURCE-AWARE-DATA-CONTRACT · TC-WRK-CLEANING-FCM-PUSH · TC-SCH-VANISHED-RESERVATIONS-SQL(통합) · TC-REC-REAL-ONLY-SQL(통합) |
+| 요청 기록을 못 남겨도 "요청 중"으로 둠(받을 수 있는 사람 수로 판단) | `_dispatch.js` 290 | TC-WRK-CLEANING-INITIAL-DELIVERY(통합) |
+| 요청 기록을 못 남긴 날 앱 연결 없는 담당자가 있으면 배정 실패 알림을 빼먹음 | `_dispatch.js` 301 | **없음** → 시험을 더했다(TC-WRK-CLEANING-INITIAL-DELIVERY, 더한 뒤 이 변형을 잡는다) |
+- 정리 전 화면 쪽에서 살아남던 둘(재알림 보낸 청소, 넘기기 직전 상태 확인)이 이제 잡힌다. 넘김이 한 곳이라 두 벌을 맞출 일이 없다.
+- 열세 변형 중 처음에 살아남은 것은 하나(새로 쓴 요청 기록 규칙의 알림 조건)였다. 앱이 연결된 담당자와 안 된 담당자가 함께 있는 날 요청 기록을 못 남기면, 앱 연결 확인 줄만 가고 "사람을 구하라"는 배정 실패 줄이 빠진다. 시험을 더해 지금은 잡힌다.
+
 <a id="mp-measure"></a>
 
 ## 4. 효과 측정
@@ -223,6 +243,7 @@ MP-4(2026-12-22 사용자가 방안 선택 — [MP-Q4](#mp-open)): ① 따로 �
 | 정리 뒤 `202b502` | 19·21·36 | WRK.6.1 | 4·1 | 5·2 | 11·7 |
 | 정리 뒤 `202b502` | 19·21·36 | WRK.4.1 | 1·1 | 9·6 | 6·5 |
 | K1 정리 전 `ec4498e` | 20·21·36 | WRK.2.1 | 2·2 | 2·2 | 6·2 |
+| K1 정리 뒤 `bdb2289` | 20·21·36 | WRK.2.1 | 1·1 | 2·2 | 7·2 |
 
 <a id="mp-protect"></a>
 

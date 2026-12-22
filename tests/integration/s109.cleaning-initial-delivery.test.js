@@ -166,6 +166,25 @@ test('SQL: when no bulk request could be saved nobody got one, so the job goes s
   assert.deepEqual(io.calls.slack, [['[PROPOS] 🚨 Fixture Property 2026-11-10 청소 배정 실패. 수동 처리 필요.', { runbook: 'assign-failed' }]]);
 }));
 
+test('SQL: with no request saved, a cleaner without the app does not hide the assignment failure (MP-Q7)', { skip: !enabled }, () => run({ fcm: true }, async (f, io, advance) => {
+  noSms();
+  await f.pool.query("UPDATE cleaners SET tier='BULK'");
+  await addCleaner(f, { name: 'Bulk NoApp', tier: 'BULK' });
+  await f.pool.query("UPDATE cleaning_jobs SET status='NOTIFYING_VIP_3' WHERE id=$1", [f.jobId]);
+  const query = f.pool.query.bind(f.pool);
+  f.pool.query = async (sql, params) => {
+    if (sql.trimStart().startsWith('INSERT INTO cleaning_notifs')) throw new Error('Fixture request record unavailable');
+    return query(sql, params);
+  };
+  await advance(await f.currentJob());
+  f.pool.query = query;
+  assert.equal((await f.currentJob()).status, 'ESCALATED');
+  // 앱 연결 없음 한 줄은 "그 담당자의 앱 연결을 확인"이라 사람을 구하라는 말이 아니다 — 배정 실패 줄이 따로 가야 한다
+  assert.deepEqual(io.calls.slack.map(([, options]) => options.runbook), ['assign-failed', 'worker-app']);
+  assert.equal(slackLines(io)[0], '[PROPOS] 🚨 Fixture Property 2026-11-10 청소 배정 실패. 수동 처리 필요.');
+  assert.match(slackLines(io)[1], /Bulk NoApp 담당자는 앱 알림이 연결돼 있지 않아/);
+}));
+
 test('SQL: concurrent calls deliver once and share one notification row', { skip: !enabled }, () => run({}, async (f, io, advance) => {
   const job = await f.currentJob(); await Promise.all([advance(job), advance(job)]);
   assert.equal(io.calls.sms.length, 1);
