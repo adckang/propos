@@ -80,6 +80,13 @@ export const RULES = [
     code: /ON CONFLICT \(property_id,\s*checkout_at\) DO NOTHING/,
     docs: /청소 일정 만들기|POST \/api\/cleaning\/jobs\b(?!\/)/,
   },
+  {
+    key: 'ALR.1.1', label: '운영자 Slack은 보내기 전에 가린다 — 보내는 곳마다 챙긴다',
+    // Slack 웹훅으로 보내는 줄(MP-7 K8, 2026-12-23) — 보내는 곳마다 가리기를 챙겨야 한다. 시험은 fetch 를 가짜로 바꿔 세지 않는다
+    code: /fetch\(\s*(?:SLACK_WEBHOOK|WEBHOOK_URL|slackWebhook|process\.env\.PROPOS_SLACK_WEBHOOK)\b/,
+    // 문서: 어느 Slack 출구가 무엇을 보내고 가리는지 적은 줄
+    docs: /slackNotifier|notify(?:Event|DeviceAlert)\b|Slack 출구/,
+  },
 ];
 export const PLACE_KINDS = [
   { key: 'code', label: '코드' },
