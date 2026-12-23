@@ -70,7 +70,7 @@ export const RULES = [
   {
     key: 'WRK.2.3', label: '요청 중 — 끝난 네 상태(배정 완료·청소 완료·배정 실패·취소)가 아닌 청소',
     // 네 상태를 한 줄에 함께 적은 목록(MP-7 K3, 2026-12-22). 요청 단계 상태가 같이 있으면 다른 묶음이라 세지 않는다.
-    // 요청 단계를 하나씩 적는 "들어가는" 목록(monthlyCalendarDomain.js REQUESTING_CLEANING_STATUSES)은 여러 줄이라 세지 못한다
+    // 요청 단계를 하나씩 적는 "들어가는" 목록은 여러 줄이라 세지 못한다. 정리 뒤(MP-Q8) 정본은 src/domain/cleaningRequestStatus.js
     code: /^(?=.*'ASSIGNED')(?=.*'COMPLETED')(?=.*'ESCALATED')(?=.*'CANCELLED')(?!.*'(?:PENDING|NOTIFYING_[A-Z0-9_]+|BULK_REMINDED)')/,
     docs: /(?:배정 완료|`?ASSIGNED`?)[·,/ ]{1,3}(?:청소 완료|`?COMPLETED`?)[·,/ ]{1,3}(?:배정 실패|`?ESCALATED`?)[·,/ ]{1,3}(?:취소|`?CANCELLED`?)/,
   },

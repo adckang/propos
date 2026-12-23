@@ -10,7 +10,7 @@ import { cleanerLabel } from "./_cleanerLabel.js";
 import { postSlack as sendSlack } from "./_slack.js";
 import { RUNBOOK } from "./_runbook.js";
 import { isCheckoutCancelled } from "./_reservationSync.js";
-import { createNotif, prepareInitialDelivery, maySendInitialDelivery,
+import { createNotif, prepareInitialDelivery, maySendInitialDelivery, sameDayRequestSql,
   recordInitialResult, projectAcceptedDelivery, findInitialDelivery, getInitialRecoveryJobs } from './_initialDelivery.js';
 export { createNotif, getVipFollowupJobs } from './_initialDelivery.js';
 
@@ -228,15 +228,9 @@ async function getAvailableVip(db, job, tier) {
   const cleaner = candidates.find(c => canReachInitially(c) || (passedOver.push(c), false)) ?? null;
   if (!cleaner) return { cleaner: null, passedOver };
 
-  // "같은 날"은 한국 날짜로 — 양쪽을 DB가 같은 규칙으로 계산한다(RF-51)
+  // 그날(한국 날짜) 다른 청소를 요청받는 중이면 건너뛴다 — 같은 날 요청은 하나(WRK.2.2)
   const { rows } = await db.query(
-    `SELECT 1 FROM cleaning_jobs j
-     JOIN cleaning_notifs n ON n.job_id = j.id
-     WHERE n.cleaner_id = $1
-       AND to_char(j.checkout_at AT TIME ZONE 'Asia/Seoul', 'YYYY-MM-DD') = to_char($2::timestamptz AT TIME ZONE 'Asia/Seoul', 'YYYY-MM-DD')
-       AND j.status NOT IN ('ASSIGNED','COMPLETED','ESCALATED','CANCELLED')
-       AND j.id != $3
-     LIMIT 1`,
+    `SELECT 1 WHERE ${sameDayRequestSql({ cleaner: '$1', checkout: '$2', exceptJob: '$3' })}`,
     [cleaner.id, job.checkout_at, job.id]
   );
   return { cleaner: rows.length ? null : cleaner, passedOver };
@@ -252,14 +246,7 @@ async function dispatchBulk(db, job, propertyName, propCfg) {
      WHERE c.active = true
        AND c.tier = 'BULK'
        AND (c.fcm_token IS NOT NULL OR c.phone IS NOT NULL)
-       AND NOT EXISTS (
-         SELECT 1 FROM cleaning_notifs n2
-         JOIN cleaning_jobs j2 ON j2.id = n2.job_id
-         WHERE n2.cleaner_id = c.id
-           AND to_char(j2.checkout_at AT TIME ZONE 'Asia/Seoul', 'YYYY-MM-DD') = to_char($1::timestamptz AT TIME ZONE 'Asia/Seoul', 'YYYY-MM-DD')
-           AND j2.status NOT IN ('ASSIGNED','COMPLETED','ESCALATED','CANCELLED')
-           AND j2.id != $2
-       )`,
+       AND NOT ${sameDayRequestSql({ cleaner: 'c.id', checkout: '$1', exceptJob: '$2' })}`,
     [job.checkout_at, job.id]
   );
 

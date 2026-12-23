@@ -7,16 +7,19 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { createCleaningSqlFixture } from '../helpers/cleaningDeliveryFixture.js';
+import { sameDayRequestSql } from '../../server/cleaning/_initialDelivery.js';
 
 const enabled = !!(process.env.PGLITE_TEST_ROOT || process.env.CLEANING_TEST_DATABASE_URL);
 const EARLY = '2026-11-20T15:30:00.000Z'; // 11-21 00:30 KST
 const LATE = '2026-11-21T02:00:00.000Z';  // 11-21 11:00 KST
 const NEXT_DAY = '2026-11-21T15:30:00.000Z'; // 11-22 00:30 KST
 
+// 코드에 적힌 SQL 글자 그대로 — 세 곳이 함께 쓰는 같은 날 조각(MP-Q8 ①)만 실제 함수로 채운다
 async function sqlFrom(path, pattern) {
   const text = (await readFile(new URL(`../../${path}`, import.meta.url), 'utf8')).match(pattern)?.[1];
   assert.ok(text, `SQL in ${path}`);
-  return text;
+  assert.match(text, /\$\{sameDayRequestSql\(/, `${path}: 같은 날 확인은 공용 조각 하나를 쓴다(MP-Q8 ①)`);
+  return new Function('sameDayRequestSql', `return \`${text}\`;`)(sameDayRequestSql);
 }
 const vipSql = () => sqlFrom('server/cleaning/_dispatch.js', /async function getAvailableVip[\s\S]*?db\.query\(\s*`[\s\S]*?`[\s\S]*?db\.query\(\s*`([\s\S]*?)`/);
 const bulkSql = () => sqlFrom('server/cleaning/_dispatch.js', /async function dispatchBulk[\s\S]*?db\.query\(\s*`([\s\S]*?)`/);
@@ -73,3 +76,18 @@ test("[TC-WRK-SAME-DAY-KOREAN-DATE-SQL-005] SQL: the same Korean day's COMPLETED
 
 test("[TC-WRK-SAME-DAY-KOREAN-DATE-SQL-006] SQL: the same Korean day's ESCALATED job does not keep its cleaner busy — VIP, BULK and the first request agree",
   { skip: !enabled }, t => assertEndedJobDoesNotKeepCleanerBusy(t, 'ESCALATED'));
+
+// 요청 중 여섯 단계(src/domain/cleaningRequestStatus.js) 모두 그 담당자를 그날 바쁘게 한다 — 끝난 넷(003~006)과 합쳐 열 상태 전부
+test("[TC-WRK-SAME-DAY-KOREAN-DATE-SQL-007] SQL: every requesting status of the same Korean day keeps its cleaner busy — VIP, BULK and the first request agree",
+  { skip: !enabled }, async t => {
+    const { pool, cleanerId, other } = await setup(t, EARLY);
+    for (const status of ['PENDING', 'NOTIFYING_VIP_1', 'NOTIFYING_VIP_2', 'NOTIFYING_VIP_3', 'NOTIFYING_BULK', 'BULK_REMINDED']) {
+      await pool.query(`UPDATE cleaning_jobs SET status=$1 WHERE id <> $2`, [status, other.id]);
+      const vip = await pool.query(await vipSql(), [cleanerId, other.checkout_at, other.id]);
+      assert.equal(vip.rows.length, 1, `VIP ${status}`);
+      const bulk = await pool.query(await bulkSql(), [other.checkout_at, other.id]);
+      assert.equal(bulk.rows.some(c => c.id === cleanerId), false, `BULK candidates ${status}`);
+      const first = await pool.query(await initialSql(), [cleanerId, other.checkout_at, other.id]);
+      assert.equal(first.rows.length, 1, `first request ${status}`);
+    }
+  });

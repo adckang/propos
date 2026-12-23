@@ -304,7 +304,7 @@ describe("advanceJob — DB mock", () => {
           return { rows: recipient ? [recipient] : [] };
         }
         // 중복 발송 방지 체크
-        if (sql.includes("j.status NOT IN") && sql.includes("cleaning_notifs")) {
+        if (sql.startsWith("SELECT 1 WHERE EXISTS") && sql.includes("cleaning_notifs")) {
           return { rows: [] }; // 겹치는 job 없음
         }
         // createNotif 기존 조회

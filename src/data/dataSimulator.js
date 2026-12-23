@@ -6,16 +6,15 @@
  * 행 집합을 로컬 파일·테스트·운영 DB 어디서든 같은 규칙으로 검사한다.
  */
 import { ASSIGNED_STATUSES } from '../domain/cleaningAssignedStatus.js';
+import { CLEANING_JOB_STATUSES } from '../domain/cleaningRequestStatus.js';
 
 export const DATA_ORIGINS = Object.freeze({
   REAL: 'REAL',
   SIMULATED: 'SIMULATED',
 });
 
-export const VALID_JOB_STATUSES = Object.freeze([
-  'PENDING', 'NOTIFYING_VIP_1', 'NOTIFYING_VIP_2', 'NOTIFYING_VIP_3',
-  'NOTIFYING_BULK', 'BULK_REMINDED', 'ESCALATED', 'ASSIGNED', 'COMPLETED', 'CANCELLED',
-]);
+// 청소 일정 상태 열 개 — 정본은 cleaningRequestStatus.js(DB 상태 제약과 같다)
+export const VALID_JOB_STATUSES = CLEANING_JOB_STATUSES;
 
 export const VALID_JOB_SOURCES = Object.freeze(['MONTHLY_BATCH', 'SHORT_NOTICE']);
 export const VALID_RESERVATION_STATUSES = Object.freeze(['ACTIVE', 'CANCELLED', 'BLOCKED']);

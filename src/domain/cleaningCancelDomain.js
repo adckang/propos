@@ -7,9 +7,10 @@
  * 운영자 Slack) 담당자의 구글 예약을 지운다.
  */
 
-const CANCELLABLE_ANY_TIME = new Set([
-  'PENDING', 'NOTIFYING_VIP_1', 'NOTIFYING_VIP_2', 'NOTIFYING_VIP_3', 'NOTIFYING_BULK', 'BULK_REMINDED', 'ESCALATED',
-]);
+import { UNASSIGNED_OPEN_STATUSES } from './cleaningRequestStatus.js';
+
+// 언제든 취소할 수 있는 청소 = 아직 담당자가 없는 청소(요청 전·요청 중·배정 실패)
+const CANCELLABLE_ANY_TIME = new Set(UNASSIGNED_OPEN_STATUSES);
 
 /**
  * @param {{ status?: string, cleaning_start_at?: string }} job

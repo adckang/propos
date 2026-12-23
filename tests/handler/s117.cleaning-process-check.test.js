@@ -65,6 +65,16 @@ describe('② 날짜별 칸 상태 — 절차(DEC-26): 청소가 있는 날은 �
     assert.equal(rowOf(result, '2026-11-29').level, 'bad');
     assert.match(rowOf(result, '2026-11-29').note, /담당자가 예약할 수 없어요/);
     assert.equal(result.summary.problems, 1);
+    // 요청이 나간 단계는 모두 같다 — 1~3순위·전체 요청·전체 재알림, 그리고 배정 실패(운영자가 사람을 구하는 중). MP-7 K3 정리 전에는
+    // 재알림 단계를 빠뜨려도 어떤 시험도 실패하지 않았다
+    for (const status of ['NOTIFYING_VIP_1', 'NOTIFYING_VIP_2', 'NOTIFYING_VIP_3', 'NOTIFYING_BULK', 'BULK_REMINDED', 'ESCALATED']) {
+      const blocked = slotDayRows({ today, days: 2, blockedDays: ['2026-11-28', '2026-11-29'], jobs: [job('2026-11-29', status)] });
+      assert.equal(rowOf(blocked, '2026-11-29').level, 'bad', status);
+      assert.match(rowOf(blocked, '2026-11-29').note, /요청이 나갔는데 칸이 막혀 있어요/, status);
+      const open = slotDayRows({ today, days: 2, blockedDays: ['2026-11-28'], jobs: [job('2026-11-29', status)] });
+      assert.equal(rowOf(open, '2026-11-29').level, 'ok', status);
+      assert.match(rowOf(open, '2026-11-29').note, /요청 중 · 칸 열림/, status);
+    }
   });
 
   test('퇴실이 없는데 열려 있거나, 요청 전 퇴실인데 막혀 있으면 주황(12월 퇴실 날이 막혀 보이던 경우)', () => {

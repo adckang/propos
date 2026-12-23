@@ -1,4 +1,5 @@
 import { console } from '../observability/console.js'; // 가린 구조화 로그 한 줄(error_observability 10절)
+import { UNASSIGNED_OPEN_STATUSES, toSqlList } from '../../src/domain/cleaningRequestStatus.js';
 
 /** 'YYYY-MM-DD' → 'M월 D일' */
 const koreanDay = dateKey => `${Number(dateKey.slice(5, 7))}월 ${Number(dateKey.slice(8, 10))}일`;
@@ -39,7 +40,7 @@ export async function assignFromCalendarEvents(db, {
        AND to_char(checkout_at AT TIME ZONE 'Asia/Seoul', 'YYYY-MM-DD') = $2
        AND data_origin='REAL'
        AND (
-         status IN ('PENDING','NOTIFYING_VIP_1','NOTIFYING_VIP_2','NOTIFYING_VIP_3','NOTIFYING_BULK','BULK_REMINDED','ESCALATED')
+         status IN ${toSqlList(UNASSIGNED_OPEN_STATUSES)}
          OR (status = 'ASSIGNED' AND (assigned_cleaner_id IS NULL OR google_event_id=$3))
        )
        LIMIT 1`,

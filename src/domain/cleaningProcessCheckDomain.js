@@ -10,10 +10,12 @@
 import { BLOCK_AHEAD_MONTHS, planJobDispatch } from './cleaningDispatchRule.js';
 import { toKstDateKey } from './monthlyCalendarDomain.js';
 import { ASSIGNED_STATUSES } from './cleaningAssignedStatus.js';
+import { REQUEST_SENT_STATUSES } from './cleaningRequestStatus.js';
 
 const DAY_MS = 86_400_000;
 const KST_MS = 9 * 3_600_000;
-const REQUESTING = new Set(['NOTIFYING_VIP_1', 'NOTIFYING_VIP_2', 'NOTIFYING_VIP_3', 'NOTIFYING_BULK', 'BULK_REMINDED', 'ESCALATED']);
+// 요청이 나간 청소(1~3순위·전체 요청·재알림·배정 실패) — 그날 칸이 열려 있어야 한다. "요청 중"(요청 전 포함, 배정 실패 제외)과 다른 묶음이다
+const REQUEST_SENT_STATUS_SET = new Set(REQUEST_SENT_STATUSES);
 
 /** Date/ISO → 한국 날짜 'YYYY-MM-DD' — 서버의 칸(블로커) 날짜와 같은 함수 */
 export const kstDay = toKstDateKey;
@@ -93,7 +95,7 @@ function judgeDay({ job, isBlocked, monthDue, now }) {
     if (isBlocked) return { level: 'warn', note: '퇴실인데 칸이 막혀 있어요 — 담당자가 이 날 예약할 수 없어요(다음 정기 작업 때 열어요)' };
     return { level: 'ok', note: `퇴실 · 칸 열림 · ${requestDay} 요청 예정` };
   }
-  if (REQUESTING.has(job.status)) {
+  if (REQUEST_SENT_STATUS_SET.has(job.status)) {
     return isBlocked
       ? { level: 'bad', note: '요청이 나갔는데 칸이 막혀 있어요 — 담당자가 예약할 수 없어요(다음 요청 작업 때 다시 열어요)' }
       : { level: 'ok', note: '퇴실 · 요청 중 · 칸 열림' };

@@ -1,6 +1,7 @@
 // Durable record for a cleaner's first VIP request. External calls never run
 // inside a DB transaction. Existing untracked notification rows stay legacy.
 import { randomUUID } from 'node:crypto';
+import { REQUEST_ENDED_STATUSES, toSqlList } from '../../src/domain/cleaningRequestStatus.js';
 
 const RETRY_LIMIT = 3;
 const IN_FLIGHT_MS = 120_000;
@@ -66,6 +67,19 @@ export async function createNotif(db, { jobId, cleanerId, tier, dataOrigin = 'RE
   throw new Error(`토큰 생성 실패 (job=${jobId}, cleaner=${cleanerId})`);
 }
 
+/**
+ * 담당자 한 명에게 같은 날 요청은 하나(WRK.2.2) — 그 담당자가 그날(한국 날짜, RF-51) 다른 청소를 요청받는 중이면 참인 SQL 조건.
+ * 1~3순위 고르기·전체 요청 대상(_dispatch.js)과 보내기 직전 다시 확인(아래)이 이 조각 하나를 쓴다(MP-Q8 ①). 인자는 SQL 식이다
+ * (자리표시자 `$1`이나 열 이름 `c.id`). 요청 중 = 끝난 네 상태가 아닌 청소(src/domain/cleaningRequestStatus.js).
+ */
+export function sameDayRequestSql({ cleaner, checkout, exceptJob }) {
+  return `EXISTS (SELECT 1 FROM cleaning_notifs n2 JOIN cleaning_jobs j2 ON j2.id = n2.job_id
+    WHERE n2.cleaner_id = ${cleaner}
+      AND to_char(j2.checkout_at AT TIME ZONE 'Asia/Seoul', 'YYYY-MM-DD') = to_char(${checkout}::timestamptz AT TIME ZONE 'Asia/Seoul', 'YYYY-MM-DD')
+      AND j2.status NOT IN ${toSqlList(REQUEST_ENDED_STATUSES)}
+      AND j2.id != ${exceptJob})`;
+}
+
 function stopped(state, errorCode) { return { state, ok: false, errorCode }; }
 export async function prepareInitialDelivery(pool, { job, cleaner, nextStatus, payload }) {
   return transaction(pool, async client => {
@@ -74,7 +88,7 @@ export async function prepareInitialDelivery(pool, { job, cleaner, nextStatus, p
         p.google_calendar_booking_url AS booking_url, p.host_phone AS host_phone FROM cleaning_jobs j
        JOIN property_cleaning_config p ON p.property_id=j.property_id WHERE j.id=$1 FOR UPDATE OF j,p`, [job.id]);
     if (!current || current.data_origin !== 'REAL' || current.property_data_origin !== 'REAL') return stopped('CANCELLED', 'DELIVERY_NOT_REAL');
-    if (['CANCELLED','ASSIGNED','COMPLETED','ESCALATED'].includes(current.status)) return stopped('CANCELLED', 'JOB_NO_LONGER_REQUESTING');
+    if (REQUEST_ENDED_STATUSES.includes(current.status)) return stopped('CANCELLED', 'JOB_NO_LONGER_REQUESTING');
     if (current.status !== job.status) return stopped('STALE', 'JOB_STATE_CHANGED');
     if (current.property_id !== job.property_id) return stopped('STALE', 'JOB_PROPERTY_CHANGED');
     const { rows: [saved] } = await client.query(`SELECT ${trackedColumns} FROM cleaning_notifs WHERE job_id=$1 AND cleaner_id=$2`, [job.id, cleaner.id]);
@@ -103,10 +117,8 @@ export async function prepareInitialDelivery(pool, { job, cleaner, nextStatus, p
       return stopped('FAILED', 'RECIPIENT_CHANGED');
     }
     const { rows: busy } = await client.query(
-      `SELECT 1 FROM cleaning_jobs j JOIN cleaning_notifs n ON n.job_id=j.id
-       WHERE n.cleaner_id=$1 AND to_char(j.checkout_at AT TIME ZONE 'Asia/Seoul', 'YYYY-MM-DD') = to_char($2::timestamptz AT TIME ZONE 'Asia/Seoul', 'YYYY-MM-DD')
-       AND j.status NOT IN ('ASSIGNED','COMPLETED','ESCALATED','CANCELLED') AND j.id!=$3 LIMIT 1`,
-    [cleaner.id, current.checkout_at, current.id]); // 같은 날은 한국 날짜(RF-51)
+      `SELECT 1 WHERE ${sameDayRequestSql({ cleaner: '$1', checkout: '$2', exceptJob: '$3' })}`,
+    [cleaner.id, current.checkout_at, current.id]);
     if (busy.length) return stopped('FAILED', 'RECIPIENT_UNAVAILABLE');
     const snapshot = { kind: 'INITIAL_REQUEST', expectedStatus: current.status, nextStatus,
       propertyId: current.property_id, checkoutAt: current.checkout_at, cleaningStartAt: current.cleaning_start_at,

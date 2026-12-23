@@ -60,6 +60,20 @@ describe('data simulator contract', () => {
       [['SIM_001', 'check_in_detected', '2026-10-12T00:00:00.000Z']]);
   });
 
+  // DB 상태 제약의 열 상태는 모두 맞는 상태다 — MP-7 K3 정리 전에는 데이터 검사 목록에서 재알림 단계를 빠뜨려도 어떤 시험도
+  // 실패하지 않았다(재알림한 청소를 "상태가 잘못됐습니다"로 잘못 경고한다)
+  test('청소 일정 상태 열 개는 상태 오류가 아니고, 그 밖의 상태는 오류다', () => {
+    const statuses = ['PENDING', 'NOTIFYING_VIP_1', 'NOTIFYING_VIP_2', 'NOTIFYING_VIP_3', 'NOTIFYING_BULK', 'BULK_REMINDED',
+      'ESCALATED', 'ASSIGNED', 'COMPLETED', 'CANCELLED'];
+    const statusIssues = status => {
+      const dataset = validDataset();
+      dataset.jobs[0].status = status;
+      return validateDataset(dataset).issues.filter(issue => issue.code === 'JOB_STATUS_INVALID').map(issue => issue.message);
+    };
+    for (const status of statuses) assert.deepEqual(statusIssues(status), [], status);
+    assert.deepEqual(statusIssues('DONE'), ['청소작업 상태가 잘못됐습니다: DONE']);
+  });
+
   test('같은 입력은 같은 UID·이벤트를 만든다', () => {
     const input = generateSyntheticProperties({ propertyCount: 2, reservationsPerProperty: 3, startDate: '2026-10-12T00:00:00Z' });
     const first = buildSimulatedDataset(input, { seed: 'fixed-seed' });

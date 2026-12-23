@@ -4,6 +4,7 @@ import {
 } from './roomStateFromEventsDomain.js';
 import { getNextRoomState, isValidTransition } from './room-state/roomStateDomain.js';
 import { ASSIGNED_STATUSES } from './cleaningAssignedStatus.js';
+import { REQUESTING_CLEANING_STATUSES } from './cleaningRequestStatus.js';
 import {
   detectCleaningTimeFailures,
   detectPreStayOptimizationFailures,
@@ -275,17 +276,14 @@ export function buildFutureCalendarDays(properties = [], range, cleaningItems = 
   return days;
 }
 
-// "아직 자동으로 진행 중"인 상태들 — 서버의 "같은 날 다른 요청을 받고 있는 담당자" 검사(_dispatch.js·_initialDelivery.js)도
-// 같은 분류를 쓴다(끝난 상태 넷을 빼는 꼴로 적는다)
-const REQUESTING_CLEANING_STATUSES = new Set([
-  'PENDING', 'NOTIFYING_VIP_1', 'NOTIFYING_VIP_2', 'NOTIFYING_VIP_3',
-  'NOTIFYING_BULK', 'BULK_REMINDED',
-]);
+// "아직 자동으로 진행 중"인 상태들 — 정본은 cleaningRequestStatus.js(작업봇). 서버의 "같은 날 다른 요청을 받고 있는 담당자"
+// 검사(_initialDelivery.js sameDayRequestSql)도 같은 정본을 쓴다
+const REQUESTING_CLEANING_STATUS_SET = new Set(REQUESTING_CLEANING_STATUSES);
 
 // 같은 숙소·같은 날 청소 작업이 여럿이면 퇴실과 맞추는 하나 — 배정완료 > 요청중 > 배정 실패 > 취소
 function cleaningRank(item) {
   if (ASSIGNED_STATUSES.has(item.status)) return 0;
-  if (REQUESTING_CLEANING_STATUSES.has(item.status)) return 1;
+  if (REQUESTING_CLEANING_STATUS_SET.has(item.status)) return 1;
   if (item.status === 'ESCALATED') return 2;
   if (item.status === 'CANCELLED') return 3;
   return 4;
