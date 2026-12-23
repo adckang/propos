@@ -1,7 +1,6 @@
 /**
  * 청소 자동화 — Calendar Blocker 메커니즘 유닛 테스트
  * - getNextMonthDates(): 다음 달 날짜 목록 생성
- * - parseCheckoutsFromIcal(): Airbnb iCal 체크아웃 추출
  * - createBlockerEvent(): 블로커 이벤트 HTTP body 검증
  * - deleteBlockerEvent(): 404/410 멱등성 검증
  */
@@ -20,7 +19,6 @@ import {
   getBlockAheadDates,
   getNextMonthDates,
   openCleaningSlot,
-  parseCheckoutsFromIcal,
 } from "../../server/cleaning/_calendar.js";
 import { planJobDispatch, toKstDateKey } from "../../server/cleaning/_dispatch.js";
 import { monthShouldBeBlocked } from "../../src/domain/cleaningProcessCheckDomain.js";
@@ -109,115 +107,6 @@ describe("getBlockAheadDates — 다음 달부터 12개월의 날짜", () => {
       const after = `${m === 12 ? y + 1 : y}-${String(m === 12 ? 1 : m + 1).padStart(2, "0")}`;
       assert.equal(monthShouldBeBlocked(after, today), false, `${today}: ${after} 는 아직`);
     }
-  });
-});
-
-// ============================================================
-// parseCheckoutsFromIcal — Airbnb iCal 체크아웃 추출
-// ============================================================
-
-const SAMPLE_ICAL = `BEGIN:VCALENDAR
-VERSION:2.0
-PRODID:-//Airbnb//Airbnb//EN
-BEGIN:VEVENT
-DTSTART;VALUE=DATE:20261101
-DTEND;VALUE=DATE:20261103
-UID:airbnb-reservation-abc123@airbnb.com
-SUMMARY:Airbnb (Not available)
-END:VEVENT
-BEGIN:VEVENT
-DTSTART;VALUE=DATE:20261115
-DTEND;VALUE=DATE:20261117
-UID:airbnb-reservation-def456@airbnb.com
-SUMMARY:Airbnb (Not available)
-END:VEVENT
-BEGIN:VEVENT
-DTSTART;VALUE=DATE:20261205
-DTEND;VALUE=DATE:20261207
-UID:airbnb-reservation-xyz789@airbnb.com
-SUMMARY:Airbnb (Not available)
-END:VEVENT
-END:VCALENDAR`;
-
-describe("parseCheckoutsFromIcal — 기본 파싱", () => {
-  test("targetYM='2026-11' → 2개만 반환 (12월 제외)", () => {
-    const result = parseCheckoutsFromIcal(SAMPLE_ICAL, "2026-11");
-    assert.deepEqual(result, [
-      { date: "2026-11-03", uid: "airbnb-reservation-abc123@airbnb.com" },
-      { date: "2026-11-17", uid: "airbnb-reservation-def456@airbnb.com" },
-    ]);
-  });
-
-  test("DTEND 날짜 → date 필드로 올바르게 파싱", () => {
-    const result = parseCheckoutsFromIcal(SAMPLE_ICAL, "2026-11");
-    assert.deepEqual(result.map(r => [r.date, r.uid]), [
-      ["2026-11-03", "airbnb-reservation-abc123@airbnb.com"],
-      ["2026-11-17", "airbnb-reservation-def456@airbnb.com"],
-    ]);
-  });
-
-  test("UID → uid 필드로 파싱", () => {
-    const result = parseCheckoutsFromIcal(SAMPLE_ICAL, "2026-11");
-    const uid = result.find((r) => r.date === "2026-11-03")?.uid;
-    assert.equal(uid, "airbnb-reservation-abc123@airbnb.com");
-  });
-
-  test("targetYM='2026-12' → 1개만 반환", () => {
-    const result = parseCheckoutsFromIcal(SAMPLE_ICAL, "2026-12");
-    assert.deepEqual(result, [{ date: "2026-12-07", uid: "airbnb-reservation-xyz789@airbnb.com" }]);
-  });
-
-  test("해당 월 예약 없으면 빈 배열 반환", () => {
-    const result = parseCheckoutsFromIcal(SAMPLE_ICAL, "2026-10");
-    assert.equal(result.length, 0);
-  });
-
-  test("빈 iCal → 빈 배열 반환", () => {
-    const result = parseCheckoutsFromIcal("BEGIN:VCALENDAR\nEND:VCALENDAR", "2026-11");
-    assert.equal(result.length, 0);
-  });
-});
-
-describe("parseCheckoutsFromIcal — DTEND 포맷 변형", () => {
-  test("DTEND;VALUE=DATE 포맷 파싱", () => {
-    const ical = `BEGIN:VCALENDAR\nBEGIN:VEVENT\nDTEND;VALUE=DATE:20261105\nUID:uid1\nEND:VEVENT\nEND:VCALENDAR`;
-    const result = parseCheckoutsFromIcal(ical, "2026-11");
-    assert.deepEqual(result, [{ date: "2026-11-05", uid: "uid1" }]);
-  });
-
-  test("DTEND: 포맷 파싱 (세미콜론 없음)", () => {
-    const ical = `BEGIN:VCALENDAR\nBEGIN:VEVENT\nDTEND:20261110\nUID:uid2\nEND:VEVENT\nEND:VCALENDAR`;
-    const result = parseCheckoutsFromIcal(ical, "2026-11");
-    assert.deepEqual(result, [{ date: "2026-11-10", uid: "uid2" }]);
-  });
-
-  test("DTEND 없는 VEVENT → 건너뜀", () => {
-    const ical = `BEGIN:VCALENDAR\nBEGIN:VEVENT\nDTSTART:20261105\nUID:uid3\nEND:VEVENT\nEND:VCALENDAR`;
-    const result = parseCheckoutsFromIcal(ical, "2026-11");
-    assert.equal(result.length, 0);
-  });
-
-  test("UID 없는 VEVENT → uid=null 반환", () => {
-    const ical = `BEGIN:VCALENDAR\nBEGIN:VEVENT\nDTEND:20261115\nEND:VEVENT\nEND:VCALENDAR`;
-    const result = parseCheckoutsFromIcal(ical, "2026-11");
-    assert.deepEqual(result, [{ date: "2026-11-15", uid: null }]);
-  });
-});
-
-describe("parseCheckoutsFromIcal — 중복 UID 처리", () => {
-  test("같은 UID가 두 번 나타나도 결과는 1건", () => {
-    const ical = `BEGIN:VCALENDAR
-BEGIN:VEVENT
-DTEND;VALUE=DATE:20261103
-UID:duplicate-uid@airbnb.com
-END:VEVENT
-BEGIN:VEVENT
-DTEND;VALUE=DATE:20261103
-UID:duplicate-uid@airbnb.com
-END:VEVENT
-END:VCALENDAR`;
-    const result = parseCheckoutsFromIcal(ical, "2026-11");
-    assert.deepEqual(result, [{ date: "2026-11-03", uid: "duplicate-uid@airbnb.com" }]);
   });
 });
 

@@ -155,7 +155,7 @@ TC를 다음 순서로 추적할 수 있게 만든다.
 | [s30.job-cancellation.test.js](tests/handler/s30.job-cancellation.test.js) | 수동 취소. 관리자 청소 API와 정기 후속 처리는 TCR-05에서 분리 |
 | [s36.cleaning-integration.test.js](tests/handler/s36.cleaning-integration.test.js) | Gmail 웹훅·Watch. 정기 후속 처리와 SMS 게이트웨이는 TCR-05에서 분리 |
 | [s44.future-week-report.test.js](tests/unit/s44.future-week-report.test.js) | 미래 기간·레포트 계약 다수 |
-| [s29.future-checkouts.test.js](tests/unit/s29.future-checkouts.test.js) | TCR-05에서 iCal 날짜 추출을 단위 시험으로 분리. Gmail·iCal 재조회는 실제 코드 시험으로 검증 |
+| `s29.future-checkouts.test.js`(지움) | TCR-05에서 iCal 날짜 추출을 단위 시험으로 분리. Gmail·iCal 재조회는 실제 코드 시험으로 검증. 시험하던 함수를 운영에서 부르지 않아 2026-12-23 함께 지웠다([MP-Q11](docs/maintainability_plan.md#mp-open)) |
 
 줄 수는 적지 않는다. 대상을 고를 때 `wc -l`로 다시 잰다.
 
@@ -491,7 +491,7 @@ TCR-02에서 별도 승인을 받아 machine-readable registry를 만든다. 이
 - [s30 수동 취소](tests/handler/s30.job-cancellation.test.js)에서는 [관리자 청소 API](tests/handler/s30.cleaning-admin-routes.test.js)와 [정기 후속 처리](tests/handler/s30.cleaning-followup.test.js)를 분리했다.
 - [s36 Gmail 웹훅·Watch](tests/handler/s36.cleaning-integration.test.js)의 요청 대기·VIP 시간 초과 검사는 정기 후속 처리로 옮겼고, [SMS 게이트웨이 요청 검사](tests/handler/s36.sms-gateway-headers.test.js)는 별도 파일로 분리했다. 분리 전후 시험 113개와 묶음 16개의 이름·통과 결과가 일치했다.
 - s56은 [달력 계산](tests/unit/s56.calendar-day-actions.test.js), [달력 화면 연결](tests/contract/s56.calendar-day-navigation.test.js), [데모 청소 통계](tests/unit/s56.demo-cleaning-stats.test.js)로 분리했다. SQL로 대체한 2개를 제외한 기존 시험 51개는 그대로 옮겼다.
-- s29에서 실제 `parseAllFutureCheckouts`를 호출하는 시험 6개를 [iCal 퇴실 날짜 추출](tests/unit/s29.future-checkouts.test.js)로 옮겼다. 운영 동기화는 s115 시험이 맡는다.
+- s29에서 실제 `parseAllFutureCheckouts`를 호출하는 시험 6개를 iCal 퇴실 날짜 추출(`tests/unit/s29.future-checkouts.test.js`)로 옮겼다. 운영 동기화는 s115 시험이 맡는다. 그 함수를 운영에서 부르지 않아 2026-12-23 시험과 함께 지웠다([MP-Q11](docs/maintainability_plan.md#mp-open)).
 
 작업:
 
@@ -563,7 +563,7 @@ TCR-02에서 별도 승인을 받아 machine-readable registry를 만든다. 이
 | --- | --- |
 | TCR-03 수준별 이동 | `git diff --name-status -M 510649d^ 510649d -- tests`에서 이전·현재 경로를 확인한다. 안정 ID와 대조할 때는 [시험 목록](tests/tc-registry.yaml)의 `file`·`legacy_ids`를 사용한다. |
 | TCR-05 중복 검사 | 위 TCR-05 표에 각 검사의 대체 시험이 있다. 제거 전 파일은 해당 커밋의 부모에서 `git show <commit>^:<기존 경로>`로 조회할 수 있다. |
-| s29·s74 파일 교체 | s29는 [퇴실 날짜 단위 시험](tests/unit/s29.future-checkouts.test.js), s74는 [숙소 이름 변경 통합 시험](tests/integration/s74.property-rename-migrations.test.js)으로 옮겼다. 이전 파일은 각각 `69efe22^`, `6ae5746^`에 있다. |
+| s29·s74 파일 교체 | s29는 퇴실 날짜 단위 시험(`tests/unit/s29.future-checkouts.test.js`)으로 옮겼다가 2026-12-23 시험하던 함수와 함께 지웠다(MP-Q11 — `git log --diff-filter=D -- tests/unit/s29.future-checkouts.test.js`로 지운 커밋을 찾는다). s74는 [숙소 이름 변경 통합 시험](tests/integration/s74.property-rename-migrations.test.js)으로 옮겼다. 이전 파일은 각각 `69efe22^`, `6ae5746^`에 있다. |
 | s30·s36·s56 분리 | TCR-05의 분리 목록에 현재 경로를 기록했다. 이전 파일은 `0373a99^`(s30·s36), `718c468^`(s56)에 있다. |
 | s52 단위에서 핸들러로 이동 | 실제 렌더 시험을 포함한 [현재 시각 표시 묶음](tests/handler/s52.now-marker.test.js)의 ID는 `TC-RPT-NOW-MARKER`다. 이전 파일은 `336cc33:tests/unit/s52.now-marker.test.js`에 있다. |
 | s53·s56·s64 화면 동작 시험 | [s40 브라우저 시험](tests/browser/e2e/s40.dashboard.spec.js)의 ID는 `TC-UI-DASHBOARD`이며 `legacy_ids`에 s53·s56·s64를 추가했다. 교체 전 파일은 `e9a9204`에서 같은 경로로 조회한다. |

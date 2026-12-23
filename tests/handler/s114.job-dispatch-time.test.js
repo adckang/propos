@@ -10,7 +10,7 @@
  */
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { parse } from '@babel/parser';
 import * as dispatchModule from '../../server/cleaning/_dispatch.js';
 import { reservationUidOf } from '../../server/cleaning/_reservationSync.js';
@@ -459,5 +459,18 @@ describe('소스 계약 — 작업을 만드는 모든 곳', () => {
       'api/cleaning/[...slug].js': 0, 'server/cleaning/_icalSync.js': 1, 'api/cron/[...slug].js': 0,
       'scripts/backfill-real-reservations.mjs': 1, 'scripts/seed-simulated-data.mjs': 1,
     });
+  });
+
+  test('서버·스크립트는 예약 캘린더(iCal)를 icalParser.js 로만 읽는다 — 체크아웃만 따로 뽑는 파서를 두지 않는다(MP-Q11)', () => {
+    // _calendar.js 에 퇴실 날짜만 뽑는 파서 셋이 부르는 곳 없이 남아 예약을 읽는 길이 둘로 보였다 — 2026-12-23 지웠다.
+    // 예약 가져오기·화면 동기화·백필은 모두 parseVEvents·airbnbEventsToReservations 를 쓴다
+    const walk = dir => readdirSync(new URL(`../../${dir}/`, import.meta.url), { withFileTypes: true }).flatMap(entry =>
+      entry.isDirectory() ? (entry.name === 'node_modules' ? [] : walk(`${dir}/${entry.name}`))
+        : /\.(?:m?js|cjs)$/.test(entry.name) ? [`${dir}/${entry.name}`] : []);
+    const ownParsers = ['api', 'server', 'scripts'].flatMap(walk).filter(file => /BEGIN:VEVENT|DTEND/.test(read(file)));
+    assert.deepEqual(ownParsers, []);
+    for (const file of ['server/cleaning/_icalSync.js', 'scripts/backfill-real-reservations.mjs']) {
+      assert.match(read(file), /from ['"][./]+src\/domain\/room-state\/icalParser\.js['"]/, `${file}: 예약은 icalParser.js 로 읽는다`);
+    }
   });
 });

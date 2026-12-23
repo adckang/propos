@@ -273,38 +273,3 @@ export function getBlockAheadDates(now = new Date(), months = BLOCK_AHEAD_MONTHS
   }
   return dates;
 }
-
-// ── iCal 파싱 ─────────────────────────────────────────────
-
-function parseIcalCheckouts(icalText, datePredicate) {
-  const results = new Map();
-  for (const block of icalText.split("BEGIN:VEVENT").slice(1)) {
-    const uidM   = block.match(/UID:([^\r\n]+)/);
-    const dtendM = block.match(/DTEND(?:;[^:]*)?:(\d{8})/);
-    if (!dtendM) continue;
-    const raw  = dtendM[1];
-    const date = `${raw.slice(0, 4)}-${raw.slice(4, 6)}-${raw.slice(6, 8)}`;
-    if (!datePredicate(date)) continue;
-    const uid = uidM?.[1]?.trim() ?? null;
-    const key = uid ?? date;
-    if (!results.has(key)) results.set(key, { date, uid });
-  }
-  return [...results.values()];
-}
-
-/**
- * Airbnb iCal → 특정 달 체크아웃 날짜 추출.
- * targetYM: "YYYY-MM" (월간 배치용).
- */
-export function parseCheckoutsFromIcal(icalText, targetYM) {
-  return parseIcalCheckouts(icalText, (d) => d.startsWith(targetYM));
-}
-
-/**
- * Airbnb iCal → 오늘 이후 모든 체크아웃 날짜 추출.
- * Gmail 웹훅 즉시 재폴링용 (월 필터 없음).
- */
-export function parseAllFutureCheckouts(icalText, nowMs = Date.now()) {
-  const today = new Date(nowMs).toISOString().slice(0, 10);
-  return parseIcalCheckouts(icalText, (d) => d >= today);
-}
