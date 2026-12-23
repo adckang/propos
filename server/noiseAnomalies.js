@@ -1,6 +1,10 @@
 /** RF-25 두 번째 정본 감지기 — 체류 중 소음 임계값 초과 3분 지속. */
 import { formatAnomalyTimingCriterion } from '../src/domain/anomalyPolicyDomain.js';
 import {
+  NOISE_ANOMALY_DETECTION_MINUTES as NOISE_DETECTION_MINUTES,
+  NOISE_ANOMALY_THRESHOLD_DB as NOISE_THRESHOLD_DB,
+} from '../src/application/noiseAnomalyDetector.js';
+import {
   buildAnomalyIncidentKey,
   confirmAnomalyStabilized,
   endAnomaly,
@@ -8,8 +12,7 @@ import {
   openAnomaly,
 } from './anomalyRepository.js';
 
-export const NOISE_THRESHOLD_DB = 65;
-export const NOISE_DETECTION_MINUTES = 3;
+// 기준값은 Pi 감지기가 정한다 — 서버는 받은 기록이 같은 기준인지 확인만 한다. 숫자를 여기 따로 적지 않는다(봇 지도 STA.4.1, MP-7 K9)
 const DETECTION_MS = NOISE_DETECTION_MINUTES * 60_000;
 
 function required(value, label) {

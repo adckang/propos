@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { createCleaningSqlFixture } from '../helpers/cleaningDeliveryFixture.js';
 import { reconcileVacantEnergySignal } from '../../server/vacantEnergyAnomalies.js';
+import { VacantEnergyAnomalyDetector } from '../../src/application/vacantEnergyAnomalyDetector.js';
 
 const enabled = !!(process.env.PGLITE_TEST_ROOT || process.env.CLEANING_TEST_DATABASE_URL);
 const PROPERTY = 'fixture-property';
@@ -137,4 +138,26 @@ test('RF-25 빈방 에너지: 해결 뒤 같은 공실의 재발은 새 사건�
   const { rows: [terminal] } = await f.pool.query(`SELECT state FROM automation_anomaly_history
     WHERE anomaly_id=$1 ORDER BY occurred_at DESC,recorded_at DESC,id DESC LIMIT 1`, [second.anomalyId]);
   assert.equal(terminal.state, 'UNRESOLVED_ENDED');
+});
+
+test('RF-25 빈방 에너지: Pi 감지기가 만든 발생 기록을 서버가 그대로 받는다 — 기준값이 한 곳(봇 지도 STA.4.1, MP-7 K9)', {
+  skip: !enabled, timeout: 120_000,
+}, async t => {
+  const f = await createCleaningSqlFixture();
+  t.after(() => f.close());
+  await ensureEvents(f.pool);
+  const base = new Date((await f.pool.query('SELECT NOW() AS now')).rows[0].now).getTime();
+  await f.pool.query(`INSERT INTO events(id,property_id,type,is_soft,device_time,data,status)
+    VALUES($1,$2,'scheduled_cleaning_finished',false,$3,'{}'::jsonb,'processed')`,
+  [randomUUID(), PROPERTY, new Date(base - 60_000).toISOString()]);
+  const detector = new VacantEnergyAnomalyDetector();
+  const reading = now => ({ activeSources: ['에어컨'], now, eligible: true, targetEnded: false });
+  assert.deepEqual(detector.evaluate(reading(base)), []);
+  const events = detector.evaluate(reading(base + 60 * 60_000));
+  assert.equal(events.length, 1);
+  const [event] = events;
+  const opened = await reconcileVacantEnergySignal(f.pool, {
+    eventId: randomUUID(), propertyId: PROPERTY, type: event.type, occurredAt: new Date(event.timestamp).toISOString(), data: event.data,
+  });
+  assert.equal(opened.opened, true);
 });

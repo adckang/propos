@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { createCleaningSqlFixture } from '../helpers/cleaningDeliveryFixture.js';
 import { reconcileDeviceOfflineSignal } from '../../server/deviceOfflineAnomalies.js';
+import { DeviceOfflineAnomalyDetector } from '../../src/application/deviceOfflineAnomalyDetector.js';
 
 const enabled = !!(process.env.PGLITE_TEST_ROOT || process.env.CLEANING_TEST_DATABASE_URL);
 const PROPERTY = 'fixture-property';
@@ -87,4 +88,22 @@ test('RF-25 기기 오프라인: 매핑에서 빠진 활성 기기는 대상 사
   assert.equal(terminal.state, 'TARGET_REMOVED');
   const { rows: open } = await f.pool.query('SELECT * FROM automation_open_incidents WHERE anomaly_id=$1', [opened.anomalyId]);
   assert.equal(open.length, 0);
+});
+
+test('RF-25 기기 오프라인: Pi 감지기가 만든 발생 기록을 서버가 그대로 받는다 — 기준값이 한 곳(봇 지도 STA.4.1, MP-7 K9)', {
+  skip: !enabled, timeout: 120_000,
+}, async t => {
+  const f = await createCleaningSqlFixture();
+  t.after(() => f.close());
+  const base = new Date((await f.pool.query('SELECT NOW() AS now')).rows[0].now).getTime();
+  const detector = new DeviceOfflineAnomalyDetector();
+  const reading = now => ({ devices: [{ entityId: ENTITY, name: '거실 조명', status: 'offline' }], now });
+  assert.deepEqual(detector.evaluate(reading(base)), []);
+  const events = detector.evaluate(reading(base + 60 * 60_000));
+  assert.equal(events.length, 1);
+  const [event] = events;
+  const opened = await reconcileDeviceOfflineSignal(f.pool, {
+    eventId: randomUUID(), propertyId: PROPERTY, type: event.type, occurredAt: new Date(event.timestamp).toISOString(), data: event.data,
+  });
+  assert.equal(opened.opened, true);
 });

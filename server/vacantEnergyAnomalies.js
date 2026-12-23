@@ -1,5 +1,6 @@
 /** RF-25 세 번째 정본 감지기 — 공실 중 매핑 장치 30분 연속 가동. */
 import { formatAnomalyTimingCriterion } from '../src/domain/anomalyPolicyDomain.js';
+import { VACANT_ENERGY_DETECTION_MINUTES } from '../src/application/vacantEnergyAnomalyDetector.js';
 import {
   buildAnomalyIncidentKey,
   confirmAnomalyStabilized,
@@ -8,7 +9,7 @@ import {
   openAnomaly,
 } from './anomalyRepository.js';
 
-export const VACANT_ENERGY_DETECTION_MINUTES = 30;
+// 기준값은 Pi 감지기가 정한다 — 서버는 받은 기록이 같은 기준인지 확인만 한다. 숫자를 여기 따로 적지 않는다(봇 지도 STA.4.1, MP-7 K9)
 const DETECTION_MS = VACANT_ENERGY_DETECTION_MINUTES * 60_000;
 
 function required(value, label) {

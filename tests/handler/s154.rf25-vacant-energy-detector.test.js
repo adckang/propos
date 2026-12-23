@@ -1,10 +1,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import {
   VacantEnergyAnomalyDetector,
   VACANT_ENERGY_DETECTION_MINUTES,
 } from '../../src/application/vacantEnergyAnomalyDetector.js';
-import { formatVacantEnergyCriterion } from '../../server/vacantEnergyAnomalies.js';
+import { formatVacantEnergyCriterion, reconcileVacantEnergySignal } from '../../server/vacantEnergyAnomalies.js';
 import { request } from '../helpers/eventApiFixture.js';
 
 const MIN = 60_000;
@@ -165,4 +166,24 @@ test('RF-25 빈방 에너지 발생 알림은 실제 사건의 발생·해결 �
   assert.equal(result.res.code, 200);
   assert.equal(result.notices.length, 1);
   assert.equal(result.notices[0][3].label, alertLabel);
+});
+
+test('서버는 Pi 감지기의 빈방 에너지 기준을 불러 쓴다 — 숫자를 따로 적지 않는다(봇 지도 STA.4.1, MP-7 K9)', () => {
+  // 서버는 Pi가 보낸 기준이 자기 값과 다르면 기록을 거절한다. 두 곳에 따로 적으면 한쪽만 고쳐도 시험은 통과하고 운영에서 기록이 모두 거절된다
+  const source = readFileSync(new URL('../../server/vacantEnergyAnomalies.js', import.meta.url), 'utf8');
+  assert.match(source, /from '\.\.\/src\/application\/vacantEnergyAnomalyDetector\.js'/);
+  assert.doesNotMatch(source, /(?:THRESHOLD_DB|DETECTION_MINUTES)\s*=\s*\d/);
+});
+
+test('서버는 Pi 감지기가 만든 빈방 에너지 발생 기록의 기준을 받는다 — DB에 닿기 전 기준 확인을 통과한다(봇 지도 STA.4.1, MP-7 K9)', async () => {
+  const detector = new VacantEnergyAnomalyDetector();
+  assert.deepEqual(detector.evaluate(input(['에어컨'], 0)), []);
+  const [event] = detector.evaluate(input(['에어컨'], 60 * MIN));
+  assert.equal(event.type, 'vacant_energy_waste_detected');
+  // 기준이 같으면 확인을 지나 DB를 부른다 — 가짜 DB는 닿았다는 표시만 던진다(통합 시험 없이 npm test 에서도 본다)
+  const reached = new Error('DB에 닿았다 — 기준 확인을 통과했다');
+  const pool = new Proxy({}, { get: () => () => { throw reached; } });
+  await assert.rejects(reconcileVacantEnergySignal(pool, {
+    eventId: 'pi-event', propertyId: 'fixture-property', type: event.type, occurredAt: new Date(event.timestamp).toISOString(), data: event.data,
+  }), error => error === reached);
 });

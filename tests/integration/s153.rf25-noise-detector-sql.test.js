@@ -5,6 +5,7 @@ import { randomUUID } from 'node:crypto';
 import { createCleaningSqlFixture } from '../helpers/cleaningDeliveryFixture.js';
 import { saveReservationIdentity } from '../../server/cleaning/_reservationIdentity.js';
 import { reconcileNoiseSignal } from '../../server/noiseAnomalies.js';
+import { NoiseAnomalyDetector } from '../../src/application/noiseAnomalyDetector.js';
 
 const enabled = !!(process.env.PGLITE_TEST_ROOT || process.env.CLEANING_TEST_DATABASE_URL);
 const PROPERTY = 'fixture-property';
@@ -121,4 +122,26 @@ test('RF-25 소음 감지기: 해결 뒤 재발은 새 사건이고 숙박 종�
   const { rows: [terminal] } = await f.pool.query(`SELECT state FROM automation_anomaly_history
     WHERE anomaly_id=$1 ORDER BY occurred_at DESC,recorded_at DESC,id DESC LIMIT 1`, [second.anomalyId]);
   assert.equal(terminal.state, 'UNRESOLVED_ENDED');
+});
+
+test('RF-25 소음: Pi 감지기가 만든 발생 기록을 서버가 그대로 받는다 — 기준값이 한 곳(봇 지도 STA.4.1, MP-7 K9)', {
+  skip: !enabled, timeout: 120_000,
+}, async t => {
+  const f = await createCleaningSqlFixture();
+  t.after(() => f.close());
+  const base = new Date((await f.pool.query('SELECT NOW() AS now')).rows[0].now).getTime();
+  const reservation = await saveReservationIdentity(f.pool, {
+    propertyId: PROPERTY, reservationUid: 'rf25-noise-pi-event',
+    checkIn: new Date(base - 60 * 60_000).toISOString(), checkOut: new Date(base + 24 * 60 * 60_000).toISOString(), dataOrigin: 'REAL',
+  });
+  const detector = new NoiseAnomalyDetector();
+  const reading = now => ({ noiseLevel: 90, now, stayId: reservation.stayId, eligible: true });
+  assert.deepEqual(detector.evaluate(reading(base)), []);
+  const events = detector.evaluate(reading(base + 10 * 60_000));
+  assert.equal(events.length, 1);
+  const [event] = events;
+  const opened = await reconcileNoiseSignal(f.pool, {
+    eventId: randomUUID(), propertyId: PROPERTY, type: event.type, occurredAt: new Date(event.timestamp).toISOString(), data: event.data,
+  });
+  assert.equal(opened.opened, true);
 });
