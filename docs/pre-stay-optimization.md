@@ -190,7 +190,7 @@ Pi의 실제 장치 최적화 매핑과 이벤트 전송 인증값은 기존에 
 
 | 날짜 | 무엇을 | 커밋 |
 | --- | --- | --- |
-| 2026-12-23 | 입실 준비 코드를 두 봇으로 나눴다 — 이 예약을 준비할지·멈출지는 상태봇(`STA.6`: [preStayPreparationWindow.js](../src/domain/preStayPreparationWindow.js)의 규칙 + [`PreStayOptimizationController`](../src/application/preStayOptimizationController.js)), 구간 안에서 기기를 언제 어떻게 움직일지는 기기봇(`DEV.5`: [`PreStayDeviceController`](../src/application/preStayDeviceController.js) + [preStayOptimizationDomain.js](../src/domain/preStayOptimizationDomain.js)). 둘은 [봇 지도 BND-02](../documentation_traceability.md#bnd-02)의 준비 구간으로만 주고받는다. 동작·기록·알림은 그대로다 — 기존 입실 준비 시험이 고치지 않고 통과하고, 옛 코드와 나란히 돌린 무작위 8,000가지 순서에서 기록·기기 명령·알림·저장이 모두 같았다. Pi 반영은 위 1번 | — |
+| 2026-12-23 | 입실 준비 코드를 두 봇으로 나눴다 — 이 예약을 준비할지·멈출지는 상태봇(`STA.6`: [preStayPreparationWindow.js](../src/domain/preStayPreparationWindow.js)의 규칙 + [`PreStayOptimizationController`](../src/application/preStayOptimizationController.js)), 구간 안에서 기기를 언제 어떻게 움직일지는 기기봇(`DEV.5`: [`PreStayDeviceController`](../src/application/preStayDeviceController.js) + [preStayOptimizationDomain.js](../src/domain/preStayOptimizationDomain.js)). 둘은 [봇 지도 BND-02](../documentation_traceability.md#bnd-02)의 준비 구간으로만 주고받는다. 동작·기록·알림은 그대로다 — 기존 입실 준비 시험이 고치지 않고 통과하고, 옛 코드와 나란히 돌린 무작위 8,000가지 순서에서 기록·기기 명령·알림·저장이 모두 같았다. Pi 반영은 위 1번 | `ad1e2c5` |
 | 2026-12-14 | 방 연결이 없으면 입실 준비를 시작하지 않고 "준비 전에 도착" 기록도 남기지 않는다 · Pi가 직접 보내는 실패 알림은 실행 하나에 3번까지 · 서버가 `optimization_failed`를 처음 저장할 때 Slack 한 번 · 120분 상한을 `maxLeadMs` 한 상수로. 코드·시험 완료, Pi 반영은 위 1번 | `2544d91` |
 
 **정한 것 (2026-12-14 — 첫 줄은 사용자 위임, 나머지는 추천을 사용자가 승인)**
