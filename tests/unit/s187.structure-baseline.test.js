@@ -160,6 +160,8 @@ test('같은 규칙이 적힌 자리 — 규칙 글자를 코드·시험·문서
       "  AND to_char(j.cleaning_start_at AT TIME ZONE 'Asia/Seoul', 'YYYY-MM-DD') = $2", // 다른 칸의 날짜 → 안 센다
       "  AND j.status NOT IN ('ASSIGNED','COMPLETED','ESCALATED','CANCELLED')", // 끝난 네 상태 → 센다
       "if (['CANCELLED','ASSIGNED','COMPLETED','ESCALATED','PENDING'].includes(s)) {}", // 요청 단계가 섞인 다른 묶음 → 안 센다
+      '       ON CONFLICT (property_id,checkout_at) DO NOTHING`,', // 청소 일정을 새로 만든다 → 센다
+      '       ON CONFLICT (property_id,checkout_at) DO UPDATE SET', // 데이터를 덮어 넣는다 → 안 센다
     ].join('\n'),
     'T.md': [
       '| `WRK.6.1` | 다음 체크인 12시간 전부터 연다 | … |', // 봇 지도 3.4절의 그 규칙 장부 줄 → 그 규칙으로는 안 센다
@@ -172,6 +174,8 @@ test('같은 규칙이 적힌 자리 — 규칙 글자를 코드·시험·문서
       '| `WRK.2.2` | 같은 날 요청 하나 — 그날 다른 청소로 바쁨 | … |', // 장부 줄 → 안 센다
       '- 그날 다른 청소로 바쁨이면 건너뛴다', // 센다
       '| 끝 | 배정 완료·청소 완료·배정 실패·취소 |', // 센다
+      '| `SCH.3.1` | 청소 일정 만들기는 예약 가져오기 한 곳 | … |', // 장부 줄 → 안 센다
+      '- 매월 15일: 다음 달 청소 일정 만들기', // 센다
     ].join('\n'),
   };
   assert.deepEqual(Object.keys(files).map(placeKind),
@@ -185,6 +189,7 @@ test('같은 규칙이 적힌 자리 — 규칙 글자를 코드·시험·문서
     'WRK.2.1': { code: ['src/b.js:4'], tests: [], docs: ['T.md:5', 'T.md:7'] },
     'WRK.2.2': { code: ['src/b.js:6'], tests: [], docs: ['T.md:9'] },
     'WRK.2.3': { code: ['src/b.js:8'], tests: [], docs: ['T.md:10'] },
+    'SCH.3.1': { code: ['src/b.js:10'], tests: [], docs: ['T.md:12'] },
   });
   // 합계는 내지 않는다 — 셋을 따로 보여 준다
   assert.deepEqual(formatRulePlaces(places), [
@@ -193,6 +198,7 @@ test('같은 규칙이 적힌 자리 — 규칙 글자를 코드·시험·문서
     '같은 규칙이 적힌 자리 WRK.2.1 전체 요청 3시간 뒤 배정 실패: 코드 1줄(1개 파일) · 시험 0줄(0개 파일) · 문서 2줄(1개 파일)',
     '같은 규칙이 적힌 자리 WRK.2.2 같은 날 요청 하나 — 담당자 한 명에게 한국 날짜 하루 한 건: 코드 1줄(1개 파일) · 시험 0줄(0개 파일) · 문서 1줄(1개 파일)',
     '같은 규칙이 적힌 자리 WRK.2.3 요청 중 — 끝난 네 상태(배정 완료·청소 완료·배정 실패·취소)가 아닌 청소: 코드 1줄(1개 파일) · 시험 0줄(0개 파일) · 문서 1줄(1개 파일)',
+    '같은 규칙이 적힌 자리 SCH.3.1 청소 일정은 청소 의무 하나에 하나 — 예약 가져오기가 만든다: 코드 1줄(1개 파일) · 시험 0줄(0개 파일) · 문서 1줄(1개 파일)',
   ]);
   assert.deepEqual(formatRulePlaces(places, { list: true }).slice(0, 7), [
     formatRulePlaces(places)[0],
@@ -201,7 +207,7 @@ test('같은 규칙이 적힌 자리 — 규칙 글자를 코드·시험·문서
   ]);
   // 코드에서 못 찾으면 0으로 넘기지 않고 알린다(실패시키지는 않는다)
   const lines = formatRulePlaces(rulePlaces([], () => ''));
-  assert.equal(lines.length, 10);
+  assert.equal(lines.length, 12);
   assert.match(lines[1], /^  코드에서 못 찾았다/);
 });
 
@@ -227,6 +233,7 @@ test('readRepo — 루트 문서와 src·server·api·tests·docs 를 훑고 nod
       'WRK.2.1': { code: [], tests: [], docs: [] },
       'WRK.2.2': { code: [], tests: [], docs: [] },
       'WRK.2.3': { code: [], tests: [], docs: [] },
+      'SCH.3.1': { code: [], tests: [], docs: [] },
     });
     assert.equal(measured.baseline, null, '잰 폴더에 기록이 없으면 없다고 한다');
     assert.equal(readRepo(dir, { baselineRoot: ROOT }).baseline['기준일'], readRepo(ROOT).baseline['기준일']);

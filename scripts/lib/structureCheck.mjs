@@ -74,6 +74,12 @@ export const RULES = [
     code: /^(?=.*'ASSIGNED')(?=.*'COMPLETED')(?=.*'ESCALATED')(?=.*'CANCELLED')(?!.*'(?:PENDING|NOTIFYING_[A-Z0-9_]+|BULK_REMINDED)')/,
     docs: /(?:배정 완료|`?ASSIGNED`?)[·,/ ]{1,3}(?:청소 완료|`?COMPLETED`?)[·,/ ]{1,3}(?:배정 실패|`?ESCALATED`?)[·,/ ]{1,3}(?:취소|`?CANCELLED`?)/,
   },
+  {
+    key: 'SCH.3.1', label: '청소 일정은 청소 의무 하나에 하나 — 예약 가져오기가 만든다',
+    // 청소 일정을 새로 만드는 SQL의 "없으면 만든다" 줄(MP-7 K7, 2026-12-23). 시험의 미리 넣는 데이터(INSERT만)는 세지 않는다
+    code: /ON CONFLICT \(property_id,\s*checkout_at\) DO NOTHING/,
+    docs: /청소 일정 만들기|POST \/api\/cleaning\/jobs\b(?!\/)/,
+  },
 ];
 export const PLACE_KINDS = [
   { key: 'code', label: '코드' },
