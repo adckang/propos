@@ -186,10 +186,9 @@ flowchart TB
   CLK -->|"정해진 시각에 깨운다<br/>CLK>SCH·WRK·RPT ✓<br/>cron handler() 블록"| BIZ
   BIZ -->|"기록을 남긴다<br/>STA>REC.1 · *>REC △<br/>reportEventToVercel() · SQL 직접"| REC
   REC -->|"레포트에 기록을 내준다<br/>REC>RPT △<br/>getStatsForPeriod() · getCleaningStats()"| BIZ
-  BIZ -.->|"운영자에게 알린다<br/>*>ALR ✗<br/>출구 3개"| ALR
+  BIZ -->|"운영자에게 알린다<br/>*>ALR △<br/>서버 postSlack() · Pi 출구 2개"| ALR
   %% 색: linkStyle 번호 = 위에서부터 센 화살표 순서(0부터, ~~~ 포함). 화살표를 더하거나 빼면 번호를 다시 맞춘다.
-  linkStyle 2,3,6,11,12 stroke:#d97706,stroke-width:2px
-  linkStyle 13 stroke:#dc2626,stroke-width:2px
+  linkStyle 2,3,6,11,12,13 stroke:#d97706,stroke-width:2px
   click SCH href "#sch" "SCH"
   click STA href "#sta" "STA"
   click WRK href "#wrk" "WRK"
@@ -215,7 +214,7 @@ flowchart TB
 | <a id="i-any-rec"></a>`*>REC` | **기록을 남긴다** — 서버 쪽 봇의 기록(청소 작업·배정 이력·이상·문제) | 함수 없음. 각 봇이 자기 표에 SQL을 직접 쓴다. 예: [`openAnomaly()`](server/anomalyRepository.js) · [`recordCleaningProblem()`](server/cleaning/_problems.js) | △ |
 | <a id="i-rec-rpt"></a>`REC>RPT` | **레포트에 기록을 내준다** — 기록 조회 | 두 경로다.<br/>① `/api/stats` → [`getStatsForPeriod()`](src/application/reportingService.js) → [`queryEvents()`](src/infrastructure/eventRepository.js) · [`queryCleaningJobCounts()`](src/infrastructure/cleaningJobRepository.js)<br/>② `/api/cleaning/stats` → [`getCleaningStats()`](api/cleaning/%5B...slug%5D.js) 안의 SQL | △ |
 | <a id="i-auth"></a>`AUTH>진입점` | **출입을 확인한다** — 누가 어느 숙소를 볼 수 있나 | [`requireScope()`](server/auth/operatorAuth.js) · [`guardAdmin()`](server/auth/operatorAuth.js) — 모든 `api/` 진입점이 먼저 부른다 | ✓ |
-| <a id="i-alr"></a>`*>ALR` | **운영자에게 알린다** — 사람이 판단할 일을 넘긴다 | 출구가 셋이고 봇마다 골라 쓴다.<br/>① [`notifyEvent()`](server/slackNotifier.js) · [`notifyPreparationSafety()`](server/slackNotifier.js) · [`notifyDeviceAlert()`](server/slackNotifier.js) ← REC.1 이벤트 기록 · DEV.5 입실 준비 · DEV.4 기기 지금 바로 1회<br/>② [`postSlack()`](server/cleaning/_slack.js) ← WRK.2 · WRK.3 · WRK.6 · AUTH.5 · CLK 정기 작업(DEV.4 아침 브리핑 기기 줄·감시 멈춤 포함)<br/>③ Pi의 [`sendOperatorAlert()`](server/occupancyWatcher.js) ← STA.PI (HA 앱 알림) | ✗ |
+| <a id="i-alr"></a>`*>ALR` | **운영자에게 알린다** — 사람이 판단할 일을 넘긴다 | 서버 출구는 하나다. Pi 출구 둘은 서버에 닿지 못할 때의 길이라 따로 둔다.<br/>① 서버 [`postSlack()`](server/cleaning/_slack.js) — 보내기 전에 가린다(`ALR.1.1`) ← WRK.2 · WRK.3 · WRK.6 · AUTH.5 · CLK 정기 작업(DEV.4 아침 브리핑 기기 줄·감시 멈춤 포함). 같은 파일의 [`notifyEvent()`](server/cleaning/_slack.js) · [`notifyDeviceAlert()`](server/cleaning/_slack.js)도 이것을 부른다 ← REC.1 이벤트 기록 · DEV.4 기기 지금 바로 1회<br/>② Pi의 [`notifyPreparationSafety()`](server/slackNotifier.js) ← DEV.5 입실 준비 (Slack)<br/>③ Pi의 [`sendOperatorAlert()`](server/occupancyWatcher.js) ← STA.PI (HA 앱 알림) | △ |
 
 <a id="interfaces-outer"></a>
 
@@ -277,7 +276,7 @@ flowchart TB
   HA -->|"센서 값을 준다<br/>IF-EXT04>DEV.1 ✓<br/>getHaStates()"| BIZ
   BIZ -->|"기기를 켜고 끈다<br/>DEV>IF-EXT04 ✓<br/>callHaService()"| HA
   BIZ -->|"청소 요청을 보낸다<br/>WRK>IF-EXT06 ✓<br/>sendPush()"| FCM
-  ALR -->|"메시지를 보낸다<br/>ALR>IF-EXT08 △<br/>postSlack() · notifyEvent()"| SLK
+  ALR -->|"메시지를 보낸다<br/>ALR>IF-EXT08 △<br/>postSlack() · notifyPreparationSafety()"| SLK
   CRON -->|"정해진 시각에 부른다<br/>IF-EXT09>CLK.1 ✓<br/>cron handler()"| CLK
   %% 색: linkStyle 번호 = 위에서부터 센 화살표 순서(0부터, ~~~ 포함 — 상자 안 ~~~ 4개가 0~3). 화살표를 더하거나 빼면 번호를 다시 맞춘다.
   linkStyle 19,20,21 stroke:#94a3b8,stroke-width:1px
@@ -319,7 +318,7 @@ flowchart TB
 | <a id="i-ext04-dev"></a>`IF-EXT04>DEV.1` | **센서 값을 준다** | [`getHaStates()`](server/haProxy.js) — 웹 화면과 Pi가 같이 쓴다 | ✓ |
 | <a id="i-dev-ext04"></a>`DEV>IF-EXT04` | **기기를 켜고 끈다** | [`callHaService()`](server/haProxy.js) | ✓ |
 | <a id="i-wrk-ext06"></a>`WRK>IF-EXT06` | **청소 요청을 보낸다** — 담당자 앱 푸시 (WRK.3) | [`notify()`](server/cleaning/_notify.js) → [`sendPush()`](server/cleaning/_push.js). SMS [`sendSms()`](server/cleaning/_sms.js)는 정책상 쓰지 않는다 | ✓ |
-| <a id="i-alr-ext08"></a>`ALR>IF-EXT08` | **메시지를 보낸다** — Slack | 모듈이 둘이다: [`postSlack()`](server/cleaning/_slack.js) · [`notifyEvent()`](server/slackNotifier.js). `*>ALR`과 같은 문제다 | △ |
+| <a id="i-alr-ext08"></a>`ALR>IF-EXT08` | **메시지를 보낸다** — Slack | 모듈이 둘이다: 서버는 [`postSlack()`](server/cleaning/_slack.js) 하나, Pi는 [`notifyPreparationSafety()`](server/slackNotifier.js)(서버에 닿지 못할 때의 길). 웹훅 주소는 같은 환경변수 하나다 | △ |
 | <a id="i-ext09"></a>`IF-EXT09>CLK.1` | **정해진 시각에 부른다** | [vercel.json](vercel.json) `crons` → [cron `handler()`](api/cron/%5B...slug%5D.js) | ✓ |
 
 외부 시스템과의 약속(`IF-EXT01~09`)과 API 요청별 계약은 [런타임 문서 3·4절](runtime_interfaces_and_collaboration.md#api-contracts)이 소유한다. 순서도는 [SEQ-01~07](runtime_interfaces_and_collaboration.md#collaboration-sequences).
@@ -375,7 +374,7 @@ flowchart TB
 | `WRK.2.2` | 담당자 한 명에게 같은 날(한국 날짜) 요청은 하나만 — 그날 다른 청소 요청을 받고 있는 담당자는 건너뛴다(`WRK.2`, RF-51) | [_initialDelivery.js](server/cleaning/_initialDelivery.js)의 SQL 조각 `sameDayRequestSql` 하나 — [_dispatch.js](server/cleaning/_dispatch.js)의 1~3순위 고르기·전체 요청 대상과 보내기 직전 다시 확인이 부른다(2026-12-22 [MP-7 K2](docs/maintainability_plan.md#mp-candidates) 전에는 세 곳이 같은 SQL을 따로 적었다) | [같은 날 한국 날짜 실제 SQL](tests/integration/s140.same-day-korean-date-sql.test.js) — 세 곳 모두, 세 곳이 조각을 쓰는지도 · [첫 요청 실제 SQL](tests/integration/s109.cleaning-initial-delivery.test.js) · [예약 변경 실제 SQL](tests/integration/s115.reservation-changes-sql.test.js) · [퇴실 없어진 날 실제 SQL](tests/integration/s113.vanished-reservations-sql.test.js) — 조건을 통째로 뺐을 때 |
 | `WRK.2.3` | "요청 중" = 끝난 네 상태(배정 완료·청소 완료·배정 실패·취소)가 아닌 청소(`WRK.2`). `WRK.2.2`가 "그날 다른 요청을 받는 중"을 이 묶음으로 판단하고, 보내기 직전에도 이미 끝난 청소인지 본다 | 정본은 [cleaningRequestStatus.js](src/domain/cleaningRequestStatus.js)의 `REQUESTING_CLEANING_STATUSES`(요청 중 여섯)·`REQUEST_ENDED_STATUSES`(끝난 넷)([MP-Q8](docs/maintainability_plan.md#mp-open) ②). 나머지 묶음은 둘에서 만든다 — `CLEANING_JOB_STATUSES`(열 개 전체 — [dataSimulator.js](src/data/dataSimulator.js) 데이터 검사), `UNASSIGNED_OPEN_STATUSES`(배정 실패를 더함 — [cleaningCancelDomain.js](src/domain/cleaningCancelDomain.js) 취소 버튼, [_calendarAssign.js](server/cleaning/_calendarAssign.js) 캘린더 배정 대상), `REQUEST_SENT_STATUSES`(요청 전을 빼고 배정 실패를 더함 — [cleaningProcessCheckDomain.js](src/domain/cleaningProcessCheckDomain.js) 절차 점검. 전에는 이름이 같은 `REQUESTING`이었다). 끝난 넷은 [_initialDelivery.js](server/cleaning/_initialDelivery.js)의 같은 날 조각과 보내기 직전 확인이, 요청 중 여섯은 [monthlyCalendarDomain.js](src/domain/monthlyCalendarDomain.js)가 쓴다(2026-12-22 [MP-7 K3](docs/maintainability_plan.md#mp-candidates) 전에는 아홉 곳이 따로 적었다) | [정본이 DB 상태 제약을 나눔](tests/unit/s190.cleaning-request-status.test.js) · [같은 날 한국 날짜 실제 SQL](tests/integration/s140.same-day-korean-date-sql.test.js) — 요청 중 여섯은 바쁨·끝난 넷은 안 바쁨 · [캘린더 칸 동작](tests/unit/s56.calendar-day-actions.test.js) — 요청 중 여섯 · [취소 버튼](tests/unit/s180.cleaning-cancel-button.test.js) · [캘린더 웹훅](tests/handler/s14.cleaning-calendar-webhook.test.js) — 배정 실패를 더한 목록 · [절차 점검](tests/handler/s117.cleaning-process-check.test.js) — 요청이 나간 청소 · [데이터 검사](tests/unit/s72.data-simulator.test.js) — 열 개 전체 · [첫 요청 실제 SQL](tests/integration/s109.cleaning-initial-delivery.test.js) — 보내기 직전 이미 끝난 넷이면 보내지 않음 |
 | `SCH.3.1` | 청소 일정은 청소 의무 하나에 하나 — 예약 가져오기가 퇴실마다 의무에 이어 만든다(`SCH.3` → `SCH>WRK.2`, DEC-28). 의무가 없으면 만들지 않고, 같은 날 다른 시각의 일정이 있으면 그 일정을 지금 의무에 잇는다 | [_icalSync.js](server/cleaning/_icalSync.js) `syncOneProperty` 한 곳 — 2026-12-23 15일 월간 작업의 일정 만들기와 `syncJobs`를 지웠다([MP-7 K7](docs/maintainability_plan.md#mp-candidates)) | [첫 요청 시각](tests/handler/s114.job-dispatch-time.test.js) — 같은 날 다른 시각 일정·요청 시각, 일정을 만드는 곳이 예약 가져오기·백필·시뮬레이션 시드뿐 · [체크아웃 시각 변경 실제 SQL](tests/integration/s160.checkout-time-change-sql.test.js) — 같은 날 일정·이미 있던 일정 다시 잇기 · [예약 변경 실제 SQL](tests/integration/s115.reservation-changes-sql.test.js) · [청소 있는 날 실제 SQL](tests/integration/s158.cleaning-day-slots-sql.test.js) — 요청 시각, 새 일정을 만들 때부터 의무에 잇는다, 15일 작업은 피드를 받지 않고 일정을 만들지 않는다 · [칸 막기](tests/handler/s28.calendar-blocker.test.js) · [실제 숙소만 실제 SQL](tests/integration/s71.real-only-sql.test.js) — 15일 작업은 피드를 받지 않는다 · [청소 API 경로](tests/handler/s32.cleaning-api-routing.test.js) — 지운 일괄 등록 주소는 404 |
-| `ALR.1.1` | 운영자 Slack은 보내기 전에 가린다 — 경로 있는 URL은 출처만, 이메일은 첫 글자 + 도메인, 전화는 끝 4자리, `Bearer` 값은 지운다([오류·관측 7.4](error_observability.md#target-masking), DEC-30·31). 경로가 있어야 하는 링크(`할 일:` 안내)는 가린 뒤에 붙인다(DEC-36). 보내는 곳마다 챙겨야 한다(`*>ALR` → `ALR.1`) | [_slack.js](server/cleaning/_slack.js) `postSlack` — 청소·정기 작업만 가린다. 이벤트·기기 알림([slackNotifier.js](server/slackNotifier.js) `notifyEvent`·`notifyDeviceAlert`, 서버 `api/events`가 부른다)과 Pi의 입실 준비 안전 알림(`notifyPreparationSafety`)은 가리지 않는다 | [요청 맥락·가리기](tests/handler/s173.observability-request-context.test.js) — 청소·정기 작업 Slack이 가린 문장을 보낸다 · [조치 안내 링크](tests/unit/s179.operator-runbook-links.test.js) — 가린 뒤 `할 일:` 링크 · [토큰 상태](tests/handler/s80.token-health.test.js) — 실패 알림의 `할 일:` 링크가 살아 있다 · [센서 사전 점검](tests/handler/s142.sensor-precheck.test.js) — 이벤트 알림의 링크 · [기기 넘기기 연결](tests/handler/s169.device-handoff-wiring.test.js) — 기기 알림의 "설정 없음"은 다시 보내지 않는다. 이벤트·기기·Pi 입실 준비 알림의 제한 시간은 어느 시험도 보지 않는다([MP-7 K8](docs/maintainability_plan.md#mp-candidates)) |
+| `ALR.1.1` | 운영자 Slack은 보내기 전에 가린다 — 경로 있는 URL은 출처만, 이메일은 첫 글자 + 도메인, 전화는 끝 4자리, `Bearer` 값은 지운다([오류·관측 7.4](error_observability.md#target-masking), DEC-30·31). 경로가 있어야 하는 링크(`할 일:` 안내)는 가린 뒤에 붙인다(DEC-36). 보내는 곳마다 챙겨야 한다(`*>ALR` → `ALR.1`) | [_slack.js](server/cleaning/_slack.js) `postSlack` 한 곳 — 청소·정기 작업과 Pi 이벤트·기기 점검 알림(같은 파일의 `notifyEvent`·`notifyDeviceAlert`가 부른다). 2026-12-23 이벤트·기기 알림을 이 출구로 옮겼다([MP-7 K8](docs/maintainability_plan.md#mp-candidates)). Pi의 입실 준비 안전 알림([slackNotifier.js](server/slackNotifier.js) `notifyPreparationSafety`)은 서버에 닿지 못할 때의 길이라 따로다 — 가리지 않는다(Pi가 만든 문장) | [요청 맥락·가리기](tests/handler/s173.observability-request-context.test.js) — 서버 Slack이 가린 문장을 보낸다, 이벤트 링크는 가린 뒤 붙는다, 이벤트·기기 알림의 제한 시간과 "설정 없음", 서버에서 웹훅으로 보내는 곳은 `postSlack`과 Pi 출구뿐 · [조치 안내 링크](tests/unit/s179.operator-runbook-links.test.js) — 가린 뒤 `할 일:` 링크 · [토큰 상태](tests/handler/s80.token-health.test.js) — 실패 알림의 `할 일:` 링크가 살아 있다 · [센서 사전 점검](tests/handler/s142.sensor-precheck.test.js) — 이벤트 알림의 링크 · [기기 넘기기 연결](tests/handler/s169.device-handoff-wiring.test.js) — 기기 알림의 "설정 없음"은 다시 보내지 않는다 · [입실 준비 어댑터](tests/handler/s99.preparation-adapters.test.js) — Pi 입실 준비 알림의 제한 시간 |
 
 규칙이 적힌 자리의 전후 측정은 [유지보수 계획 4절](docs/maintainability_plan.md#mp-measure)을 따른다. 관련 시험 칸에는 같은 뜻이 적힌 코드 자리를 바꿨을 때 실제로 실패하는 시험만 적는다 — 변형 검사로 확인했다([계획 6.2절](docs/maintainability_plan.md#mp-protect)).
 
@@ -506,7 +505,7 @@ flowchart TB
 
 | 키 | 하위 기능 | 하는 일 | 코드 | 근거 규칙 | 닿는 시험 |
 | --- | --- | --- | --- | --- | --- |
-| <a id="alr-1"></a>`ALR.1` | Slack 출구 | 운영자 Slack 알림 (출구가 두 파일). 사람이 움직일 청소·정기 작업 알림은 끝에 [운영자 조치 안내](docs/operator-runbook.md) 링크 한 줄 | [slackNotifier.js](server/slackNotifier.js), [_slack.js](server/cleaning/_slack.js), [_runbook.js](server/cleaning/_runbook.js) | DEC-16 · DEC-36 | TC-AUTH-TOKEN-HEALTH · TC-DEV-SENSOR-PRECHECK · TC-REC-EVENTS-HISTORY-PERIOD · TC-RUNTIME-REQUEST-CONTEXT · TC-RUNTIME-RUNBOOK-LINKS · TC-SCH-VANISHED-RESERVATIONS · TC-WRK-CALENDAR-CLEANING-TIMES · TC-WRK-JOB-DISPATCH-TIME · TC-WRK-KOREAN-DATES |
+| <a id="alr-1"></a>`ALR.1` | Slack 출구 | 운영자 Slack 알림 — 서버는 `_slack.js` 하나가 가린 뒤 보낸다(`ALR.1.1`). Pi의 입실 준비 안전 알림만 `slackNotifier.js`. 사람이 움직일 청소·정기 작업 알림은 끝에 [운영자 조치 안내](docs/operator-runbook.md) 링크 한 줄 | [slackNotifier.js](server/slackNotifier.js), [_slack.js](server/cleaning/_slack.js), [_runbook.js](server/cleaning/_runbook.js) | DEC-16 · DEC-36 | TC-AUTH-TOKEN-HEALTH · TC-DEV-SENSOR-PRECHECK · TC-REC-EVENTS-HISTORY-PERIOD · TC-RUNTIME-REQUEST-CONTEXT · TC-RUNTIME-RUNBOOK-LINKS · TC-SCH-VANISHED-RESERVATIONS · TC-WRK-CALENDAR-CLEANING-TIMES · TC-WRK-JOB-DISPATCH-TIME · TC-WRK-KOREAN-DATES |
 
 <a id="clk"></a>
 

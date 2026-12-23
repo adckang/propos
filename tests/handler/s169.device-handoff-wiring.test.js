@@ -85,7 +85,7 @@ describe('기기 점검 수신 경로 — 지금 바로 1회', () => {
 
   const RELEASE = s => s.startsWith('UPDATE device_maintenance_items SET history = COALESCE((SELECT jsonb_agg');
 
-  test('Slack 이 실패해도 저장·응답은 그대로(201) — 커밋 뒤 "알림" 표시를 지워 다음 점검이 다시 보낸다, 실패는 로그로', async t => {
+  test('Slack 이 실패해도 저장·응답은 그대로(201) — 커밋 뒤 "알림" 표시를 지워 다음 점검이 다시 보낸다, 실패는 로그로(출구가 원인, 부른 쪽이 어느 알림인지)', async t => {
     useEnv(t, { PROPOS_DATA_PROFILE: 'hybrid', PROPOS_PI_SECRET: SECRET, POSTGRES_URL: 'postgres://nobody@127.0.0.1:1/none', PROPOS_SLACK_WEBHOOK: WEBHOOK });
     const sql = fakeDb(t);
     useFetch(t, async () => { throw new Error('fixture slack down'); });
@@ -94,7 +94,8 @@ describe('기기 점검 수신 경로 — 지금 바로 1회', () => {
     const res = await post(PAYLOAD());
     assert.equal(res.code, 201);
     assert.equal(res.body.alerts.length, 1, 'Pi 는 HA 앱으로 보낸다');
-    assert.ok(errors.some(e => e.includes('기기 Slack 알림 실패') && e.includes('watch_stopped')));
+    assert.ok(errors.some(e => e.includes('Slack 발송 실패') && e.includes('fixture slack down')), '보내기 실패의 원인은 출구(postSlack)가 남긴다');
+    assert.ok(errors.some(e => e.includes('기기 Slack 알림이 전달되지 않음') && e.includes('watch_stopped')));
     const released = sql.findIndex(RELEASE);
     assert.ok(released > sql.indexOf('COMMIT'), '되돌리기는 커밋 뒤, 보내기에 실패했을 때만');
     assert.deepEqual(Object.keys(res.body.alerts[0]).sort(), ['kind', 'message', 'notificationId', 'title'], '되돌리기 표시는 응답에 싣지 않는다');

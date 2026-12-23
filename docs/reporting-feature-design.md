@@ -94,7 +94,7 @@ PROPOS: **다중 데이터 교차 분석 → 맥락 있는 판단**
 | 인앱 대시보드 | List View 상단, Detail View 상단 | 기간별 KPI 수치 + 필터 |
 | 알림 (Slack) | PC·모바일 | 이벤트 발생 시 "볼 것 있음" 신호 |
 
-이벤트 알림은 `[숙소] 한 줄 설명 → proposonline.com/events/{id}` 형식이다 — 무엇이 일어났고 무엇을 해 달라는지 한 줄과 링크만 담는다(`server/slackNotifier.js`). 정기 보고(아침·저녁, 11절)와 운영 알림(배정 실패·Watch 상태·하루 전 알림 실패 등)은 짧은 본문을 담는다.
+이벤트 알림은 `[숙소] 한 줄 설명 → proposonline.com/events/{id}` 형식이다 — 무엇이 일어났고 무엇을 해 달라는지 한 줄과 링크만 담는다(`server/cleaning/_slack.js` `notifyEvent` — 한 줄은 가리고 링크는 가린 뒤 붙인다). 정기 보고(아침·저녁, 11절)와 운영 알림(배정 실패·Watch 상태·하루 전 알림 실패 등)은 짧은 본문을 담는다.
 **링크가 여는 상세 화면은 아직 없다**(2026-12-16 확인) — 지금은 `/events/{id}`를 누르면 대시보드 첫 화면이 열린다. 그 이벤트를 주는 API(`GET /api/events/:id`)만 있다.
 실제 데이터는 항상 앱이 정본이다.
 
@@ -216,7 +216,8 @@ src/
     eventRepository.js Postgres 쿼리 (함수 인자로 주입 → mock 교체 가능)
 
 server/
-  slackNotifier.js     Slack webhook 발송 (env 없으면 no-op)
+  cleaning/_slack.js   운영자 Slack 출구 — 가린 뒤 보낸다 (env 없으면 no-op)
+  slackNotifier.js     Pi 입실 준비 안전 알림 Slack (Pi와 같이 쓰는 파일)
   occupancyWatcher.js  Pi 워처 — 보낼 이벤트 대기열은 워처 상태 파일 안에 둔다
 ```
 
@@ -310,7 +311,7 @@ async function processEvent(event, { insertEvent, updateEventStatus }) { ... }
 
 ### Slack 격리
 
-`PROPOS_SLACK_WEBHOOK` 없으면 `slackNotifier.js`가 no-op 반환.
+`PROPOS_SLACK_WEBHOOK` 없으면 서버 출구 `postSlack`(`server/cleaning/_slack.js`)과 Pi 출구(`slackNotifier.js`)가 보내지 않는다.
 테스트 환경에서 실제 Slack 메시지 발송 안 됨.
 
 ---

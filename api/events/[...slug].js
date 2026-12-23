@@ -20,7 +20,7 @@ import { getPeriodRange } from "../../src/domain/reportingDomain.js";
 import { periodCapabilities } from "../../src/domain/periodDomain.js";
 import { queryEvents, insertEvent } from "../../src/infrastructure/eventRepository.js";
 import { validateWriteEvent } from "../../src/domain/eventValidation.js";
-import { notifyDeviceAlert, notifyEvent } from "../../server/slackNotifier.js";
+import { notifyDeviceAlert, notifyEvent } from "../../server/cleaning/_slack.js"; // 서버 Slack 출구 하나 — 가린 뒤 보낸다(ALR.1.1)
 import { hasWatcherSecret } from "../../server/watcherAuth.js";
 import { DATA_PROFILE, resolveServerDataProfile } from "../../src/config/dataProfile.js";
 import {

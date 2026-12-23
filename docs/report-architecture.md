@@ -713,7 +713,7 @@ Slack 레포트의 텍스트 포맷은 `reporting-feature-design.md` 섹션 11�
 
 - Slack에는 **텍스트 요약만** 발송. 표(table) 그대로 붙이지 않는다.
 - 실제 표/데이터는 항상 웹 앱이 정본. Slack은 "볼 것 있음" 신호.
-- Template 데이터 → `generateSummary()` → Slack 텍스트 변환은 `slackNotifier.js` 담당.
+- Template 데이터 → `generateSummary()` → Slack 텍스트로 바꿔 보내면 서버 Slack 출구 `postSlack`(`server/cleaning/_slack.js`)을 거친다 — 보내기 전에 가린다.
 
 ---
 

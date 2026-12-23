@@ -6,8 +6,9 @@
  * - 호출자는 자격을 확인한 곳이 req.actorType 에 적은 정해진 이름만 남는다(사람 이름·계정 ID 는 안 남는다).
  * - 서버 전용 파일의 console.* 는 가린 JSON 한 줄이 된다 — [태그]·문장·객체·Error 를 각 칸으로.
  * - 계약: Pi 와 같이 쓰지 않는 api/·server/ 파일이 console 을 쓰면 구조화 console 을 가져온다. Pi 와 같이 쓰는 파일은 가져오지 않는다.
- * - Slack: 청소·정기 작업 Slack 의 출구(postSlack)가 보내기 전에 일부러 싣지 않는 것(경로 있는 URL·전화·Bearer)을 가린다.
- *   이름·숙소·날짜·건수는 그대로.
+ * - Slack: 서버 Slack 의 출구 하나(postSlack)가 보내기 전에 일부러 싣지 않는 것(경로 있는 URL·전화·이메일·Bearer)을 가린다.
+ *   이름·숙소·날짜·건수는 그대로. 청소·정기 작업과 Pi 이벤트·기기 점검 알림이 이 출구로 가고, 이벤트 링크·할 일 링크는 가린 뒤 붙인다.
+ *   Pi 의 입실 준비 안전 알림만 Pi 출구(slackNotifier.js)로 따로 간다(봇 지도 ALR.1.1, MP-7 K8).
  */
 import '../helpers/isolateDataDir.js'; // 계약 시험이 Pi 파일 이름(워처·숙소 저장소)을 글자로 다룬다 — 가져오지는 않지만 s50 규칙대로
 import { describe, test } from 'node:test';
@@ -346,6 +347,81 @@ describe('Slack 보내기 전 가리기 — 청소·정기 작업 Slack 의 출�
     const { postSlack } = await import(`../../server/cleaning/_slack.js?masked=${Date.now()}`);
     assert.equal(await postSlack('사유: fetch failed https://x.invalid/a/b?token=S 010-2222-3333'), true);
     assert.deepEqual(bodies, [{ url: 'https://hooks.slack.invalid/services/fixture', text: '사유: fetch failed https://x.invalid/… ***-3333' }]);
+  });
+});
+
+describe('서버 Slack 은 출구 하나로 가린다 — Pi 이벤트·기기 점검 알림도(봇 지도 ALR.1.1, MP-7 K8)', () => {
+  const WEBHOOK = 'https://hooks.slack.invalid/services/fixture';
+  const EVENT_ID = '11111111-1111-4111-8111-111111111111';
+  /** 웹훅 주소를 정하고 진짜 출구를 새로 읽는다(주소는 읽을 때 한 번 정해진다). 보낸 것을 모은다 */
+  async function slackExit(t, { respond = async () => new Response('ok'), ...options } = {}) {
+    const webhook = 'webhook' in options ? options.webhook : WEBHOOK; // webhook: undefined = 설정 없음
+    useEnv(t, { PROPOS_SLACK_WEBHOOK: webhook, PROPOS_BASE_URL: 'https://propos.fixture.test' });
+    const sent = [];
+    useFetch(t, async (url, init) => { sent.push({ url: String(url), text: JSON.parse(init.body).text, signal: init.signal }); return respond(); });
+    const exit = await import(`../../server/cleaning/_slack.js?exit=${Date.now()}-${Math.random()}`);
+    return { ...exit, sent };
+  }
+
+  test('이벤트 알림 — 문장은 가리고 이벤트 링크는 가린 뒤 그대로 붙인다. 부른 쪽의 제한 시간을 넘긴다', async t => {
+    const { notifyEvent, sent } = await slackExit(t);
+    const signal = AbortSignal.timeout(5_000);
+    const label = '소음 — 사유: https://ha.invalid/api/x?token=S 010-2222-3333 guest@example.com';
+    assert.deepEqual(await notifyEvent(EVENT_ID, '파주201', 'noise_detected', { signal, label }), { sent: true });
+    assert.deepEqual(sent.map(({ url, text }) => ({ url, text })), [{
+      url: WEBHOOK,
+      text: `[파주201] 소음 — 사유: https://ha.invalid/… ***-3333 g***@example.com → https://propos.fixture.test/events/${EVENT_ID}`,
+    }]);
+    assert.equal(sent[0].signal, signal);
+  });
+
+  test('이벤트 알림 — 웹훅이 없으면 보내지 않고, 보내기가 실패해도 던지지 않고 { sent:false }', async t => {
+    captureLines(t);
+    const none = await slackExit(t, { webhook: undefined });
+    assert.deepEqual(await none.notifyEvent(EVENT_ID, '파주201', 'checkin_not_detected'), { sent: false });
+    assert.deepEqual(none.sent, []);
+    const down = await slackExit(t, { respond: async () => { throw new Error('fetch failed'); } });
+    assert.deepEqual(await down.notifyEvent(EVENT_ID, '파주201', 'checkin_not_detected'), { sent: false });
+    const refused = await slackExit(t, { respond: async () => new Response('no', { status: 500 }) });
+    assert.deepEqual(await refused.notifyEvent(EVENT_ID, '파주201', 'checkin_not_detected'), { sent: false });
+  });
+
+  test('기기 알림 — 문장을 가리고 5초 제한을 붙인다. 부른 쪽이 준 제한 시간은 그대로 쓴다', async t => {
+    const { notifyDeviceAlert, sent } = await slackExit(t);
+    const text = '[파주201] 🔧 감시 멈춤 — 거실 센서: 응답 없음 https://ha.invalid/api/states/x · 할 일: 010-2222-3333 로 연락';
+    assert.deepEqual(await notifyDeviceAlert(text), { sent: true });
+    assert.equal(sent[0].text, '[파주201] 🔧 감시 멈춤 — 거실 센서: 응답 없음 https://ha.invalid/… · 할 일: ***-3333 로 연락');
+    assert.ok(sent[0].signal instanceof AbortSignal, '제한 시간 없이 보내면 Pi 요청 제한(10초)을 넘길 수 있다');
+    const signal = AbortSignal.timeout(1_000);
+    await notifyDeviceAlert('[파주201] ✅ 감시 다시 정상 — 거실 센서', { signal });
+    assert.equal(sent[1].signal, signal);
+  });
+
+  test('기기 알림 — 웹훅이 없거나 https 가 아니면 { sent:false, skipped:true }(다시 보내지 않음), 보내기 실패는 { sent:false }(다시 보냄)', async t => {
+    captureLines(t);
+    for (const webhook of [undefined, 'http://hooks.slack.invalid/services/fixture']) {
+      const { notifyDeviceAlert, sent } = await slackExit(t, { webhook });
+      assert.deepEqual(await notifyDeviceAlert('[파주201] 🔧 감시 멈춤'), { sent: false, skipped: true }, String(webhook));
+      assert.deepEqual(sent, []);
+    }
+    const down = await slackExit(t, { respond: async () => { throw new Error('fetch failed'); } });
+    assert.deepEqual(await down.notifyDeviceAlert('[파주201] 🔧 감시 멈춤'), { sent: false });
+    const refused = await slackExit(t, { respond: async () => new Response('no', { status: 500 }) });
+    assert.deepEqual(await refused.notifyDeviceAlert('[파주201] 🔧 감시 멈춤'), { sent: false });
+  });
+  test('계약 — 서버에서 Slack 웹훅으로 보내는 곳은 postSlack 하나, Pi 출구는 입실 준비 안전 알림 하나', () => {
+    const rel = file => path.relative(ROOT, file);
+    const files = [...walk(path.join(ROOT, 'api')), ...walk(path.join(ROOT, 'server'))];
+    const source = file => withoutComments(readFileSync(file, 'utf8'));
+    const SEND = /\bfetch\(\s*(?:slackWebhook|SLACK_WEBHOOK|WEBHOOK_URL|process\.env\.PROPOS_SLACK_WEBHOOK)\b/g;
+    const senders = files.flatMap(file => (source(file).match(SEND) ?? []).map(() => rel(file))).sort();
+    assert.deepEqual(senders, ['server/cleaning/_slack.js', 'server/slackNotifier.js'], '새 Slack 알림은 postSlack 을 부른다(보내기 전에 가린다)');
+    const readers = files.filter(file => source(file).includes('PROPOS_SLACK_WEBHOOK')).map(rel).sort();
+    assert.deepEqual(readers, ['api/cron/[...slug].js', 'server/cleaning/_slack.js', 'server/slackNotifier.js'],
+      '웹훅 주소를 읽는 곳이 늘면 그곳도 postSlack 을 거치는지 본다');
+    const pi = piSharedFiles();
+    assert.ok(pi.has(path.join(ROOT, 'server/slackNotifier.js')), 'Pi 출구는 Pi 와 같이 쓰는 파일이다');
+    assert.ok(!pi.has(path.join(ROOT, 'server/cleaning/_slack.js')), '서버 출구는 Pi 로 보내지 않는다 — 서버 전용 로그 모듈을 가져온다');
   });
 });
 

@@ -116,7 +116,7 @@ test('an existing independent Slack channel can notify the operator when HA is u
   const sent = [];
   global.fetch = async (url, options) => {
     if (!url.startsWith('https://hooks.slack.fixture/')) throw new Error('fixture HA outage');
-    sent.push({ url, method: options.method, body: JSON.parse(options.body) });
+    sent.push({ url, method: options.method, body: JSON.parse(options.body), timeout: options.signal instanceof AbortSignal });
     return response({});
   };
   assert.equal(await checkOperatorChannel(null), true);
@@ -124,5 +124,6 @@ test('an existing independent Slack channel can notify the operator when HA is u
   assert.deepEqual(sent, [{
     url: 'https://hooks.slack.fixture/test', method: 'POST',
     body: { text: '[fixture-property] 입실 준비 자동제어를 안전 중단했습니다. 장치 꺼짐을 확인하지 못했으니 즉시 확인해 주세요. 원인: critical_device_read_failed' },
+    timeout: true, // 제한 시간 없이 보내면 Slack 이 답하지 않을 때 실패 알림 처리가 끝나지 않는다
   }]);
 });

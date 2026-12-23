@@ -229,7 +229,7 @@ describe('Pi 입구 — 넘기는 것만 처음 저장될 때 Slack (DEC-16)', (
       return { ok: true };
     };
     try {
-      const { notifyEvent } = await import(`../../server/slackNotifier.js?label=${Date.now()}`);
+      const { notifyEvent } = await import(`../../server/cleaning/_slack.js?label=${Date.now()}`);
       await notifyEvent('11111111-1111-4111-8111-111111111111', '파주201', 'late_checkout_detected');
       await notifyEvent('11111111-1111-4111-8111-111111111112', '파주201', 'complaint_detected');
       assert.deepEqual(calls, [
