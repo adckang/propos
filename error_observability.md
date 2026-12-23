@@ -232,8 +232,8 @@ stateDiagram-v2
 | 422 | Pi 기기 점검 실행의 숙소가 DB에 없음 · Pi와 서버의 이상 기준이 다름(`ANOMALY_CRITERION_MISMATCH`, ERR-C09) | `{error}`, `{error,code}` | Pi가 그 실행을 버리고 다음 실행을 보냄(이벤트 대기열도 400·422는 버림). 이상 기준 어긋남은 밤 결산에도 한 줄(DEC-41) |
 | 429 | 로그인 과다 시도·provider rate limit | 로그인 `{error}`; provider는 `RETRYABLE` result | 로그인 대기; delivery는 `retryAfterMs` 고려 |
 | 500 | 내부 오류·설정 오류·DB 오류 | `{error:"서버에서 처리하지 못했어요 (요청 번호 req_…)", code, requestId}` — 원인은 서버 로그에만. 구글 토큰 실패는 안내 문장 "구글 연결에 실패했어요 — 구글 연결 상태를 확인해 주세요" + 요청 번호. 빈 body는 구글 캘린더 웹훅 수신부만 | UI 오류(문장에 요청 번호가 보인다)·cron 실패 로그 |
-| 502 | watcher/Google/iCal/날씨 upstream 실패 | `{error,code,requestId}`. 빈 body는 CCTV 사진만. 워처가 처리하지 못함·구글 Watch 거절은 관리자·운영자 모두 고정 문장 + 요청 번호, 원인은 서버 로그에만(RF-62, [3.2](#response-shapes)) | 외부 의존성 장애로 표시 |
-| 503 | auth 설정·DB·HA·watcher 미설정/불가 | `{error,code?}`. 빈 body는 CCTV 사진·Gmail 웹훅(앞 처리가 진행 중이면 구글이 다시 보내게 — 고장이 아니라서 서버 오류 기록에 넣지 않는다, DEC-35). 워처에 닿지 못함·워처가 준비 중(워처 503)은 `DEPENDENCY_UNAVAILABLE` + 고정 문장 + 요청 번호(RF-62) | 잠시 후 재시도 또는 운영 설정 확인 |
+| 502 | watcher/Google/iCal/날씨/HA upstream 실패 | `{error,code,requestId}`. 빈 body는 CCTV 사진만. 워처가 처리하지 못함·구글 Watch 거절·HA가 실패로 답함(집의 HA 터널이 끊긴 Cloudflare 530 포함)은 관리자·운영자 모두 고정 문장 + 요청 번호, 원인은 서버 로그에만(RF-62, [3.2](#response-shapes)) | 외부 의존성 장애로 표시 |
+| 503 | auth 설정·DB·HA·watcher 미설정/불가 | `{error,code?}`. 빈 body는 CCTV 사진·Gmail 웹훅(앞 처리가 진행 중이면 구글이 다시 보내게 — 고장이 아니라서 서버 오류 기록에 넣지 않는다, DEC-35). 워처에 닿지 못함·워처가 준비 중(워처 503)·HA에 닿지 못함(연결 실패·시간 초과)은 `DEPENDENCY_UNAVAILABLE` + 고정 문장 + 요청 번호(RF-62) | 잠시 후 재시도 또는 운영 설정 확인 |
 
 <a id="response-shapes"></a>
 

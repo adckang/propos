@@ -200,6 +200,36 @@ describe("haApiHandlers", () => {
     assert.match(logged[0], /"service":"ha"/);
   });
 
+  test("HA가 실패로 답하면 502, HA에 닿지 못하면 503 — 예상 못 한 오류(500)와 가른다(RF-62와 같은 규칙)", async () => {
+    // 2026-12-21~23 운영: 집의 HA 터널이 끊겨 Cloudflare가 530을 줬는데 ha.template 500 으로 49건 남았다 — 밤 결산의 500은
+    // "예상 못 한 오류 → 개발 쪽에" 로 읽힌다(운영자 조치 안내). 바깥(HA)에 닿지 못한 것은 워처와 같이 502·503으로 알린다
+    const logged = [];
+    const originalError = console.error;
+    console.error = line => logged.push(String(line));
+    try {
+      global.fetch = async () => ({ ok: false, status: 530, async text() { return "<!doctype html><title>Cloudflare tunnel error</title>"; } });
+      const answered = createVercelResponse();
+      await handleNodeHaRequest(createNodeRequest({ method: "POST", url: "/api/ha/template", body: { template: "{{ 1 }}" } }), answered);
+      assert.equal(answered.statusCode, 502);
+      assert.deepEqual(takeRequestId(parseBody(answered)), internalErrorBody("UPSTREAM_BAD_RESPONSE"));
+      assert.match(logged.at(-1), /HA template 530/, "원인은 로그에만");
+      assert.doesNotMatch(parseBody(answered).error, /530|Cloudflare/, "응답에는 고정 문장만");
+
+      global.fetch = async () => { throw new TypeError("fetch failed"); };
+      const unreachable = createVercelResponse();
+      await handleVercelService({ body: { domain: "switch", service: "turn_off", data: { entity_id: "switch.tv_smart_plug_socket_1" } } }, unreachable);
+      assert.equal(unreachable.statusCode, 503);
+      assert.deepEqual(takeRequestId(parseBody(unreachable)), internalErrorBody("DEPENDENCY_UNAVAILABLE"));
+
+      global.fetch = async () => { throw new DOMException("The operation was aborted due to timeout", "TimeoutError"); };
+      const timedOut = createVercelResponse();
+      await handleVercelService({ body: { domain: "switch", service: "turn_off", data: { entity_id: "switch.tv_smart_plug_socket_1" } } }, timedOut);
+      assert.equal(timedOut.statusCode, 503);
+    } finally {
+      console.error = originalError;
+    }
+  });
+
   test("handleVercelState / handleVercelStates 가 쿼리와 바디를 각각 처리한다", async () => {
     global.fetch = async url => {
       const entityId = String(url).split("/api/states/")[1];
