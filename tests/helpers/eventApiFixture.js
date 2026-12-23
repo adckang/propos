@@ -56,21 +56,25 @@ export async function request(action, body, { duplicate = false, secret = 'fixtu
     reconcileNoiseSignal: async (...args) => {
       noiseSignals.push(args);
       if (!noiseResult) throw new Error('Unexpected noise anomaly signal');
+      if (noiseResult instanceof Error) throw noiseResult; // 실제 이상 처리 함수가 던진 오류를 그대로 — API 가 어떻게 답하는지 본다
       return noiseResult;
     },
     reconcileVacantEnergySignal: async (...args) => {
       vacantEnergySignals.push(args);
       if (!vacantEnergyResult) throw new Error('Unexpected vacant energy anomaly signal');
+      if (vacantEnergyResult instanceof Error) throw vacantEnergyResult; // 실제 이상 처리 함수가 던진 오류를 그대로 — API 가 어떻게 답하는지 본다
       return vacantEnergyResult;
     },
     reconcileDeviceOfflineSignal: async (...args) => {
       deviceOfflineSignals.push(args);
       if (!deviceOfflineResult) throw new Error('Unexpected device offline anomaly signal');
+      if (deviceOfflineResult instanceof Error) throw deviceOfflineResult; // 실제 이상 처리 함수가 던진 오류를 그대로 — API 가 어떻게 답하는지 본다
       return deviceOfflineResult;
     },
     reconcileGuestComplaintSensorSignal: async (...args) => {
       guestComplaintSignals.push(args);
       if (!guestComplaintResult) throw new Error('Unexpected guest complaint sensor signal');
+      if (guestComplaintResult instanceof Error) throw guestComplaintResult; // 실제 이상 처리 함수가 던진 오류를 그대로 — API 가 어떻게 답하는지 본다
       return guestComplaintResult;
     },
     notifyEvent: async (...args) => { notices.push(args); if (notifyFails) throw new Error('fixture Slack down'); return { sent: true }; },

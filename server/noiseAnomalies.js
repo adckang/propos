@@ -1,4 +1,5 @@
 /** RF-25 두 번째 정본 감지기 — 체류 중 소음 임계값 초과 3분 지속. */
+import { AppError } from '../src/domain/appError.js';
 import { formatAnomalyTimingCriterion } from '../src/domain/anomalyPolicyDomain.js';
 import {
   NOISE_ANOMALY_DETECTION_MINUTES as NOISE_DETECTION_MINUTES,
@@ -26,10 +27,15 @@ function iso(value, label) {
   return new Date(time).toISOString();
 }
 
+const shown = value => (Number.isFinite(Number(value)) ? Number(value) : '?');
+// 기준이 다르면 422 — Pi 는 그 기록만 따로 두고 다음 기록을 보낸다(500 이면 대기열 맨 앞에서 뒤의 기록을 모두 막는다).
+// 오류 경계가 서버 오류 기록에 남겨 밤 결산 한 줄로 사람에게 넘긴다 — 기준을 바꾼 뒤 Pi 파일을 옮기기 전에 생긴다(DEC-41)
 function validateCriterion(data) {
   if (Number(data?.thresholdDb) !== NOISE_THRESHOLD_DB
     || Number(data?.detectionMinutes) !== NOISE_DETECTION_MINUTES) {
-    throw new Error('소음 감지 기준이 올바르지 않습니다');
+    throw new AppError('ANOMALY_CRITERION_MISMATCH',
+      `소음 감지 기준이 서버와 달라요 — Pi ${shown(data?.thresholdDb)}dB·${shown(data?.detectionMinutes)}분, 서버 ${NOISE_THRESHOLD_DB}dB·${NOISE_DETECTION_MINUTES}분`,
+      { status: 422 });
   }
 }
 

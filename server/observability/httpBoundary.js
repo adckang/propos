@@ -13,12 +13,13 @@
  *    응답이 나간 뒤의 일은 Vercel 이 멈출 수 있다(최대 1.5초, 같은 곳 반복은 쓰지 않으니 기다리지도 않는다).
  *    응답을 보낸 뒤에 난 오류(200 을 보내고 나서 실패)도 남긴다 — 이때는 응답이 이미 나가 최선만.
  *    고장이 아니라 "나중에 다시 보내 달라"고 일부러 답하는 5xx(markRetryRequest)는 남기지 않는다 — 밤 결산이 헛경고를 싣는다.
+ *    거꾸로 4xx 라도 사람이 고쳐야 하는 거절(code 목록의 ledger 칸 — Pi·서버 이상 기준 어긋남)은 로그 한 줄과 함께 남긴다(DEC-41).
  *
  * HTML 페이지·빈 본문·이미지 같은 JSON 이 아닌 응답은 건드리지 않는다(헤더만 붙는다).
  */
 import { randomBytes } from 'node:crypto';
 import { isAppError } from '../../src/domain/appError.js';
-import { defaultCodeForStatus } from './errorCatalog.js';
+import { defaultCodeForStatus, ledgerLabelFor } from './errorCatalog.js';
 import { logStructured } from './logger.js';
 import { actorTypeOf, currentRequestContext, runWithRequestContext } from './requestContext.js';
 import { causeLine, startServerErrorRecord } from './serverErrorLedger.js';
@@ -73,9 +74,12 @@ function noteServerError(ctx, fields) {
   ctx.recording = startServerErrorRecord(ctx.serverError);
 }
 
+// 5xx 와 사람이 고쳐야 하는 4xx(ledger 칸, DEC-41)를 서버 오류 기록에 남기고 로그 한 줄 — 그 밖의 4xx 는 남기지 않는다(소음)
 function noteFiveHundred(ctx, status, body) {
-  if (status < 500) return;
-  if (!ctx.retryRequested) noteServerError(ctx, { status, code: body?.code ?? defaultCodeForStatus(status) });
+  const operatorFix = status >= 400 && status < 500 && Boolean(ledgerLabelFor(body?.code));
+  if (status < 500 && !operatorFix) return;
+  if (operatorFix) noteServerError(ctx, { status, code: body.code, ...(typeof body.error === 'string' ? { cause: causeLine(body.error) } : {}) });
+  else if (!ctx.retryRequested) noteServerError(ctx, { status, code: body?.code ?? defaultCodeForStatus(status) });
   if (ctx.logged) return;
   ctx.logged = true;
   logStructured('warn', {
@@ -126,8 +130,8 @@ function instrument(res, ctx) {
           if (!res.headersSent && res.getHeader?.('content-length') != null) res.setHeader('Content-Length', Buffer.byteLength(chunk));
         }
       }
-      // JSON 이 아니거나 깨진 본문이어도 5xx 는 요청 번호로 찾을 수 있게 남긴다
-      if (status >= 500) noteFiveHundred(ctx, status, next);
+      // JSON 이 아니거나 깨진 본문이어도 5xx 는 요청 번호로 찾을 수 있게 남긴다(사람이 고쳐야 하는 4xx 도 — 함수 안에서 가른다)
+      if (status >= 400) noteFiveHundred(ctx, status, next);
       // 서버 오류 기록(DEC-35)을 쓰는 중이면 끝난 뒤에 응답을 끝낸다 — 응답이 나간 뒤의 일은 멈출 수 있다
       // (경계는 이 끝내기까지 기다린다 — ctx.recording 을 끝낸 뒤로 바꿔 둔다)
       if (ctx.recording) {

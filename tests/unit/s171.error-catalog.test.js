@@ -26,6 +26,8 @@ const RESPONSE_SOURCES = [
   ...list('server/auth'),
   ...list('server', file => !file.includes(path.sep) && /ApiHandlers\.js$/.test(file)),
   'server/deviceHealthStore.js',
+  // Pi 이상 기록을 받는 곳 — 기준이 다르면 던지는 AppError(422)가 이벤트 API 응답이 된다(DEC-41)
+  'server/noiseAnomalies.js', 'server/vacantEnergyAnomalies.js', 'server/deviceOfflineAnomalies.js',
 ];
 
 const allMatches = (text, re) => [...text.matchAll(re)].map(m => m[1]);

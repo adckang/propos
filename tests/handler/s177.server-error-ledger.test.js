@@ -6,6 +6,7 @@
  * 같은 곳·상태·code 는 인스턴스마다 10분에 한 번만 쓰고 그 사이 반복은 다음 기록의 repeats 로 — 5초마다 묻는 워처 상태가 KV 를 채우지 않게.
  * 밤 결산은 지난 결산 뒤에 쌓인 것을 곳별로 묶어 한 줄로 붙이고, Slack 이 받았을 때만 "보고함"으로 적는다. 0건이면 붙이지 않는다.
  * KV 설정이 없으면(시험·로컬) 아무것도 하지 않고, 기록하다 실패해도 응답 내용은 그대로다.
+ * 4xx 는 남기지 않는다 — 사람이 고쳐야 하는 거절(code 목록의 ledger 칸, Pi·서버 이상 기준 어긋남)만 남기고 밤 결산에 그 말을 붙인다(DEC-41).
  */
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -123,6 +124,14 @@ describe('serverErrorsSinceReport — the evening line', () => {
     const { line } = await serverErrorsSinceReport(kv, { now: NOW });
     assert.equal(line, '⚠ 서버 오류 *125건* — cleaning.jobs 500 ×2 (req_000000000006) · monitoring.state 503 ×121 (req_000000000009) · cron.morning 504 (req_000000000008) 외 1곳');
   });
+  test('a rejection the operator has to fix says what it is in Korean (DEC-41) — grouped apart from other answers of the same place', async t => {
+    const kv = useKv(t, fakeKv());
+    kv.store.set(SERVER_ERROR_KEYS.reportedAt, NOW - 24 * HOUR);
+    const mismatch = { operation: 'events.write', status: 422, code: 'ANOMALY_CRITERION_MISMATCH' };
+    kv.lists.set(SERVER_ERROR_KEYS.recent, [entry(3, 4, mismatch), entry(5, 3, { operation: 'events.write' }), entry(8, 2, { ...mismatch, repeats: 4 })]);
+    assert.equal((await serverErrorsSinceReport(kv, { now: NOW })).line,
+      '⚠ 서버 오류 *7건* — events.write 500 (req_000000000003) · events.write 422 이상 기준이 Pi와 달라요 ×6 (req_000000000004)');
+  });
   test('never reported before: the last 24 hours', async t => {
     const kv = useKv(t, fakeKv());
     kv.lists.set(SERVER_ERROR_KEYS.recent, [entry(60, 2), entry(25 * 60, 1)]);
@@ -198,6 +207,29 @@ describe('the error boundary records each 5xx response once', () => {
     await withErrorBoundary('cleaning', async (_req, out) => out.status(404).json({ error: '없어요' }))({ method: 'GET', url: '/api/cleaning/x' }, res());
     await withErrorBoundary('cleaning', async (_req, out) => out.status(200).json({ ok: true }))({ method: 'GET', url: '/api/cleaning/x' }, res());
     assert.deepEqual(recorded(kv), []);
+  });
+  test('a 4xx the operator has to fix — Pi and server anomaly criteria differ (DEC-41) — is recorded and logged; other 4xx stay out', async t => {
+    // Pi 는 422 를 "다시 보내도 같은 거절"로 따로 두고 넘어간다 — 여기에 남기지 않으면 밤 결산에도 안 나와 아무도 모른다
+    const warnings = []; t.mock.method(console, 'warn', line => warnings.push(String(line)));
+    const kv = useKv(t, fakeKv());
+    const { AppError } = await import('../../src/domain/appError.js');
+    const r = res();
+    await withErrorBoundary('events', async () => {
+      throw new AppError('ANOMALY_CRITERION_MISMATCH', '소음 감지 기준이 서버와 달라요', { status: 422 });
+    })({ method: 'POST', url: '/api/events/write', query: { slug: ['write'] } }, r);
+    assert.equal(r.statusCode, 422);
+    assert.equal(r.body.code, 'ANOMALY_CRITERION_MISMATCH');
+    assert.equal(r.body.error, '소음 감지 기준이 서버와 달라요', '4xx 문장은 그대로 — Pi 상태에서 볼 수 있게');
+    const [one, ...rest] = recorded(kv);
+    assert.deepEqual(rest, []);
+    assert.equal(one.status, 422); assert.equal(one.code, 'ANOMALY_CRITERION_MISMATCH'); assert.equal(one.operation, 'events.write');
+    assert.equal(one.requestId, r.body.requestId);
+    assert.match(one.cause, /소음 감지 기준이 서버와 달라요/);
+    assert.equal(warnings.filter(line => line.includes(r.body.requestId)).length, 1, 'findable in the log by request number');
+    // 같은 422 라도 사람이 고칠 일이 아닌 code(숙소 없음 등)는 남기지 않는다
+    await withErrorBoundary('events', async (_req, out) => out.status(422).json({ error: 'Unknown property' }))(
+      { method: 'POST', url: '/api/events/device-health', query: { slug: ['device-health'] } }, res());
+    assert.equal(recorded(kv).length, 1);
   });
   test('a real response ends only after the KV write is done (work after the response may be stopped)', async t => {
     t.mock.method(console, 'error', () => {});

@@ -172,6 +172,7 @@ API 진입 파일 12개는 모두 오류 경계 [`withErrorBoundary`](server/obs
 | ERR-C05 | provider delivery result | `outcome`, `provider`, `errorCode`, `retryAfterMs` | initial delivery state와 API result로 투영 |
 | ERR-C06 | 기기 정비 동작 결과 | `code = UNKNOWN_ACTION/INVALID_INPUT/NOT_FOUND/ITEM_CLOSED/NOT_ALLOWED` + 안전한 한국어 message (`ACTION_ERROR_STATUS`) | events API가 400/404/409 + `{error,code}` |
 | ERR-C07 | 기기 점검 실행의 숙소 없음 | DB 외래키 위반 `23503` | events API가 422 `{error:"Unknown property"}`(+ 경계가 `code:"UNPROCESSABLE"`·`requestId`) — Pi는 400·422를 "다시 보내도 같은 거절"로 보고 그 실행을 버린다 |
+| ERR-C09 | Pi 이상 기록의 기준 어긋남 | `AppError('ANOMALY_CRITERION_MISMATCH', status 422)` — 소음·빈방 에너지·기기 꺼짐 서버 파일의 기준 확인, 문장에 Pi 값과 서버 값 | events API가 422 `{error,code,requestId}`(원래 이벤트 줄은 그 전에 저장) — Pi는 400·422처럼 그 기록만 따로 두고 다음 기록을 보낸다. 경계가 서버 오류 기록에 남겨 밤 결산에 `events.write 422 이상 기준이 Pi와 달라요` 한 줄(DEC-41) |
 | ERR-C08 | 공통 오류 타입 `AppError`와 하위 9종 | `code`·`status`·`retryable`·`publicMessage`(5xx 안내 문장)·`details`·`cause` — [appError.js](src/domain/appError.js) | 경계의 `sendInternalError`: 4xx는 그 문장 그대로, 5xx는 `publicMessage`(없으면 고정 문장) + 요청 번호. 쓰는 곳: HA 입력 검사(`ValidationError`), 담당자 토큰 저장(`PersistenceError`), 날씨 바깥 서비스(`DependencyError` 502), 숙소 이름 변경 |
 
 `AppError` 계열은 위 경로에만 쓰인다. 나머지는 일반 `Error`, 속성 부착, 또는 result object다 — 경계에 닿으면 4xx는 route가 정한 문장·상태 기본 code로, 던져진 일반 `Error`는 500 `INTERNAL_ERROR`로 바뀐다.
@@ -228,7 +229,7 @@ stateDiagram-v2
 | 404 | 리소스 없음 또는 존재 숨김 | `{error}`. HTML은 담당자 링크 페이지, 빈 body는 CCTV 사진(워처가 준 4xx를 그대로) | 조회 실패·처리 불가 |
 | 405 | method 불일치 | `{error}`. 빈 body는 정기 작업·구글 웹훅 수신부·담당자 링크만(화면이 부르는 청소 API 6곳은 2026-12-07에 JSON으로) | 일반 오류 |
 | 409 | 중복·상태 충돌·소유권 충돌·이미 닫힌 정비 항목 | `{error}`, `{error,code}`, `{ok:false,error,errorCode}` | 재조회·수동 판단이 필요한 업무 충돌 |
-| 422 | Pi 기기 점검 실행의 숙소가 DB에 없음 | `{error}` | Pi가 그 실행을 버리고 다음 실행을 보냄(이벤트 대기열도 400·422는 버림) |
+| 422 | Pi 기기 점검 실행의 숙소가 DB에 없음 · Pi와 서버의 이상 기준이 다름(`ANOMALY_CRITERION_MISMATCH`, ERR-C09) | `{error}`, `{error,code}` | Pi가 그 실행을 버리고 다음 실행을 보냄(이벤트 대기열도 400·422는 버림). 이상 기준 어긋남은 밤 결산에도 한 줄(DEC-41) |
 | 429 | 로그인 과다 시도·provider rate limit | 로그인 `{error}`; provider는 `RETRYABLE` result | 로그인 대기; delivery는 `retryAfterMs` 고려 |
 | 500 | 내부 오류·설정 오류·DB 오류 | `{error:"서버에서 처리하지 못했어요 (요청 번호 req_…)", code, requestId}` — 원인은 서버 로그에만. 구글 토큰 실패는 안내 문장 "구글 연결에 실패했어요 — 구글 연결 상태를 확인해 주세요" + 요청 번호. 빈 body는 구글 캘린더 웹훅 수신부만 | UI 오류(문장에 요청 번호가 보인다)·cron 실패 로그 |
 | 502 | watcher/Google/iCal/날씨 upstream 실패 | `{error,code,requestId}`. 빈 body는 CCTV 사진만. 워처가 처리하지 못함·구글 Watch 거절은 관리자·운영자 모두 고정 문장 + 요청 번호, 원인은 서버 로그에만(RF-62, [3.2](#response-shapes)) | 외부 의존성 장애로 표시 |
@@ -344,7 +345,7 @@ flowchart TD
 
 - 구조화 로그 한 줄([logger.js](server/observability/logger.js)): `{timestamp, level, service, operation, requestId, actorType, tag, message, details, …, error}` JSON 하나. 값은 [7.4](#target-masking) 규칙으로 가린다([redact.js](server/observability/redact.js)). 로그를 만들다 실패해도(JSON이 안 되는 값) 요청은 깨지지 않고 맥락 칸과 안내 한 줄만 남는다.
   - API 오류 경계: 던져진 오류·5xx는 ERROR, 핸들러가 직접 보낸 5xx는 WARN 한 줄. 4xx는 남기지 않는다(소음).
-  - 서버 오류 기록(DEC-35, [serverErrorLedger.js](server/observability/serverErrorLedger.js)): 운영 로그는 1시간만 남으므로 오류 경계가 5xx마다 KV에 한 줄을 남긴다 — 요청 번호·곳(`operation`)·상태·`code`·가린 원인 한 줄, 최근 200건, 14일. 응답을 보낸 뒤에 난 실패(200을 보내고 나서 실패)도 `afterResponse`로 남는다. 고장이 아니라 "나중에 다시 보내 달라"고 일부러 답하는 503(Gmail 알림이 겹쳤을 때, `markRetryRequest`)은 로그에만 남고 이 기록에는 들어가지 않는다. 응답은 쓰기를 마친 뒤에 끝난다(응답이 나간 뒤의 일은 Vercel이 멈출 수 있다, 길어도 1.5초). 같은 곳·상태·`code`는 서버 인스턴스마다 10분에 한 번만 쓰고 그 사이 반복은 횟수만 다음 기록에 싣는다 — 화면이 5초마다 묻는 워처 상태가 Pi가 꺼진 동안 KV를 채우지 않게(그래서 건수는 대략이다). 밤 10시 결산이 지난 결산 뒤 것을 곳별로 묶어 한 줄로 붙인다(10.2 DEC-35).
+  - 서버 오류 기록(DEC-35, [serverErrorLedger.js](server/observability/serverErrorLedger.js)): 운영 로그는 1시간만 남으므로 오류 경계가 5xx마다 KV에 한 줄을 남긴다 — 요청 번호·곳(`operation`)·상태·`code`·가린 원인 한 줄, 최근 200건, 14일. 응답을 보낸 뒤에 난 실패(200을 보내고 나서 실패)도 `afterResponse`로 남는다. 고장이 아니라 "나중에 다시 보내 달라"고 일부러 답하는 503(Gmail 알림이 겹쳤을 때, `markRetryRequest`)은 로그에만 남고 이 기록에는 들어가지 않는다. 거꾸로 4xx라도 보낸 쪽이 고칠 수 없고 사람이 고쳐야 하는 거절(code 목록의 `ledger` 칸 — 지금은 Pi와 서버의 이상 기준 어긋남 하나)은 로그 한 줄과 함께 남고, 밤 결산에 그 말이 붙는다(DEC-41). 응답은 쓰기를 마친 뒤에 끝난다(응답이 나간 뒤의 일은 Vercel이 멈출 수 있다, 길어도 1.5초). 같은 곳·상태·`code`는 서버 인스턴스마다 10분에 한 번만 쓰고 그 사이 반복은 횟수만 다음 기록에 싣는다 — 화면이 5초마다 묻는 워처 상태가 Pi가 꺼진 동안 KV를 채우지 않게(그래서 건수는 대략이다). 밤 10시 결산이 지난 결산 뒤 것을 곳별로 묶어 한 줄로 붙인다(10.2 DEC-35).
   - 서버 전용 파일의 `console.*`([console.js](server/observability/console.js)): Pi와 같이 쓰지 않는 `api/`·`server/` 파일은 `console`을 이 모듈에서 가져온다. 부르는 모양(`console.error('[태그] 무엇이 실패 (숙소):', e.message)`)은 그대로이고, 남는 것은 `tag`(맨 앞 영문 태그)·`message`(가린 문장)·`details`(가린 객체)·`error`(가린 요약) 칸의 한 줄이다. Vercel 로그에서는 옛 `[태그]` 대신 `"tag":"태그"`로 찾는다. 새 파일도 이 규칙을 지키는지 계약 시험이 본다([TC-RUNTIME-REQUEST-CONTEXT](tests/handler/s173.observability-request-context.test.js)).
 - 요청 번호(`req_` + 16진수 12자리): API 요청마다 만들어 응답 헤더 `X-Request-Id`·JSON 오류 본문·5xx 문장에 싣는다. 오류 경계가 핸들러를 요청 맥락([requestContext.js](server/observability/requestContext.js)) 안에서 실행하므로, 그 요청이 부르는 모든 서버 함수의 로그 한 줄에 같은 번호·`service`·`operation`이 저절로 붙는다 — 크론 한 번(아침 브리핑)이 도는 예약 동기화·청소 요청·문자·구글 호출 로그가 한 번호로 이어진다. 여러 요청이 같이 기다리는 조회(워처 숙소 목록)와 공용 DB 연결의 오류는 처음 부른 요청의 것이 아니므로 번호 없이 남는다. DB에는 저장하지 않는다. 실행을 넘는 흐름(예약 → 청소 일정 → 다음 크론의 요청)을 잇는 번호는 없다 — 업무 ID(`jobId`·숙소)로 잇는다.
 - 호출자(`actorType`): 자격을 확인한 곳이 요청에 적는다 — 로그인 문지기(`admin`·`operator`·`anonymous`), 크론 키(`cron`), Pi 키(`pi`), 담당자 앱(`worker`), 구글 알림(`google`), 담당자 문자 링크(`cleaner-link`). 정해진 이름만 남고 계정 ID·사람 이름은 남지 않는다. 인증이 꺼져 있으면(`off`) 비어 있다.
@@ -672,6 +673,7 @@ flowchart TD
 | ERR-C05 · 접수·거절·응답 유실 | [TC-WRK-CLEANING-DELIVERY-RESULTS](tests/handler/s108.cleaning-delivery-results.test.js) · [TC-WRK-CLEANING-INITIAL-DELIVERY](tests/integration/s109.cleaning-initial-delivery.test.js) |
 | ERR-C06 · 기기 정비 동작 거절(400·404·409) | [TC-DEV-MAINTENANCE-API](tests/handler/s170.device-maintenance-api.test.js) · [TC-DEV-MAINTENANCE-SCREEN-SQL](tests/integration/s170.device-maintenance-screen-sql.test.js) |
 | ERR-C07 · Pi 기기 점검 전송의 버림(400·422)·대기열 재전송 | [TC-DEV-HEALTH-API](tests/handler/s168.device-health-api.test.js) · [TC-DEV-HEALTH-RUNNER](tests/handler/s168.device-health-runner.test.js) |
+| ERR-C09 · Pi 이상 기록의 기준 어긋남 — 422·서버 오류 기록·밤 결산 한 줄(DEC-41) | [TC-STA-NOISE-DETECTOR](tests/handler/s153.rf25-noise-detector.test.js) · [TC-STA-VACANT-ENERGY-DETECTOR](tests/handler/s154.rf25-vacant-energy-detector.test.js) · [TC-STA-DEVICE-OFFLINE-DETECTOR](tests/handler/s155.rf25-device-offline-detector.test.js) · [TC-RUNTIME-SERVER-ERROR-LEDGER](tests/handler/s177.server-error-ledger.test.js) |
 | 기기 지금 바로 1회 알림·Slack 실패 시 다시 보내기·감시의 감시·하트비트 | [TC-DEV-HANDOFF-WIRING](tests/handler/s169.device-handoff-wiring.test.js) · [TC-DEV-HANDOFF-SQL](tests/integration/s169.device-handoff-sql.test.js) · [TC-DEV-HEALTH-WATCHDOG](tests/integration/s168.device-health-watchdog-sql.test.js) |
 | [자동 재시도와 보류](#retry-intervention) | [TC-WRK-CLEANING-INITIAL-DELIVERY](tests/integration/s109.cleaning-initial-delivery.test.js) · [TC-REC-EVENT-DELIVERY](tests/handler/s106.event-delivery.test.js) |
 | ERR-L01·L02·L03·L04 · API 오류 경계(code·요청 번호 덧붙이기, 5xx 고정 문장, 화면이 부르는 청소 API의 405 JSON)·응답 code 목록 | [TC-RUNTIME-ERROR-BOUNDARY](tests/handler/s171.observability-error-boundary.test.js) · [TC-RUNTIME-ERROR-CATALOG](tests/unit/s171.error-catalog.test.js) |
@@ -697,7 +699,11 @@ flowchart TD
 
 ### 10.1 할 일 — 특정 상황이 생길 때 시작
 
-지금 없다(2026-12-16). 생기면 시작 조건·그때 할 일·지금 하지 않는 이유를 표 한 줄로 적는다. Pi가 멈춘 것을 아는 일은 기기 일이라 [기기 12.1](docs/device_maintenance.md#todo-now)에만 둔다.
+시작 조건·그때 할 일·지금 하지 않는 이유를 표 한 줄로 적는다. Pi가 멈춘 것을 아는 일은 기기 일이라 [기기 12.1](docs/device_maintenance.md#todo-now)에만 둔다.
+
+| 시작 조건 | 그때 할 일 | 지금 하지 않는 이유 |
+| --- | --- | --- |
+| 이상 기준(소음 65dB·3분, 빈방 기기 가동 30분, 기기 꺼짐 30분)을 바꿀 일이 생길 때 | 바꾸기 전에 사용자와 정한다 — ① 닫는 기록(정상·해결)은 기준이 달라도 받을지(Pi가 자기 기준으로 연 것을 닫는다), ② Pi 감지기가 발생 기록을 거절당하면 다시 잴 수 있게 그 상태를 비울지. 정하지 않고 바꾸면 Pi 파일을 옮기기 전 사이에 [DEC-41](#err-todo-rules)의 한계가 생긴다 | 기준을 바꿀 계획이 없다(2026-12-23). ②는 Pi 파일이라 사람이 옮겨야 한다 |
 
 <a id="err-todo-rules"></a>
 
@@ -718,6 +724,7 @@ flowchart TD
 | DEC-37 | **구글 캘린더 알림 구독은 캘린더마다 따로** — 실패·복구·갱신 날짜를 캘린더마다 적는다. 한 캘린더만 끊겨도 그 숙소 이름으로 처음 한 번 알리고, 끊긴 동안 아침 브리핑 한 줄, 되면 그 캘린더만 "복구됨"(DEC-33 규칙을 캘린더마다). RF-59의 "일부 실패는 갱신으로 본다"를 바꾼다 — 그 이유였던 매일 헛경고는 DEC-33 뒤로 생기지 않는다. 버린 안: 두 번째 캘린더를 연결할 때 정하기 (2026-12-14) |
 | DEC-38 | **"그 일이 생기면" 하던 준비 셋을 지금 + 취소 알림 실패는 운영자에게** — ① 앱 알림에 청소·단계마다 같은 이름표(`propos-job-<청소>-<단계>`): 같은 알림이 두 번 가도 안드로이드 알림 목록에는 하나(앱을 보고 있을 때는 앱 화면이 받은 만큼). 단계가 다르면 덮지 않는다 — 취소 알림이 와도 앞선 요청 알림은 남는다. ② 옛 알림 경로의 문자는 429만 최대 3번 다시, 앱 알림이 확정 실패일 때만 문자로(최초 요청과 같은 규칙) — 운영에는 문자 설정이 없어 지금은 돌지 않는다. ③ 서버·스크립트가 DB에 붙을 때 `sslmode=require`(prefer·verify-ca 포함)를 `verify-full`로 바꿔 넘긴다 — 환경변수는 그대로, 지금 `pg` 8과 같은 확인이고 9로 올려도 약해지지 않는다. 스크립트 두 곳에 있던 인증서 확인 끄기(`NODE_TLS_REJECT_UNAUTHORIZED=0`)도 뺐다. ④ ②로 옛 경로의 앱 알림 실패가 문자로 넘어가지 않으므로(운영은 원래도 문자가 없다), 청소 요청을 받았던(또는 받았을 수 있는) 담당자에게 취소 알림을 못 보냈으면 운영자 Slack 한 줄 `[PROPOS] ⚠️ <숙소> <날짜> 청소 취소 — 담당자 <이름>에게 취소 알림을 보내지 못했어요. 직접 연락해 주세요.`(이름만, 취소 한 번에 한 번). 배정 완료·재안내·단체 요청의 실패는 로그만 — 받지 못해도 다음 단계(배정 실패 알림 등)가 운영자에게 간다(9는 아직 없다, 2026-12-14 최신 8.23.1) (2026-12-14) |
 | DEC-40 | **정기 작업이 예약을 가져오지 못한 날은 그 브리핑·결산에 한 줄** — `⚠ 파주201 예약을 가져오지 못했어요 — 새 예약·취소가 아직 반영되지 않았을 수 있어요`와 `할 일:` 링크. 잘 가져온 날은 붙이지 않고, 따로 보내는 알림도 없다. 원인은 로그에만. 이유: 예전엔 1시간 남는 로그에만 있어, 예약이 빠진 채로 브리핑이 평소와 같아 보였다(화면 쪽 같은 고장을 3주 동안 몰랐다, `1954723`). 버린 안: 로그만, 실패할 때마다 따로 알림 (2026-12-15) |
+| DEC-41 | **Pi와 서버의 이상 기준이 다르면 그 기록만 따로 두고(422) 밤 결산에 한 줄** — 기준(소음 65dB·3분, 빈방 기기 가동 30분, 기기 꺼짐 30분)은 Pi 감지기 한 곳에 있고 서버가 불러 쓴다(봇 지도 `STA.4.1`). 기준을 바꾸면 서버는 바로 배포되고 Pi는 사람이 파일을 옮길 때까지 옛 값으로 잰다. 그 사이 온 이상 기록에 서버가 422(`ANOMALY_CRITERION_MISMATCH`)로 답하면 Pi는 그 기록만 따로 두고 다음 기록을 보낸다(ERR-C07과 같은 규칙). 오류 경계가 4xx인데도 서버 오류 기록(DEC-35)에 남겨 밤 10시 결산에 `events.write 422 이상 기준이 Pi와 달라요` 한 줄. 그동안 그 종류의 이상은 열리지 않는다(원래 이벤트 줄은 DB에 남는다) — Pi 파일을 옮긴다. 한계(코드로 읽은 것): 그 사이 이미 열려 있던 이상은 정상 신호도 거절돼 체류·공실이 끝날 때 미해결 종료로 닫히고, 거절된 발생 기록 뒤 Pi 감지기는 서버 답을 기다리는 채로 남아 소음은 다음 초과 때, 기기 꺼짐은 그 기기가 다시 꺼졌다 켜질 때에야 다시 열리고, 빈방 에너지는 Pi 상태를 비울 때까지 열리지 않는다(400·422로 따로 둔 어느 발생 기록에도 생기는 원래 동작). 기준을 바꿀 일이 생기면 먼저 정한다([10.1](#err-todo-now)). 이유: 500이면 Pi가 그 기록을 대기열 맨 앞에서 계속 다시 보내 뒤의 퇴실·청소·입실 준비·다른 이상 기록이 모두 멈췄고, 대기열의 기록에는 옛 기준이 적혀 있어 Pi 파일을 옮긴 뒤에도 풀리지 않았다. 버린 안: Pi가 보낸 기준으로 받아 기록(기준 문장·감지 시각 계산·지난 기록 표시를 함께 고쳐야 한다), 그대로 500 (2026-12-23) |
 
 <a id="err-todo-done"></a>
 

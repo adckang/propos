@@ -12,6 +12,7 @@
  */
 import { maskText } from './redact.js';
 import { logStructured } from './logger.js';
+import { ledgerLabelFor } from './errorCatalog.js';
 
 export const SERVER_ERROR_KEYS = Object.freeze({
   recent: 'server_errors:recent',
@@ -102,6 +103,7 @@ const parse = value => {
 /**
  * 밤 결산 한 줄 — 지난 결산(없으면 24시간) 뒤에 난 서버 오류. 없으면 line: null.
  * 곳(operation)·상태별로 묶어 예상 못 한 오류(500)를 먼저, 그다음 많은 순으로 세 곳까지 — 곳마다 가장 최근 요청 번호 하나.
+ * 사람이 고쳐야 하는 4xx(code 목록의 ledger 칸)는 그 말을 붙여 따로 묶는다 — `events.write 422 이상 기준이 Pi와 달라요`(DEC-41).
  * markReported 는 Slack 이 결산을 받았을 때만 부른다 — 읽은 시각을 적어, 읽은 뒤에 난 오류는 다음 결산으로 간다.
  */
 export async function serverErrorsSinceReport(kv, { now = Date.now() } = {}) {
@@ -113,7 +115,8 @@ export async function serverErrorsSinceReport(kv, { now = Date.now() } = {}) {
     if (!fresh.length) return none;
     const groups = new Map(); // 목록은 최근 것이 앞 — 곳마다 처음 만난 요청 번호가 가장 최근
     for (const e of fresh) {
-      const where = `${e.operation ?? '?'} ${e.status}`;
+      const label = Number(e.status) < 500 ? ledgerLabelFor(e.code) : undefined;
+      const where = `${e.operation ?? '?'} ${e.status}${label ? ` ${label}` : ''}`;
       if (!groups.has(where)) groups.set(where, { where, status: Number(e.status), count: 0, requestId: e.requestId });
       groups.get(where).count += 1 + (Number(e.repeats) || 0);
     }

@@ -164,3 +164,26 @@ test('서버는 Pi 감지기가 만든 소음 발생 기록의 기준을 받는�
     eventId: 'pi-event', propertyId: 'fixture-property', type: event.type, occurredAt: new Date(event.timestamp).toISOString(), data: event.data,
   }), error => error === reached);
 });
+
+test('Pi 기준이 서버와 다르면 422(ANOMALY_CRITERION_MISMATCH)로 거절한다 — Pi 는 그 기록만 따로 두고 다음 기록을 보낸다(DEC-41)', async () => {
+  // 기준을 바꾸면 서버는 바로 배포되고 Pi 는 사람이 파일을 옮길 때까지 옛 값으로 잰다. 500 이면 Pi 가 그 기록을 대기열 맨 앞에서
+  // 계속 다시 보내 뒤의 퇴실·청소·입실 준비 기록이 모두 멈춘다. 422 는 Pi 가 "다시 보내도 같은 거절"로 따로 둔다(ERR-C07)
+  const detector = new NoiseAnomalyDetector();
+  detector.evaluate(input(90, 0));
+  const [event] = detector.evaluate(input(90, 10 * MIN));
+  const pool = new Proxy({}, { get: () => () => { throw new Error('기준이 다른데 DB에 닿았다'); } });
+  let refused;
+  for (const data of [{ ...event.data, thresholdDb: NOISE_ANOMALY_THRESHOLD_DB - 5 }, { ...event.data, detectionMinutes: NOISE_ANOMALY_DETECTION_MINUTES + 1 }]) {
+    await assert.rejects(reconcileNoiseSignal(pool, {
+      eventId: 'pi-event', propertyId: 'fixture-property', type: event.type, occurredAt: new Date(event.timestamp).toISOString(), data,
+    }), error => { refused = error; return error.status === 422 && error.code === 'ANOMALY_CRITERION_MISMATCH'; });
+  }
+  // 이벤트 API 는 그 오류를 422 로 답한다(원래 이벤트 줄은 그 전에 저장된다)
+  const result = await request('write', {
+    type: event.type, property_id: 'fixture-property', device_time: new Date(event.timestamp).toISOString(), data: event.data,
+  }, { noiseResult: refused });
+  assert.equal(result.res.code, 422);
+  assert.equal(result.res.body.code, 'ANOMALY_CRITERION_MISMATCH');
+  assert.equal(typeof result.res.body.error, 'string');
+  assert.ok(result.calls.some(call => call.sql.includes('INSERT INTO events')));
+});

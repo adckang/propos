@@ -6,6 +6,8 @@
  * - 경로가 code 를 주지 않으면 오류 경계가 상태 코드로 기본 code 를 붙인다(DEFAULT_CODE_BY_STATUS).
  * - 경로가 새 code 를 쓰면 여기에 한 줄 더한다 — 시험(TC-RUNTIME-ERROR-CATALOG)이 등록되지 않은 code 를 찾아 실패한다.
  *
+ * ledger 칸: 4xx 인데 보낸 쪽이 고칠 수 없고 사람이 고쳐야 하는 거절이면 서버 오류 기록(DEC-35)에 남기고 밤 결산에 이 말로 싣는다(DEC-41).
+ *
  * 업무 결과의 errorCode(청소 발송 outcome 의 SMS_HTTP_429·FCM_RECEIPT_MISSING 등)는 응답 code 가 아니라
  * 업무 상태라 여기에 두지 않는다(error_observability.md 2.4·ERR-C05).
  */
@@ -65,6 +67,10 @@ export const ERROR_CATALOG = Object.freeze({
   ITEM_CLOSED:            { status: 409, meaning: '이미 닫힌 정비 항목' },
   NOT_ALLOWED:            { status: 409, meaning: '그 상태에서 할 수 없는 정비 동작' },
 
+  // Pi 이상 기록 (봇 지도 STA.4.1) — 기준을 바꾸면 서버는 바로 배포되고 Pi 는 파일을 옮길 때까지 옛 값으로 잰다.
+  // Pi 는 422 를 따로 두고 다음 기록을 보낸다(500 이면 그 기록이 대기열을 막는다). 밤 결산 한 줄로 사람에게 넘긴다(DEC-41)
+  ANOMALY_CRITERION_MISMATCH: { status: 422, meaning: 'Pi 와 서버의 이상 기준이 다름 — Pi 는 그 기록을 따로 둔다. Pi 파일을 옮긴다', ledger: '이상 기준이 Pi와 달라요' },
+
   // 저장·바깥 서비스 실패 (5xx — 응답 문장은 고정, 원인은 로그에)
   PERSISTENCE_FAILED:              { status: 500, meaning: 'DB 저장 실패(PersistenceError 기본값)' },
   FCM_TOKEN_STORAGE_FAILED:        { status: 500, meaning: '담당자 앱 토큰 저장 실패(ERR-C04)' },
@@ -78,4 +84,9 @@ export function defaultCodeForStatus(status) {
 
 export function isCatalogCode(code) {
   return Object.prototype.hasOwnProperty.call(ERROR_CATALOG, code);
+}
+
+/** 사람이 고쳐야 하는 4xx 면 밤 결산에 실을 말, 아니면 undefined (ledger 칸, DEC-41) */
+export function ledgerLabelFor(code) {
+  return isCatalogCode(code) ? ERROR_CATALOG[code].ledger : undefined;
 }

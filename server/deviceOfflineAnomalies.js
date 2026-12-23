@@ -1,4 +1,5 @@
 /** RF-25 네 번째 정본 감지기 — 매핑 기기 unavailable 30분 지속. */
+import { AppError } from '../src/domain/appError.js';
 import { formatAnomalyTimingCriterion } from '../src/domain/anomalyPolicyDomain.js';
 import { DEVICE_OFFLINE_DETECTION_MINUTES } from '../src/application/deviceOfflineAnomalyDetector.js';
 import {
@@ -23,9 +24,14 @@ function iso(value, label) {
   return new Date(time).toISOString();
 }
 
+const shown = value => (Number.isFinite(Number(value)) ? Number(value) : '?');
+// 기준이 다르면 422 — Pi 는 그 기록만 따로 두고 다음 기록을 보낸다(500 이면 대기열 맨 앞에서 뒤의 기록을 모두 막는다).
+// 오류 경계가 서버 오류 기록에 남겨 밤 결산 한 줄로 사람에게 넘긴다 — 기준을 바꾼 뒤 Pi 파일을 옮기기 전에 생긴다(DEC-41)
 function validateCriterion(data) {
   if (Number(data?.detectionMinutes) !== DEVICE_OFFLINE_DETECTION_MINUTES) {
-    throw new Error('기기 오프라인 감지 기준이 올바르지 않습니다');
+    throw new AppError('ANOMALY_CRITERION_MISMATCH',
+      `기기 오프라인 감지 기준이 서버와 달라요 — Pi ${shown(data?.detectionMinutes)}분, 서버 ${DEVICE_OFFLINE_DETECTION_MINUTES}분`,
+      { status: 422 });
   }
 }
 

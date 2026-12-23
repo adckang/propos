@@ -187,3 +187,20 @@ test('서버는 Pi 감지기가 만든 빈방 에너지 발생 기록의 기준�
     eventId: 'pi-event', propertyId: 'fixture-property', type: event.type, occurredAt: new Date(event.timestamp).toISOString(), data: event.data,
   }), error => error === reached);
 });
+
+test('Pi 기준이 서버와 다르면 422(ANOMALY_CRITERION_MISMATCH)로 거절한다 — Pi 는 그 기록만 따로 두고 다음 기록을 보낸다(DEC-41)', async () => {
+  const detector = new VacantEnergyAnomalyDetector();
+  detector.evaluate(input(['에어컨'], 0));
+  const [event] = detector.evaluate(input(['에어컨'], 60 * MIN));
+  const pool = new Proxy({}, { get: () => () => { throw new Error('기준이 다른데 DB에 닿았다'); } });
+  let refused;
+  await assert.rejects(reconcileVacantEnergySignal(pool, {
+    eventId: 'pi-event', propertyId: 'fixture-property', type: event.type, occurredAt: new Date(event.timestamp).toISOString(),
+    data: { ...event.data, detectionMinutes: VACANT_ENERGY_DETECTION_MINUTES + 15 },
+  }), error => { refused = error; return error.status === 422 && error.code === 'ANOMALY_CRITERION_MISMATCH'; });
+  const result = await request('write', {
+    type: event.type, property_id: 'fixture-property', device_time: new Date(event.timestamp).toISOString(), data: event.data,
+  }, { vacantEnergyResult: refused });
+  assert.equal(result.res.code, 422);
+  assert.equal(result.res.body.code, 'ANOMALY_CRITERION_MISMATCH');
+});
