@@ -110,6 +110,7 @@
 | DP-15 | 핵심 유스케이스 표(`actor_ui_scenarios.md`)와 그 표로 그리는 유스케이스 그림 — 사용자가 "문서와 상시 동기화·추적 가능하면 그려라"고 해서 3절의 "시험·설정 수정 금지" 밖의 생성 스크립트·시험(s185)·`npm run usecase`를 함께 더함 | 완료 · 2026-12-20 |
 | DP-16 | 가상 현장관리자 — L1 이름을 봇으로(일정봇·기기봇·상태봇·작업봇·레포트봇, 키는 그대로), 두 봇에 걸친 일의 경계 규약(청소 미배정·입실 준비), 봇을 유스케이스 액터로, 대체율 문서·계산 스크립트·시험(s186)·`npm run replacement` | 완료 · 2026-12-21 (일 목록·횟수·등급도 같은 날 사용자 확인) |
 | DP-17 | 유지보수 구조 개선 계획·관찰 도구·규칙 연결을 문서 지도에 반영, 누락된 운영자 조치 안내·기기 설치 검수·대체율 문서 링크 등록 | 문서 동기화 완료 · 2026-12-21 (소스 작업은 [MP](docs/maintainability_plan.md#mp-phases)) |
+| DP-18 | 결정 기록(`.claude/rules/decisions.md`)을 매 세션 읽히는 목차와 봇 지도 영역별 본문 파일 넷(레포트봇, 기록, 권한·기기 접근, 지도 밖 기반)으로 나눔 — 나누는 기준과 파일마다 읽히는 경로는 봇 지도 4절의 근거 규칙·코드 칸, 5절 진입점(모두 먼저 거치는 `AUTH>진입점` 포함), 화면 → API 표(MAP-01)의 hook에서 가져오고, 본문은 원문 그대로 옮김. 목차·본문·봇 지도가 어긋나면 s191이 실패 | 완료 · 2026-12-23 (소스 쪽 기록은 [MP-6](docs/maintainability_plan.md#mp-phases)) |
 
 ### DP-07 · 2026-11-17
 
@@ -272,6 +273,8 @@
 
 DP-17 부분 동기화 검증(2026-12-21): git 추적 Markdown 37개를 `design_overview.md` 7절 목록과 대조해 누락 0개, 로컬 파일 링크·Markdown 앵커 확인. `verify:tc`, `verify:trace`, `usecase -- --check`, `replacement -- --check` 통과. 전체 격리 검증 기록은 위 기준점과 각 작업의 검증 결과를 참조한다.
 
+DP-18 검증(2026-12-23): 옮긴 결정 본문 35개가 원문과 글자까지 같다(나누는 스크립트가 확인). 목차·본문 파일·봇 지도 4·5절·화면 → API 표의 대조는 [s191](tests/contract/s191.decision-rules.test.js), 바꾼 문서의 로컬 링크·앵커 확인, `verify:tc`·`verify:trace` 통과.
+
 실제 배포 환경값·외부 계정·실기 수신 상태는 별도 운영 근거 없이는 확정하지 않는다.
 
 ---
@@ -280,7 +283,7 @@ DP-17 부분 동기화 검증(2026-12-21): git 추적 Markdown 37개를 `design_
 
 ## 7. 다음 작업
 
-문서 작업 단계(DP-00~17)는 완료됐다. 남은 일은 그 일을 다루는 주제 문서의 할 일 절에만 있다 — 기기는 `docs/device_maintenance.md` 12절, 오류·관측은 `error_observability.md` 10절, 입실 준비(Pi 반영)는 `docs/pre-stay-optimization.md` PREP-07, 구조 개선은 [유지보수 계획 3절](docs/maintainability_plan.md#mp-phases). 닫힌 `docs/refactoring.md`에 남은 두 줄(Pi 감지기 반영 확인 3절 4번 — 사람 몫, v1 데모 메시지 시각 RF-61 — v1 유지가 정해질 때)은 그 문서에 그대로 있다.
+문서 작업 단계(DP-00~18)는 완료됐다. 남은 일은 그 일을 다루는 주제 문서의 할 일 절에만 있다 — 기기는 `docs/device_maintenance.md` 12절, 오류·관측은 `error_observability.md` 10절, 입실 준비(Pi 반영)는 `docs/pre-stay-optimization.md` PREP-07, 구조 개선은 [유지보수 계획 3절](docs/maintainability_plan.md#mp-phases). 닫힌 `docs/refactoring.md`에 남은 두 줄(Pi 감지기 반영 확인 3절 4번 — 사람 몫, v1 데모 메시지 시각 RF-61 — v1 유지가 정해질 때)은 그 문서에 그대로 있다.
 
 DP-13에서 남겼던 것은 2026-12-14에 정했다(사용자 위임 "면밀히 검토해서 결정"):
 

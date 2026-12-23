@@ -4,7 +4,7 @@
 > 목적: 비개발자가 사람의 사용 시나리오부터 이해하고, 개발자가 UI·인터페이스·데이터·코드·오류 근거까지 내려가는 단일 시작점  
 > 대상 독자: 운영자, 호스트, 청소 담당자, 기획자, 개발자, 테스트·운영 담당자  
 > 권장 읽기 순서: 이 문서 → [액터·UI·시나리오](actor_ui_scenarios.md) → [런타임 인터페이스](runtime_interfaces_and_collaboration.md) → [오류·관측](error_observability.md) → [추적성](documentation_traceability.md)  
-> 마지막 동기화: 2026-12-14 — 코드와 어긋난 문서 정리와 그 뒤 코드 변경·ERD 반영(DP-13·14, [doc_plan.md](doc_plan.md#dp-14)) · 가상 현장관리자·봇 이름·대체율·유지보수 계획 2026-12-21(DP-16·17, [문서 계획](doc_plan.md#phases)) · 저장소 구현과 운영 배포 상태는 구분  
+> 마지막 동기화: 2026-12-14 — 코드와 어긋난 문서 정리와 그 뒤 코드 변경·ERD 반영(DP-13·14, [doc_plan.md](doc_plan.md#dp-14)) · 가상 현장관리자·봇 이름·대체율·유지보수 계획 2026-12-21(DP-16·17, [문서 계획](doc_plan.md#phases)) · 결정 기록을 목차와 봇 지도 영역별 본문으로 나눔 2026-12-23(DP-18) · 저장소 구현과 운영 배포 상태는 구분  
 > 문서 정합성 문제와 리팩터링 제안: [refactoring_mdfile.md](refactoring_mdfile.md)  
 > 시험 구조와 판정 검토: [refactoring_TC.md](refactoring_TC.md) · 시험 파일별 목록: [tests/tc-registry.yaml](tests/tc-registry.yaml)  
 > 실제 소스 리팩터링 상태: [docs/refactoring.md](docs/refactoring.md#sec-02)  
@@ -420,7 +420,7 @@ flowchart LR
 
 | 종류 | 기준 | 의미 |
 | --- | --- | --- |
-| 제품 정책·결정 | `CLAUDE.md` 운영 원칙, [.claude/rules/decisions.md](.claude/rules/decisions.md), `docs/refactoring.md`의 후속 DEC, 오류·관측은 [error_observability.md 10.2](error_observability.md#err-todo-rules), 기기 유지보수는 [docs/device_maintenance.md 13절](docs/device_maintenance.md#decisions) | 승인된 의도·선택·폐기안 |
+| 제품 정책·결정 | `CLAUDE.md` 운영 원칙, [.claude/rules/decisions.md](.claude/rules/decisions.md)(목차)와 봇 지도 영역별 본문 파일, `docs/refactoring.md`의 후속 DEC, 오류·관측은 [error_observability.md 10.2](error_observability.md#err-todo-rules), 기기 유지보수는 [docs/device_maintenance.md 13절](docs/device_maintenance.md#decisions) | 승인된 의도·선택·폐기안 |
 | 저장소 구현 | `src/`, `api/`, `server/`, 스키마·`vercel.json` | 현재 작업 트리가 구현한 동작과 설정. 배포·활성 상태를 자동으로 뜻하지 않음 |
 | 배포·운영 관측 | 날짜가 붙은 audit, 배포·DB·환경·실기 확인 | 특정 시점과 범위에서 관측한 상태. 이후 현재 상태로 일반화하지 않음 |
 | 외부 원천 | Airbnb iCal, Google Calendar/Gmail, Home Assistant | 예약·청소 확정·물리 센서 관측의 외부 입력 |
@@ -476,7 +476,7 @@ flowchart LR
 
 | 문서 | 역할 |
 | --- | --- |
-| [.claude/rules/decisions.md](.claude/rules/decisions.md) | D-001~D-035 활성·폐기 결정. 그 뒤 결정은 [docs/refactoring.md 6절](docs/refactoring.md#rules)의 DEC와 주제 문서의 정한 것(오류·관측 [10.2](error_observability.md#err-todo-rules), 기기 [13절](docs/device_maintenance.md#decisions)) |
+| [.claude/rules/decisions.md](.claude/rules/decisions.md) | D-001~D-035 활성·폐기 결정의 목차 — 매 세션 읽힌다(결정마다 한 줄과 버린 안). 본문은 봇 지도 영역별 파일 넷 [레포트봇](.claude/rules/decisions-rpt.md)·[기록](.claude/rules/decisions-rec.md)·[권한·기기 접근](.claude/rules/decisions-auth.md)·[지도 밖 기반](.claude/rules/decisions-base.md)에 있고 그 영역의 파일을 다룰 때 읽힌다([MP-6](docs/maintainability_plan.md#mp-phases), 2026-12-23). 그 뒤 결정은 [docs/refactoring.md 6절](docs/refactoring.md#rules)의 DEC와 주제 문서의 정한 것(오류·관측 [10.2](error_observability.md#err-todo-rules), 기기 [13절](docs/device_maintenance.md#decisions)) |
 | [docs/content-guide.md](docs/content-guide.md) | 운영 UI 제목·버튼·상태·오류 문구 |
 | `docs/scenarios.yaml` | Markdown은 아니지만 S01~S05와 코드·테스트의 매핑 정본 |
 

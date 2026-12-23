@@ -1939,6 +1939,21 @@
   mode: [isolated]
   legacy_ids: [s187]
 
+- id: TC-TEST-DECISION-RULES
+  case_ids:
+    - TC-TEST-DECISION-RULES-001
+    - TC-TEST-DECISION-RULES-002
+    - TC-TEST-DECISION-RULES-003
+    - TC-TEST-DECISION-RULES-004
+  file: tests/contract/s191.decision-rules.test.js
+  title: "결정 기록 = 매 세션 읽히는 목차 + 봇 지도 영역별 본문 파일(paths: 머리말). 목차가 결정마다 한 줄을 본문 파일 아래에 적고, 본문은 한 파일에만 있고, paths의 경로가 모두 실제 파일에 걸리고, 봇 지도 4절에서 그 결정을 근거로 적은 줄의 코드 파일과 5절에서 그 줄로 가는 진입점 파일이 그 본문 파일의 paths에 걸리고, 모든 진입점이 먼저 거치는 `AUTH>진입점`의 결정도 모든 진입점 파일에 걸리고, 화면 → API 표(MAP-01)에서 화면이 쓰는 hook은 그 화면을 읽는 본문 파일이 함께 읽는다(MP-6)"
+  domain: TEST
+  levels: [T0]
+  runner: node-test
+  gate: pr
+  mode: [isolated]
+  legacy_ids: [s191]
+
 - id: TC-TEST-ISOLATION-GUARD
   file: tests/handler/s165.isolation-guard.test.js
   title: "시험끼리 환경변수·fetch·시계·임시 파일·타이머가 새지 않게 지키는 장치와 되돌리기 도우미"
