@@ -1,11 +1,17 @@
-/** Sensor preparation policy. Pure functions: no HA, clock, persistence or network. */
+/**
+ * 입실 준비의 기기 차원 규칙 — 기기봇(DEV.5). 상태봇이 연 준비 구간 안에서 목표값·시작 시각·제어 명령을 정한다.
+ * 이 예약을 준비할지·멈출지(예약 키·방 상태·구간)는 상태봇 규칙 preStayPreparationWindow.js 에 있다(봇 지도 BND-02, PREP-07).
+ * Sensor preparation policy. Pure functions: no HA, clock, persistence or network.
+ */
+import { PREPARATION_MAX_LEAD_MS } from './preStayPreparationWindow.js';
+
 export const PREPARATION_POLICY = Object.freeze({
   version: 'sensor-v1', stableMs: 5 * 60_000, sensorMaxAgeMs: 5 * 60_000,
   maxObservationGapMs: 90_000, maxRunMs: 120 * 60_000, noProgressMs: 20 * 60_000,
   pollMs: 30_000, requestTimeoutMs: 10_000,
   minimumOffMs: 5 * 60_000,
-  // 입실 준비는 입실 이 시간 전보다 일찍 시작하지 않는다 — 시작 시각 계산(preparationLeadMs)과 컨트롤러가 같이 쓴다(PREP-07)
-  maxLeadMs: 120 * 60_000,
+  // 입실 준비는 입실 이 시간 전보다 일찍 시작하지 않는다 — 상태봇이 여는 준비 구간의 앞 끝과 같은 값이다(PREP-07)
+  maxLeadMs: PREPARATION_MAX_LEAD_MS,
   // Pi가 직접 보내는 실패 알림은 실행 하나에 이 횟수까지만 시도한다 — 확실한 알림은 서버 Slack 한 번(PREP-07)
   maxAlertAttempts: 3,
 });
@@ -137,20 +143,4 @@ export function preparationLeadMs(targets, assessment) {
   const outdoor = targets.weather.temp;
   if ((outdoor != null && (outdoor <= 0 || outdoor >= 35)) || (Number.isFinite(assessment.score) && assessment.score >= 6)) return PREPARATION_POLICY.maxLeadMs;
   return (assessment.score >= 3 ? 90 : 60) * 60_000;
-}
-
-export function preparationReservationKey(config) {
-  if (typeof config?.areaName !== 'string' || !config.areaName.trim()) return null;
-  const r = config?.reservation;
-  if (r?.status === 'CANCELLED') return null;
-  const checkIn = Date.parse(r?.checkIn ?? '');
-  if (!Number.isFinite(checkIn)) return null;
-  return JSON.stringify([config.areaName, r.uid ?? null, checkIn]);
-}
-
-/** Forecast bars stay forecasts; the current status uses the matching measured run. */
-export function measuredPreparationState(property, areaName, preparation, roomState) {
-  if (property?.dataOrigin === 'SIMULATED' || !preparation?.run || !roomState?.mainStatus) return null;
-  const key = preparationReservationKey({ areaName, reservation: property?.reservation });
-  return key && preparation.run.reservationKey === key ? { ...roomState } : null;
 }

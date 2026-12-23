@@ -139,7 +139,8 @@ HA의 `last_reported`는 HA에 상태가 다시 보고된 시각이다. 실제 �
 | 검증 범위 | 실제 구현·테스트 |
 | --- | --- |
 | 목표·단위·방별 판정·안전 시간 | [도메인](../src/domain/preStayOptimizationDomain.js), [s96](../tests/unit/s96.sensor-preparation.test.js) |
-| 제어·정지·복구·생략·취소·조기 입실 | [컨트롤러](../src/application/preStayOptimizationController.js), s96 |
+| 준비할지·멈출지 — 준비 구간·예약 변경·생략·취소·조기 입실 | [상태봇 규칙](../src/domain/preStayPreparationWindow.js), [상태봇 컨트롤러](../src/application/preStayOptimizationController.js), [s192](../tests/unit/s192.preparation-window.test.js), s96 |
+| 제어·정지·복구 | [기기봇 컨트롤러](../src/application/preStayDeviceController.js), s96 |
 | 실제 워처의 시간 기반 거짓 완료 방지 | [워처](../server/occupancyWatcher.js), [s97](../tests/handler/s97.preparation-watcher.test.js), [s20](../tests/handler/s20.occupancy-watcher.test.js) |
 | KPI·상세·캘린더 일치·구형 A안 보존 | [회차 계산](../src/domain/metricDrilldownDomain.js), [s98](../tests/handler/s98.sensor-preparation-report.test.js), [s94](../tests/handler/s94.pre-stay-consistency.test.js) |
 | 실제 PostgreSQL 조회 SQL·기간 밖 연결 | [저장소](../src/infrastructure/eventRepository.js), [s95](../tests/live/s95.pre-stay-context.test.js) — `BEGIN READ ONLY`·JSON fixture |
@@ -183,16 +184,18 @@ Pi의 실제 장치 최적화 매핑과 이벤트 전송 인증값은 기존에 
 
 | 순서 | 할 일 | 누가 | 바깥 영향 | 끝났다고 보는 기준 | 상태 |
 | --- | --- | --- | --- | --- | --- |
-| 1 | **Pi에 반영 — 사람.** 바뀐 Pi 런타임 파일 2개(`src/application/preStayOptimizationController.js`, `src/domain/preStayOptimizationDomain.js`)를 [런북](runbooks/pi-watcher-rollout.md)대로 옮기고 워처를 다시 켠다. 기기 2·3단계 Pi 반영([device_maintenance 12절](device_maintenance.md))과 한 번에 해도 된다. 서버 쪽(실패 Slack)은 푸시로 먼저 반영됐다 — 그 사이 Pi가 옛 코드로 준비를 시작해 실패하면 Slack이 예약마다 한 번 온다(Pi 반영 전이라는 표시) | 사람 | Pi 파일 교체·워처 재시작 | 다음 예약의 입실 전후에 운영 DB에 파주201의 `checkin_prep_time_reached`·`optimization_failed`·`optimization_skipped`가 새로 생기지 않는다(읽기 전용 조회) | 할 일 |
-| 2 | **입실 준비 코드를 두 봇으로 나눈다.** 이 예약을 준비할지·멈출지(상태봇 `STA.6` — 예약 키·방 상태·준비 구간·입장·퇴실·청소·정비)와 구간 안에서 기기를 언제 어떻게 움직일지(기기봇 `DEV.5` — 방 연결·목표·시작 시점·제어·고장·끄기 확인)가 지금 한 클래스 `PreStayOptimizationController`에 섞여 있다. 사용자 결정(2026-12-21): 숙소 차원은 상태봇, 그 아래 기기 차원은 기기봇 — 주고받는 것은 [봇 지도 BND-02](../documentation_traceability.md#bnd-02) | 개발, Pi 반영은 사람 | Pi 런타임 파일이 바뀐다 — [런북](runbooks/pi-watcher-rollout.md)대로 반영. 동작·기록·알림은 그대로여야 한다 | 두 판단이 다른 모듈에 있고 BND-02의 준비 구간으로만 주고받는다. 기존 입실 준비 시험이 그대로 통과하고, 봇 지도 `STA>DEV.5` 판정이 ✓가 된다 | 할 일 — 1번 Pi 반영 뒤(같은 파일) |
+| 1 | **Pi에 반영 — 사람.** Pi 런타임 파일 4개 — 바뀐 2개(`src/application/preStayOptimizationController.js`, `src/domain/preStayOptimizationDomain.js`)와 처음 가는 2개(`src/application/preStayDeviceController.js`, `src/domain/preStayPreparationWindow.js` — 2026-12-23 두 봇으로 나눈 파일)를 [런북](runbooks/pi-watcher-rollout.md#bring-along)대로 함께 옮기고 워처를 다시 켠다. 하나라도 빠지면 워처가 뜨지 않는다. 기기 2·3단계 Pi 반영([device_maintenance 12절](device_maintenance.md))과 한 번에 해도 된다. 서버 쪽(실패 Slack)은 푸시로 먼저 반영됐다 — 그 사이 Pi가 옛 코드로 준비를 시작해 실패하면 Slack이 예약마다 한 번 온다(Pi 반영 전이라는 표시) | 사람 | Pi 파일 교체·워처 재시작 | 다음 예약의 입실 전후에 운영 DB에 파주201의 `checkin_prep_time_reached`·`optimization_failed`·`optimization_skipped`가 새로 생기지 않는다(읽기 전용 조회) | 할 일 |
 
 **끝난 일**
 
 | 날짜 | 무엇을 | 커밋 |
 | --- | --- | --- |
+| 2026-12-23 | 입실 준비 코드를 두 봇으로 나눴다 — 이 예약을 준비할지·멈출지는 상태봇(`STA.6`: [preStayPreparationWindow.js](../src/domain/preStayPreparationWindow.js)의 규칙 + [`PreStayOptimizationController`](../src/application/preStayOptimizationController.js)), 구간 안에서 기기를 언제 어떻게 움직일지는 기기봇(`DEV.5`: [`PreStayDeviceController`](../src/application/preStayDeviceController.js) + [preStayOptimizationDomain.js](../src/domain/preStayOptimizationDomain.js)). 둘은 [봇 지도 BND-02](../documentation_traceability.md#bnd-02)의 준비 구간으로만 주고받는다. 동작·기록·알림은 그대로다 — 기존 입실 준비 시험이 고치지 않고 통과하고, 옛 코드와 나란히 돌린 무작위 8,000가지 순서에서 기록·기기 명령·알림·저장이 모두 같았다. Pi 반영은 위 1번 | — |
 | 2026-12-14 | 방 연결이 없으면 입실 준비를 시작하지 않고 "준비 전에 도착" 기록도 남기지 않는다 · Pi가 직접 보내는 실패 알림은 실행 하나에 3번까지 · 서버가 `optimization_failed`를 처음 저장할 때 Slack 한 번 · 120분 상한을 `maxLeadMs` 한 상수로. 코드·시험 완료, Pi 반영은 위 1번 | `2544d91` |
 
 **정한 것 (2026-12-14 — 첫 줄은 사용자 위임, 나머지는 추천을 사용자가 승인)**
+
+- **(2026-12-23 사용자 결정)** 두 봇으로 나누는 일(옛 2번)을 1번 Pi 반영보다 먼저 했다 — 사람이 Pi 파일을 한 번만 옮기도록. 동작·기록·알림이 같으므로 1번이 끝났는지 보는 기준은 그대로 쓴다. 대신 반영 뒤 문제가 나면 어느 쪽 탓인지 가르기가 조금 어렵다.
 
 - 방·센서 연결이 잘못돼 있을 때 시작 시각이 120분이 아니라 90분이 되는 것(`preparationLeadMs`가 무한대 점수를 120분 조건에서 뺀다)은 따로 고치지 않는다. 그 경우 준비는 시작하자마자 실패하므로 30분 늦게 실패할 뿐이다. 방이 아예 없으면 아래 규칙대로 시작하지 않는다.
 - **켜짐 = 방이 하나라도 연결됨.** Pi `optimization.rooms`가 비어 있으면(설정 없음·`{}` 포함) 입실 준비는 꺼져 있다 — 시작·실패·생략 기록과 알림이 없다(PREP-REQ-11). 알림 경로·날씨만 적고 방이 없는 설정도 꺼짐이다. 방이 있는데 잘못 적힌 설정은 켠 것으로 보고 실패를 알린다.

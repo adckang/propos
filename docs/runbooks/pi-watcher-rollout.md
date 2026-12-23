@@ -503,8 +503,13 @@ for f in scripts/occupancy-watcher-standalone.mjs server/deviceActionExecutor.js
 - **재시작 뒤 확인**: 3단계 확인과 같다. 사전 점검이 돌 때 서버를 못 읽으면 워처 로그에 `[DeviceHealth] 기기 대장을 못 읽었어요 — 남긴 대장으로 점검해요` 한 줄이 남고 알림은 그대로 간다.
 - **되돌리기**: 9절 그대로 옛 세 파일로 바꾸고 워처만 재시작한다.
 
+<a id="bring-along"></a>
+
 ## 함께 보낼 파일 — 코드 정리로 생긴 것 (2026-12-22)
 
 - 2026-12-22(유지보수 계획 MP-4)부터 `src/domain/monitoringReservationDomain.js`가 `src/domain/cleaningAssignedStatus.js`를 불러온다(MP-4 때 이름은 `cleaningStatsDomain.js`, 같은 날 MP-Q5로 작업봇 영역에 옮기며 바꿨다). 청소 "배정됨"(배정 완료·청소 완료) 목록 하나만 든 파일이고, 다른 파일을 불러오지 않는다. 워처가 불러오는 파일은 37개가 된다.
 - Pi 동작은 같다. 바뀐 함수(`pickCurrentCleaning`)는 서버가 Pi로 보낼 청소 일정을 고를 때만 쓴다. 그래서 이것만으로 Pi에 보낼 필요는 없고, 위 2~4단계의 보낼 파일에도 들지 않는다.
 - 앞으로 `monitoringReservationDomain.js`를 Pi로 보내는 반영이 있으면 `cleaningAssignedStatus.js`를 처음 가는 파일로 함께 보낸다. 빠뜨리면 재시작 뒤 워처가 뜨지 않는다(불러올 파일 없음). 그 반영의 "불러오는 파일 확인" 목록에도 더한다.
+- 2026-12-23(입실 준비 [PREP-07](../pre-stay-optimization.md#prep-todo))부터 입실 준비 코드가 상태봇·기기봇 둘로 나뉘었다. `src/application/preStayOptimizationController.js`가 `src/application/preStayDeviceController.js`를 불러오고, `src/domain/preStayOptimizationDomain.js`와 컨트롤러가 `src/domain/preStayPreparationWindow.js`를 불러온다. 워처가 불러오는 파일은 39개가 된다.
+- 입실 준비 파일을 Pi로 보낼 때(PREP-07 1번)는 넷을 함께 보낸다 — 바뀌는 `preStayOptimizationController.js`·`preStayOptimizationDomain.js`와 처음 가는 `preStayDeviceController.js`·`preStayPreparationWindow.js`. 하나라도 빠지면 재시작 뒤 워처가 뜨지 않는다. 그 반영의 "불러오는 파일 확인" 목록에도 더한다. 입실 준비 기록(상태 파일의 `preparation`)은 모양이 같아 그대로 읽힌다. 워처(`occupancyWatcher.js`)가 부르는 이름도 그대로라, 기기 2~4단계와 따로 올려도 된다.
+- 기기 2~4단계만 올리고 입실 준비 파일을 보내지 않으면 Pi의 옛 두 파일이 그대로 돈다 — 그때는 새 두 파일을 보내지 않는다.

@@ -1057,6 +1057,16 @@
   mode: [isolated]
   legacy_ids: [s96]
 
+- id: TC-STA-PREPARATION-WINDOW
+  file: tests/unit/s192.preparation-window.test.js
+  title: "입실 준비를 할지·멈출지는 상태봇 규칙(준비 구간 — 입실 120분 전부터 퇴실 전까지, 방이 준비 가능할 때, 예약이 바뀌면 멈춤, 입장·퇴실·청소·정비), 기기봇은 그 구간만 받아 예약·숙소 이름을 읽지 않고 일한다(BND-02, PREP-07)"
+  domain: STA
+  levels: [T1]
+  runner: node-test
+  gate: pr
+  mode: [isolated]
+  legacy_ids: [s192]
+
 - id: TC-DEV-PREPARATION-WATCHER
   file: tests/handler/s97.preparation-watcher.test.js
   title: "입실 20분 전까지 센서·설정이 없으면 준비 완료를 내지 않는다 (DEC-01 회귀)"

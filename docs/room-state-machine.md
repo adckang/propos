@@ -135,7 +135,7 @@ Airbnb iCal·Google Calendar는 지난 일정을 내보내지 않지만 PROPOS�
 
 ### `checkin_prep_time_reached` 발생 규칙
 
-Pi 워처의 입실 준비 제어기(`src/application/preStayOptimizationController.js`)가 예약 입실 시각까지 남은 시간이 준비 시작 시간(`preparationLeadMs`, `src/domain/preStayOptimizationDomain.js`) 안으로 들어오면 낸다. 기본은 입실 60분 전이고, 목표와 실내 차이가 크면 90분, 매우 크거나 실외가 0°C 이하·35°C 이상이면 120분 전이다. 청소가 늦게 끝나도 실제 입실 전이면 준비할 수 있다. 입실 준비가 꺼진 숙소(Pi `optimization.rooms`에 방이 없음 — 겨울 등)에선 내지 않는다 — 그때 Pi 상태는 입실 시각(`scheduled_checkin_reached`)까지 공실이고, 화면 타임라인은 그대로 스케줄로 그린다. 정본은 [pre-stay-optimization.md](pre-stay-optimization.md). 게스트 메시지로 도착 시각을 받아 다시 정하는 기능은 없다.
+Pi 워처의 입실 준비 — 상태봇(`src/application/preStayOptimizationController.js`)이 준비 구간을 열면, 기기봇(`src/application/preStayDeviceController.js`)이 예약 입실 시각까지 남은 시간이 준비 시작 시간(`preparationLeadMs`, `src/domain/preStayOptimizationDomain.js`) 안으로 들어올 때 낸다. 기본은 입실 60분 전이고, 목표와 실내 차이가 크면 90분, 매우 크거나 실외가 0°C 이하·35°C 이상이면 120분 전이다. 청소가 늦게 끝나도 실제 입실 전이면 준비할 수 있다. 입실 준비가 꺼진 숙소(Pi `optimization.rooms`에 방이 없음 — 겨울 등)에선 내지 않는다 — 그때 Pi 상태는 입실 시각(`scheduled_checkin_reached`)까지 공실이고, 화면 타임라인은 그대로 스케줄로 그린다. 정본은 [pre-stay-optimization.md](pre-stay-optimization.md). 게스트 메시지로 도착 시각을 받아 다시 정하는 기능은 없다.
 
 ---
 

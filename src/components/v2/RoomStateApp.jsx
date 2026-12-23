@@ -16,7 +16,7 @@ import { DEVICE_ROLE } from '../../domain/device-control/deviceRoles';
 import Toast from '../../utils/toast';
 import { canonicalPropertyId, planPropertyIdentity, validatePropertyName } from '../../domain/propertyIdentityDomain';
 import { DATA_PROFILE, normalizeDataProfile } from '../../config/dataProfile.js';
-import { measuredPreparationState } from '../../domain/preStayOptimizationDomain.js';
+import { measuredPreparationState } from '../../domain/preStayPreparationWindow.js';
 import { toMonitoringReservation, usableReservations } from '../../domain/monitoringReservationDomain.js';
 import {
   configuredDeviceEntities,

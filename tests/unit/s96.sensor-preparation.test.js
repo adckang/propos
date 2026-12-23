@@ -1,6 +1,7 @@
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { deriveOptimizationTargets, measuredPreparationState, preparationReservationKey } from '../../src/domain/preStayOptimizationDomain.js';
+import { deriveOptimizationTargets } from '../../src/domain/preStayOptimizationDomain.js';
+import { measuredPreparationState, preparationReservationKey } from '../../src/domain/preStayPreparationWindow.js';
 import { PreStayOptimizationController } from '../../src/application/preStayOptimizationController.js';
 
 const MIN = 60_000;

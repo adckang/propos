@@ -70,7 +70,7 @@
 
 **남은 검토안:** 안방 창고의 침구 보관 상태는 거주 공간과 역할을 구분해 명세하되, 전체 준비의 필수 조건인지·습도 중심 보관 기준을 어떻게 둘지는 구체적인 사례와 기준을 먼저 비교한다. IR 온도 피드백 코드는 Pi에 반영했지만 파주201 `optimization` 설정과 실장치 제어는 활성화하지 않았다.
 
-근거: [순수 제어·측정 계약](../src/domain/preStayOptimizationDomain.js), [정지 확인과 준비 완료 컨트롤러](../src/application/preStayOptimizationController.js).
+근거: [순수 제어·측정 계약](../src/domain/preStayOptimizationDomain.js), [정지 확인과 준비 완료 컨트롤러](../src/application/preStayDeviceController.js)(2026-12-23 두 봇으로 나누며 옮김, PREP-07).
 
 <a id="ir-readonly-20261109"></a>
 
