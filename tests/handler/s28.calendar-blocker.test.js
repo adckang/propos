@@ -22,11 +22,8 @@ import {
   openCleaningSlot,
   parseCheckoutsFromIcal,
 } from "../../server/cleaning/_calendar.js";
-import { calcCleaningTimes, planJobDispatch, toKstDateKey } from "../../server/cleaning/_dispatch.js";
-import { sameDayJobAtOtherTime } from "../../server/cleaning/_slotChange.js";
-import { reservationUidOf } from "../../server/cleaning/_reservationSync.js";
+import { planJobDispatch, toKstDateKey } from "../../server/cleaning/_dispatch.js";
 import { monthShouldBeBlocked } from "../../src/domain/cleaningProcessCheckDomain.js";
-import { airbnbEventsToReservations, parseVEvents } from "../../src/domain/room-state/icalParser.js";
 import { extractFunction } from "../helpers/sourceCode.js";
 
 // ============================================================
@@ -372,8 +369,7 @@ async function runMonthly(t, db, { dates, feed = null, beforeCalendarReply } = {
     fetch: fakeFetch, kv: {}, getGoogleToken: async () => token,
     getNextMonthDates: () => getNextMonthDates(new Date(batchDate)),
     getBlockAheadDates: () => dates ?? getBlockAheadDates(new Date(batchDate)),
-    MONTHLY_BLOCK_BUDGET_MS, createBlockerEvent, cleaningDaysToKeepOpen,
-    airbnbEventsToReservations, parseVEvents, toKstDateKey, calcCleaningTimes, planJobDispatch, sameDayJobAtOtherTime, reservationUidOf,
+    MONTHLY_BLOCK_BUDGET_MS, createBlockerEvent, cleaningDaysToKeepOpen, toKstDateKey, planJobDispatch,
     postSlack: async message => slack.push(message),
   });
   const res = { status(code) { this.code = code; return this; }, json(body) { return { code: this.code, body }; } };
@@ -384,7 +380,7 @@ async function runMonthly(t, db, { dates, feed = null, beforeCalendarReply } = {
 const publisherRows = (properties, days) => days.flatMap(day =>
   properties.map(property => [property, day, `event-${property}-${day}`]));
 
-describe("월간 배치 플로우 — 블로커 + iCal 통합", () => {
+describe("월간 배치 플로우 — 블로커(청소 일정은 예약 가져오기가 만든다)", () => {
   test("블로커 생성 수 = 다음 달 일 수 × 숙소 수", async t => {
     const db = await isolatedDb(t);
     await seedProperty(db, "prop-A", { calendar: "fixture-a@calendar.invalid" });
@@ -410,26 +406,25 @@ describe("월간 배치 플로우 — 블로커 + iCal 통합", () => {
     assert.deepEqual(await savedBlockers(db), expected);
   });
 
-  test("iCal에서 당월 예약 없으면 블로커 삭제 0건", async t => {
-    assert.deepEqual(parseCheckoutsFromIcal(emptyFeed, "2026-09"), []);
+  test("예약 캘린더 주소가 있어도 15일 작업은 피드를 받지 않고, 이미 막힌 칸은 지우지 않는다", async t => {
     const db = await isolatedDb(t);
     await seedProperty(db, "prop-A", { calendar: calendarId, ical: feedUrl });
     await seedBlocker(db, "prop-A", "2026-09-05", "existing-event");
     const { result, published, receivedFeeds } = await runMonthly(t, db, { dates: ["2026-09-05"], feed: emptyFeed });
-    assert.deepEqual(receivedFeeds, [feedUrl]);
-    assert.equal(result.body.jobsCreated, 0);
+    assert.equal(result.code, 200);
+    assert.deepEqual(receivedFeeds, [], "예약 피드는 매일 예약 가져오기만 받는다(SCH.3.1)");
     assert.deepEqual(published, []);
     assert.deepEqual(await savedBlockers(db), [["prop-A", "2026-09-05", "existing-event"]]);
   });
 
-  test("동일 checkout_at 충돌 → ON CONFLICT DO NOTHING (멱등성)", async t => {
+  test("이미 있는 청소 일정은 그대로 두고(새로 만들지 않는다) 그날 칸도 막지 않는다", async t => {
     const db = await isolatedDb(t);
-    await seedProperty(db, "prop-A", { ical: feedUrl });
+    await seedProperty(db, "prop-A", { calendar: calendarId, ical: feedUrl });
     await seedJob(db, "prop-A", "2026-09-05", "booking-1");
-    const { result, receivedFeeds } = await runMonthly(t, db, { dates: ["2026-09-05"], feed: bookedFeed });
-    assert.deepEqual(receivedFeeds, [feedUrl]);
-    assert.equal(result.body.jobsCreated, 0);
-    assert.equal(result.body.jobsFailed, 0);
+    const { result, published, receivedFeeds } = await runMonthly(t, db, { dates: ["2026-09-05"], feed: bookedFeed });
+    assert.equal(result.code, 200);
+    assert.deepEqual(receivedFeeds, []);
+    assert.deepEqual(published, [], "청소가 있는 날은 열어 둔다(DEC-26)");
     assert.deepEqual((await db.query("SELECT property_id, reservation_uid, source_ref FROM cleaning_jobs")).rows,
       [{ property_id: "prop-A", reservation_uid: "booking-1", source_ref: "original-job" }]);
   });

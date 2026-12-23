@@ -219,7 +219,6 @@ Pi는 환경파일에 적은 전체 `/api/events/write` 주소로만 보낸다. 
 | `PATCH /api/cleaning/operators/:id` | OperatorManager | 실제 ADMIN session | active·password·property_ids 변경 | 같은 목표 상태는 조건부 멱등 |
 | `GET /api/cleaning/jobs` | 청소 관리 | ADMIN / OPERATOR scope | 기간·숙소별 job 목록 | 읽기; 일부 목록 보정 부수효과는 코드 근거 확인 필요 |
 | `GET /api/cleaning/jobs/:id` | 청소 관리 | property scope | job + notif detail | scope 밖 404 · 읽기 |
-| `POST /api/cleaning/jobs` | 청소 관리 | ADMIN | 예약 기반 job 동기화 | unique key 기반 조건부 멱등 |
 | `PATCH /api/cleaning/jobs/:id` | 청소 관리 | ADMIN; OPERATOR는 `CANCELLED`만 | 취소·수동 배정·테스트 reset | 실제 숙소 수동 배정은 활동 중인 담당자 필수; 담당자 오류 400, 상태 충돌 409 |
 | `POST /api/cleaning/dispatch/:id` | 청소 관리 | ADMIN / OPERATOR scope | PENDING job 첫 요청 → `{ok}` 또는 `202 SENDING` | 상태·delivery 선점 기반 조건부 멱등; 잘못된 상태 409 |
 | `GET /api/cleaning/stats` | 미래 보고 | scope | `period`, `property_ids` → 작업 목록 `items`·배정 실패 `failedItems`·재요청 `needsRequestItems`(숫자 칸 없음 — 화면이 목록으로 센다) | 읽기 |
@@ -530,8 +529,8 @@ sequenceDiagram
   Cron->>DB: 일일 통계·Worker health
   Cron->>Slack: 08:00 KST briefing
   opt KST 15일
-    Cron->>Google: 다음 달 blocker 준비
-    Cron->>DB: monthly cleaning jobs
+    Cron->>Google: 청소 없는 날 blocker(1년 앞까지)
+    Cron->>DB: 다음 달 요청 시각(청소 2주 전)
   end
   Cron->>Cleaning: dispatch/followup/remind/escalate
   Cron->>KV: watch renewal due 확인

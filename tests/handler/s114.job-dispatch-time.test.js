@@ -3,9 +3,10 @@
  *
  * 사용자 시나리오: 12월·내년 9월 퇴실의 청소 작업이 10월 12일에 만들어졌는데, 다음 날 저녁 담당자들에게 바로 청소 요청이
  * 나갔다. 아무도 몇 달 뒤 일을 받지 않아 "배정 실패 — 수동 처리 필요"가 됐고, 화면엔 한 달 넘게 남은 퇴실이 수동 배정으로 보인다.
- * 원인: 그날 쓴 백필 스크립트가 발송 시각(dispatch_after)을 비워 DB 기본값(지금)이 들어갔다. 관리자 일괄 등록 API(jobs/sync)도 같다.
+ * 원인: 그날 쓴 백필 스크립트가 발송 시각(dispatch_after)을 비워 DB 기본값(지금)이 들어갔다. 관리자 일괄 등록 API(jobs/sync)도 같았다
+ * (부르는 곳이 없어 2026-12-23 지웠다 — 퇴실마다 일정을 만드는 곳은 예약 가져오기 하나, SCH.3.1·MP-7 K7).
  * 기준: 동기화와 같은 규칙 하나 — 청소 시작이 14일 안이면 바로, 그보다 멀면 시작 14일 전에 요청한다.
- * (월간 크론은 다음 달 작업만 만들고 바로 다음 단계에서 발송 일정을 따로 잡는 설계, 시뮬레이션 시드는 외부 발송 대상이 아니다.)
+ * (월간 크론은 일정을 만들지 않고 다음 달 요청 전 일정의 요청 시각만 다시 잡는다, 시뮬레이션 시드는 외부 발송 대상이 아니다.)
  */
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -13,7 +14,6 @@ import { readFileSync } from 'node:fs';
 import { parse } from '@babel/parser';
 import * as dispatchModule from '../../server/cleaning/_dispatch.js';
 import { reservationUidOf } from '../../server/cleaning/_reservationSync.js';
-import { parseCheckoutsFromIcal } from '../../server/cleaning/_calendar.js';
 import { RUNBOOK } from '../../server/cleaning/_runbook.js';
 import { parseVEvents, airbnbEventsToReservations } from '../../src/domain/room-state/icalParser.js';
 import { ASSIGNED_STATUSES_SQL } from '../../src/domain/cleaningAssignedStatus.js';
@@ -25,15 +25,6 @@ const planJobDispatch = (...args) => {
 };
 const DAY = 86_400_000;
 const read = rel => readFileSync(new URL(`../../${rel}`, import.meta.url), 'utf8');
-const handlerSource = read('api/cleaning/[...slug].js');
-const handlerAst = parse(handlerSource, { sourceType: 'module' });
-
-function load(name, deps) {
-  const node = handlerAst.program.body.find(n => n.type === 'FunctionDeclaration' && n.id?.name === name);
-  assert.ok(node, `${name} 없음`);
-  return new Function(...Object.keys(deps), `return (${handlerSource.slice(node.start, node.end)});`)(...Object.values(deps));
-}
-
 // 예약 가져오기는 화면 API·정기 작업이 같이 쓰는 공용 모듈(RF-20)
 const icalSyncSource = read('server/cleaning/_icalSync.js');
 const icalSyncAst = parse(icalSyncSource, { sourceType: 'module' });
@@ -93,87 +84,6 @@ describe('planJobDispatch — 출처와 첫 요청 시각 규칙', () => {
       assert.equal(plan.source, 'MONTHLY_BATCH');
       assert.equal(plan.dispatchAfter.getTime(), now.getTime() + days * DAY - 14 * DAY, `${days}일 뒤`);
     }
-  });
-});
-
-describe('관리자 일괄 등록(jobs/sync) — 실제 핸들러 실행', () => {
-  async function runSyncJobs(checkouts, { origin = 'REAL', sameDay = () => null } = {}) {
-    const inserts = [], opened = [];
-    const deps = {
-      db: { query: async (sql, params) => {
-        if (sql.includes('INSERT INTO cleaning_jobs')) { inserts.push({ sql, params }); return { rowCount: 1, rows: [] }; }
-        if (sql.includes('DELETE FROM property_calendar_blockers')) return { rows: [] };
-        throw new Error(`예상하지 못한 쿼리: ${sql.slice(0, 60)}`);
-      } },
-      readBody: async () => ({ property_id: '파주201', checkouts }),
-      sendJson: (res, code, body) => res.status(code).json(body),
-      getPropertyConfig: async () => ({ property_id: '파주201', checkout_hour: 11, cleaning_duration_hours: 2.5, data_origin: origin, google_calendar_id: null }),
-      calcCleaningTimes, planJobDispatch, sameDayJobAtOtherTime: async (_db, target) => sameDay(target),
-      kv: {}, openCleaningSlot: async (_db, { date }) => { opened.push(date); return true; },
-      console: { error() {} },
-    };
-    const res = { status(code) { this.code = code; return this; }, json(body) { this.body = body; return this; } };
-    await load('syncJobs', deps)({ method: 'POST' }, res);
-    return { res, inserts, opened };
-  }
-
-  const dispatchParam = insert => {
-    const columns = /\(([^)]*)\)\s*VALUES/.exec(insert.sql)[1].split(',').map(s => s.trim());
-    const index = columns.indexOf('dispatch_after');
-    assert.ok(index >= 0, 'INSERT 에 dispatch_after 가 없다 — DB 기본값(지금)이 들어가 다음 크론이 바로 보낸다');
-    return new Date(insert.params[index]);
-  };
-
-  test('200일 뒤 퇴실: 시작 14일 전에 요청하도록 저장하고, 그날 칸은 바로 연다', async () => {
-    const date = kstDay(200);
-    const { res, inserts, opened } = await runSyncJobs([{ date, uid: 'uid-far' }]);
-    assert.equal(res.code, 200);
-    assert.equal(inserts.length, 1);
-    const start = calcCleaningTimes(date, 11, 2.5).cleaning_start_at;
-    assert.equal(dispatchParam(inserts[0]).toISOString(), new Date(start.getTime() - 14 * DAY).toISOString());
-    assert.ok(inserts[0].params.includes('MONTHLY_BATCH'));
-    assert.deepEqual(opened, [date], '청소가 있는 날은 열려 있다(DEC-26) — 요청 날을 기다리지 않는다');
-  });
-
-  test('가상(SIMULATED) 숙소는 일정만 만들고 실제 캘린더 칸은 건드리지 않는다(RF-11)', async () => {
-    const { res, opened, inserts } = await runSyncJobs([{ date: kstDay(3), uid: 'uid-near' }, { date: kstDay(60), uid: 'uid-far' }], { origin: 'SIMULATED' });
-    assert.deepEqual(res.body, { ok: true, created: 2, skipped: 0 });
-    assert.deepEqual(inserts.map(({ params }) => [params[1], params[5], params[6]]), [
-      ['uid-near', 'SHORT_NOTICE', 'SIMULATED'], ['uid-far', 'MONTHLY_BATCH', 'SIMULATED'],
-    ]);
-    assert.deepEqual(opened, []);
-  });
-
-  test('지난 퇴실: 작업을 만들지 않고(블로커도 그대로) 건너뛴 건수로 센다', async () => {
-    const { res, inserts, opened } = await runSyncJobs([{ date: kstDay(-2), uid: 'uid-past' }, { date: kstDay(30), uid: 'uid-next' }]);
-    assert.equal(res.code, 200);
-    assert.deepEqual({ created: res.body.created, skipped: res.body.skipped }, { created: 1, skipped: 1 });
-    assert.equal(inserts.length, 1);
-    assert.ok(inserts[0].params.includes('uid-next'));
-    assert.deepEqual(opened, [kstDay(30)]);
-  });
-
-  test('3일 뒤 퇴실: 바로 요청(SHORT_NOTICE)', async t => {
-    const now = Date.parse('2026-12-04T00:00:00Z');
-    t.mock.timers.enable({ apis: ['Date'], now });
-    const { inserts, opened } = await runSyncJobs([{ date: kstDay(3), uid: 'uid-near' }]);
-    const at = dispatchParam(inserts[0]).getTime();
-    assert.equal(at, now);
-    assert.ok(inserts[0].params.includes('SHORT_NOTICE'));
-    assert.deepEqual(opened, [kstDay(3)], '바로 요청할 일정은 칸도 바로 연다');
-  });
-
-  test('그날 다른 시각의 일정이 이미 있으면(체크아웃 시각을 바꾼 경우) 만들지 않는다 — 퇴실 하나에 일정 하나(DEC-28)', async () => {
-    const [taken, free] = [kstDay(40), kstDay(41)];
-    const asked = [];
-    const { res, inserts, opened } = await runSyncJobs([{ date: taken, uid: 'uid-a' }, { date: free, uid: 'uid-b' }], {
-      sameDay: target => { asked.push(target); return toKstDateKey(target.checkoutAt) === taken ? { id: 'old-11', status: 'ASSIGNED' } : null; },
-    });
-    assert.deepEqual({ created: res.body.created, skipped: res.body.skipped }, { created: 1, skipped: 1 });
-    assert.equal(inserts.length, 1);
-    assert.ok(inserts[0].params.includes('uid-b'));
-    assert.deepEqual(opened, [free]);
-    assert.equal(asked[0].propertyId, '파주201', '그 숙소의 그날만 본다');
   });
 });
 
@@ -314,8 +224,9 @@ describe('월간 배치(매월 15일) — 실제 핸들러 실행 (RF-19, 시나
   }
   const start = date => calcCleaningTimes(date, 11, 3).cleaning_start_at;
 
-  async function runMonthly({ checkouts, pendingJobs, failInsertOn = [], google = false, monthDates = null, blockDates = null, blockedDays = [], requestedDays = [], keepOpenFails = false, budgetMs = 40_000, properties = null, onBlock = null, startedAt = undefined, failBlockOn = [], sameDay = () => null }) {
-    const inserts = [], updates = [], blockerDeletes = [], errors = [], slack = [], slackRunbooks = [], ranges = [], blockersMade = [], blockLookups = [], blockerCalls = [];
+  async function runMonthly({ pendingJobs = [], google = false, monthDates = null, blockDates = null, blockedDays = [], requestedDays = [], keepOpenFails = false, budgetMs = 40_000, properties = null, onBlock = null, startedAt = undefined, failBlockOn = [] } = {}) {
+    const updates = [], blockerDeletes = [], errors = [], slack = [], slackRunbooks = [], ranges = [], blockersMade = [], blockLookups = [], blockerCalls = [];
+    const fetched = [], jobInserts = [];
     const db = { query: async (sql, params) => {
       if (sql.includes('FROM property_cleaning_config')) {
         return { rows: properties ?? [{ property_id: '파주201', name: '파주201', ical_url: 'https://example.invalid/ical', checkout_hour: 11,
@@ -326,13 +237,7 @@ describe('월간 배치(매월 15일) — 실제 핸들러 실행 (RF-19, 시나
         return { rows: blockedDays.filter(day => params[1].includes(day)).map(day => ({ day })) };
       }
       if (sql.includes('INSERT INTO property_calendar_blockers')) { blockersMade.push(params[1]); return { rowCount: 1, rows: [] }; }
-      if (sql.includes('INSERT INTO cleaning_jobs')) {
-        inserts.push({ sql, params });
-        if (failInsertOn.some(date => params[2] === start(date).toISOString())) {
-          throw Object.assign(new Error('violates foreign key constraint'), { code: '23503' });
-        }
-        return { rowCount: 1, rows: [] };
-      }
+      if (sql.includes('INSERT INTO cleaning_jobs')) { jobInserts.push(params); throw new Error('월간 작업은 청소 일정을 만들지 않는다'); }
       if (sql.includes('DELETE FROM property_calendar_blockers')) { blockerDeletes.push(params[1]); return { rows: [] }; }
       if (sql.includes('SELECT * FROM cleaning_jobs')) { ranges.push(params); return { rows: pendingJobs }; }
       if (sql.includes('UPDATE cleaning_jobs SET dispatch_after')) {
@@ -341,58 +246,63 @@ describe('월간 배치(매월 15일) — 실제 핸들러 실행 (RF-19, 시나
       }
       throw new Error(`예상하지 못한 쿼리: ${sql.slice(0, 60)}`);
     } };
+    const nextMonth = monthDates ?? [kstDay(40)];
     const deps = {
       getGoogleToken: async () => { if (!google) throw new Error('no google in test'); return 'token'; }, kv: {},
-      getNextMonthDates: () => monthDates ?? [checkouts[0]], deleteBlockerEvent: async () => {},
+      getNextMonthDates: () => nextMonth, deleteBlockerEvent: async () => {},
       createBlockerEvent: async (calendarId, date, hour, hours, propertyId) => {
         blockerCalls.push(`${propertyId}/${date}`); onBlock?.();
         if (failBlockOn.includes(date)) throw new Error('fixture: Google 403 rateLimitExceeded');
         return 'evt';
       },
-      // 칸 막기 범위(1년 앞까지)는 일정 만들기 범위(다음 달)와 따로 받는다 — 주지 않으면 다음 달과 같게
-      getBlockAheadDates: () => blockDates ?? monthDates ?? [checkouts[0]], MONTHLY_BLOCK_BUDGET_MS: budgetMs,
-      fetch: async () => ({ ok: true, text: async () => ['BEGIN:VCALENDAR', ...checkouts.flatMap((date, i) => [
-        'BEGIN:VEVENT', `UID:uid-${i}`, 'SUMMARY:Reserved',
-        `DTSTART;VALUE=DATE:${toKstDateKey(new Date(Date.parse(`${date}T00:00:00+09:00`) - 2 * DAY)).replaceAll('-', '')}`,
-        `DTEND;VALUE=DATE:${date.replaceAll('-', '')}`, 'END:VEVENT',
-      ]), 'END:VCALENDAR'].join('\r\n') }),
-      parseCheckoutsFromIcal, parseVEvents, airbnbEventsToReservations, reservationUidOf,
-      calcCleaningTimes, planJobDispatch, toKstDateKey, sameDayJobAtOtherTime: async (_db, target) => sameDay(target),
-      // 청소가 있는 날 = 이미 있던 일정(requestedDays) + 이번 작업이 방금 만든 일정 — 실제 규칙(SQL)은 s158 이 확인한다.
-      // 방금 만든 일정이 들어가야 하므로 칸 막기는 일정 생성 뒤여야 한다(이 가짜가 그 순서를 드러낸다)
-      cleaningDaysToKeepOpen: async () => { if (keepOpenFails) throw new Error('fixture: 연결 끊김'); return new Set([...requestedDays, ...inserts
-        .filter(insert => !failInsertOn.some(date => insert.params[2] === start(date).toISOString()))
-        .map(insert => toKstDateKey(insert.params[2]))]); },
+      // 칸 막기 범위(1년 앞까지)는 요청 시각 범위(다음 달)와 따로 받는다 — 주지 않으면 다음 달과 같게
+      getBlockAheadDates: () => blockDates ?? nextMonth, MONTHLY_BLOCK_BUDGET_MS: budgetMs,
+      // 예약 피드는 매일 예약 가져오기만 받는다 — 월간 작업이 받으면 드러나게 기록하고 실패시킨다
+      fetch: async url => { fetched.push(url); throw new Error('월간 작업은 예약 피드를 받지 않는다'); },
+      planJobDispatch, toKstDateKey,
+      // 청소가 있는 날 = 예약 가져오기가 이미 만든 일정(requestedDays) — 실제 규칙(SQL)은 s158 이 확인한다
+      cleaningDaysToKeepOpen: async () => { if (keepOpenFails) throw new Error('fixture: 연결 끊김'); return new Set(requestedDays); },
       RUNBOOK, postSlack: async (text, options) => { slack.push(text); slackRunbooks.push(options?.runbook ?? null); return true; },
       console: { error: (...a) => errors.push(a.join(' ')) },
     };
     const res = { status(code) { this.code = code; return this; }, json(body) { this.body = body; return this; } };
     await loadCron('handleMonthlyClean', deps)(db, res, startedAt === undefined ? undefined : { startedAt });
-    return { res, inserts, updates, blockerDeletes, errors, slack, slackRunbooks, ranges, blockersMade, blockLookups, blockerCalls };
+    return { res, updates, blockerDeletes, errors, slack, slackRunbooks, ranges, blockersMade, blockLookups, blockerCalls, fetched, jobInserts };
   }
 
-  test('청소가 있는 날은 열려 있다(DEC-26): 15일 작업은 청소 일정을 먼저 만들고, 다음 달 날짜 중 청소 없는 날만 막는다(칸을 지우지는 않는다)', async () => {
-    // 나흘이 한 달 안이어야 한다 — 예전엔 오늘+40~43일이라 그 나흘이 달을 넘기는 날(매달 며칠)마다 실패했다
-    const days = consecutiveDaysInOneMonth(40, 4);
-    const { blockersMade, blockerDeletes, inserts, res } = await runMonthly({
-      google: true, monthDates: days, checkouts: [days[1], days[3]], requestedDays: [days[3]], pendingJobs: [],
+  test('15일 작업은 예약 피드를 받지 않고 청소 일정도 만들지 않는다 — 퇴실마다 일정을 만드는 곳은 예약 가져오기 하나(SCH.3.1)', async () => {
+    const days = consecutiveDaysInOneMonth(40, 2);
+    const { fetched, jobInserts, slack, slackRunbooks, res } = await runMonthly({
+      google: true, monthDates: days, requestedDays: [days[1]], pendingJobs: [{ id: 'j1', cleaning_start_at: start(days[1]) }],
     });
     assert.equal(res.code, 200);
-    assert.deepEqual(blockersMade, [days[0], days[2]], '이번에 만든 퇴실 날(days[1])·이미 일정이 있는 날(days[3])은 막지 않는다');
-    assert.deepEqual(blockerDeletes, [], '15일 작업은 칸 기록을 지우지 않는다');
-    assert.equal(inserts.length, 2, '청소 일정은 그대로 만든다');
+    assert.deepEqual(fetched, [], '숙소에 예약 캘린더 주소가 있어도 받지 않는다(아침 작업이 이 단계 전에 예약을 가져온다)');
+    assert.deepEqual(jobInserts, [], '청소 일정을 만들지 않는다');
+    assert.deepEqual(res.body, { ok: true, blockersCreated: 1, blockersLeft: 0, blockersFailed: 0, scheduled: 1 });
+    assert.doesNotMatch(slack[0], /일정 \d+건 생성|일정 생성 실패/, '요약에 일정 만들기 건수가 없다');
+    assert.deepEqual(slackRunbooks, [null]);
   });
 
-  test('칸은 1년 앞까지 막는다(DEC-27) — 청소 일정은 다음 달만 만들고, 먼 달도 청소가 있는 날·이미 막힌 날은 건너뛴다', async () => {
+  test('청소가 있는 날은 열려 있다(DEC-26): 15일 작업은 다음 달 날짜 중 청소 없는 날만 막는다(칸을 지우지는 않는다)', async () => {
+    // 나흘이 한 달 안이어야 한다 — 예전엔 오늘+40~43일이라 그 나흘이 달을 넘기는 날(매달 며칠)마다 실패했다
+    const days = consecutiveDaysInOneMonth(40, 4);
+    const { blockersMade, blockerDeletes, res } = await runMonthly({
+      google: true, monthDates: days, requestedDays: [days[1], days[3]],
+    });
+    assert.equal(res.code, 200);
+    assert.deepEqual(blockersMade, [days[0], days[2]], '예약 가져오기가 일정을 만든 날(days[1]·days[3])은 막지 않는다');
+    assert.deepEqual(blockerDeletes, [], '15일 작업은 칸 기록을 지우지 않는다');
+  });
+
+  test('칸은 1년 앞까지 막는다(DEC-27) — 먼 달도 청소가 있는 날·이미 막힌 날은 건너뛴다', async () => {
     const days = consecutiveDaysInOneMonth(40, 2);
     const [farCleaning, farBlocked, farEmpty] = [kstDay(200), kstDay(250), kstDay(300)];
-    const { blockersMade, blockLookups, inserts, slack, res } = await runMonthly({
+    const { blockersMade, blockLookups, slack, res } = await runMonthly({
       google: true, monthDates: days, blockDates: [...days, farCleaning, farBlocked, farEmpty],
-      checkouts: [days[1]], requestedDays: [farCleaning], blockedDays: [farBlocked], pendingJobs: [],
+      requestedDays: [days[1], farCleaning], blockedDays: [farBlocked],
     });
     assert.equal(res.code, 200);
     assert.deepEqual(blockersMade, [days[0], farEmpty], '다음 달의 청소 없는 날과 먼 달의 청소 없는 날을 막는다');
-    assert.equal(inserts.length, 1, '청소 일정은 다음 달 퇴실만 만든다(먼 예약은 매일 예약 가져오기가 만든다)');
     assert.equal(blockLookups.length, 1, '이미 막힌 날은 숙소마다 한 번에 확인한다(날마다 묻지 않는다)');
     assert.equal(res.body.blockersLeft, 0);
     assert.ok(slack[0].includes(`블로커 2건 생성(${farEmpty.slice(0, 7)}까지 청소 없는 날)`), '요약에 어디까지 막았는지');
@@ -401,14 +311,14 @@ describe('월간 배치(매월 15일) — 실제 핸들러 실행 (RF-19, 시나
   test('그 뒤 달은 시간 한도 안에서 가까운 날부터(숙소를 가리지 않고) 막고 남은 먼 날은 다음 달 15일 작업에 넘긴다 — 요청 시각 잡기는 그대로, 남은 수는 Slack 요약에', async t => {
     let clock = Date.now();
     t.mock.method(Date, 'now', () => clock);
-    const next = [kstDay(40)];                       // 다음 달(일정 만들기 범위)
+    const next = [kstDay(40)];                       // 다음 달(요청 시각 범위)
     const far = consecutiveDaysInOneMonth(100, 4);   // 그 뒤 달
     assert.notEqual(far[0].slice(0, 7), next[0].slice(0, 7));
     const property = (id, calendar) => ({ property_id: id, name: id, ical_url: null, checkout_hour: 11, cleaning_duration_hours: 3,
       google_calendar_id: calendar, data_origin: 'REAL' });
     const job = { id: 'j1', cleaning_start_at: start(next[0]) };
     const { blockerCalls, updates, slack, slackRunbooks, res } = await runMonthly({
-      google: true, budgetMs: 30_000, monthDates: next, blockDates: far, checkouts: [next[0]], pendingJobs: [job],
+      google: true, budgetMs: 30_000, monthDates: next, blockDates: far, pendingJobs: [job],
       properties: [property('A', 'cal-a'), property('B', 'cal-b')],
       onBlock: () => { clock += 20_000; }, // 칸 하나에 20초 걸린다고 치면 30초 한도 안에선 두 개
     });
@@ -426,28 +336,17 @@ describe('월간 배치(매월 15일) — 실제 핸들러 실행 (RF-19, 시나
     const next = consecutiveDaysInOneMonth(40, 3);
     const far = consecutiveDaysInOneMonth(100, 2);
     const { blockerCalls, slack, res } = await runMonthly({
-      google: true, monthDates: next, blockDates: [...next, ...far], checkouts: [next[0]], pendingJobs: [], startedAt: now - 41_000,
+      google: true, monthDates: next, blockDates: [...next, ...far], requestedDays: [next[0]], startedAt: now - 41_000,
     });
     assert.deepEqual(blockerCalls, [`파주201/${next[1]}`, `파주201/${next[2]}`], '다음 달의 청소 없는 날은 한도와 상관없이 막는다');
     assert.equal(res.body.blockersLeft, 2);
     assert.ok(slack[0].includes('먼 날 2칸은 아직 못 막았어요'));
   });
 
-  test('그날 다른 시각의 일정이 있으면(체크아웃 시각을 바꾼 경우) 15일 작업도 일정을 만들지 않는다 — 퇴실 하나에 일정 하나(DEC-28)', async () => {
-    const days = consecutiveDaysInOneMonth(40, 2);
-    const { inserts, res } = await runMonthly({
-      checkouts: days, pendingJobs: [], sameDay: target => (toKstDateKey(target.checkoutAt) === days[0] ? { id: 'old', status: 'ASSIGNED' } : null),
-    });
-    assert.equal(res.code, 200);
-    assert.equal(inserts.length, 1, '다른 날만 만든다');
-    assert.equal(inserts[0].params[2], start(days[1]).toISOString());
-    assert.equal(res.body.jobsCreated, 1);
-  });
-
   test('구글이 칸 만들기를 거절하면 기록하지 않고 Slack 요약에 실패 수를 남긴다(절차 점검에서 열린 날 확인)', async () => {
     const days = consecutiveDaysInOneMonth(40, 3);
     const { blockersMade, slack, slackRunbooks, res } = await runMonthly({
-      google: true, monthDates: days, checkouts: [days[0]], pendingJobs: [], failBlockOn: [days[1]],
+      google: true, monthDates: days, requestedDays: [days[0]], failBlockOn: [days[1]],
     });
     assert.deepEqual(blockersMade, [days[2]], '거절된 날은 기록하지 않는다');
     assert.equal(res.body.blockersFailed, 1);
@@ -458,30 +357,21 @@ describe('월간 배치(매월 15일) — 실제 핸들러 실행 (RF-19, 시나
   test('청소 있는 날을 못 읽으면 그 숙소는 칸을 막지 않고(청소 날을 막지 않게), 요청 시각 잡기는 계속하며 운영자에게 알린다', async () => {
     const days = consecutiveDaysInOneMonth(40, 3);
     const job = { id: 'j1', cleaning_start_at: start(days[1]) };
-    const { blockersMade, updates, slack, res } = await runMonthly({
-      google: true, keepOpenFails: true, monthDates: days, checkouts: [days[1]], pendingJobs: [job],
+    const { blockersMade, updates, slack, slackRunbooks, res } = await runMonthly({
+      google: true, keepOpenFails: true, monthDates: days, pendingJobs: [job],
     });
     assert.equal(res.code, 200);
     assert.deepEqual(blockersMade, [], '하나도 막지 않는다');
     assert.equal(updates.length, 1, '[4] 요청 시각 잡기는 그대로');
     assert.ok(slack.some(text => text.includes('칸 막기 못 함: 파주201')), '운영자 Slack 요약에 남긴다');
-  });
-
-  test('새로 만드는 일정은 처음부터 "청소 2주 전" 요청 시각을 저장한다', async () => {
-    const date = kstDay(40);
-    const { inserts } = await runMonthly({ checkouts: [date], pendingJobs: [] });
-    const columns = /\(([^)]*)\)\s*VALUES/.exec(inserts[0].sql)[1].split(',').map(s => s.trim());
-    assert.ok(columns.includes('dispatch_after'), '요청 시각을 비워 두지 않는다');
-    const values = /VALUES\s*\(([^)]*)\)/.exec(inserts[0].sql)[1].split(',').map(s => s.trim());
-    const dispatchBinding = Number(values[columns.indexOf('dispatch_after')].slice(1)) - 1;
-    assert.equal(inserts[0].params[dispatchBinding], new Date(start(date).getTime() - 14 * DAY).toISOString());
+    assert.deepEqual(slackRunbooks, ['monthly-batch'], '열린 날을 사람이 봐야 해서 할 일 링크를 붙인다(DEC-36)');
   });
 
   test('다음 달 "요청 전" 일정의 요청 시각을 "지금"이 아니라 청소 2주 전으로 잡고, 같은 날 두 번째는 10분 뒤', async () => {
     const d1 = kstDay(40), d2 = kstDay(45);
     const jobs = [{ id: 'j1', cleaning_start_at: start(d1) }, { id: 'j2', cleaning_start_at: start(d1) }, { id: 'j3', cleaning_start_at: start(d2) }];
     const before = Date.now();
-    const { updates, res } = await runMonthly({ checkouts: [d1], pendingJobs: jobs });
+    const { updates, res } = await runMonthly({ pendingJobs: jobs });
     assert.equal(res.code, 200);
     const at = Object.fromEntries(updates.map(u => [u.params[1], new Date(u.params[0]).getTime()]));
     assert.equal(at.j1, start(d1).getTime() - 14 * DAY);
@@ -491,23 +381,9 @@ describe('월간 배치(매월 15일) — 실제 핸들러 실행 (RF-19, 시나
     assert.ok(updates.every(u => /AND status='PENDING'/.test(u.sql)), '그 사이 진행된 일정은 건드리지 않는다');
   });
 
-  test('한 날짜의 일정 생성이 거절돼도(예약 목록에 아직 없는 새 예약) 나머지 날짜의 일정 생성·요청 시각 잡기는 계속한다', async () => {
-    const [d1, d2, d3] = consecutiveDaysInOneMonth(40, 3);
-    const { inserts, blockerDeletes, updates, res, errors, slack } = await runMonthly({
-      checkouts: [d1, d2, d3], failInsertOn: [d2], pendingJobs: [{ id: 'j1', cleaning_start_at: start(d1) }],
-    });
-    assert.equal(res.code, 200);
-    assert.equal(inserts.length, 3, '실패한 날 다음 날짜도 일정 생성을 시도');
-    assert.deepEqual(blockerDeletes, [], '15일 작업은 칸 기록을 지우지 않는다');
-    assert.equal(updates.length, 1, '요청 시각 잡기 단계까지 간다');
-    assert.ok(errors.some(e => e.includes(d2)), '실패는 기록한다');
-    assert.equal(res.body.jobsFailed, 1);
-    assert.match(slack[0], /일정 생성 실패 1건/, '운영자 요약에 실패가 보인다');
-  });
-
   test('요약의 "발송 스케줄링" 건수는 실제로 요청 시각을 잡은 일정만 센다(그 사이 진행된 일정 제외)', async () => {
     const d1 = kstDay(40);
-    const { res, slack, slackRunbooks } = await runMonthly({ checkouts: [d1], pendingJobs: [
+    const { res, slack, slackRunbooks } = await runMonthly({ pendingJobs: [
       { id: 'j1', cleaning_start_at: start(d1) }, { id: 'j2', cleaning_start_at: start(kstDay(41)), movedOn: true },
     ] });
     assert.equal(res.body.scheduled, 1);
@@ -518,23 +394,17 @@ describe('월간 배치(매월 15일) — 실제 핸들러 실행 (RF-19, 시나
 
   test('다음 달 범위는 한국 시간 자정부터 다음다음 달 자정 전까지', async t => {
     t.mock.timers.enable({ apis: ['Date'], now: new Date('2026-11-30T15:30:00Z') });
-    const { ranges } = await runMonthly({ checkouts: [kstDay(40)], pendingJobs: [] });
+    const { ranges } = await runMonthly();
     assert.deepEqual(ranges, [['2026-12-31T15:00:00.000Z', '2027-01-31T15:00:00.000Z']]);
   });
 });
 
 describe('소스 계약 — 작업을 만드는 모든 곳', () => {
-  test('동기화·관리자 일괄 등록은 planJobDispatch 를 쓰고 14일 규칙을 따로 두지 않는다', () => {
+  test('예약 가져오기는 planJobDispatch 를 쓰고 14일 규칙을 따로 두지 않는다', () => {
     const syncAll = exportedFunctionNode(icalSyncAst, 'syncAllPropertiesIcal');
-    const syncJobs = handlerAst.program.body.find(node => node.type === 'FunctionDeclaration' && node.id?.name === 'syncJobs');
-    const sources = {
-      syncAllPropertiesIcal: icalSyncSource.slice(syncAll.start),
-      syncJobs: handlerSource.slice(syncJobs.start, syncJobs.end),
-    };
-    for (const [name, body] of Object.entries(sources)) {
-      assert.match(body, /\bplanJobDispatch\s*\(/, `${name}: 공통 규칙 사용`);
-      assert.doesNotMatch(body, /<=\s*14\s*\?/, `${name}: 14일 규칙을 따로 두지 않는다`);
-    }
+    const body = icalSyncSource.slice(syncAll.start);
+    assert.match(body, /\bplanJobDispatch\s*\(/, '공통 규칙 사용');
+    assert.doesNotMatch(body, /<=\s*14\s*\?/, '14일 규칙을 따로 두지 않는다');
   });
 
   test('백필 스크립트도 같은 규칙으로 발송 시각을 저장한다', () => {
@@ -563,7 +433,7 @@ describe('소스 계약 — 작업을 만드는 모든 곳', () => {
 
   // 매일 요청 작업이 청소 시작이 지난 요청 전 작업을 보내지 않는 것은 통합 s71이 실제 크론과 SQL로 확인한다(TCR-05)
 
-  test('cleaning_jobs 를 만드는 곳은 발송 시각을 정하거나, 따로 정하는 이유가 있는 곳뿐이다', () => {
+  test('cleaning_jobs 를 만드는 곳은 예약 가져오기·백필·시뮬레이션 시드뿐이고, 발송 시각을 정하거나 따로 정하는 이유가 있다', () => {
     const sites = {
       'api/cleaning/[...slug].js': read('api/cleaning/[...slug].js'),
       'server/cleaning/_icalSync.js': read('server/cleaning/_icalSync.js'),
@@ -571,17 +441,23 @@ describe('소스 계약 — 작업을 만드는 모든 곳', () => {
       'scripts/backfill-real-reservations.mjs': read('scripts/backfill-real-reservations.mjs'),
       'scripts/seed-simulated-data.mjs': read('scripts/seed-simulated-data.mjs'),
     };
-    // 이유가 있는 예외: 시뮬레이션 시드는 SIMULATED(외부 발송 없음). 월간 배치도 이제 요청 시각을 저장한다(RF-19)
+    // 이유가 있는 예외: 시뮬레이션 시드는 SIMULATED(외부 발송 없음)
     const exempt = { 'scripts/seed-simulated-data.mjs': /SIMULATED/ };
-    let count = 0;
+    const counts = {};
     for (const [file, text] of Object.entries(sites)) {
+      counts[file] = 0;
       for (const match of text.matchAll(/INSERT INTO cleaning_jobs\s*\(([^)]*)\)/g)) {
-        count++;
+        counts[file]++;
         if (/dispatch_after/.test(match[1])) continue;
         assert.ok(exempt[file], `${file}: 발송 시각 없이 작업을 만든다`);
         assert.ok(exempt[file].test(text), `${file}: 예외 이유가 코드에 남아 있어야 한다`);
       }
     }
-    assert.equal(count, 5, '작업을 만드는 곳이 늘거나 줄면 이 목록을 다시 확인한다');
+    // 운영에서 퇴실마다 일정을 만드는 곳은 예약 가져오기 하나 — 월간 배치·관리자 일괄 등록은 청소 의무를 잇지 않고 따로 만들어서
+    // 지웠다(SCH.3.1, MP-7 K7). 늘거나 줄면 이 목록을 다시 확인한다
+    assert.deepEqual(counts, {
+      'api/cleaning/[...slug].js': 0, 'server/cleaning/_icalSync.js': 1, 'api/cron/[...slug].js': 0,
+      'scripts/backfill-real-reservations.mjs': 1, 'scripts/seed-simulated-data.mjs': 1,
+    });
   });
 });

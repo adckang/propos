@@ -112,6 +112,8 @@ describe('actual router — paths the dashboard calls', () => {
   for (const [label, method, url] of [
     ['unknown resource', 'GET', '/api/cleaning/no-such-resource'],
     ['unsupported method on a known resource', 'DELETE', '/api/cleaning/jobs'],
+    // 관리자 일괄 등록(POST jobs)은 지웠다 — 퇴실마다 청소 일정을 만드는 곳은 예약 가져오기 하나(SCH.3.1)
+    ['the removed bulk job registration', 'POST', '/api/cleaning/jobs'],
     ['URL without the cleaning segment', 'GET', '/api/other/thing'],
   ]) test(`${label} returns the router's 404 without any DB work`, async t => {
     const f = await router(t);

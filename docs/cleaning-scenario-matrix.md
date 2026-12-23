@@ -82,7 +82,7 @@ flowchart LR
 
 | # | 시나리오 | 트리거 | cleaning_jobs | property_calendar_blockers | cleaning_notifs | 기타 |
 |---|---------|--------|--------------|--------------------------|----------------|------|
-| S01 | 월간 배치 — 다음달 청소 있는 날 | 매월 15일 크론 | INSERT (PENDING, dispatch_after=2주전) — 블로커보다 먼저 | 막지 않음 (청소 있는 날은 열림, DEC-26) | - | Slack 요약 |
+| S01 | 월간 배치 — 다음달 청소 있는 날 | 매월 15일 크론 | 만들지 않음 — 같은 아침 작업의 예약 가져오기가 먼저 만들어 둔 일정의 dispatch_after를 2주전으로 다시 잡음(2026-12-23 SCH.3.1) | 막지 않음 (청소 있는 날은 열림, DEC-26) | - | Slack 요약 |
 | S02 | 월간 배치 — 청소 없는 날 (다음 달부터 1년 앞까지, DEC-27) | 매월 15일 크론 | - | INSERT (블로커 생성 — 이미 막힌 날은 건너뜀, 시간 한도를 넘기면 남은 먼 날은 다음 달 15일에) | - | 남은 칸이 있으면 Slack 요약에 |
 | S03 | 즉시 처리 — 2주 이내 신규 예약 | 예약 가져오기(아침·밤·화면·메일) | INSERT (SHORT_NOTICE, dispatch_after=NOW) | DELETE (해당 날짜) | INSERT (VIP_1) | Slack |
 | S04 | 2주 초과 신규 예약 (MONTHLY_BATCH) | 예약 가져오기(아침·밤·화면·메일) | INSERT (MONTHLY_BATCH, dispatch_after=2주전) | DELETE (해당 날짜 — 바로 열림, DEC-26. 아직 막지 않은 달이면 할 일 없음) | - | 요청은 dispatch_after에 |

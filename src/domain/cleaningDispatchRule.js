@@ -22,7 +22,7 @@ export function calcCleaningTimes(checkoutDateStr, checkOutHour, durationHours) 
 }
 
 /**
- * 새 청소 작업의 출처와 첫 요청 시각 — 작업을 만드는 곳(iCal 동기화·월간 배치·관리자 일괄 등록·백필 스크립트)이 같은 규칙을 쓴다
+ * 새 청소 작업의 출처와 첫 요청 시각 — 작업을 만드는 곳(iCal 동기화·백필 스크립트)과 월간 배치의 요청 시각 잡기가 같은 규칙을 쓴다
  * (docs/cleaning-scenario-matrix.md S01·S03·S04: 2주 이내 신규 예약은 바로, 그 밖은 청소 2주 전).
  * 청소 시작이 SHORT_NOTICE_DAYS 일 안이면 지금, 그보다 멀면 시작 SHORT_NOTICE_DAYS 일 전.
  * 발송 시각을 저장하지 않으면 DB 기본값(지금)이 들어가 다음 크론이 몇 달 뒤 청소 요청을 바로 보낸다

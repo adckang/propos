@@ -15,15 +15,13 @@ import { periodToRemainingRange } from '../../src/domain/periodDomain.js';
 import { resolveServerDataProfile } from '../../src/config/dataProfile.js';
 import { ADMIN_SCOPE, scopeQueryIds } from '../../server/auth/operatorAccounts.js';
 import { createCleaningSqlFixture, actualCleaningModule, installDeliveryIO } from '../helpers/cleaningDeliveryFixture.js';
-import { calcCleaningTimes, planJobDispatch, toKstDateKey } from '../../server/cleaning/_dispatch.js';
-import { parseVEvents, airbnbEventsToReservations } from '../../src/domain/room-state/icalParser.js';
+import { planJobDispatch, toKstDateKey } from '../../server/cleaning/_dispatch.js';
 import { canReachInitially } from '../../server/cleaning/_notify.js';
-import { jobCheckoutGoneColumn, reservationUidOf } from '../../server/cleaning/_reservationSync.js';
+import { jobCheckoutGoneColumn } from '../../server/cleaning/_reservationSync.js';
 
 const enabled = !!(process.env.PGLITE_TEST_ROOT || process.env.CLEANING_TEST_DATABASE_URL);
 const calendar = enabled ? await actualCleaningModule('server/cleaning/_calendar.js') : null;
 const sync = enabled ? await actualCleaningModule('server/cleaning/_icalSync.js') : null;
-const slotChange = enabled ? await actualCleaningModule('server/cleaning/_slotChange.js') : null;
 
 const PROPERTY = 'fixture-property';
 const DAY = 86_400_000;
@@ -111,7 +109,7 @@ test('청소가 있는데 칸이 막힌 앞으로의 날 — 매일 요청 작�
   } finally { await h.f.close(); }
 });
 
-test('15일 월간 작업 — 다음 달부터 1년 앞까지 청소 없는 날만 막는다(퇴실 날·이미 있는 일정의 날·이미 막힌 날은 건너뛴다, DEC-27)', { skip: !enabled }, async t => {
+test('15일 월간 작업 — 다음 달부터 1년 앞까지 청소 없는 날만 막는다(예약 가져오기가 만든 일정의 날·이미 막힌 날은 건너뛴다, DEC-27)', { skip: !enabled }, async t => {
   const now = new Date();
   t.mock.timers.enable({ apis: ['Date'], now });
   const h = await fixture();
@@ -119,16 +117,8 @@ test('15일 월간 작업 — 다음 달부터 1년 앞까지 청소 없는 날�
     const source = readFileSync(new URL('../../api/cron/[...slug].js', import.meta.url), 'utf8');
     const node = parse(source, { sourceType: 'module' }).program.body.find(n => n.type === 'FunctionDeclaration' && n.id?.name === 'handleMonthlyClean');
     const days = calendar.getNextMonthDates();
-    const [feedOut, feedIn, existing, cancelled] = [days[12], days[10], days[20], days[25]];
-    // 이번 작업이 피드에서 받는 예약(예약 목록에는 이미 저장돼 있다 — 아침 예약 가져오기가 먼저 돈다)
-    const text = ['BEGIN:VCALENDAR', 'BEGIN:VEVENT', 'UID:booking-feed', `DTSTART;VALUE=DATE:${feedIn.replaceAll('-', '')}`,
-      `DTEND;VALUE=DATE:${feedOut.replaceAll('-', '')}`, 'SUMMARY:Reserved', 'END:VEVENT', 'END:VCALENDAR'].join('\r\n');
-    for (const reservation of airbnbEventsToReservations(parseVEvents(text))) {
-      await h.f.pool.query(`INSERT INTO property_reservations(property_id,reservation_uid,check_in,check_out,source_system,data_origin)
-        VALUES($1,$2,$3,$4,'AIRBNB_ICAL','REAL')`,
-      [PROPERTY, reservationUidOf(PROPERTY, reservation), reservation.checkIn.toISOString(), reservation.checkOut.toISOString()]);
-    }
-    await h.cleaning(existing, 'PENDING');     // 피드에는 없지만 이미 만들어진 일정(예: 앞선 예약 가져오기)
+    const [existing, cancelled] = [days[20], days[25]];
+    await h.cleaning(existing, 'PENDING');     // 아침 예약 가져오기가 이 단계 전에 만든 다음 달 일정
     await h.cleaning(cancelled, 'CANCELLED');  // 취소된 일정의 날은 청소가 없다
     const range = calendar.getBlockAheadDates();
     const [farCleaning, farGone, farBlocked] = [range[200], range[250], range[300]];
@@ -137,13 +127,15 @@ test('15일 월간 작업 — 다음 달부터 1년 앞까지 청소 없는 날�
     await h.block(farBlocked);                 // 이미 막힌 날(예: 지난 15일 작업)은 다시 막지 않는다
     await h.f.pool.query("UPDATE property_cleaning_config SET ical_url='https://example.invalid/feed.ics', google_calendar_id='fixture-calendar'");
 
-    const made = [];
-    const deps = { ...calendar, calcCleaningTimes, planJobDispatch, toKstDateKey, sameDayJobAtOtherTime: slotChange.sameDayJobAtOtherTime,
-      parseVEvents, airbnbEventsToReservations, reservationUidOf,
+    const jobs = async () => (await h.f.pool.query('SELECT id FROM cleaning_jobs ORDER BY id')).rows.map(row => row.id);
+    const jobsBefore = await jobs();
+
+    const made = [], fetched = [];
+    const deps = { ...calendar, planJobDispatch, toKstDateKey,
       kv: {}, getGoogleToken: async () => 'fixture-token',
       createBlockerEvent: async (calendarId, date) => { made.push(date); return `evt-${date}`; },
       deleteBlockerEvent: async () => { throw new Error('월간 작업은 칸을 지우지 않는다'); },
-      fetch: async url => { assert.equal(url, 'https://example.invalid/feed.ics'); return { ok: true, text: async () => text }; },
+      fetch: async url => { fetched.push(url); throw new Error('월간 작업은 예약 피드를 받지 않는다'); },
       postSlack: async () => true, console: { error() {} },
     };
     const handler = new Function(...Object.keys(deps), `return (${source.slice(node.start, node.end)});`)(...Object.values(deps));
@@ -151,42 +143,19 @@ test('15일 월간 작업 — 다음 달부터 1년 앞까지 청소 없는 날�
     await handler(h.f.pool, res);
 
     assert.equal(res.code, 200);
-    assert.equal(res.body.jobsCreated, 1, '피드의 퇴실로 청소 일정을 만든다');
+    assert.deepEqual(fetched, [], '숙소에 예약 캘린더 주소가 있어도 피드는 받지 않는다 — 매일 예약 가져오기만 받는다(SCH.3.1)');
+    assert.deepEqual(await jobs(), jobsBefore, '청소 일정을 만들지 않는다');
     const kst = new Date(now.getTime() + 9 * 3_600_000);
     const year = kst.getUTCFullYear(), month = kst.getUTCMonth();
     const firstDay = new Date(Date.UTC(year, month + 1, 1)).toISOString().slice(0, 10);
     const lastDay = new Date(Date.UTC(year, month + 13, 0)).toISOString().slice(0, 10);
     assert.equal(range[0], firstDay);
     assert.equal(range.at(-1), lastDay);
-    assert.deepEqual(made, range.filter(day => ![feedOut, existing, farCleaning, farBlocked].includes(day)), '청소 없는 날만 가까운 날부터 막는다(취소된 일정의 날은 막는다)');
+    assert.deepEqual(made, range.filter(day => ![existing, farCleaning, farBlocked].includes(day)), '청소 없는 날만 가까운 날부터 막는다(취소된 일정의 날은 막는다)');
     assert.ok(made.includes(cancelled));
     assert.ok(made.includes(farGone), '퇴실이 없어진 요청 전 일정의 먼 날은 다음 15일 작업이 막는다');
     assert.equal(res.body.blockersLeft, 0);
     assert.deepEqual(await h.blocked(), [...made, farBlocked].sort(), '막은 날은 기록도 남긴다');
-  } finally { await h.f.close(); }
-});
-
-test('15일 월간 작업 — 예약 피드를 못 받아도 칸은 막는다(앞서 만들어진 일정의 날은 빼고)', { skip: !enabled }, async () => {
-  const h = await fixture();
-  try {
-    const source = readFileSync(new URL('../../api/cron/[...slug].js', import.meta.url), 'utf8');
-    const node = parse(source, { sourceType: 'module' }).program.body.find(n => n.type === 'FunctionDeclaration' && n.id?.name === 'handleMonthlyClean');
-    const days = calendar.getNextMonthDates();
-    await h.cleaning(days[5], 'PENDING');
-    await h.f.pool.query("UPDATE property_cleaning_config SET ical_url='https://example.invalid/feed.ics', google_calendar_id='fixture-calendar'");
-    const made = [];
-    const deps = { ...calendar, calcCleaningTimes, planJobDispatch, toKstDateKey, sameDayJobAtOtherTime: slotChange.sameDayJobAtOtherTime,
-      parseVEvents, airbnbEventsToReservations, reservationUidOf,
-      kv: {}, getGoogleToken: async () => 'fixture-token',
-      createBlockerEvent: async (calendarId, date) => { made.push(date); return `evt-${date}`; },
-      fetch: async () => ({ ok: false, status: 503, text: async () => '' }),
-      postSlack: async () => true, console: { error() {} },
-    };
-    const handler = new Function(...Object.keys(deps), `return (${source.slice(node.start, node.end)});`)(...Object.values(deps));
-    const res = { status(code) { this.code = code; return this; }, json(body) { this.body = body; return this; } };
-    await handler(h.f.pool, res);
-    assert.equal(res.code, 200);
-    assert.deepEqual(made, calendar.getBlockAheadDates().filter(day => day !== days[5]));
   } finally { await h.f.close(); }
 });
 

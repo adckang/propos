@@ -59,7 +59,7 @@ describe('actual cron jobs pick real work only', () => {
     assert.deepEqual(io.calls.slack, []);
   });
 
-  test('monthly batch: the properties it blocks and polls, and the jobs it schedules, are REAL only', async t => {
+  test('monthly batch: the properties it blocks and the jobs it schedules are REAL only', async t => {
     const { res, picks } = await runCron(t, 'monthly-cleaning');
     assert.equal(res.code, 200);
     assert.equal(picks.length, 2);

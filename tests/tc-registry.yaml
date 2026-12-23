@@ -1257,16 +1257,6 @@
   mode: [isolated]
   legacy_ids: [s117]
 
-- id: TC-SCH-MONTHLY-RESERVATION-CONTRACT
-  file: tests/handler/s118.monthly-reservation-contract.test.js
-  title: "월간 배치 — 공통 예약 판정·식별키·출처 계약 (RF-14)"
-  domain: SCH
-  levels: [T2, T1]
-  runner: node-test
-  gate: pr
-  mode: [isolated]
-  legacy_ids: [s118]
-
 - id: TC-TEST-INTEGRATION-ISOLATION
   file: tests/handler/s120.integration-isolation.test.js
   title: "통합 워처 helper는 상속받은 저장 경로와 운영 인증값을 격리한다"
@@ -2174,17 +2164,6 @@
   mode: [isolated]
   db: pglite-or-temp-schema
   legacy_ids: [s115]
-
-- id: TC-SCH-MONTHLY-RESERVATION-SQL
-  file: tests/integration/s118.monthly-reservation-sql.test.js
-  title: "월간 배치의 예약 판정·식별키·출처 — 실제 SQL"
-  domain: SCH
-  levels: [T3]
-  runner: node-test
-  gate: full
-  mode: [isolated]
-  db: pglite-or-temp-schema
-  legacy_ids: [s118]
 
 - id: TC-RPT-MAINTENANCE-STATE-SQL
   file: tests/integration/s119.maintenance-state-sql.test.js

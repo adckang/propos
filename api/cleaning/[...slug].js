@@ -12,8 +12,6 @@ import {
   recoverInitialDeliveries,
   escalateExpiredBulkRequests,
   getPropertyConfig,
-  calcCleaningTimes,
-  planJobDispatch,
   toKstDateKey,
   sendCompletionSmsToRest,
   postSlack,
@@ -35,7 +33,7 @@ import { cleanerLabel } from "../../server/cleaning/_cleanerLabel.js";
 import { RUNBOOK } from "../../server/cleaning/_runbook.js";
 import { APP_REQUEST_SQL, CAN_DECLINE_REQUEST_SQL } from "../../server/cleaning/_workerRequests.js";
 import { syncAllPropertiesIcal } from "../../server/cleaning/_icalSync.js";
-import { describeSlotChange, moveFutureJobsToSlot, sameDayJobAtOtherTime } from "../../server/cleaning/_slotChange.js";
+import { describeSlotChange, moveFutureJobsToSlot } from "../../server/cleaning/_slotChange.js";
 import { assignFromCalendarEvents } from "../../server/cleaning/_calendarAssign.js";
 import { isCheckoutCancelled, jobCheckoutGoneColumn, postAssignmentSlack } from "../../server/cleaning/_reservationSync.js";
 import { handleGmailNotification, isHistoryId, rememberGmailStart } from "../../server/cleaning/_gmailHistory.js";
@@ -459,47 +457,6 @@ async function getJob(res, id, scope) {
     [id]
   );
   return sendJson(res, 200, { ...job, notifs });
-}
-
-async function syncJobs(req, res) {
-  const b = await readBody(req);
-  const { property_id, checkouts } = b;
-  if (!property_id || !Array.isArray(checkouts) || !checkouts.length)
-    return sendJson(res, 400, { error: "property_id와 checkouts[] 필수" });
-  const cfg = await getPropertyConfig(db, property_id);
-  if (!cfg) return sendJson(res, 404, { error: `숙소 설정 없음: ${property_id}` });
-  const now = Date.now();
-  let created = 0, skipped = 0;
-  for (const { date, uid } of checkouts) {
-    if (!date || !/^\d{4}-\d{2}-\d{2}$/.test(date)) { skipped++; continue; }
-    const { cleaning_start_at, cleaning_end_at } = calcCleaningTimes(date, cfg.checkout_hour, cfg.cleaning_duration_hours);
-    // 지난 퇴실은 만들지 않는다(동기화와 같음) — 지난 날짜에 "요청 전" 작업이 남거나 그날 블로커를 지우지 않게
-    if (cleaning_start_at.getTime() < now) { skipped++; continue; }
-    // 동기화와 같은 규칙으로 첫 요청 시각을 저장한다 — 비워 두면 DB 기본값(지금)이라 먼 퇴실도 다음 크론이 바로 요청한다(RF-12)
-    const { source, dispatchAfter } = planJobDispatch(cleaning_start_at, now);
-    const checkoutAt = cleaning_start_at.toISOString();
-    // 그날 다른 시각의 일정이 이미 있으면(체크아웃 시각을 바꾼 경우) 같은 퇴실이므로 만들지 않는다 — 퇴실 하나에 일정 하나(DEC-28)
-    if (await sameDayJobAtOtherTime(db, { propertyId: property_id, checkoutAt, reservationUid: uid ?? null })) { skipped++; continue; }
-    const { rowCount } = await db.query(
-      `INSERT INTO cleaning_jobs
-         (property_id,reservation_uid,checkout_at,cleaning_start_at,cleaning_end_at,source,data_origin,source_ref,dispatch_after)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)
-       ON CONFLICT (property_id,checkout_at) DO NOTHING`,
-      [property_id, uid ?? null, checkoutAt, checkoutAt, cleaning_end_at.toISOString(), source, cfg.data_origin ?? "REAL", `api:syncJobs:${uid ?? checkoutAt}`, dispatchAfter.toISOString()]
-    );
-    if (rowCount > 0) {
-      created++;
-      // 청소가 있는 날은 열려 있다(DEC-26) — 새 일정의 날 칸을 바로 연다(동기화와 같음). 요청은 따로 청소 2주 전.
-      // 가상 숙소는 실제 캘린더 칸을 건드리지 않는다(RF-11)
-      if ((cfg.data_origin ?? "REAL") === "REAL") {
-        await openCleaningSlot(db, { propertyId: property_id, date, kv }).catch(e =>
-          console.error(`[syncJobs] 칸 열기 실패 (${property_id}/${date}):`, e.message));
-      }
-    } else {
-      skipped++;
-    }
-  }
-  return sendJson(res, 200, { ok: true, created, skipped });
 }
 
 async function dispatchJob(res, jobId, scope) {
@@ -1476,7 +1433,6 @@ async function handler(req, res) {
     if (resource === "jobs") {
       if (!id) {
         if (req.method === "GET")  return await listJobs(req, res, scope);
-        if (req.method === "POST") return await syncJobs(req, res);
       } else {
         if (req.method === "GET") return await getJob(res, id, scope);
       }

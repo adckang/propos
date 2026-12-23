@@ -112,7 +112,7 @@ test('[TC-REC-REAL-ONLY-SQL-001] SQL: the follow-up job requests, reopens, remin
   assert.equal(simNotif[0].reminded_at, null);
 });
 
-test('[TC-REC-REAL-ONLY-SQL-002] SQL: the monthly batch blocks, polls and schedules only REAL properties and jobs', { skip: !enabled }, async t => {
+test('[TC-REC-REAL-ONLY-SQL-002] SQL: the monthly batch blocks and schedules only REAL properties and jobs', { skip: !enabled }, async t => {
   const sql = await database(t);
   const { pool } = sql;
   // 다음 달 마지막 이틀 — 오늘이 어느 날이든 청소 2주 전이 아직 오지 않은 날(예전 11·12일은 매달 27일쯤부터 "2주 안"이 돼 실패했다)
@@ -137,7 +137,7 @@ test('[TC-REC-REAL-ONLY-SQL-002] SQL: the monthly batch blocks, polls and schedu
   assert.equal(res.code, 200);
   // 실제 숙소만 막고, 그중 청소가 있는 날(days[0])은 열어 둔다(DEC-26)
   assert.deepEqual(blockers.map(b => [b.calendarId, b.propertyId, b.date]), [['real-cal', REAL, days[1]]]);
-  assert.deepEqual(fetched, ['https://fixture.invalid/real.ics']);
+  assert.deepEqual(fetched, [], '예약 피드는 매일 예약 가져오기만 받는다 — 월간 작업은 받지 않는다(SCH.3.1)');
   const { rows } = await pool.query('SELECT property_id FROM property_calendar_blockers ORDER BY 1');
   assert.deepEqual([...new Set(rows.map(r => r.property_id))], [REAL]);
   const dispatchAfter = async id => (await pool.query('SELECT dispatch_after FROM cleaning_jobs WHERE id=$1', [id])).rows[0].dispatch_after.toISOString();
