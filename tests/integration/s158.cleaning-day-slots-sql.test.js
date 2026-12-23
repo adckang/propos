@@ -159,7 +159,7 @@ test('15일 월간 작업 — 다음 달부터 1년 앞까지 청소 없는 날�
   } finally { await h.f.close(); }
 });
 
-test('예약 가져오기 — 2주보다 먼 새 퇴실도 그날 칸을 바로 연다(요청은 그대로 청소 2주 전)', { skip: !enabled }, async () => {
+test('예약 가져오기 — 2주보다 먼 새 퇴실도 그날 칸을 바로 연다(요청은 그대로 청소 2주 전), 일정은 만들 때부터 그 퇴실의 청소 의무에 잇는다', { skip: !enabled }, async () => {
   const h = await fixture();
   try {
     const out = kstDate(25), checkIn = kstDate(23);
@@ -177,9 +177,15 @@ test('예약 가져오기 — 2주보다 먼 새 퇴실도 그날 칸을 바로 
       await sync.syncAllPropertiesIcal(h.f.pool, { kv: { get: async key => kvData.get(key) ?? null, set: async (key, value) => { kvData.set(key, value); } } });
       assert.equal(io.calls.sms.length + io.calls.push.length, 0, '지금 요청하지 않는다');
     } finally { io.restore(); }
-    const { rows: [job] } = await h.f.pool.query('SELECT status, dispatch_after, cleaning_start_at FROM cleaning_jobs WHERE property_id=$1', [PROPERTY]);
+    const { rows: [job] } = await h.f.pool.query('SELECT status, dispatch_after, cleaning_start_at, cleaning_obligation_id FROM cleaning_jobs WHERE property_id=$1', [PROPERTY]);
     assert.equal(job.status, 'PENDING', '요청은 아직');
     assert.equal(new Date(job.dispatch_after).getTime(), new Date(job.cleaning_start_at).getTime() - 14 * DAY, '요청은 청소 2주 전');
+    // 청소 일정은 청소 의무 하나에 하나(SCH.3.1) — 다음 가져오기가 이어 줄 때까지 기다리면 그 사이 배정이 이력에 남지 않는다
+    const { rows: [obligation] } = await h.f.pool.query(`SELECT o.id FROM cleaning_jobs j
+      JOIN property_reservations r ON r.property_id=j.property_id AND r.reservation_uid=j.reservation_uid
+      JOIN cleaning_obligations o ON o.stay_id=r.stay_id AND o.status='ACTIVE' WHERE j.property_id=$1`, [PROPERTY]);
+    assert.ok(obligation?.id, '예약을 가져오면 그 퇴실의 청소 의무가 생긴다');
+    assert.equal(job.cleaning_obligation_id, obligation.id, '새 일정을 만들 때부터 그 의무에 잇는다');
     assert.deepEqual(await h.blocked(), [kstDate(26)], '퇴실 날은 열리고, 청소 없는 다음 날은 그대로 막혀 있다');
   } finally { await h.f.close(); }
 });
