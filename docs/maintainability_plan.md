@@ -1,6 +1,6 @@
 # PROPOS 유지보수 구조 개선 계획
 
-> 작성: 2026-12-21 (Asia/Seoul) · 상태: MP-0~MP-6 완료 — MP-5(2026-12-22)는 정리 뒤 커밋을 같은 스크립트·변형 검사로 다시 쟀다. 청소 배정 규칙을 바꿀 때 고칠 코드 자리가 16곳에서 1곳으로 줄었고, 시험이 못 잡는 자리는 10곳에서 2곳(가상 데이터·데모)이 됐다([6.5절](#mp-remeasure)). 같은 날 정본을 작업봇 영역으로 옮겼다([MP-Q5](#mp-open)). MP-7 후보 여섯을 찾았고([3.3절](#mp-candidates)), 그중 하나는 석 달 남아 있던 결함이라 바로 고쳤다. K1(후속 처리 두 벌)부터 정리한다([MP-Q6](#mp-open)). 전체 요청 3시간 넘김을 공용 함수 하나로 모았다([MP-Q7](#mp-open)) — 고칠 코드 자리 2곳→1곳, 화면 쪽에서 살아남던 변형 둘이 이제 잡힌다([3.3절](#mp-candidates)). K2·K3 정리 전을 쟀고, 같은 날 SQL을 공용 조각 하나로·요청 상태 묶음을 정본 모듈 하나로 모았다([MP-Q8](#mp-open)) — 고칠 코드 자리 같은 날 3곳→1곳, 요청 중 4곳→1곳. 정리 뒤 측정은 다음 커밋. MP-6(2026-12-23): 결정 기록을 목차와 봇 지도 영역별 본문으로 나눠 매 세션 읽히는 맥락이 412줄 → 139줄([MP-Q9](#mp-open))  
+> 작성: 2026-12-21 (Asia/Seoul) · 상태: MP-0~MP-6 완료 — MP-5(2026-12-22)는 정리 뒤 커밋을 같은 스크립트·변형 검사로 다시 쟀다. 청소 배정 규칙을 바꿀 때 고칠 코드 자리가 16곳에서 1곳으로 줄었고, 시험이 못 잡는 자리는 10곳에서 2곳(가상 데이터·데모)이 됐다([6.5절](#mp-remeasure)). 같은 날 정본을 작업봇 영역으로 옮겼다([MP-Q5](#mp-open)). MP-7 후보 여섯을 찾았고([3.3절](#mp-candidates)), 그중 하나는 석 달 남아 있던 결함이라 바로 고쳤다. K1(후속 처리 두 벌)부터 정리한다([MP-Q6](#mp-open)). 전체 요청 3시간 넘김을 공용 함수 하나로 모았다([MP-Q7](#mp-open)) — 고칠 코드 자리 2곳→1곳, 화면 쪽에서 살아남던 변형 둘이 이제 잡힌다([3.3절](#mp-candidates)). K2·K3 정리 전을 쟀고, 같은 날 SQL을 공용 조각 하나로·요청 상태 묶음을 정본 모듈 하나로 모았다([MP-Q8](#mp-open)) — 고칠 코드 자리 같은 날 3곳→1곳, 요청 중 4곳→1곳. 정리 뒤를 쟀다 — 스무 변형 중 살아남은 둘(보내기 직전 끝난 청소 확인, 정리 전부터)은 시험을 더해 이제 잡힌다([3.3절](#mp-candidates)). MP-6(2026-12-23): 결정 기록을 목차와 봇 지도 영역별 본문으로 나눠 매 세션 읽히는 맥락이 412줄 → 139줄([MP-Q9](#mp-open))  
 > 목적: AI와 함께 PROPOS를 고쳐 나갈 때 ① 바꿀 곳을 빨리 찾고 ② 기존 기능을 깨지 않게, 봇 다섯을 기준으로 코드의 경계를 정리한다. 정리 전후는 같은 스크립트로 재 비교한다  
 > 정본 관계: 봇·하위 기능·인터페이스·경계 규약은 [봇 지도](../documentation_traceability.md), 봇 이름과 봇마다 대신하는 일은 [actor_ui_scenarios.md 2.5절](../actor_ui_scenarios.md#virtual-actors), 대체율은 [field_manager_replacement.md](../field_manager_replacement.md). 이 문서는 **할 일·진행·측정**만 갖는다. 경위는 커밋 메시지에  
 > 상위 문서: [design_overview.md](../design_overview.md) · 검색 키워드: `MP-` `구조 관찰 지표` `효과 측정` `규칙이 적힌 자리` `규칙 보호` `배정됨`
@@ -67,7 +67,7 @@
 | MP-4 | 청소 배정 리팩터링: 방안 제안 → 사용자 선택 → 구현 | 정한 뜻마다 정본이 한 곳이고, 모든 시험이 통과한다. 구조 관찰 지표는 비교만 하고 목표로 삼지 않는다 | 완료 · 2026-12-22 — 안 쓰는 함수 둘을 지웠다(12-21). 따로 적은 목록 13곳을 공용 값으로 모으고, 청소 통계 API 숫자 칸을 지웠다([MP-Q4](#mp-open), [6.4절](#mp-protect-mp4)) |
 | MP-5 | MP-4 뒤에 같은 스크립트와 같은 변형 검사로 다시 잰다 | [6절](#mp-results)에 한 줄 | 완료 · 2026-12-22 — 커밋 `202b502`([6.1절](#mp-results) 표·[6.5절](#mp-remeasure)). 정본은 작업봇 영역으로 옮겼다([MP-Q5](#mp-open)) |
 | MP-6 | AI가 문서를 찾는 길을 고친다. 예: 결정 기록은 관련 작업을 할 때만 읽히게 한다 | 항상 읽히는 맥락의 줄 수가 줄고, 기존 규칙 시험은 통과한다 | 완료 · 2026-12-23 — 결정 기록을 목차(`.claude/rules/decisions.md`, 매 세션)와 봇 지도 영역별 본문 파일 넷(`decisions-rpt`·`-rec`·`-auth`·`-base.md`, 그 영역의 파일을 다룰 때)으로 나눴다([MP-Q9](#mp-open)). 항상 읽히는 맥락 412줄(약 94KB) → 139줄(약 17KB). 목차·본문·봇 지도의 대조는 [s191](../tests/contract/s191.decision-rules.test.js) |
-| MP-7 | 다른 규칙·봇으로 넓힐지는 MP-5 결과를 보고 정한다. 넓히면 그 규칙을 봇 지도 3.4절에 올리고 같은 방식으로 잰다 | — | 진행 — 2026-12-22 사용자: 후보만 찾아 보고한다. 후보 여섯([3.3절](#mp-candidates)), K1부터([MP-Q6](#mp-open)). 정리 전을 쟀고([3.3절](#mp-candidates)) 넘김을 공용 함수로 모으고(`bdb2289`, [MP-Q7](#mp-open)) 정리 뒤를 쟀다([3.3절](#mp-candidates)). K2·K3 정리 전을 쟀고 같은 날 SQL과 요청 상태 묶음을 모았다([MP-Q8](#mp-open)) |
+| MP-7 | 다른 규칙·봇으로 넓힐지는 MP-5 결과를 보고 정한다. 넓히면 그 규칙을 봇 지도 3.4절에 올리고 같은 방식으로 잰다 | — | 진행 — 2026-12-22 사용자: 후보만 찾아 보고한다. 후보 여섯([3.3절](#mp-candidates)), K1부터([MP-Q6](#mp-open)). 정리 전을 쟀고([3.3절](#mp-candidates)) 넘김을 공용 함수로 모으고(`bdb2289`, [MP-Q7](#mp-open)) 정리 뒤를 쟀다([3.3절](#mp-candidates)). K2·K3 정리 전을 쟀고 같은 날 SQL과 요청 상태 묶음을 모으고(`ef558d6`, [MP-Q8](#mp-open)) 정리 뒤를 쟀다([3.3절](#mp-candidates)) |
 
 MP-6 출발점(2026-12-21): 매 세션 항상 읽히는 맥락은 `CLAUDE.md` 78줄과 `.claude/rules/decisions.md` 334줄, 합쳐 412줄(약 94KB)이다. `CLAUDE.md`의 절대 규칙은 이미 [s166](../tests/contract/s166.code-rules.test.js)이 강제한다.
 
@@ -218,6 +218,33 @@ MP-4(2026-12-22 사용자가 방안 선택 — [MP-Q4](#mp-open)): ① 따로 �
 - 단계를 하나씩 적는 목록 다섯 중 둘(절차 점검, 데이터 검사)은 재알림 단계를 빠뜨려도 어떤 시험도 실패하지 않는다. 새 요청 단계를 더할 때 빠뜨리기 쉬운 자리다.
 - 2026-12-22 사용자가 [MP-Q8](#mp-open) 추천안 셋을 골랐다. 같은 날 SQL은 `server/cleaning/_initialDelivery.js`의 `sameDayRequestSql` 조각 하나를 세 곳이 부르고, 요청 상태 묶음은 `src/domain/cleaningRequestStatus.js` 하나에 둔다(요청 중 여섯·끝난 넷, 나머지는 둘에서 만듦). 절차 점검의 `REQUESTING`은 뜻대로 `REQUEST_SENT_STATUSES`(요청이 나간 청소)가 됐다. 동작·화면 문구는 그대로다. 시험이 없던 두 자리(절차 점검·데이터 검사)에 시험을 더했고, 정리 전 코드에서 재알림 단계를 빼면 둘 다 실패하는 것을 확인했다.
 
+**K2·K3 정리 뒤(2026-12-23, 커밋 `ef558d6`).** 같은 방법으로 쟀다. `WRK.2.2`는 코드 1줄(1개 파일)·시험 0·문서 1줄(1개 파일), `WRK.2.3`은 코드 1줄(1개 파일)·시험 2줄(2개 파일)·문서 0이다 — 시험 2줄 중 하나(s72)는 상태 열 개를 두 줄로 적은 목록의 둘째 줄이 글자 모양에 걸린 것이다. 정리 전 변형을 공용 조각·정본 모듈 한 곳에서 다시 하고, 새로 생긴 자리(조각을 부르는 세 곳, 정본에서 만든 묶음을 쓰는 다섯 곳)도 바꿨다. 바꾸지 않았을 때는 모두 통과했다.
+
+| 바꾼 것 | 자리 | 실패한 시험 |
+| --- | --- | --- |
+| 같은 날 조건을 뺌(날짜와 무관하게 바쁨) | `_initialDelivery.js` 78(조각) | TC-WRK-SAME-DAY-KOREAN-DATE-SQL · TC-WRK-CLEANING-INITIAL-DELIVERY · TC-SCH-RESERVATION-CHANGES-SQL · TC-SCH-VANISHED-RESERVATIONS-SQL(모두 통합) |
+| 한국 날짜 대신 UTC 날짜로 비교 | 78 | TC-WRK-SAME-DAY-KOREAN-DATE-SQL(통합) |
+| 조각의 끝난 상태에서 배정 실패를 뺌 | 79 | TC-WRK-SAME-DAY-KOREAN-DATE-SQL(통합) |
+| 조각의 끝난 상태에서 취소를 뺌 | 79 | TC-WRK-SAME-DAY-KOREAN-DATE-SQL(통합) |
+| 1~3순위 고르기가 조각을 쓰지 않음(늘 안 바쁨) | `_dispatch.js` 233 | TC-WRK-SAME-DAY-KOREAN-DATE-SQL(통합) |
+| 전체 요청 대상이 조각을 쓰지 않음 | `_dispatch.js` 249 | TC-WRK-SAME-DAY-KOREAN-DATE-SQL · TC-WRK-CLEANING-INITIAL-DELIVERY(통합) |
+| 보내기 직전 다시 확인이 조각을 쓰지 않음 | `_initialDelivery.js` 120 | TC-WRK-SAME-DAY-KOREAN-DATE-SQL · TC-WRK-CLEANING-INITIAL-DELIVERY(통합) |
+| 보내기 직전 "이미 끝난 청소" 확인에서 배정 실패 또는 취소를 뺌 | `_initialDelivery.js` 91 | **없음**(둘 다) → 시험을 더했다(TC-WRK-CLEANING-INITIAL-DELIVERY, 더한 뒤 둘 다 잡는다) |
+| 정본 요청 중 여섯에서 재알림 단계를 뺌 | `cleaningRequestStatus.js` 13 | TC-WRK-REQUEST-STATUS · TC-RPT-CALENDAR-DAY-ACTIONS · TC-WRK-CANCEL-BUTTON · TC-WRK-CLEANING-CALENDAR-WEBHOOK · TC-WRK-CLEANING-PROCESS-CHECK · TC-REC-DATA-SIMULATOR |
+| 정본 끝난 넷에서 배정 실패를 뺌 | 18 | TC-WRK-REQUEST-STATUS · TC-REC-DATA-SIMULATOR · TC-WRK-SAME-DAY-KOREAN-DATE-SQL(통합) |
+| 열 개 전체에서 끝난 넷을 뺌 | 21 | TC-WRK-REQUEST-STATUS · TC-REC-DATA-SIMULATOR |
+| 아직 담당자가 없는 청소에서 배정 실패를 뺌 | 24 | TC-WRK-REQUEST-STATUS · TC-WRK-CANCEL-BUTTON · TC-WRK-CLEANING-CALENDAR-WEBHOOK |
+| 요청이 나간 청소에서 배정 실패를 뺌 | 27 | TC-WRK-REQUEST-STATUS · TC-WRK-CLEANING-PROCESS-CHECK |
+| 요청이 나간 청소에 요청 전을 넣음 | 27 | TC-WRK-REQUEST-STATUS |
+| 캘린더 칸 동작이 쓰는 묶음에서 재알림 단계를 뺌 | `monthlyCalendarDomain.js` 281 | TC-RPT-CALENDAR-DAY-ACTIONS |
+| 취소 버튼이 쓰는 묶음에서 재알림 단계를 뺌 | `cleaningCancelDomain.js` 13 | TC-WRK-CANCEL-BUTTON |
+| 캘린더 배정 대상 SQL에서 재알림 단계를 뺌 | `_calendarAssign.js` 43 | TC-WRK-CLEANING-CALENDAR-WEBHOOK |
+| 절차 점검이 쓰는 묶음에서 재알림 단계를 뺌 | `cleaningProcessCheckDomain.js` 18 | TC-WRK-CLEANING-PROCESS-CHECK |
+| 데이터 검사가 쓰는 묶음에서 재알림 단계를 뺌 | `dataSimulator.js` 17 | TC-REC-DATA-SIMULATOR |
+
+- 고칠 코드 자리가 같은 날 3곳 → 1곳(조각), 요청 중 4곳 → 1곳(정본)이다. 정리 전 어떤 시험도 실패하지 않던 절차 점검·데이터 검사 자리가 이제 잡힌다(정리 커밋에서 더한 시험).
+- 스무 변형 중 처음에 살아남은 것은 둘, 보내기 직전 "이미 끝난 청소" 확인이다(정리 전에도 살아남았다 — 위 까닭). 지금 흐름에서는 보내는 함수가 요청 단계의 청소만 넘겨받아(`advanceJob`, 수동 발송도 요청 전만) 바로 다음 줄이 같이 멈춘다. 다만 나중에 끝난 청소를 그대로 넘기는 호출이 생기면 이 줄만 남는다. 끝난 네 상태로 바로 불러도 보내지 않는다는 시험을 더해 지금은 잡힌다.
+
 <a id="mp-measure"></a>
 
 ## 4. 효과 측정
@@ -275,6 +302,10 @@ MP-4(2026-12-22 사용자가 방안 선택 — [MP-Q4](#mp-open)): ① 따로 �
 | K1 정리 뒤 `bdb2289` | 20·21·36 | WRK.2.1 | 1·1 | 2·2 | 7·2 |
 | K2·K3 정리 전 `7e18e06` | 20·21·36 | WRK.2.2 | 3·2 | 0·0 | 1·1 |
 | K2·K3 정리 전 `7e18e06` | 20·21·36 | WRK.2.3 | 4·2 | 0·0 | 0·0 |
+| K2·K3 정리 뒤 `ef558d6` | 21·22·36 | WRK.2.2 | 1·1 | 0·0 | 1·1 |
+| K2·K3 정리 뒤 `ef558d6` | 21·22·36 | WRK.2.3 | 1·1 | 2·2 | 0·0 |
+
+K2·K3 정리 뒤 구조 지표가 하나씩 는 것은 새 정본 모듈 때문이다 — 직접 부르기 +1(`monthlyCalendarDomain.js` → `cleaningRequestStatus.js`), 상태 파일 +1(그 모듈). `WRK.2.3` 시험 2줄 중 s72 줄은 상태 열 개 목록의 둘째 줄이 글자 모양에 걸린 것이다(관찰은 실패 조건이 아니다).
 
 <a id="mp-protect"></a>
 

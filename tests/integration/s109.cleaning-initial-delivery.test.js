@@ -224,6 +224,19 @@ test('SQL: cancellation during delivery cannot be overwritten by late acceptance
   assert.equal((await f.currentJob()).status, 'CANCELLED'); assert.equal((await f.notifications())[0].initial_delivery_state, 'ACCEPTED');
 }));
 
+test('SQL: a job that has already ended gets no first request, even when it was read in that state', { skip: !enabled }, () => run({}, async (f, io) => {
+  const store = await actualCleaningModule('server/cleaning/_initialDelivery.js');
+  const cleaner = (await f.pool.query('SELECT * FROM cleaners')).rows[0];
+  for (const status of ['ASSIGNED', 'COMPLETED', 'ESCALATED', 'CANCELLED']) {
+    await f.pool.query('UPDATE cleaning_jobs SET status=$2 WHERE id=$1', [f.jobId, status]);
+    const job = await f.currentJob();
+    assert.deepEqual(await store.prepareInitialDelivery(f.pool, { job, cleaner, nextStatus: 'NOTIFYING_VIP_1', payload: null }),
+      { state: 'CANCELLED', ok: false, errorCode: 'JOB_NO_LONGER_REQUESTING' }, status);
+  }
+  assert.deepEqual(io.calls, { sms: [], push: [], slack: [] });
+  assert.deepEqual(await f.notifications(), []);
+}));
+
 test('SQL: current simulated property blocks a stale real job', { skip: !enabled }, () => run({ propertyOrigin: 'SIMULATED' }, async (f, io, advance) => {
   assert.deepEqual(await advance(await f.currentJob()), { ok: false, state: 'CANCELLED', errorCode: 'DELIVERY_NOT_REAL' });
   assert.deepEqual(io.calls, { sms: [], push: [], slack: [] });
