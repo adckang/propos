@@ -141,7 +141,7 @@ test('같은 규칙이 적힌 자리 — 규칙 글자를 코드·시험·문서
       ' * status IN (\'ASSIGNED\',\'COMPLETED\')', // 블록 주석 줄 → 안 센다
     ].join('\n'),
     'src/a.jsx': 'const DONE = new Set(["ASSIGNED", "COMPLETED"]);',
-    'tests/unit/x.test.js': "assert.match(sql, /NOT IN \\('ASSIGNED','COMPLETED'\\)/);\nassert.equal(text, '기준: 체크인 12시간 이내');",
+    'tests/unit/x.test.js': "assert.match(sql, /NOT IN \\('ASSIGNED','COMPLETED'\\)/);\nassert.equal(text, '기준: 체크인 12시간 이내');\nassert.equal(VACANT_ENERGY_DETECTION_MINUTES, 30);",
     [SELF_TEST]: "['ASSIGNED', 'COMPLETED'] 체크인 12시간", // 이 도구의 시험 → 안 센다
     'scripts/s.mjs': "['ASSIGNED', 'COMPLETED']", // 코드·시험·문서 어디도 아님
     'README.md': '"청소 미배정"은 체크인까지 12시간이 안 남았는데',
@@ -164,6 +164,8 @@ test('같은 규칙이 적힌 자리 — 규칙 글자를 코드·시험·문서
       '       ON CONFLICT (property_id,checkout_at) DO UPDATE SET', // 데이터를 덮어 넣는다 → 안 센다
       '    const response = await fetch(SLACK_WEBHOOK, {', // Slack 웹훅으로 보낸다 → 센다
       '    const response = await fetch(url, {', // 다른 주소 → 안 센다
+      'export const NOISE_THRESHOLD_DB = 65;', // 이상 기준값을 숫자로 적는다 → 센다
+      'import { NOISE_ANOMALY_THRESHOLD_DB as NOISE_THRESHOLD_DB } from "./x.js";', // 이름으로 불러 쓴다 → 안 센다
     ].join('\n'),
     'T.md': [
       '| `WRK.6.1` | 다음 체크인 12시간 전부터 연다 | … |', // 봇 지도 3.4절의 그 규칙 장부 줄 → 그 규칙으로는 안 센다
@@ -180,6 +182,8 @@ test('같은 규칙이 적힌 자리 — 규칙 글자를 코드·시험·문서
       '- 매월 15일: 다음 달 청소 일정 만들기', // 센다
       '| `ALR.1.1` | Slack 출구가 가린다 | … |', // 장부 줄 → 안 센다
       '- 기기 알림은 notifyDeviceAlert 로 보낸다', // 센다
+      '| `STA.4.1` | 이상 기준값 | … |', // 장부 줄 → 안 센다
+      '- 체류 중 65dB 초과가 3분 이어지면 연다', // 센다
     ].join('\n'),
   };
   assert.deepEqual(Object.keys(files).map(placeKind),
@@ -195,6 +199,7 @@ test('같은 규칙이 적힌 자리 — 규칙 글자를 코드·시험·문서
     'WRK.2.3': { code: ['src/b.js:8'], tests: [], docs: ['T.md:10'] },
     'SCH.3.1': { code: ['src/b.js:10'], tests: [], docs: ['T.md:12'] },
     'ALR.1.1': { code: ['src/b.js:12'], tests: [], docs: ['T.md:14'] },
+    'STA.4.1': { code: ['src/b.js:14'], tests: ['tests/unit/x.test.js:3'], docs: ['T.md:16'] },
   });
   // 합계는 내지 않는다 — 셋을 따로 보여 준다
   assert.deepEqual(formatRulePlaces(places), [
@@ -205,6 +210,7 @@ test('같은 규칙이 적힌 자리 — 규칙 글자를 코드·시험·문서
     '같은 규칙이 적힌 자리 WRK.2.3 요청 중 — 끝난 네 상태(배정 완료·청소 완료·배정 실패·취소)가 아닌 청소: 코드 1줄(1개 파일) · 시험 0줄(0개 파일) · 문서 1줄(1개 파일)',
     '같은 규칙이 적힌 자리 SCH.3.1 청소 일정은 청소 의무 하나에 하나 — 예약 가져오기가 만든다: 코드 1줄(1개 파일) · 시험 0줄(0개 파일) · 문서 1줄(1개 파일)',
     '같은 규칙이 적힌 자리 ALR.1.1 운영자 Slack은 보내기 전에 가린다 — 보내는 곳마다 챙긴다: 코드 1줄(1개 파일) · 시험 0줄(0개 파일) · 문서 1줄(1개 파일)',
+    '같은 규칙이 적힌 자리 STA.4.1 이상 기준값 — 소음 65dB·3분, 빈방 기기 가동 30분, 기기 꺼짐 30분: 코드 1줄(1개 파일) · 시험 1줄(1개 파일) · 문서 1줄(1개 파일)',
   ]);
   assert.deepEqual(formatRulePlaces(places, { list: true }).slice(0, 7), [
     formatRulePlaces(places)[0],
@@ -213,7 +219,7 @@ test('같은 규칙이 적힌 자리 — 규칙 글자를 코드·시험·문서
   ]);
   // 코드에서 못 찾으면 0으로 넘기지 않고 알린다(실패시키지는 않는다)
   const lines = formatRulePlaces(rulePlaces([], () => ''));
-  assert.equal(lines.length, 14);
+  assert.equal(lines.length, 16);
   assert.match(lines[1], /^  코드에서 못 찾았다/);
 });
 
@@ -241,6 +247,7 @@ test('readRepo — 루트 문서와 src·server·api·tests·docs 를 훑고 nod
       'WRK.2.3': { code: [], tests: [], docs: [] },
       'SCH.3.1': { code: [], tests: [], docs: [] },
       'ALR.1.1': { code: [], tests: [], docs: [] },
+      'STA.4.1': { code: [], tests: [], docs: [] },
     });
     assert.equal(measured.baseline, null, '잰 폴더에 기록이 없으면 없다고 한다');
     assert.equal(readRepo(dir, { baselineRoot: ROOT }).baseline['기준일'], readRepo(ROOT).baseline['기준일']);

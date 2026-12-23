@@ -87,6 +87,13 @@ export const RULES = [
     // 문서: 어느 Slack 출구가 무엇을 보내고 가리는지 적은 줄
     docs: /slackNotifier|notify(?:Event|DeviceAlert)\b|Slack 출구/,
   },
+  {
+    key: 'STA.4.1', label: '이상 기준값 — 소음 65dB·3분, 빈방 기기 가동 30분, 기기 꺼짐 30분',
+    // 기준값을 숫자로 적은 줄(MP-7 K9, 2026-12-23) — 상수 정의(= 30)와 시험의 고정(NAME, 30). 이름으로 불러 쓰는 줄은 세지 않는다
+    code: /\b(?:NOISE(?:_ANOMALY)?_(?:THRESHOLD_DB|DETECTION_MINUTES)|VACANT_ENERGY_DETECTION_MINUTES|DEVICE_OFFLINE_DETECTION_MINUTES)\s*[=,]\s*\d/,
+    // 문서: 소음 기준 숫자나 기준값 상수 이름을 적은 줄
+    docs: /65 ?dB 초과|소음 65 ?dB|\b(?:NOISE(?:_ANOMALY)?_THRESHOLD_DB|(?:NOISE(?:_ANOMALY)?|VACANT_ENERGY|DEVICE_OFFLINE)_DETECTION_MINUTES)\b/,
+  },
 ];
 export const PLACE_KINDS = [
   { key: 'code', label: '코드' },
