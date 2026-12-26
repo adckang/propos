@@ -31,8 +31,9 @@ export const event = {
   type: 'check_in_detected', device_time: '2026-11-09T03:00:00.000Z',
 };
 export async function request(action, body, { duplicate = false, secret = 'fixture-key', serverSecret = 'fixture-key', demo = false, raw, notifyFails = false,
-  noiseResult = null, vacantEnergyResult = null, deviceOfflineResult = null, guestComplaintResult = null } = {}) {
+  noiseResult = null, vacantEnergyResult = null, deviceOfflineResult = null, guestComplaintResult = null, checkoutPushFails = false } = {}) {
   const calls = [], notices = [], cache = [], noiseSignals = [], vacantEnergySignals = [], deviceOfflineSignals = [], guestComplaintSignals = [];
+  const checkoutPushes = []; // 퇴실 기록을 받은 뒤 워처에 다음 예약을 보낸 호출(PREP-07) — 실제 전달 함수는 s125·s193 이 따로 본다
   let allocations = 0;
   const db = {
     async query(sql, params) {
@@ -78,6 +79,11 @@ export async function request(action, body, { duplicate = false, secret = 'fixtu
       return guestComplaintResult;
     },
     notifyEvent: async (...args) => { notices.push(args); if (notifyFails) throw new Error('fixture Slack down'); return { sent: true }; },
+    pushReservationAfterCheckout: async (...args) => {
+      checkoutPushes.push({ args, afterInsert: calls.some(call => call.sql.includes('INSERT INTO events')) });
+      if (checkoutPushFails) throw new Error('fixture watcher push crashed');
+      return [];
+    },
     requireScope: () => { throw new Error('Pi writes cannot depend on a browser session'); },
     console: { error() {} },
   });
@@ -87,6 +93,6 @@ export async function request(action, body, { duplicate = false, secret = 'fixtu
   await handler(req, res);
   res.body = takeRequestId(res.body);
   if (allocations) assert.equal(db.ended, true);
-  return { res, calls, notices, cache, noiseSignals, vacantEnergySignals, deviceOfflineSignals, guestComplaintSignals, allocations };
+  return { res, calls, notices, cache, noiseSignals, vacantEnergySignals, deviceOfflineSignals, guestComplaintSignals, allocations, checkoutPushes };
 }
 

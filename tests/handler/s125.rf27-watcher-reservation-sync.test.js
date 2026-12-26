@@ -172,8 +172,46 @@ describe('L2 pushCurrentReservationsToWatchers — DB 최신 예약을 워처 �
       assert.match(c.text, /data_origin='REAL'/);
       assert.equal(c.params[0], '파주201');
     }
-    assert.match(db.calls[2].text, /checkout_at = \$2::timestamptz/);
-    assert.deepEqual(db.calls[2].params, ['파주201', NEXT.checkOut], '보내는 예약의 퇴실에 딸린 청소만 읽는다');
+    assert.match(db.calls[2].text, /checkout_at = ANY\(\$2::timestamptz\[\]\)/);
+    assert.deepEqual(db.calls[2].params, ['파주201', [NEXT.checkOut]], '보내는 예약의 퇴실(지난 퇴실이 없으면 그것만)에 딸린 청소만 읽는다');
+  });
+
+  // PREP-07(2026-12-26): 같은 날 교대(11시 퇴실 → 15시 입실)에서 퇴실 기록을 받은 서버가 곧바로 다음 예약을 보낸다.
+  // 그때 Pi는 방금 처리한 퇴실의 청소 일정으로 청소 중·공실을 정한다 — 다음 예약의 청소(내일)를 보내면 그날 청소 일정을 잃는다
+  describe('같은 날 교대 — 지난 퇴실의 청소가 아직 끝나지 않았으면 그 청소를 보낸다', () => {
+    const GUEST_A = { uid: 'a@airbnb', checkIn: '2026-12-26T06:00:00.000Z', checkOut: '2026-12-27T02:00:00.000Z', status: 'ACTIVE' }; // 12-27 11:00 KST 퇴실
+    const GUEST_B = { uid: 'b@airbnb', checkIn: '2026-12-27T06:00:00.000Z', checkOut: '2026-12-28T02:00:00.000Z', status: 'ACTIVE' }; // 같은 날 15:00 입실
+    const JOBS = [
+      { id: 'job-tomorrow', checkout_at: GUEST_B.checkOut, cleaning_start_at: '2026-12-28T03:00:00.000Z', cleaning_end_at: '2026-12-28T06:00:00.000Z', status: 'PENDING' },
+      { id: 'job-today', checkout_at: GUEST_A.checkOut, cleaning_start_at: '2026-12-27T03:00:00.000Z', cleaning_end_at: '2026-12-27T06:00:00.000Z', status: 'ASSIGNED' },
+    ];
+    const push = async now => {
+      const db = fakeDb({ configs: { 파주201: REAL_CONFIG }, reservations: { 파주201: [GUEST_B, GUEST_A] }, jobs: { 파주201: JOBS } });
+      const f = fakeFetch();
+      await pushCurrentReservationsToWatchers(db, { lookup: oneWatcher(), fetchImpl: f.impl, now: new Date(now), env: {}, log: quiet });
+      return { db, body: f.calls[0]?.body };
+    };
+
+    test('퇴실 직후(11:00:30): 다음 손님 예약 + 오늘 청소(12~15시, 배정됨) — 지난 퇴실과 보내는 예약의 퇴실 둘의 청소를 읽는다', async () => {
+      const { db, body } = await push('2026-12-27T02:00:30.000Z');
+      assert.equal(body.reservation.uid, 'b@airbnb');
+      assert.deepEqual(body.cleaning, {
+        jobId: 'job-today', checkoutAt: GUEST_A.checkOut, startAt: '2026-12-27T03:00:00.000Z', endAt: '2026-12-27T06:00:00.000Z', assigned: true,
+      });
+      assert.deepEqual(db.calls[2].params, ['파주201', [GUEST_A.checkOut, GUEST_B.checkOut]]);
+    });
+
+    test('오늘 청소가 끝난 뒤(15:30): 진행 중 예약 + 그 예약의 퇴실 청소(내일) — 지금까지와 같다', async () => {
+      const { body } = await push('2026-12-27T06:30:00.000Z');
+      assert.equal(body.reservation.uid, 'b@airbnb');
+      assert.equal(body.cleaning.jobId, 'job-tomorrow');
+    });
+
+    test('아침 정기 작업(08:26) — 앞 손님이 머무는 동안은 그 예약과 오늘 청소, 지금까지와 같다', async () => {
+      const { body } = await push('2026-12-26T23:26:00.000Z');
+      assert.equal(body.reservation.uid, 'a@airbnb');
+      assert.equal(body.cleaning.jobId, 'job-today');
+    });
   });
 
   test('청소 일정(DEC-17): 끝나지 않은 청소 중 가장 이른 것 — 퇴실·시작·끝 시각과 배정 여부', async () => {

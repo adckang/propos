@@ -193,7 +193,7 @@ API마다 오류 body가 완전히 통일돼 있지 않다. 현재 계약에는 
 
 | Method · Path | 호출자 | 인증 | 핵심 요청 → 성공 응답 | 오류·멱등성 |
 | --- | --- | --- | --- | --- | --- |
-| `POST /api/events/write` | Pi watcher | `x-pi-secret` | 상태전환 event → repository 결과 | 필수값 400, 검증 400, 500 · repository 중복 규칙에 의존 |
+| `POST /api/events/write` | Pi watcher | `x-pi-secret` | 상태전환 event → repository 결과. 퇴실 기록이면 그 숙소 워처에 지금 예약·청소 일정을 곧바로 보낸다(PREP-07, 실패해도 200) | 필수값 400, 검증 400, 500 · repository 중복 규칙에 의존 |
 | `POST /api/events/device-health` | Pi `deviceHealthRunner`(매시 빠른 점검·매일 07:30 전체 점검) | `x-pi-secret` | 점검 실행 결과·건강 기록 → 저장·정비 항목 갱신·알림 1회 → 201 | 같은 실행 재전송은 200 `duplicate`; 형식 오류 400, 없는 숙소 422 — Pi는 400·422를 버린다 |
 | `GET /api/events/device-registry?property_id=` | Pi `deviceHealthRunner` | `x-pi-secret` | → `{propertyId,entries,humanCheckDates,openItems}`(기기 대장·사람 점검 날짜·사전 점검에 합류할 할 일) | `property_id` 없음 400 · 읽기 |
 | `POST /api/events` (기본 주소) | 사용하는 곳 없음 | — | 운영에서 404 — catch-all 진입점이 기본 주소를 받지 않는다. 옛 수신 분기(`eventService`)는 2026-12-14에 지웠다(함수에 닿으면 405) | Pi 이벤트는 `/write`로만 |
@@ -572,6 +572,8 @@ sequenceDiagram
     API->>Slack: 처음 저장 때 한 번
   end
   Note over Pi: 퇴실 시각 → 청소대기 (상태 = 일정)
+  Pi->>API: 퇴실 기록
+  API->>Pi: 지금 예약·그날 청소 일정 (같은 날 교대면 다음 손님, PREP-07)
   Pi->>HA: 퇴장 신호 확인(유예 20분)
   alt 퇴장 확인
     Pi->>HA: 청소 모드 기기 제어

@@ -1317,6 +1317,16 @@
   mode: [isolated]
   legacy_ids: [s125, RF-27]
 
+- id: TC-SCH-CHECKOUT-RESERVATION-PUSH
+  file: tests/handler/s193.checkout-reservation-push.test.js
+  title: "같은 날 교대 — Pi가 퇴실 기록을 보내면 서버가 그 숙소 워처에 곧바로 다음 예약과 끝나지 않은 그날 청소 일정을 보내고(저장 뒤, 중복에도, 실패해도 저장 응답 200, Pi가 기다리는 10초 안), 실제 Pi 워처는 다음 손님 입실 시각에 체류로 바뀐다 (PREP-07)"
+  domain: SCH
+  levels: [T2]
+  runner: node-test
+  gate: pr
+  mode: [isolated]
+  legacy_ids: [s193]
+
 - id: TC-REC-EVENTS-HISTORY-PERIOD
   file: tests/handler/s126.events-history-period.test.js
   title: "이벤트 조회(GET /api/events/history)의 기간을 레포트와 같은 규칙으로."
@@ -2326,6 +2336,17 @@
   mode: [isolated]
   db: pglite-or-temp-schema
   legacy_ids: [s189, BUG-001]
+
+- id: TC-SCH-WATCHER-RESERVATION-SQL
+  file: tests/integration/s194.watcher-reservation-sql.test.js
+  title: "Pi에 보낼 예약·청소 일정 — 실제 SQL. 지난 퇴실의 청소가 끝나지 않았으면 그것, 아니면 보내는 예약의 퇴실 청소(지난 퇴실과 보내는 예약의 퇴실 두 시각으로 읽는다, 취소 예약·다른 퇴실 제외) (PREP-07)"
+  domain: SCH
+  levels: [T3]
+  runner: node-test
+  gate: full
+  mode: [isolated]
+  db: pglite-or-temp-schema
+  legacy_ids: [s194]
 
 - id: TC-WRK-REQUEST-STATUS
   case_ids:

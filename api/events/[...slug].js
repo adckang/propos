@@ -3,6 +3,7 @@
  *
  * POST /api/events/write     Pi watcher → 모든 이벤트 저장(워처가 쓰는 유일한 수신 경로, Postgres만 — KV 없음)
  *                            뿌리 주소 POST /api/events 의 옛 수신 경로(eventService → Postgres·KV)는 2026-12-14에 지웠다
+ *                            퇴실 기록(scheduled_checkout_reached)이면 그 숙소 워처에 지금 예약을 곧바로 보낸다(PREP-07)
  * GET  /api/events/history   기간별 이벤트 조회
  * GET  /api/events/:uuid     단일 이벤트 상세
  * POST /api/events/device-health    Pi watcher → 기기 점검 실행 저장 (docs/device_maintenance.md 11.3)
@@ -22,6 +23,7 @@ import { queryEvents, insertEvent } from "../../src/infrastructure/eventReposito
 import { validateWriteEvent } from "../../src/domain/eventValidation.js";
 import { notifyDeviceAlert, notifyEvent } from "../../server/cleaning/_slack.js"; // 서버 Slack 출구 하나 — 가린 뒤 보낸다(ALR.1.1)
 import { hasWatcherSecret } from "../../server/watcherAuth.js";
+import { pushReservationAfterCheckout } from "../../server/watcherReservationSync.js"; // 퇴실 기록 → 그 숙소 워처에 지금 예약(PREP-07)
 import { DATA_PROFILE, resolveServerDataProfile } from "../../src/config/dataProfile.js";
 import {
   DEVICE_OFFLINE_ANOMALY_EVENT_TYPES,
@@ -98,6 +100,7 @@ async function ensureTable(db) {
 }
 
 async function handler(req, res) {
+  const requestStartedAt = Date.now(); // 퇴실 뒤 예약 전달이 Pi 응답 마감을 이 시각부터 센다(PREP-07)
   const action = (req.query?.slug
     ? (Array.isArray(req.query.slug) ? req.query.slug[0] : req.query.slug)
     : (req.url || "").split("?")[0].split("/").filter(Boolean)[2]) || "";
@@ -217,6 +220,13 @@ async function handler(req, res) {
           const { sent } = await notifyEvent(result.id, property_id, type, { signal: AbortSignal.timeout(5_000) });
           if (!sent) console.error("[events/write] 운영자 Slack 알림이 전달되지 않음:", type, result.id);
         } catch (err) { console.error("[events/write] 운영자 Slack 알림 실패:", type, result.id, err?.message ?? err); }
+      }
+      // PREP-07: 퇴실을 받으면 그 숙소 워처에 곧바로 지금 예약(같은 날 교대면 다음 손님)과 그날 청소 일정을 보낸다 — 정기 작업은
+      // 밤에야 보낸다. 다시 온 같은 기록(중복)에도 보낸다. 실패해도 저장 응답은 그대로 — 500이면 Pi가 같은 기록을 계속 다시 보낸다.
+      // 기록의 시각(= 예정 퇴실 시각)은 Pi 시계가 조금 빠를 때 기준으로, 요청을 받은 시각은 Pi 응답 마감에 쓴다
+      if (type === "scheduled_checkout_reached") {
+        try { await pushReservationAfterCheckout(db, property_id, { checkoutAt: event.device_time, requestStartedAt }); }
+        catch (err) { console.error("[events/write] 퇴실 뒤 워처 예약 전달 실패:", property_id, err?.message ?? err); }
       }
       return sendJson(res, 200, anomalyResult ? { ...result, anomaly: anomalyResult } : result);
     }
