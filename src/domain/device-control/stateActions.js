@@ -5,6 +5,8 @@
  * 예외 두 가지: ① PRE_STAY_READY는 상태가 바뀔 때가 아니라 입실 준비의 사전 점검이 끝난 뒤(afterPreflight)에 돈다.
  * ② OCCUPIED·PRE_STAY_READY의 냉난방(AC_MAIN) 줄은 워처가 건너뛴다 — 입실 준비 냉난방은
  *    PreStayOptimizationController 한 곳이 맡는다(skipRoles).
+ * ③ 입실 시각이 지나 시작한 입실 준비는 PRE_STAY_READY 대신 아래 LATE_WELCOME_ACTIONS(조명 켜기만, 지금 상태를 보고)를 쓰고,
+ *    같은 날 교대의 청소 끝(입실 1분 전)은 VACANT 중 잠금만 한다(PREP-07).
  * entity_id는 없음 — 역할(DEVICE_ROLE)만 사용.
  * 숙소에 매핑되지 않은 역할은 executor가 조용히 건너뜀.
  */
@@ -53,3 +55,12 @@ export const STATE_DEVICE_ACTIONS = Object.freeze({
     { role: DEVICE_ROLE.LOCK_ENTRANCE,    cmd: { type: CMD.LOCK } },
   ],
 });
+
+/**
+ * 입실 시각이 지나서야 입실 준비를 시작할 때(같은 날 교대·청소가 늦게 끝남)의 맞이 조명 — PREP-07, 2026-12-27 사용자 결정.
+ * 손님이 곧 오므로 입실 준비 시작(PRE_STAY_READY)처럼 조명을 끄지 않고, 체류 입실 때와 같은 밝기로 켠다. 켜기만 한다 —
+ * 담당자가 아직 안에 있을 수 있다. 워처가 지금 상태를 읽고 바꿔야 할 것만 보낸다(executeActionsForCurrentState).
+ * 냉난방은 입실 준비가 실내 센서를 보고 맞춘다.
+ */
+export const LATE_WELCOME_ACTIONS = Object.freeze(STATE_DEVICE_ACTIONS.OCCUPIED
+  .filter(action => action.role === DEVICE_ROLE.LIGHT_ENTRANCE || action.role === DEVICE_ROLE.LIGHT_LIVING));

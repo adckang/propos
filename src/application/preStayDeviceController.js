@@ -316,7 +316,8 @@ export class PreStayDeviceController {
       run.preflightPassed = true;
       // Auxiliary lighting is not evidence of environmental success and cannot
       // run before the critical sensor/device/notification checks above.
-      try { await this.deps.afterPreflight?.(config, run.allowedEntities); } catch { /* auxiliary failure does not invalidate temperature/humidity */ }
+      // 입실 시각이 지나 시작한 준비(같은 날 교대·청소가 늦게 끝남)면 late — 워처가 조명을 끄지 않고 맞이 밝기로 맞춘다(PREP-07)
+      try { await this.deps.afterPreflight?.(config, run.allowedEntities, { late: run.startedAt >= run.checkIn }); } catch { /* auxiliary failure does not invalidate temperature/humidity */ }
     }
     if (assessment.inTarget) {
       if (run.holdSince == null) run.holdSince = now;

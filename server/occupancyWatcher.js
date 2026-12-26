@@ -27,7 +27,9 @@ import {
 } from './haProxy.js';
 import { createDeviceHealthRunner } from './deviceHealthRunner.js';
 import { createHeartbeat, resolveHeartbeatUrl } from './heartbeat.js';
-import { executeStateActions } from './deviceActionExecutor.js';
+import { executeActionsForCurrentState, executeStateActions } from './deviceActionExecutor.js';
+import { LATE_WELCOME_ACTIONS, STATE_DEVICE_ACTIONS } from '../src/domain/device-control/stateActions.js';
+import { DEVICE_ROLE } from '../src/domain/device-control/deviceRoles.js';
 import { PreStayOptimizationController } from '../src/application/preStayOptimizationController.js';
 import { PREPARATION_POLICY } from '../src/domain/preStayOptimizationDomain.js';
 import { getPreparationWeather, alertPreparationFailure, checkOperatorChannel, getPreparationAreaEntities } from './preparationAdapters.js';
@@ -149,10 +151,14 @@ const preparation = new PreStayOptimizationController({
   alert: alertPreparationFailure,
   checkOperatorChannel,
   getAllowedEntities: getPreparationAreaEntities,
-  afterPreflight: (cfg, allowed) => {
+  afterPreflight: (cfg, allowed, { late = false } = {}) => {
     if (!cfg.devices || !Array.isArray(allowed)) return;
     const devices = Object.fromEntries(Object.entries(cfg.devices).map(([role, value]) => [role,
       (Array.isArray(value) ? value : [value]).filter(entity => allowed.includes(entity))]));
+    // 입실 시각이 지나 시작한 준비(같은 날 교대 등) — 손님이 곧 온다: 조명을 끄지 않고 지금 상태를 읽어 맞이 밝기로 맞춘다(PREP-07)
+    if (late) return executeActionsForCurrentState(LATE_WELCOME_ACTIONS, devices, {
+      getStates: ids => getHaStates(ids, { signal: AbortSignal.timeout(PREPARATION_POLICY.requestTimeoutMs) }),
+    });
     return executeStateActions('PRE_STAY_READY', devices, { skipRoles: ['AC_MAIN'] });
   },
   emit: async (type, data) => {
@@ -472,10 +478,11 @@ function handleAnomalySignal(event) {
   console.log(`[AnomalySignal] ${event.type} — ${event.reason}`);
 }
 
-async function runStateActions(mainStatus) {
+async function runStateActions(mainStatus, { onlyRoles = null } = {}) {
   if (!config?.devices) return;
   // Environmental preparation has one owner. Arriving guests never get the legacy fixed cooling command.
   const skipRoles = ['PRE_STAY_READY', 'OCCUPIED'].includes(mainStatus) ? ['AC_MAIN'] : [];
+  if (onlyRoles) skipRoles.push(...(STATE_DEVICE_ACTIONS[mainStatus] ?? []).map(action => action.role).filter(role => !onlyRoles.includes(role)));
   const result = await executeStateActions(mainStatus, config.devices, { skipRoles });
   if (result.executed.length)
     console.log(`[Watcher] 기기 제어:`, result.executed.map(e => e.role).join(', '));
@@ -599,8 +606,11 @@ async function applyTransition(event) {
   if (event.type === 'scheduled_checkin_reached' && event.data?.entryConfirmed) {
     await preparation.onLifecycleEvent('check_in_detected', { config, now: Date.now() });
   }
+  // 같은 날 교대의 청소 끝(입실 1분 전, 곧바로 입실이 이어진다 — PREP-07): 끄는 제어는 하지 않는다. 이어지는 웰컴이 지금 상태를 보고
+  // 켜므로 껐다 켜게 되고 냉난방이 짧게 돈다. 담당자가 나간 게 보였으면 문만 잠근다
+  const turnoverFinish = event.type === 'scheduled_cleaning_finished' && event.data?.nextCheckIn != null;
   if (nextState.mainStatus !== 'PRE_STAY_READY' && event.type !== 'optimization_cancelled' && !unconfirmedSchedule) {
-    await runStateActions(nextState.mainStatus);
+    await runStateActions(nextState.mainStatus, turnoverFinish ? { onlyRoles: [DEVICE_ROLE.LOCK_ENTRANCE] } : {});
   }
 
   persistState();

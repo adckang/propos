@@ -216,7 +216,9 @@ describe('담당자 미감지 (DEC-17)', () => {
     run(t, { now: START });
     cleanerWorks(t, START + 10 * MIN);
     const res = { uid: 'stay-2', checkIn: new Date(START + 30 * MIN), checkOut: new Date(START + 24 * HOUR) };
-    const [checkin] = run(t, { roomState: PENDING, res, motionNow: true, now: START + 30 * MIN });
+    // 청소 일정(끝 START+3시간)이 입실과 겹친다 — 청소 끝을 입실 1분 전으로 먼저 내고 입실(PREP-07 같은 날 교대, s195)
+    const [finished, checkin] = run(t, { roomState: PENDING, res, motionNow: true, now: START + 30 * MIN });
+    assert.deepEqual([finished.type, finished.timestamp], ['scheduled_cleaning_finished', START + 29 * MIN]);
     assert.deepEqual([checkin.type, checkin.data.entryConfirmed], ['scheduled_checkin_reached', false]);
     assert.equal(t.checkinWatch.needsExitFirst, true);
     assert.deepEqual(run(t, { roomState: OCCUPIED, res, sensorResult: entered, now: START + 31 * MIN }), []);

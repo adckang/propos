@@ -42,6 +42,8 @@ const iso = ms => new Date(ms).toISOString();
 const stayKey = (reservation, checkInMs) => `${reservation?.uid ?? ''}|${iso(checkInMs)}`;
 // 청소 끝 시각이 지나도 담당자가 아직 안에 있을 수 있다 — 이만큼 더 나가는 것을 기다린 뒤, 못 보면 운영자에게 넘긴다
 const VACANT_CONFIRM_GRACE_MS = 60 * 60_000;
+// 같은 날 교대에서 청소 끝을 입실보다 이만큼 앞에 둔다 — 기록 순서(청소 끝 → 입실)가 시각으로 보이게(PREP-07)
+const TURNOVER_GAP_MS = 60_000;
 const timeOf = value => {
   const ms = value instanceof Date ? value.getTime() : typeof value === 'string' ? Date.parse(value) : NaN;
   return Number.isFinite(ms) ? ms : null;
@@ -70,6 +72,7 @@ export class SuspicionTracker {
   checkinWatch        = null;  // 전환 뒤 입실을 기다리는 중 { checkInMs, deadline, needsExitFirst, unobserved, data }
   stayEntryConfirmed  = true;  // 지금 체류에서 손님이 들어온 것이 확인됐는가 — 아니면 체류 중 점검(에너지·환경·소음)을 하지 않는다
   stayData            = null;  // 지금 체류의 입실 기록(예약 uid·입실 시각) — 자정 뒤 늦게 들어와도 같은 입실로 확인한다
+  checkinAfterFinish  = null;  // 같은 판단에 청소 끝 뒤에 이어 낸 입실과 그 뒤의 일 { key, events } — 워처가 청소 끝만 적용하고 멈췄으면 다음 판단에 다시 낸다
 
   // 마지막으로 판정한 시각. 저장했다 되살리면 첫 판정에서 끊긴 시간을 본다
   observedAt          = null;
@@ -245,11 +248,90 @@ export class SuspicionTracker {
       }
     }
 
-    // ── 입실 시각 — 공실·입실 준비·청소 중 어디서든 입실 시각이 되면 체류로 (청소 정비 중은 운영자가 정한 상태라 제외) ──
+    // ── 이번 판단에서 낼 수 있는 입실 — 청소 일정과 입실 시각이 함께 쓴다 ──
+    // 청소 일정을 입실보다 먼저 본다: 둘 다 지났으면 시간 순서대로(청소 끝 → 입실) 내야 워처가 청소 끝을 버리지 않는다(PREP-07)
     const checkinEligible = main === 'PRE_STAY_READY' || main === 'CLEANING' || (main === 'VACANT' && sub !== 'MAINTENANCE');
     const stayNotOver = checkOutMs === null || now < checkOutMs;
     // 이미 퇴실 처리한 체류가 늦게 연장돼 퇴실 시각이 뒤로 가도 새 입실이 아니다 (같은 체류를 두 번 입실로 세지 않는다)
     const checkedOutAlready = checkInMs !== null && this.checkedOutStayKey === stayKey(reservation, checkInMs);
+    // 이번에 낼 수 있는 입실(아직 내지 않은 이 체류의 입실) — 청소 일정이 이 입실과 겹치는지 보는 데도 쓴다
+    const checkinPending = checkinEligible && checkInMs !== null && stayNotOver && !checkedOutAlready
+      && this.scheduledCheckinKey !== stayKey(reservation, checkInMs);
+    // 청소 중(또는 청소 대기인데 누가 들어와 있음)이면 안에 있는 사람은 청소 담당자일 수 있다 — 나가는 것을 본 뒤(실제 청소 끝)면 아니다.
+    // 다만 나갔던 사람이 바로 이 판단에 들어왔으면 다시 들어온 담당자일 수 있다(아래 실제 청소 감지도 다시 들어온 것으로 본다).
+    // 청소 일정을 받으며 감지를 새로 시작하기 전에 본다: 같은 판단에 일정이 도착해도 그 전에 안에 있던 사람을 잊지 않는다
+    const cleanerReentered = this.actualCleaning?.phase === 'finished' && !!entry;
+    const cleanerMayBeInside = main === 'CLEANING' && (cleanerReentered || (this.actualCleaning?.phase !== 'finished'
+      && (sub === 'CLEANING_IN_PROGRESS' || this.cleaningStartAt !== null || this.actualCleaning?.phase === 'started')));
+    let finishedBeforeCheckin = false; // 이번 판단에서 청소 끝을 내고 곧바로 입실을 낸다
+    let checkinAfterFinishKey = null;
+
+    // ── 청소 — 일정이 있으면 상태는 일정대로(DEC-10·17), 감지는 실제 청소 기록과 담당자 미감지 판정에만 쓴다 ──
+    // 이 퇴실의 청소 일정일 때만 쓴다(서버가 보낸 청소의 퇴실 시각 = 처리한 퇴실 시각). 아니면 예전처럼 감지로 전환한다
+    const plan = cleaningPlan(cleaning);
+    const lastCheckout = this.scheduledCheckoutKey?.split('|')[1] ?? null;
+    if (main === 'CLEANING' && entry) this.entrySinceCheckout = true;
+    if (main === 'CLEANING' && plan && plan.checkoutAt === lastCheckout && !this.cleaningWatch && this.processedCleaningKey !== plan.jobId) {
+      const data = { jobId: plan.jobId, checkoutAt: plan.checkoutAt, startAt: iso(plan.startMs), endAt: iso(plan.endMs) };
+      // 시작 시각보다 한참 뒤에야 기다리기 시작했으면(워처가 꺼져 있었음) 그 사이를 보지 못했다
+      const unobserved = !this.entrySinceCheckout && now - plan.startMs > OBSERVATION_GAP_MS;
+      this.cleaningWatch = { ...plan, seen: this.entrySinceCheckout, sensorOffSeen: false, offSensors: [], unobserved, startedEmitted: false, data };
+      this.actualCleaning = { jobId: plan.jobId, phase: 'waiting', expiresAt: plan.endMs + VACANT_CONFIRM_GRACE_MS, endMs: plan.endMs, data };
+      this._resetCleaningStart(); this._resetCleaningDone();
+    }
+
+    const cl = this.cleaningWatch;
+    if (cl) {
+      if (main !== 'CLEANING' && !justCheckedOut) {
+        // 운영자가 상태를 바꿨다(청소 완료·정비 등) — 그 판단을 따른다, 판정하지 않는다
+        this.processedCleaningKey = cl.jobId;
+        this.cleaningWatch = null;
+      } else {
+        if (entry) cl.seen = true;
+        if (entrySensorOff) { cl.sensorOffSeen = true; cl.offSensors = entrySensorsOff; }
+        if (!cl.startedEmitted && now >= cl.startMs) {
+          events.push({ type: 'scheduled_cleaning_started', reason: '청소 일정 시작 — 청소 중으로 전환', timestamp: cl.startMs, data: cl.data });
+          cl.startedEmitted = true;
+        }
+        // 같은 날 교대(PREP-07, 2026-12-27 사용자 결정): 청소 일정 끝이 다음 손님 입실과 1분이 안 벌어지면(겹치거나 더 늦으면), 청소 끝은
+        // 입실 1분 전으로 기록하고 입실 시각에 입실과 함께 순서대로 낸다 — 기록이 청소 끝 → 입실로 1분 차이 나게 남고, 그 1분 동안 빈방 판정·
+        // 입실 준비가 끼지 않는다. 입실이 청소 시작 1분 안이면(일정이 깨짐) 겹침으로 보지 않는다
+        const turnover = checkinPending && checkInMs - TURNOVER_GAP_MS > cl.startMs && cl.endMs > checkInMs - TURNOVER_GAP_MS;
+        const finishAt = turnover ? checkInMs - TURNOVER_GAP_MS : cl.endMs;
+        if (now >= (turnover ? checkInMs : cl.endMs)) {
+          // 담당자가 나간 것을 봤을 때만 공실 기기 제어(전체 끄기·잠금)를 한다 — 안에 있을 수 있으면(다시 들어옴 포함) 하지 않는다(DEC-11)
+          const vacantConfirmed = this.actualCleaning?.phase === 'finished' && !cleanerReentered;
+          // 입실 시각이 이미 지나 이번 판단에 입실이 이어지면(교대, 또는 워처가 늦게 봄) 표시한다 — 손님이 들어와 있을 수 있고 곧바로
+          // 웰컴이 이어지니 워처는 끄는 제어를 하지 않는다
+          finishedBeforeCheckin = checkinPending && now >= checkInMs;
+          events.push({ type: 'scheduled_cleaning_finished', reason: turnover ? '청소 일정 끝 — 다음 손님 입실 1분 전, 공실로 전환' : '청소 일정 끝 — 공실로 전환',
+            timestamp: finishAt, data: { ...cl.data, vacantConfirmed, ...(finishedBeforeCheckin ? { nextCheckIn: iso(checkInMs) } : {}) } });
+          // 담당자를 봤다 = 들어온 것을 봤거나, 실제 청소가 시작됐다(운영자가 시작을 누른 것 포함)
+          if (cl.assigned && !cl.seen && (this.actualCleaning?.phase ?? 'waiting') === 'waiting') {
+            const cause = cl.sensorOffSeen || entrySensorOff ? 'sensor_off' : cl.unobserved ? 'not_observed' : null;
+            // 확인 불가의 발생 시각은 끝 시각 — 퇴실 확인 불가(퇴실 시각 = 보통 청소 시작 시각)와 DB 중복 방지에서 겹치지 않게
+            events.push(cause
+              ? unconfirmable('cleaning', finishAt, cl.data, cause, cl.sensorOffSeen ? cl.offSensors : entrySensorsOff)
+              : { type: 'cleaning_not_detected', reason: '배정된 청소 시간 동안 담당자가 들어온 것이 보이지 않음', timestamp: cl.startMs, data: cl.data });
+          }
+          this.processedCleaningKey = cl.jobId;
+          this.cleaningWatch = null;
+        }
+      }
+    }
+
+    // ── 지난 판단에서 청소 끝과 입실을 함께 냈는데 방이 아직 청소 끝(공실)이다 — 워처가 청소 끝만 적용하고 멈췄다 켜졌다. 같은 입실을 다시 낸다 ──
+    // 한 번만 본다: 다음 판단이 체류면(둘 다 적용됨) 버린다 — 그 뒤 운영자가 공실로 바꿔도 같은 체류를 두 번 입실로 세지 않는다.
+    // 멈춘 채 그 체류가 끝났으면 다시 내지 않는다(체류 내내 꺼져 있던 날과 같다). 오래 멈췄으면 되살린 기다림은 위에서 확인 불가로 표시된다
+    const resend = this.checkinAfterFinish;
+    this.checkinAfterFinish = null;
+    if (resend && main === 'VACANT' && sub === 'CLEANING_FINISHED' && resend.key === this.scheduledCheckinKey && stayNotOver
+        && checkInMs !== null && stayKey(reservation, checkInMs) === resend.key) {
+      events.push(...resend.events);
+      justCheckedIn = true;
+    }
+
+    // ── 입실 시각 — 공실·입실 준비·청소 중 어디서든 입실 시각이 되면 체류로 (청소 정비 중은 운영자가 정한 상태라 제외) ──
     if (checkinEligible && checkInMs !== null && stayNotOver && !checkedOutAlready) {
       const checkinKey = stayKey(reservation, checkInMs);
       if (now < checkInMs) {
@@ -267,20 +349,20 @@ export class SuspicionTracker {
           });
         }
       } else if (checkinKey !== this.scheduledCheckinKey) {
-        // 청소 중(또는 청소 대기인데 누가 들어와 있음)에 입실 시각이 되면 안에 있는 사람은 청소 담당자일 수 있다 —
-        // 누가 나가는 것을 본 뒤에 들어온 것만 손님으로 본다
-        const fromCleaning = main === 'CLEANING'
-          && (sub === 'CLEANING_IN_PROGRESS' || this.cleaningStartAt !== null || this.actualCleaning?.phase === 'started');
+        // 안에 청소 담당자가 있을 수 있으면(위 cleanerMayBeInside) 누가 나가는 것을 본 뒤에 들어온 것만 손님으로 본다
+        const fromCleaning = cleanerMayBeInside;
         const earlyEntry = this.checkinSuspectedAt !== null && this.checkinSuspectedKey === checkinKey;
         const entryConfirmed = !fromCleaning && (earlyEntry || !!entry);
         const deadline = Math.max(checkInMs + cfg.NO_SHOW_WINDOW_MS, _kstMidnightAfter(checkInMs));
         const data = { reservationUid: reservation?.uid ?? null, checkIn: iso(checkInMs), deadline: iso(deadline) };
-        events.push({
+        const checkinEvent = {
           type: 'scheduled_checkin_reached',
           reason: entryConfirmed ? '예정 체크인 시각 도래 — 입실 확인' : '예정 체크인 시각 도래 — 체류 상태로 전환',
           timestamp: checkInMs,
           data: { ...data, entryConfirmed },
-        });
+        };
+        events.push(checkinEvent);
+        if (finishedBeforeCheckin) checkinAfterFinishKey = checkinKey;
         this.scheduledCheckinKey = checkinKey;
         justCheckedIn = true;
         this.checkinWatch = null;
@@ -333,51 +415,6 @@ export class SuspicionTracker {
       this.stayEntryConfirmed = true;
     }
 
-    // ── 청소 — 일정이 있으면 상태는 일정대로(DEC-10·17), 감지는 실제 청소 기록과 담당자 미감지 판정에만 쓴다 ──
-    // 이 퇴실의 청소 일정일 때만 쓴다(서버가 보낸 청소의 퇴실 시각 = 처리한 퇴실 시각). 아니면 예전처럼 감지로 전환한다
-    const plan = cleaningPlan(cleaning);
-    const lastCheckout = this.scheduledCheckoutKey?.split('|')[1] ?? null;
-    if (main === 'CLEANING' && entry) this.entrySinceCheckout = true;
-    if (main === 'CLEANING' && plan && plan.checkoutAt === lastCheckout && !this.cleaningWatch && this.processedCleaningKey !== plan.jobId) {
-      const data = { jobId: plan.jobId, checkoutAt: plan.checkoutAt, startAt: iso(plan.startMs), endAt: iso(plan.endMs) };
-      // 시작 시각보다 한참 뒤에야 기다리기 시작했으면(워처가 꺼져 있었음) 그 사이를 보지 못했다
-      const unobserved = !this.entrySinceCheckout && now - plan.startMs > OBSERVATION_GAP_MS;
-      this.cleaningWatch = { ...plan, seen: this.entrySinceCheckout, sensorOffSeen: false, offSensors: [], unobserved, startedEmitted: false, data };
-      this.actualCleaning = { jobId: plan.jobId, phase: 'waiting', expiresAt: plan.endMs + VACANT_CONFIRM_GRACE_MS, endMs: plan.endMs, data };
-      this._resetCleaningStart(); this._resetCleaningDone();
-    }
-
-    const cl = this.cleaningWatch;
-    if (cl) {
-      if (main !== 'CLEANING' && !justCheckedOut) {
-        // 운영자가 상태를 바꿨다(청소 완료·정비 등) — 그 판단을 따른다, 판정하지 않는다
-        this.processedCleaningKey = cl.jobId;
-        this.cleaningWatch = null;
-      } else {
-        if (entry) cl.seen = true;
-        if (entrySensorOff) { cl.sensorOffSeen = true; cl.offSensors = entrySensorsOff; }
-        if (!cl.startedEmitted && now >= cl.startMs) {
-          events.push({ type: 'scheduled_cleaning_started', reason: '청소 일정 시작 — 청소 중으로 전환', timestamp: cl.startMs, data: cl.data });
-          cl.startedEmitted = true;
-        }
-        if (now >= cl.endMs) {
-          // 담당자가 나간 것을 봤을 때만 공실 기기 제어(전체 끄기·잠금)를 한다 — 안에 있을 수 있으면 하지 않는다(DEC-11)
-          const vacantConfirmed = this.actualCleaning?.phase === 'finished';
-          events.push({ type: 'scheduled_cleaning_finished', reason: '청소 일정 끝 — 공실로 전환', timestamp: cl.endMs, data: { ...cl.data, vacantConfirmed } });
-          // 담당자를 봤다 = 들어온 것을 봤거나, 실제 청소가 시작됐다(운영자가 시작을 누른 것 포함)
-          if (cl.assigned && !cl.seen && (this.actualCleaning?.phase ?? 'waiting') === 'waiting') {
-            const cause = cl.sensorOffSeen || entrySensorOff ? 'sensor_off' : cl.unobserved ? 'not_observed' : null;
-            // 확인 불가의 발생 시각은 끝 시각 — 퇴실 확인 불가(퇴실 시각 = 보통 청소 시작 시각)와 DB 중복 방지에서 겹치지 않게
-            events.push(cause
-              ? unconfirmable('cleaning', cl.endMs, cl.data, cause, cl.sensorOffSeen ? cl.offSensors : entrySensorsOff)
-              : { type: 'cleaning_not_detected', reason: '배정된 청소 시간 동안 담당자가 들어온 것이 보이지 않음', timestamp: cl.startMs, data: cl.data });
-          }
-          this.processedCleaningKey = cl.jobId;
-          this.cleaningWatch = null;
-        }
-      }
-    }
-
     // ── 실제 청소 시작·끝 감지 (청소시간 준수 지표) — 일정이 있으면 기록만, 없으면 예전처럼 전환 ──
     const ac = this.actualCleaning;
     if (ac) {
@@ -420,6 +457,13 @@ export class SuspicionTracker {
       }
     }
 
+    // 같은 판단에 청소 끝 뒤에 입실을 냈다 — 워처가 청소 끝만 적용하고 멈추면(재시작) 다음 판단에서 청소 끝 뒤의 일을 그대로 다시 낸다
+    // (입실, 그와 함께 낸 문제 기록·관찰 기록까지 — 운영자 알림을 잃지 않게)
+    if (checkinAfterFinishKey) {
+      const finishedAt = events.findIndex(e => e.type === 'scheduled_cleaning_finished');
+      this.checkinAfterFinish = { key: checkinAfterFinishKey, events: structuredClone(events.slice(finishedAt + 1)) };
+    }
+
     return events;
   }
 
@@ -429,7 +473,7 @@ export class SuspicionTracker {
       scheduledCheckoutKey: this.scheduledCheckoutKey, lateCheckoutWatch: this.lateCheckoutWatch, checkedOutStayKey: this.checkedOutStayKey,
       scheduledCheckinKey: this.scheduledCheckinKey, checkinWatch: this.checkinWatch,
       checkinSuspectedAt: this.checkinSuspectedAt, checkinSuspectedKey: this.checkinSuspectedKey,
-      stayEntryConfirmed: this.stayEntryConfirmed, stayData: this.stayData, observedAt: this.observedAt,
+      stayEntryConfirmed: this.stayEntryConfirmed, stayData: this.stayData, checkinAfterFinish: this.checkinAfterFinish, observedAt: this.observedAt,
       cleaningWatch: this.cleaningWatch, processedCleaningKey: this.processedCleaningKey, entrySinceCheckout: this.entrySinceCheckout,
       actualCleaning: this.actualCleaning,
     };
@@ -464,6 +508,12 @@ export class SuspicionTracker {
     }
     if (typeof raw.stayEntryConfirmed === 'boolean') this.stayEntryConfirmed = raw.stayEntryConfirmed;
     if (raw.stayData && typeof raw.stayData === 'object') this.stayData = { ...raw.stayData };
+    const af = raw.checkinAfterFinish;
+    if (af && typeof af === 'object' && isKey(af.key) && Array.isArray(af.events)
+        && af.events.every(e => e && typeof e === 'object' && isKey(e.type))
+        && af.events.some(e => e.type === 'scheduled_checkin_reached' && Number.isFinite(e.timestamp) && e.data && typeof e.data === 'object')) {
+      this.checkinAfterFinish = { key: af.key, events: structuredClone(af.events) };
+    }
     const cw = raw.cleaningWatch;
     if (cw && typeof cw === 'object' && isKey(cw.jobId) && Number.isFinite(cw.startMs) && Number.isFinite(cw.endMs) && cw.data && typeof cw.data === 'object') {
       this.cleaningWatch = { ...cw, assigned: flag(cw.assigned), seen: flag(cw.seen), sensorOffSeen: flag(cw.sensorOffSeen),

@@ -100,3 +100,61 @@ export async function executeStateActions(mainStatus, deviceMap = {}, { skipRole
 
   return { executed, skipped };
 }
+
+// 지금 상태가 이미 그 명령대로면 보내지 않는다 — 켜짐(밝기 ±1%까지)·꺼짐·잠김·풀림·냉난방 모드와 온도
+function alreadyDone(cmd, current) {
+  const attributes = current.attributes ?? {};
+  switch (cmd.type) {
+    case CMD.ON:
+      if (current.state !== 'on') return false;
+      if (cmd.brightness == null || !Number.isFinite(attributes.brightness)) return true;
+      return Math.abs(Math.round(attributes.brightness * 100 / 255) - cmd.brightness) <= 1;
+    case CMD.OFF: return current.state === 'off';
+    case CMD.LOCK: return current.state === 'locked';
+    case CMD.UNLOCK: return current.state === 'unlocked';
+    case CMD.SET_TEMP: return current.state === (cmd.hvacMode ?? current.state) && attributes.temperature === cmd.value;
+    default: return false;
+  }
+}
+
+/**
+ * 지금 기기 상태를 먼저 읽고, 바꿔야 할 것만 보낸다(PREP-07 늦은 웰컴 — 조명이 이미 켜져 있는지 등 현재 상태를 보고).
+ * 상태를 알 수 없는 기기(응답 없음·꺼짐)는 건너뛰고, 상태를 아예 못 읽으면 아무것도 보내지 않는다 — 모르는 채 밀어붙이지 않는다.
+ * @param {{ role: string, cmd: object }[]} actions
+ * @param {object} deviceMap — { DEVICE_ROLE: entity_id | entity_id[] }
+ * @param {{ getStates: (ids: string[]) => Promise<object>, callService?: Function }} deps
+ * @returns {Promise<{ executed: object[], unchanged: object[], skipped: object[] }>}
+ */
+export async function executeActionsForCurrentState(actions, deviceMap = {}, { getStates, callService = (domain, service, data) => callHaService(domain, service, data, { signal: AbortSignal.timeout(10_000) }) } = {}) {
+  const executed = [], unchanged = [], skipped = [];
+  const targets = [];
+  for (const { role, cmd } of actions ?? []) {
+    const entityIds = resolveEntityIds(role, deviceMap);
+    if (!entityIds.length) { skipped.push({ role, reason: '매핑 없음' }); continue; }
+    for (const entityId of entityIds) targets.push({ role, cmd, entityId });
+  }
+  if (!targets.length) return { executed, unchanged, skipped };
+  let states;
+  try { states = await getStates([...new Set(targets.map(t => t.entityId))]); }
+  catch (err) {
+    console.warn('[DeviceExecutor] 지금 상태를 읽지 못해 보내지 않음:', err.message);
+    return { executed, unchanged, skipped: [...skipped, ...targets.map(({ role, entityId }) => ({ role, entityId, reason: '상태 읽기 실패' }))] };
+  }
+  for (const { role, cmd, entityId } of targets) {
+    const current = states?.[entityId];
+    if (!current || typeof current.state !== 'string' || ['unknown', 'unavailable'].includes(current.state)) {
+      skipped.push({ role, entityId, reason: '상태 확인 불가' });
+      continue;
+    }
+    if (alreadyDone(cmd, current)) { unchanged.push({ role, entityId, cmd }); continue; }
+    try {
+      const haCall = buildHaCall(role, cmd, entityId);
+      await callService(haCall.domain, haCall.service, haCall.data);
+      executed.push({ role, entityId, cmd });
+    } catch (err) {
+      skipped.push({ role, entityId, reason: err.message });
+      console.warn(`[DeviceExecutor] ${role}(${entityId}) 실패:`, err.message);
+    }
+  }
+  return { executed, unchanged, skipped };
+}

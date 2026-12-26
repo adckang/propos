@@ -1769,6 +1769,16 @@
   mode: [isolated]
   legacy_ids: [s144]
 
+- id: TC-STA-TURNOVER-CLEANING-WELCOME
+  file: tests/handler/s195.turnover-cleaning-welcome.test.js
+  title: "같은 날 교대 — 청소 일정 끝이 다음 손님 입실과 겹치면 청소 끝을 입실 1분 전으로 기록해 입실 시각에 입실과 함께 순서대로 내고(버리지 않음), 담당자가 나간 게 보였으면 문만 잠그며, 입실 시각이 지나 시작한 입실 준비(웰컴)는 지금 상태를 읽어 조명을 맞이 밝기로 맞춘다 — 실제 Pi 워처까지 (PREP-07)"
+  domain: STA
+  levels: [T2, T1]
+  runner: node-test
+  gate: pr
+  mode: [isolated]
+  legacy_ids: [s195]
+
 - id: TC-RPT-SCREEN-CRITERIA-FIXES
   file: tests/unit/s145.screen-criteria-fixes.test.js
   title: "화면 기준 4건 (사용자 결정 2026-11-23, 네 건 모두 추천안)"
