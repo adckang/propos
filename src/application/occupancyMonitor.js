@@ -195,6 +195,7 @@ export class OccupancyMonitor {
   get hasOpenWait() { return this._suspicion.hasOpenWait || this._noiseAnomaly.hasPendingTracking || this._vacantEnergyAnomaly.hasPendingTracking || this._deviceOfflineAnomaly.hasPendingTracking || this._environmentSensorAnomaly.hasPendingTracking; }
   get needsPersistence() { return this._noiseAnomaly.needsPersistence || this._vacantEnergyAnomaly.needsPersistence || this._deviceOfflineAnomaly.needsPersistence || this._environmentSensorAnomaly.needsPersistence; }
   get awaitingArrival() { return this._suspicion.awaitingArrival; }
+  get awaitingCleanerExit() { return this._suspicion.awaitingCleanerExit; }
   noteManualCleaning(type) { this._suspicion.noteManualCleaning(type); }
 
   /**

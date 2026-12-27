@@ -159,6 +159,12 @@ const preparation = new PreStayOptimizationController({
     if (late) return executeActionsForCurrentState(LATE_WELCOME_ACTIONS, devices, {
       getStates: ids => getHaStates(ids, { signal: AbortSignal.timeout(PREPARATION_POLICY.requestTimeoutMs) }),
     });
+    // 청소 끝 시각이 지났는데 안에서 일하던 담당자가 나간 것을 아직 확인하지 못했다 — 준비는 냉난방만 하고 조명·환풍기는 끄지 않는다.
+    // 나간 것을 확인하면 그때 공실 기기 제어(끄기·잠금)를 하고, 끝내 못 보면 끄지 않은 채 운영자에게 넘긴다(PREP-07 PREP-Q2)
+    if (monitor.awaitingCleanerExit) {
+      console.log('[Watcher] 입실 준비 — 담당자가 나간 것을 확인하기 전이라 조명·환풍기는 끄지 않음');
+      return;
+    }
     return executeStateActions('PRE_STAY_READY', devices, { skipRoles: ['AC_MAIN'] });
   },
   emit: async (type, data) => {
@@ -478,10 +484,10 @@ function handleAnomalySignal(event) {
   console.log(`[AnomalySignal] ${event.type} — ${event.reason}`);
 }
 
-async function runStateActions(mainStatus, { onlyRoles = null } = {}) {
+async function runStateActions(mainStatus, { onlyRoles = null, skipRoles: extraSkipRoles = [] } = {}) {
   if (!config?.devices) return;
   // Environmental preparation has one owner. Arriving guests never get the legacy fixed cooling command.
-  const skipRoles = ['PRE_STAY_READY', 'OCCUPIED'].includes(mainStatus) ? ['AC_MAIN'] : [];
+  const skipRoles = [...(['PRE_STAY_READY', 'OCCUPIED'].includes(mainStatus) ? ['AC_MAIN'] : []), ...extraSkipRoles];
   if (onlyRoles) skipRoles.push(...(STATE_DEVICE_ACTIONS[mainStatus] ?? []).map(action => action.role).filter(role => !onlyRoles.includes(role)));
   const result = await executeStateActions(mainStatus, config.devices, { skipRoles });
   if (result.executed.length)
@@ -500,8 +506,10 @@ async function applyConfirmation(event) {
     await preparation.onLifecycleEvent('check_in_detected', { config, now: Date.now() });
     await runStateActions('OCCUPIED');
   } else if (event.type === 'cleaning_vacant_confirmed') {
-    if (roomState.mainStatus !== 'VACANT' || roomState.subStatus !== 'CLEANING_FINISHED') return;
-    await runStateActions('VACANT');
+    // 그사이 입실 준비가 시작됐으면(담당자가 안에 있을 수 있어 조명·환풍기를 끄지 않고 미뤄 둠) 지금 끄고 잠근다 — 냉난방은 준비가 맡는다(PREP-Q2)
+    const preparing = roomState.mainStatus === 'PRE_STAY_READY';
+    if (!preparing && (roomState.mainStatus !== 'VACANT' || roomState.subStatus !== 'CLEANING_FINISHED')) return;
+    await runStateActions('VACANT', preparing ? { skipRoles: [DEVICE_ROLE.AC_MAIN] } : {});
   }
   eventLog.push({ ...event, prevState: { ...roomState }, newState: { ...roomState }, ts: Date.now() });
   if (eventLog.length > 100) eventLog.shift();

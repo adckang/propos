@@ -10,7 +10,7 @@
  * 리뷰에서 더한 것: 입실 시각이 지나서야 청소 끝을 처음 본 날(워처가 늦게 봄)도 끄지 않는다(손님이 들어와 있을 수 있다) · 담당자가
  * 나간 것을 이미 봤으면 그 뒤 들어온 사람은 손님(그 판단에 들어온 사람은 다시 들어온 담당자일 수 있어 세지 않는다) · 청소 일정이
  * 입실과 같은 판단에 와도 안에 있던 사람을 잊지 않는다 · 청소 끝만 적용하고 워처가 멈췄다 켜지면 청소 끝 뒤의 일(입실·문제 기록)을
- * 한 번 다시 낸다.
+ * 한 번 다시 낸다. 담당자가 나가는 것을 봤으면 조용한지 보는 중이어도 나간 것이다(PREP-Q2 리뷰, s196).
  *
  * 레이어: L1 = 실제 감시기(SuspicionTracker)·상태 표 / L2 = 실제 기기 실행기(가짜 HA 읽기·제어) /
  * L3 = 실제 Pi 워처(HA·서버 호출은 가로챔)로 교대일 15:00.
@@ -101,6 +101,16 @@ describe('L1 교대일 — 청소 끝을 입실 1분 전으로 남기고 입실 
     // 담당자가 나간 것을 이미 봤다 — 이제 들어오는 사람은 손님이다(남은 청소 중 표시 때문에 손님을 담당자로 보지 않는다)
     assert.equal(t.checkinWatch.needsExitFirst, false);
     assert.deepEqual(types(run(t, { roomState: OCCUPIED, sensorResult: entered, now: END + 2 * HOUR })), ['checkin_confirmed']);
+  });
+
+  test('담당자가 입실 몇 분 전에 나가 조용한지 보는 중에 입실 시각이 되면 — 나간 것을 본 것이다: 그 뒤 들어온 사람은 손님(공실 확인 전이라 잠그지는 않는다)', () => {
+    const t = cleaningUnderway();
+    run(t, { sensorResult: exited, now: END - 5 * MIN });
+    const [finished, checkin] = run(t, { now: END });
+    assert.deepEqual([finished.type, finished.data.vacantConfirmed], ['scheduled_cleaning_finished', false], '나간 뒤 조용한지는 아직 보는 중 — 공실 기기 제어 기준(10분 조용) 전');
+    assert.deepEqual([checkin.type, checkin.data.entryConfirmed], ['scheduled_checkin_reached', false]);
+    assert.equal(t.checkinWatch.needsExitFirst, false, '나가는 것은 이미 봤다 — 또 나가기를 기다리면 들어와 머무는 손님을 끝내 못 센다');
+    assert.deepEqual(types(run(t, { roomState: OCCUPIED, sensorResult: entered, motionNow: true, now: END + 20 * MIN })), ['checkin_confirmed']);
   });
 
   test('담당자가 나갔다가 입실 그 순간에 다시 들어오면 — 담당자일 수 있다: 손님으로 세지 않고, 청소 끝에 공실 확인도 담지 않는다', () => {

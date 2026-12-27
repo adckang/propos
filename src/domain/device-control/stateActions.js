@@ -2,11 +2,13 @@
  * stateActions.js — 방 상태 전환 시 실행할 기기 제어 액션 정의
  *
  * mainStatus가 바뀔 때 해당 배열의 액션이 순서대로 실행된다(부르는 곳: Pi 워처 server/occupancyWatcher.js 하나).
- * 예외 두 가지: ① PRE_STAY_READY는 상태가 바뀔 때가 아니라 입실 준비의 사전 점검이 끝난 뒤(afterPreflight)에 돈다.
+ * 예외: ① PRE_STAY_READY는 상태가 바뀔 때가 아니라 입실 준비의 사전 점검이 끝난 뒤(afterPreflight)에 돈다.
  * ② OCCUPIED·PRE_STAY_READY의 냉난방(AC_MAIN) 줄은 워처가 건너뛴다 — 입실 준비 냉난방은
  *    PreStayOptimizationController 한 곳이 맡는다(skipRoles).
  * ③ 입실 시각이 지나 시작한 입실 준비는 PRE_STAY_READY 대신 아래 LATE_WELCOME_ACTIONS(조명 켜기만, 지금 상태를 보고)를 쓰고,
  *    같은 날 교대의 청소 끝(입실 1분 전)은 VACANT 중 잠금만 한다(PREP-07).
+ * ④ 청소 담당자가 나간 것을 아직 확인하지 못했으면 입실 준비 시작 때 PRE_STAY_READY 줄을 건너뛰고(조명·환풍기를 끄지 않음),
+ *    나간 것을 확인하면 VACANT 줄을 냉난방(AC_MAIN) 빼고 한다(PREP-Q2).
  * entity_id는 없음 — 역할(DEVICE_ROLE)만 사용.
  * 숙소에 매핑되지 않은 역할은 executor가 조용히 건너뜀.
  */

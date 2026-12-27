@@ -1779,6 +1779,16 @@
   mode: [isolated]
   legacy_ids: [s195]
 
+- id: TC-STA-PREP-CLEANER-EXIT
+  file: tests/handler/s196.prep-cleaner-exit.test.js
+  title: "담당자가 안에 있을 수 있는 동안 입실 준비는 냉난방만 — 청소 끝 뒤 담당자가 나간 것을 확인하기 전엔 조명·환풍기를 끄지 않고, 준비 중에도 담당자 감시를 이어 가 나가면 공실 기기 제어(냉난방 빼고)·1시간 안에 못 보면 운영자에게 넘기며, 그 채 입실 시각이 되면 나간 뒤 들어온 사람만 손님 — 실제 Pi 워처까지 (PREP-07 PREP-Q2)"
+  domain: STA
+  levels: [T2, T1]
+  runner: node-test
+  gate: pr
+  mode: [isolated]
+  legacy_ids: [s196]
+
 - id: TC-RPT-SCREEN-CRITERIA-FIXES
   file: tests/unit/s145.screen-criteria-fixes.test.js
   title: "화면 기준 4건 (사용자 결정 2026-11-23, 네 건 모두 추천안)"
