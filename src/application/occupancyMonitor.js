@@ -175,16 +175,33 @@ export class OccupancyMonitor {
   _deviceOfflineAnomaly = new DeviceOfflineAnomalyDetector();
   _environmentSensorAnomaly = new EnvironmentSensorAnomalyDetector();
 
-  /** 재시작해도 이어질 퇴실·입실 확인 대기 (워처가 상태 파일에 저장) */
-  snapshot() { return { ...this._suspicion.snapshot(), noiseAnomaly: this._noiseAnomaly.snapshot(), vacantEnergyAnomaly: this._vacantEnergyAnomaly.snapshot(), deviceOfflineAnomaly: this._deviceOfflineAnomaly.snapshot(), environmentSensorAnomaly: this._environmentSensorAnomaly.snapshot() }; }
+  // 되살린 문·움직임 감지 값 — 첫 판단에서 꺼져 있던 동안이 짧으면 쓰고 길면 버린다(undefined = 되살린 것 없음)
+  _restoredSensorGen = undefined;
+  _persistedDetection = this._detectionKey();
+
+  /** 재시작해도 이어질 퇴실·입실 확인 대기와 감지 중인 값 (워처가 상태 파일에 저장) */
+  snapshot() {
+    return { ...this._suspicion.snapshot(), sensorGen: this._restoredSensorGen ?? this._sensorGen.snapshot(),
+      noiseAnomaly: this._noiseAnomaly.snapshot(), vacantEnergyAnomaly: this._vacantEnergyAnomaly.snapshot(), deviceOfflineAnomaly: this._deviceOfflineAnomaly.snapshot(), environmentSensorAnomaly: this._environmentSensorAnomaly.snapshot() };
+  }
   restore(raw) {
     this._suspicion.restore(raw);
+    this._restoredSensorGen = raw?.sensorGen && typeof raw.sensorGen === 'object' ? raw.sensorGen : undefined;
     this._noiseAnomaly.restore(raw?.noiseAnomaly);
     this._vacantEnergyAnomaly.restore(raw?.vacantEnergyAnomaly);
     this._deviceOfflineAnomaly.restore(raw?.deviceOfflineAnomaly);
     this._environmentSensorAnomaly.restore(raw?.environmentSensorAnomaly);
+    this._persistedDetection = this._detectionKey();
   }
-  markPersisted() { this._noiseAnomaly.markPersisted(); this._vacantEnergyAnomaly.markPersisted(); this._deviceOfflineAnomaly.markPersisted(); this._environmentSensorAnomaly.markPersisted(); }
+  markPersisted() { this._noiseAnomaly.markPersisted(); this._vacantEnergyAnomaly.markPersisted(); this._deviceOfflineAnomaly.markPersisted(); this._environmentSensorAnomaly.markPersisted(); this._persistedDetection = this._detectionKey(); }
+  /**
+   * 저장해야 할 감지 중인 값 — 문이 열리고 닫힌 것, 나감·들어옴 후보, 나간 뒤 조용한지 세던 시각 등. 판단할 때마다 바뀌는 마지막 움직임 시각은
+   * 빼서 문·나감이 바뀔 때만 곧바로 저장하게 한다(그 시각은 기다리는 동안 2분마다 저장으로 따라간다)
+   */
+  _detectionKey() {
+    const { lastMotionAt, noMotionAt, ...door } = this._restoredSensorGen ?? this._sensorGen.snapshot();
+    return JSON.stringify([door, this._suspicion.inFlight()]);
+  }
   acknowledgeNoiseNormal(result) { return this._noiseAnomaly.acknowledgeNormal(result); }
   acknowledgeVacantEnergyDetected(result) { return this._vacantEnergyAnomaly.acknowledgeDetected(result); }
   acknowledgeVacantEnergyNormal(result) { return this._vacantEnergyAnomaly.acknowledgeNormal(result); }
@@ -193,7 +210,7 @@ export class OccupancyMonitor {
   /** 지금 체류에서 손님이 들어온 것이 확인됐는가 (입실 시각에 체류로 바뀐 뒤 아직 안 왔으면 false) */
   get stayEntryConfirmed() { return this._suspicion.stayEntryConfirmed; }
   get hasOpenWait() { return this._suspicion.hasOpenWait || this._noiseAnomaly.hasPendingTracking || this._vacantEnergyAnomaly.hasPendingTracking || this._deviceOfflineAnomaly.hasPendingTracking || this._environmentSensorAnomaly.hasPendingTracking; }
-  get needsPersistence() { return this._noiseAnomaly.needsPersistence || this._vacantEnergyAnomaly.needsPersistence || this._deviceOfflineAnomaly.needsPersistence || this._environmentSensorAnomaly.needsPersistence; }
+  get needsPersistence() { return this._noiseAnomaly.needsPersistence || this._vacantEnergyAnomaly.needsPersistence || this._deviceOfflineAnomaly.needsPersistence || this._environmentSensorAnomaly.needsPersistence || this._detectionKey() !== this._persistedDetection; }
   get awaitingArrival() { return this._suspicion.awaitingArrival; }
   get awaitingCleanerExit() { return this._suspicion.awaitingCleanerExit; }
   noteManualCleaning(type) { this._suspicion.noteManualCleaning(type); }
@@ -216,6 +233,13 @@ export class OccupancyMonitor {
 
     const main = roomState?.mainStatus;
     const sub  = roomState?.subStatus;
+
+    // 워처를 다시 켠 첫 판단 — 꺼져 있던 동안이 짧으면(10분 안) 문·움직임 감지를 이어 간다(문을 닫고 나가던 담당자·손님을 잊지 않게).
+    // 길면 그사이 일을 모르니 처음부터 본다(워처는 시작할 때 HA 기록을 다시 읽지 않는다)
+    if (this._restoredSensorGen !== undefined) {
+      if (this._suspicion.resumesWithinGap(now)) this._sensorGen.restore(this._restoredSensorGen);
+      this._restoredSensorGen = undefined;
+    }
 
     // Layer 1: EXIT/ENTRY 시맨틱 이벤트 감지
     const sensorResult = this._sensorGen.update(snap, now, SENSOR_CFG);
@@ -241,9 +265,13 @@ export class OccupancyMonitor {
       eligible: main === 'OCCUPIED' && this._suspicion.stayEntryConfirmed,
       now,
     });
+    // 청소 끝 뒤 담당자가 나간 것을 확인하기 전(기다리는 중, 또는 못 봐 운영자에게 넘김 — 다음 일정까지)엔 빈방이 아니다 — 정비·청소 중처럼
+    // 빈방 에너지 낭비를 보지 않고 그동안 세던 시간도 버린다. 나간 것을 확인하면 처음부터 30분을 센다(PREP-07)
+    const vacancyUnconfirmed = this._suspicion.vacancyUnconfirmed;
+    if (vacancyUnconfirmed) this._vacantEnergyAnomaly.discardUndetected();
     const vacantEnergyEvents = this._vacantEnergyAnomaly.evaluate({
       activeSources: vacantEnergySources,
-      eligible: main === 'VACANT' && ['CLEANING_FINISHED', 'ENERGY_WASTE'].includes(sub),
+      eligible: main === 'VACANT' && ['CLEANING_FINISHED', 'ENERGY_WASTE'].includes(sub) && !vacancyUnconfirmed,
       targetEnded: main === 'OCCUPIED',
       now,
     });

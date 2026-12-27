@@ -137,4 +137,28 @@ export class SensorEventGenerator {
     this._prevDoorOpen = doorNow;
     return result;
   }
+
+  /** 재시작해도 이어지도록 저장할 감지 중인 값 — 문이 열리고 닫힌 것, 나감·들어옴 후보(숫자 시각과 참·거짓만) */
+  snapshot() {
+    return {
+      prevDoorOpen: this._prevDoorOpen, doorOpenAt: this._doorOpenAt, motionBeforeDoor: this._motionBeforeDoor,
+      lastMotionAt: this._lastMotionAt, noMotionAt: this._noMotionAt, exitPendingAt: this._exitPendingAt,
+      entryPendingAt: this._entryPendingAt, firstMotionAfterClose: this._firstMotionAfterClose, presenceAfterDoorAt: this._presenceAfterDoorAt,
+    };
+  }
+
+  /** 저장한 값을 되살린다 — 깨진 값은 처음 값으로 둔다(감시가 멈추지 않게) */
+  restore(raw) {
+    if (!raw || typeof raw !== 'object') return;
+    const time = value => (Number.isFinite(value) ? value : null);
+    this._prevDoorOpen          = raw.prevDoorOpen === true;
+    this._doorOpenAt            = time(raw.doorOpenAt);
+    this._motionBeforeDoor      = raw.motionBeforeDoor === true;
+    this._lastMotionAt          = time(raw.lastMotionAt);
+    this._noMotionAt            = time(raw.noMotionAt);
+    this._exitPendingAt         = time(raw.exitPendingAt);
+    this._entryPendingAt        = time(raw.entryPendingAt);
+    this._firstMotionAfterClose = time(raw.firstMotionAfterClose);
+    this._presenceAfterDoorAt   = time(raw.presenceAfterDoorAt);
+  }
 }

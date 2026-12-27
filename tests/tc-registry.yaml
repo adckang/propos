@@ -1789,6 +1789,16 @@
   mode: [isolated]
   legacy_ids: [s196]
 
+- id: TC-STA-CLEANER-EXIT-RESTART
+  file: tests/handler/s197.cleaner-exit-restart-vacant-energy.test.js
+  title: "워처가 다시 켜져도 하던 감지를 이어 가고(문 닫힘·나감·조용함·퇴실 전 나간 손님 — 10분 넘게 꺼졌으면 담당자 넘김·그 입실을 확인 불가로), 청소 끝 뒤 담당자가 나간 것을 확인하기 전엔 빈방 에너지 낭비로 끄지 않는다(못 봐 넘긴 뒤에도 다음 일정까지) — 실제 Pi 워처를 껐다 켜기까지 (PREP-07)"
+  domain: STA
+  levels: [T2, T1]
+  runner: node-test
+  gate: pr
+  mode: [isolated]
+  legacy_ids: [s197]
+
 - id: TC-RPT-SCREEN-CRITERIA-FIXES
   file: tests/unit/s145.screen-criteria-fixes.test.js
   title: "화면 기준 4건 (사용자 결정 2026-11-23, 네 건 모두 추천안)"

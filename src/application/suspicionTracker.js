@@ -86,7 +86,9 @@ export class SuspicionTracker {
   cleaningWatch        = null;
   processedCleaningKey = null; // 일정 판정을 끝낸 청소
   entrySinceCheckout   = false; // 퇴실 처리 뒤 누가 들어온 것을 봤는가 — 청소 일정이 늦게 와도 그 전의 입장을 센다
-  actualCleaning       = null; // 그 청소의 실제 시작·끝 감지 { jobId, phase: 'waiting'|'started'|'finished', expiresAt }
+  actualCleaning       = null; // 그 청소의 실제 시작·끝 감지 { jobId, phase: 'waiting'|'started'|'finished', expiresAt, unobserved? }
+  // 청소 끝 뒤 담당자가 나가는 것을 끝내 못 봐 운영자에게 넘긴 청소(jobId) — 다음 일정(체류·청소·정비)까지 그 방을 빈방으로 보지 않는다(PREP-07)
+  vacancyHandedOver    = null;
 
   /**
    * @param {object} p
@@ -145,9 +147,17 @@ export class SuspicionTracker {
       if (gap && this.lateCheckoutWatch) this.lateCheckoutWatch.unobserved = true;
       if (gap && this.checkinWatch) this.checkinWatch.unobserved = true;
       if (gap && this.cleaningWatch) this.cleaningWatch.unobserved = true;
+      // 청소 담당자 감지도 같다 — 꺼져 있던 사이 담당자가 나갔거나 다시 들어왔을 수 있다. 세던 값(들어와 움직임·나간 뒤 조용)은 버리고
+      // (일정 없이 감지로 보는 청소도 — 남은 "나감"으로 청소 끝·끄기·잠금을 내지 않게), 끝내 나가는 것을 못 보면 "감시가 멈춰 확인할 수 없음"으로 넘긴다
+      if (gap) { this._resetCleaningStart(); this._resetCleaningDone(); }
+      if (gap && this.actualCleaning) this.actualCleaning.unobserved = true;
       this.restoredObservedAt = undefined;
     }
     this.observedAt = Math.max(this.observedAt ?? now, now);
+    // 운영자에게 넘긴 공실은 다음 일정이 시작되면(체류·청소·정비) 다시 보통 공실이다
+    if (this.vacancyHandedOver !== null && !(main === 'PRE_STAY_READY' || (main === 'VACANT' && sub === 'CLEANING_FINISHED'))) {
+      this.vacancyHandedOver = null;
+    }
 
     let justCheckedOut = false, justCheckedIn = false;
 
@@ -158,8 +168,9 @@ export class SuspicionTracker {
         ? `${reservation?.uid ?? ''}|${iso(checkOutMs)}`
         : null;
 
-      // ENTRY → 퇴실 의심 취소 (나갔다가 다시 들어옴)
-      if (entry && this.checkoutSuspectedAt !== null) {
+      // ENTRY → 퇴실 의심 취소 (나갔다가 다시 들어옴). 되살린 "퇴실 전에 나감"이 이 체류보다 앞선 것이면(그 전 체류에서 남음) 쓰지 않는다
+      if ((entry && this.checkoutSuspectedAt !== null)
+          || (this.checkoutSuspectedAt !== null && checkInMs !== null && this.checkoutSuspectedAt < checkInMs)) {
         this._resetCheckout();
       }
 
@@ -375,7 +386,10 @@ export class SuspicionTracker {
         if (entryConfirmed) { /* 체류 기기 제어는 전환과 함께 */ }
         else if (entrySensorOff) events.push(unconfirmable('checkin', checkInMs, data, 'sensor_off', entrySensorsOff));
         else if (now >= deadline) events.push(unconfirmable('checkin', checkInMs, data, 'not_observed'));
-        else this.checkinWatch = { checkInMs, deadline, needsExitFirst: fromCleaning, unobserved: false, data };
+        // 담당자가 안에 있을 수 있는데 그 청소를 보는 동안 감시가 멈춘 적이 있으면(재시작 뒤 10분 넘게 못 봄) — 나가는 것을 놓쳤을 수 있다.
+        // 손님을 끝내 못 세도 입실 미감지로 단정하지 않는다(확인 불가)
+        else this.checkinWatch = { checkInMs, deadline, needsExitFirst: fromCleaning,
+          unobserved: fromCleaning && this.actualCleaning?.unobserved === true, data };
         this._resetCheckin();
       }
     }
@@ -424,9 +438,11 @@ export class SuspicionTracker {
       // 입실 준비가 시작돼도 안에서 일하던 담당자가 나가는 것은 계속 본다 — 준비는 그동안 조명·환풍기를 끄지 않는다(PREP-Q2)
       const roomForCleaning = main === 'CLEANING' || (main === 'VACANT' && sub === 'CLEANING_FINISHED') || this._cleanerWorkingAfterEnd(main, sub);
       if (!roomForCleaning || now >= ac.expiresAt) {
-        // 끝 시각이 지나 공실(또는 입실 준비)이 됐는데 안에 있던 담당자가 나가는 것을 끝내 못 봤다 — 공실 기기 제어(끄기·잠금)를 하지 않은 채다
+        // 끝 시각이 지나 공실(또는 입실 준비)이 됐는데 안에 있던 담당자가 나가는 것을 끝내 못 봤다 — 공실 기기 제어(끄기·잠금)를 하지 않은 채다.
+        // 넘긴 뒤엔 자동으로 하지 않는다 — 다음 일정까지 빈방 절전으로도 끄지 않는다(vacancyUnconfirmed)
         if (roomForCleaning && main !== 'CLEANING' && ac.phase === 'started') {
-          events.push(unconfirmable('cleaning', ac.expiresAt, ac.data ?? { jobId: ac.jobId }, 'exit_not_seen'));
+          events.push(unconfirmable('cleaning', ac.expiresAt, ac.data ?? { jobId: ac.jobId }, ac.unobserved ? 'not_observed' : 'exit_not_seen'));
+          this.vacancyHandedOver = ac.jobId;
         }
         this.actualCleaning = null;
         this._resetCleaningStart(); this._resetCleaningDone();
@@ -482,12 +498,29 @@ export class SuspicionTracker {
       checkinSuspectedAt: this.checkinSuspectedAt, checkinSuspectedKey: this.checkinSuspectedKey,
       stayEntryConfirmed: this.stayEntryConfirmed, stayData: this.stayData, checkinAfterFinish: this.checkinAfterFinish, observedAt: this.observedAt,
       cleaningWatch: this.cleaningWatch, processedCleaningKey: this.processedCleaningKey, entrySinceCheckout: this.entrySinceCheckout,
-      actualCleaning: this.actualCleaning,
+      actualCleaning: this.actualCleaning, vacancyHandedOver: this.vacancyHandedOver,
+      ...this.inFlight(),
     };
   }
 
-  /** 퇴실·입실을 기다리는 중인가 — 기다리는 동안엔 워처가 판정 상태를 자주 저장한다 */
-  get hasOpenWait() { return this.lateCheckoutWatch !== null || this.checkinWatch !== null || this.cleaningWatch !== null; }
+  /**
+   * 감지 중인 값 — 퇴실 시각 전에 나간 손님, 청소 담당자가 들어와 움직인 것·나간 뒤 조용한지 세던 시각. 재시작해도 이어지게 저장한다.
+   * 바뀌면 워처가 곧바로 저장한다(OccupancyMonitor.needsPersistence)
+   */
+  inFlight() {
+    return {
+      checkoutSuspectedAt: this.checkoutSuspectedAt, checkoutExitAt: this.checkoutExitAt, caseBFiredAt: this.caseBFiredAt,
+      cleaningStartAt: this.cleaningStartAt, cleaningMotionStart: this.cleaningMotionStart, cleaningDoneAt: this.cleaningDoneAt,
+    };
+  }
+
+  /** 되살린 뒤 첫 판단인데 꺼져 있던 동안이 짧다(10분 안) — 문·움직임 감지를 그대로 이어 써도 된다 */
+  resumesWithinGap(now) {
+    return this.restoredObservedAt != null && now - this.restoredObservedAt <= OBSERVATION_GAP_MS;
+  }
+
+  /** 퇴실·입실·청소 담당자를 기다리는 중인가 — 기다리는 동안엔 워처가 판정 상태를 자주 저장한다(재시작 뒤 꺼져 있던 시간을 알게) */
+  get hasOpenWait() { return this.lateCheckoutWatch !== null || this.checkinWatch !== null || this.cleaningWatch !== null || this.actualCleaning !== null; }
   /** 입실 시각에 센서가 정상이었고 손님을 아직 기다리는 중 — 빈방이 확실한 동안만 입실 준비를 할 수 있다 */
   get awaitingArrival() { return this.checkinWatch !== null; }
   /**
@@ -495,6 +528,11 @@ export class SuspicionTracker {
    * 그동안 시작한 입실 준비는 조명·환풍기를 끄지 않는다 — 나간 것을 확인하면 그때 공실 기기 제어를 한다(PREP-07 PREP-Q2)
    */
   get awaitingCleanerExit() { return this.actualCleaning?.phase === 'started'; }
+  /**
+   * 청소 뒤 그 방을 아직 빈방으로 볼 수 없다 — 담당자가 나가기를 기다리는 중이거나, 끝내 못 봐 운영자에게 넘겼다(다음 체류·청소·정비까지).
+   * 그동안 빈방 에너지 낭비를 보지 않는다 — 정비·청소 중과 같다(PREP-07, 2026-12-27)
+   */
+  get vacancyUnconfirmed() { return this.awaitingCleanerExit || this.vacancyHandedOver !== null; }
 
   /** 저장된 판정 상태 중 쓸 수 있는 것만 되살린다 — 깨진 값 하나가 감시를 멈추지 않게 */
   restore(raw) {
@@ -536,8 +574,19 @@ export class SuspicionTracker {
     const ac = raw.actualCleaning;
     if (ac && typeof ac === 'object' && isKey(ac.jobId) && ['waiting', 'started', 'finished'].includes(ac.phase) && Number.isFinite(ac.expiresAt)) {
       this.actualCleaning = { jobId: ac.jobId, phase: ac.phase, expiresAt: ac.expiresAt,
-        ...(Number.isFinite(ac.endMs) ? { endMs: ac.endMs } : {}), ...(ac.data && typeof ac.data === 'object' ? { data: { ...ac.data } } : {}) };
+        ...(Number.isFinite(ac.endMs) ? { endMs: ac.endMs } : {}), ...(ac.data && typeof ac.data === 'object' ? { data: { ...ac.data } } : {}),
+        ...(ac.unobserved === true ? { unobserved: true } : {}) };
     }
+    if (isKey(raw.vacancyHandedOver)) this.vacancyHandedOver = raw.vacancyHandedOver;
+    // 감지 중인 값 — 이미 본 일(나감, 퇴실 시각 전에 나간 손님)이라 꺼져 있던 시간과 상관없이 이어 쓴다(퇴실 기다림의 "퇴실 전에 나감"과 같다).
+    // 다만 청소 담당자의 값은 오래 꺼져 있었으면 첫 판단에서 버린다(위 evaluate — 끄고 잠그는 일이라 모르면 하지 않는다)
+    const time = value => (Number.isFinite(value) ? value : null);
+    this.checkoutSuspectedAt = time(raw.checkoutSuspectedAt);
+    this.checkoutExitAt = this.checkoutSuspectedAt !== null ? time(raw.checkoutExitAt) : null;
+    this.caseBFiredAt = time(raw.caseBFiredAt);
+    this.cleaningStartAt = time(raw.cleaningStartAt);
+    this.cleaningMotionStart = this.cleaningStartAt !== null ? time(raw.cleaningMotionStart) ?? this.cleaningStartAt : null;
+    this.cleaningDoneAt = time(raw.cleaningDoneAt);
     // 저장된 시각이 없거나 깨졌으면 끊긴 동안을 알 수 없다 — 되살린 기다림은 끝까지 판정하지 않는다
     this.restoredObservedAt = Number.isFinite(raw.observedAt) ? raw.observedAt : null;
   }

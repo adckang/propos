@@ -99,6 +99,16 @@ export class VacantEnergyAnomalyDetector {
     return this._persistenceDirty;
   }
 
+  /**
+   * 아직 이상으로 잡지 않은 추적을 버린다 — 그동안은 빈방이 아니었다(청소 담당자가 안에 있을 수 있었다, PREP-07).
+   * 다시 빈방이 되면 처음부터 30분을 센다. 이미 잡은 이상은 그대로 둔다.
+   */
+  discardUndetected() {
+    if (!this._state || this._state.detected) return;
+    this._state = null;
+    this._persistenceDirty = true;
+  }
+
   acknowledgeDetected({ targetRef }) {
     const state = this._state;
     if (!state?.detected || !validRef(targetRef)) return false;
