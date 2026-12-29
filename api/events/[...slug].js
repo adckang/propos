@@ -11,6 +11,8 @@
  * GET  /api/events/device-maintenance        기기 관리 화면 — 로그인한 사람 몫의 숙소만 (docs/device_maintenance.md 10.5 ②)
  * POST /api/events/device-maintenance/:id    기기 관리 화면 — 정비 항목에 예정·조치함·보류 남기기(기기 제어 없음)
  * GET  /api/events/device-maintenance?view=monthly&month=YYYY-MM  월간 기기 점검(10.5 ③) — 달을 안 주면 지난달
+ * POST /api/events/tunnel-alert     Cloudflare 터널 상태 알림 → 서버가 워처에 직접 묻고 감시 멈춤·다시 정상을 남긴다(DM-23,
+ *                                   docs/device_maintenance.md 13절 11번). 비밀값 헤더 cf-webhook-auth = PROPOS_CF_WEBHOOK_SECRET
  */
 
 import { console } from "../../server/observability/console.js"; // 가린 구조화 로그 한 줄(error_observability 10절)
@@ -23,6 +25,7 @@ import { queryEvents, insertEvent } from "../../src/infrastructure/eventReposito
 import { validateWriteEvent } from "../../src/domain/eventValidation.js";
 import { notifyDeviceAlert, notifyEvent } from "../../server/cleaning/_slack.js"; // 서버 Slack 출구 하나 — 가린 뒤 보낸다(ALR.1.1)
 import { hasWatcherSecret } from "../../server/watcherAuth.js";
+import { checkWatchersNow, cloudflareAlertSummary, hasCloudflareWebhookSecret } from "../../server/watcherLiveness.js"; // 감시 멈춤(DM-23)
 import { pushReservationAfterCheckout } from "../../server/watcherReservationSync.js"; // 퇴실 기록 → 그 숙소 워처에 지금 예약(PREP-07)
 import { DATA_PROFILE, resolveServerDataProfile } from "../../src/config/dataProfile.js";
 import {
@@ -112,6 +115,19 @@ async function handler(req, res) {
   const db = new Pool({ connectionString: pgConnectionString() });
 
   try {
+    // POST /api/events/tunnel-alert — Cloudflare 가 집 터널이 끊기거나 돌아왔다고 알린다(13절 11번).
+    // 알림 내용은 믿지 않는다(형식이 문서에 없다) — 깨우는 신호로만 쓰고 서버가 워처에 직접 묻는다. 워처·HA 연결이 아직 켜지는
+    // 중이면(502·504·HA 미연결 — 터널이 돌아온 직후) 8초 뒤 두 번 더 묻는다. 응답에는 주소 없이 Pi 마다 결과만.
+    if (action === "tunnel-alert" && req.method === "POST") {
+      if (!process.env.PROPOS_CF_WEBHOOK_SECRET) return sendJson(res, 503, { error: "Tunnel alert webhook not configured" });
+      if (!hasCloudflareWebhookSecret(req.headers, process.env)) return sendJson(res, 401, { error: "Unauthorized" });
+      req.actorType = "cloudflare";
+      const body = await readBody(req);
+      console.warn(`[tunnel-alert] Cloudflare 알림: ${cloudflareAlertSummary(body)}`);
+      const { results } = await checkWatchersNow(db, { retries: 2, retryDelayMs: 8_000, label: "tunnel-alert" });
+      return sendJson(res, 200, { ok: true, watchers: results });
+    }
+
     // Pi machine routes share one credential; GET keeps its existing
     // operator/session scope below. Do not expose a new root route.
     const machineRoute = (req.method === "POST" && (action === "write" || action === "device-health"))

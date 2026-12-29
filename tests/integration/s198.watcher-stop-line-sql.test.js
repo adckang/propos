@@ -45,7 +45,8 @@ test('마지막 Pi 기록 — Pi가 보낸 실제 숙소 기록만, 가장 늦�
   await store('simulated-property', 'scheduled_checkout_reached', '2026-12-28T02:00:00Z', 'HA_WATCHER');
 
   const lines = await watcherStopLines(db, { env: ENV, fetchImpl: down, log: () => {} });
-  assert.deepEqual(lines.map(line => line.match(/^⚠ (\S+) 감시가 멈춰 있어요 — Pi가 응답하지 않아요\(마지막 Pi 기록 ([^)]+)\)/)?.slice(1)), [
+  // 앞의 "…에 처음 확인"은 이번에 연 워처 응답 항목(DM-23)의 시각이다 — 그 SQL 은 s199 통합 시험이 본다
+  assert.deepEqual(lines.map(line => line.match(/^⚠ (\S+) 감시가 멈춰 있어요 — Pi가 응답하지 않아요\((?:[^·)]+ · )?마지막 Pi 기록 ([^)]+)\)/)?.slice(1)), [
     ['fixture-property', '12-20 15:00'],
     ['second-property', '12-27 10:30'],
   ]);

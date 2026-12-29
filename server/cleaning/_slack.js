@@ -72,7 +72,7 @@ export async function notifyEvent(eventId, propertyId, type, { signal, label } =
  * 기기 이름·증상·할 일만 담는다(손님 정보 없음). 5초 제한 — Pi 요청 제한(10초) 안에 응답한다. 못 보내면 { sent:false } — 부른 쪽이 다시 보내게 한다.
  * 웹훅이 설정돼 있지 않으면 { sent:false, skipped:true } — 부른 쪽이 "실패"와 구분해 다시 보내지 않는다.
  */
-export async function notifyDeviceAlert(text, { signal } = {}) {
+export async function notifyDeviceAlert(text, { signal, runbook } = {}) {
   if (!hasOperatorAlertWebhook()) return { sent: false, skipped: true };
-  return { sent: await postSlack(text, { signal: signal ?? AbortSignal.timeout(5_000) }) };
+  return { sent: await postSlack(text, { signal: signal ?? AbortSignal.timeout(5_000), ...(runbook ? { runbook } : {}) }) };
 }

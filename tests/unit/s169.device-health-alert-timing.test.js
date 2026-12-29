@@ -21,8 +21,8 @@ const item = (over = {}) => ({ id: 'item-1', checkId: 'DM-09', targetRef: 'binar
 const stay = (inAt, outAt) => ({ checkIn: new Date(inAt).toISOString(), checkOut: new Date(outAt).toISOString() });
 
 describe('어느 점검이 어느 길로 — 점검 목록의 routes 가 정한다', () => {
-  test('지금 바로: 감시 멈춤은 DM-17·18, 안전 기기는 끊김·위험 배터리·떼어짐(DM-01·04·09)', () => {
-    assert.deepEqual(WATCH_STOP_CHECK_IDS, ['DM-17', 'DM-18']);
+  test('지금 바로: 감시 멈춤은 DM-17·18·23, 안전 기기는 끊김·위험 배터리·떼어짐(DM-01·04·09)', () => {
+    assert.deepEqual(WATCH_STOP_CHECK_IDS, ['DM-17', 'DM-18', 'DM-23']);
     assert.deepEqual(SAFETY_IMMEDIATE_CHECK_IDS, ['DM-01', 'DM-04', 'DM-09']);
   });
   test('사전 점검 합류: 기기 건강 점검만(허브·대장·사람 점검은 아니다)', () => {
@@ -64,7 +64,7 @@ describe('지금 바로 1회 — 두 경우만, 항목당 한 번', () => {
     assert.equal(immediateAlertKind(item({ checkId: 'DM-04', verdict: 'warn' }), { safety: true, guest }), null);
     for (const checkId of ['DM-05', 'DM-02', 'DM-08', 'DM-21']) assert.equal(immediateAlertKind(item({ checkId }), { safety: true, guest }), null, checkId);
   });
-  test('감시 멈춤(DM-17·18)은 손님과 상관없이 지금 바로', () => {
+  test('감시 멈춤(DM-17·18·23)은 손님과 상관없이 지금 바로', () => {
     for (const checkId of WATCH_STOP_CHECK_IDS) {
       assert.equal(immediateAlertKind(item({ checkId, targetRef: 'hub:watcher' }), { guest: null }), 'watch_stopped', checkId);
     }
@@ -72,6 +72,15 @@ describe('지금 바로 1회 — 두 경우만, 항목당 한 번', () => {
   test('Pi 반영 전(점검 기록이 한 번도 없음)의 DM-18 은 멈춤이 아니라 시작 전 — 지금 알리지 않는다', () => {
     assert.equal(immediateAlertKind(item({ checkId: 'DM-18', targetRef: 'hub:watcher' }), { everReceived: false }), null);
     assert.equal(immediateAlertKind(item({ checkId: 'DM-17', targetRef: 'hub:watcher' }), { everReceived: false }), 'watch_stopped', 'DM-17 은 Pi 가 보낸 판정이다');
+    // 2026-12-21~29 실제 사고: Pi 반영 전이라 DM-18 이 조용했고 Pi 가 8일 멈춘 것을 아무도 몰랐다 — DM-23 은 서버가 직접 물은 결과라 반영 전에도 알린다
+    assert.equal(immediateAlertKind(item({ checkId: 'DM-23', targetRef: 'hub:watcher' }), { everReceived: false }), 'watch_stopped', 'DM-23 은 서버가 직접 물은 판정이다');
+  });
+  test('한 멈춤에 알림 하나 — 서버가 직접 물은 워처 응답(DM-23)이 열려 있거나 막 돌아왔으면 DM-18 은 따로 알리지 않는다', () => {
+    // Pi 반영 뒤: 웹훅이 몇 분 안에 DM-23 을 알린 뒤, 다음 정기 작업의 DM-18(점검 기록 오래됨)이 같은 멈춤을 또 알리지 않게
+    assert.equal(immediateAlertKind(item({ checkId: 'DM-18', targetRef: 'hub:watcher' }), { watcherStopRecent: true }), null);
+    assert.equal(immediateAlertKind(item({ checkId: 'DM-18', targetRef: 'hub:watcher' }), { watcherStopRecent: false }), 'watch_stopped');
+    assert.equal(immediateAlertKind(item({ checkId: 'DM-17', targetRef: 'hub:watcher' }), { watcherStopRecent: true }), 'watch_stopped', 'DM-17(HA 끊김 등)은 Pi 가 보낸 다른 판정');
+    assert.equal(immediateAlertKind(item({ checkId: 'DM-23', targetRef: 'hub:watcher' }), { watcherStopRecent: true }), 'watch_stopped');
   });
   test('이미 알린 항목은 다시 알리지 않는다 — 시간 간격 반복 없음', () => {
     const notified = item({ history: [{ at: new Date(NOW - H).toISOString(), event: 'notified', kind: 'safety' }] });

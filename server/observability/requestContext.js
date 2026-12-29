@@ -28,10 +28,10 @@ export function currentRequestContext() {
   return storage.getStore() ?? null;
 }
 
-export const ACTOR_TYPES = Object.freeze(['admin', 'operator', 'anonymous', 'pi', 'cron', 'worker', 'google', 'cleaner-link']);
+export const ACTOR_TYPES = Object.freeze(['admin', 'operator', 'anonymous', 'pi', 'cron', 'worker', 'google', 'cleaner-link', 'cloudflare']);
 
 /**
- * 누가 부른 요청인지 — 자격을 확인한 곳(로그인 문지기·크론 키·Pi 키·담당자 앱·구글 알림·담당자 문자 링크)이
+ * 누가 부른 요청인지 — 자격을 확인한 곳(로그인 문지기·크론 키·Pi 키·담당자 앱·구글 알림·담당자 문자 링크·Cloudflare 터널 알림)이
  * `req.actorType = 'pi'` 처럼 요청 객체에 적고, 경계가 그 값을 로그의 actorType 칸으로 읽는다.
  * (핸들러에 새 함수 이름을 들이지 않으려고 요청 객체에 적는다 — 핸들러 본문을 떼어 실행하는 시험이 그대로 돈다.)
  * 정해진 이름만 받는다(사람 이름·계정 ID 는 남기지 않는다). 그 밖의 값이면 비운다.

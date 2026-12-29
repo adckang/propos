@@ -15,6 +15,7 @@ import { readFileSync, writeFileSync, renameSync, mkdirSync, readdirSync, statSy
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import { randomUUID } from 'node:crypto';
+import { uptime as hostUptimeSeconds } from 'node:os';
 import {
   callHaService,
   getHaStates,
@@ -1112,6 +1113,12 @@ function scheduleReconnect() {
   }, delay);
 }
 
+// 서버가 멈춤 뒤 돌아온 Pi 를 보고 왜 멈췄는지 가른다(전원이 꺼졌었나·워처만 다시 켜졌나 — device_maintenance 13절 11번)
+const WATCHER_STARTED_AT = new Date().toISOString();
+function hostBootedAt() {
+  try { return new Date(Date.now() - hostUptimeSeconds() * 1000).toISOString(); } catch { return null; }
+}
+
 // ── 공개 API ─────────────────────────────────────────────────────────────────
 export function getMonitoringState(doorEntityId) {
   const state = {
@@ -1132,6 +1139,8 @@ export function getMonitoringState(doorEntityId) {
     eventDeliveryConfigured: Boolean(EVENT_API_URL && PI_SECRET),
     statePersistenceFailed,
     deviceHealth: deviceHealth.snapshot(),
+    hostBootedAt: hostBootedAt(),
+    watcherStartedAt: WATCHER_STARTED_AT,
   };
   if (doorEntityId) {
     const ready = !isReplaying && entityMapAreaName === config?.areaName && areaEntityIds.has(doorEntityId)

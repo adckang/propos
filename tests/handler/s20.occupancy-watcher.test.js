@@ -143,6 +143,16 @@ describe('TC-OW-001: WebSocket 정상 연결 + 이벤트 수신', () => {
     assert.equal(ws.sent.filter(message => message.type === 'subscribe_events' && message.event_type === 'state_changed').length, 1);
   });
 
+  test('상태에 Pi 가 켜진 시각·워처가 시작한 시각 — 서버가 멈춤 뒤 왜 멈췄는지 가른다(기기 13절 11번)', () => {
+    const before = Date.now();
+    const state = getMonitoringState();
+    const booted = Date.parse(state.hostBootedAt);
+    const started = Date.parse(state.watcherStartedAt);
+    assert.ok(Number.isFinite(booted) && booted <= before + 1_000, `Pi 켜진 시각: ${state.hostBootedAt}`);
+    assert.ok(Number.isFinite(started) && started <= before && started >= booted - 1_000, `워처 시작 시각: ${state.watcherStartedAt}`);
+    assert.equal(getMonitoringState().watcherStartedAt, state.watcherStartedAt, '워처 시작 시각은 프로그램이 켜질 때 한 번 정한다');
+  });
+
   test('state_changed 이벤트 수신 후 debounce 완료 → lastEventAt 업데이트', async t => {
     mockFetch({
       template: '["binary_sensor.motion_test"]',

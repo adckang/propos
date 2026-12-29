@@ -258,6 +258,7 @@ Vercel 스토리지 연결 시 자동 주입 (수동 입력 불필요):
 |------|----------|------|
 | `PROPOS_SLACK_WEBHOOK` | Vercel 환경변수 | Slack 알림 발송 URL |
 | `PROPOS_PI_SECRET` | Vercel 환경변수 + Pi 비공개 환경파일 | Pi 이벤트 수신 공유키(`x-pi-secret`) |
+| `PROPOS_CF_WEBHOOK_SECRET` | Vercel 환경변수 + Cloudflare 알림 웹훅의 Secret | Cloudflare 터널 알림 수신(`cf-webhook-auth`, `POST /api/events/tunnel-alert`). 없으면 그 경로는 꺼져 있다(503) — [기기 13절 11번](device_maintenance.md#dm-q3) |
 
 **모두 Vercel 환경변수만. 소스코드·git 커밋 절대 금지.**
 

@@ -92,6 +92,10 @@ export const DEVICE_CHECKS = Object.freeze([
     warn: '주기(기본 월 1회)가 됨', action: '한 주기를 넘김', todo: '연기감지기 시험 버튼을 눌러 소리를 확인하세요', whenUnmeasurable: '없음 — 기록이 없으면 지금 할 일로 본다' },
   { id: 'DM-22', group: 'master', title: '분기 현장 점검', appliesTo: ['HUMAN'], cadence: ['scheduled'], routes: ['list'],
     warn: '분기 첫날이 됨', action: '한 분기를 넘김', todo: '부착 상태·여분 배터리·허브 먼지·어댑터 정격을 확인하세요', whenUnmeasurable: '없음 — 기록이 없으면 지금 할 일로 본다' },
+  // DM-23(2026-12-29 DM-Q3) — Pi 반영과 무관하게 서버가 워처에 직접 묻는다. 정기 작업(하루 두 번)과 Cloudflare 터널 알림 때
+  { id: 'DM-23', group: 'hub', title: '워처 응답', appliesTo: ['HUB'], cadence: ['server'], routes: ['list', 'immediate'],
+    warn: '—', action: '서버가 물었는데 응답 없음 · 집 터널 끊김 · 워처 프로그램 멈춤 · HA 끊김 · 요청 거절',
+    todo: 'Pi 전원·집 인터넷·워처를 확인하고, 돌아올 때까지 퇴실·입실·청소를 직접 챙기세요', whenUnmeasurable: '워처 주소가 설정되지 않았으면 측정 불가' },
 ].map(check => Object.freeze(check)));
 
 const result = (checkId, verdict, reason, extra = {}) => ({ checkId, verdict, reason, ...extra });
@@ -279,6 +283,9 @@ export function checkWatcher({ haConnected = null, haDisconnectedSince = null, s
   return result('DM-17', VERDICT.OK, '워처 정상');
 }
 
+/** DM-18 — Pi 점검 기록을 이보다 오래 받지 못하면 조치 필요(시간) */
+export const WATCHDOG_STALE_HOURS = 2;
+
 /**
  * DM-18 감시의 감시 — 서버가 Pi 점검 실행 기록을 마지막으로 **받은** 시각(서버 시계)으로 판단한다.
  * Pi 가 적은 시각을 쓰지 않으므로 Pi 시계가 어긋나도 판정이 틀어지지 않는다.
@@ -286,8 +293,36 @@ export function checkWatcher({ haConnected = null, haDisconnectedSince = null, s
 export function checkWatchdog({ lastRunReceivedAt = null, now = Date.now() } = {}) {
   const age = elapsed(lastRunReceivedAt, now);
   if (age == null) return result('DM-18', VERDICT.ACTION, '점검 기록이 한 번도 오지 않았어요');
-  if (age > 2 * HOUR) return result('DM-18', VERDICT.ACTION, `마지막 점검 기록 ${fmtDuration(age)} 전 — 점검이 멈춰 있어요`);
+  if (age > WATCHDOG_STALE_HOURS * HOUR) return result('DM-18', VERDICT.ACTION, `마지막 점검 기록 ${fmtDuration(age)} 전 — 점검이 멈춰 있어요`);
   return result('DM-18', VERDICT.OK, `마지막 점검 기록 ${fmtDuration(Math.max(0, age))} 전`);
+}
+
+/** 서버가 워처에 지금 상태를 물은 결과(server/watcherLiveness.js 가 HTTP 응답으로 가른다). */
+export const WATCHER_RESPONSE = Object.freeze({
+  ok: 'ok',
+  tunnelDown: 'tunnelDown',         // Cloudflare 530 — 집 쪽 터널 연결이 하나도 없다(Pi 꺼짐·집 인터넷·터널 프로그램)
+  watcherDown: 'watcherDown',       // Cloudflare 502·504 — 터널은 살아 있어(= Pi·집 인터넷 정상) 워처 프로그램만 응답하지 않는다
+  unreachable: 'unreachable',       // 연결 실패·제한 시간·그 밖의 오류 응답 — 어디가 끊겼는지 모른다
+  haDisconnected: 'haDisconnected', // 워처는 응답하는데 HA 에 붙어 있지 않다
+  rejected: 'rejected',             // 워처가 서버 요청을 거절했다(401·403 — 공유키)
+});
+const WATCHER_RESPONSE_REASON = Object.freeze({
+  tunnelDown: '집 터널 연결이 끊겼어요 — Pi 꺼짐·집 인터넷·터널 프로그램 중 하나',
+  watcherDown: 'Pi와 집 인터넷은 살아 있는데 워처 프로그램이 응답하지 않아요',
+  unreachable: '워처가 응답하지 않아요',
+  haDisconnected: '워처가 HA에 붙어 있지 않아요',
+  rejected: '워처가 서버 요청을 거절했어요 — 서버와 Pi의 공유키가 달라요',
+});
+
+/**
+ * DM-23 워처 응답 — 서버가 워처에 직접 물은 결과(Pi 점검 기록이 없어도 판정한다, 2026-12-29 DM-Q3).
+ * Pi 반영 전에는 DM-17·18 이 돌지 않아 Pi 가 통째로 멈춰도 알 길이 없었다.
+ */
+export function checkWatcherResponse({ watcherResponse = null } = {}) {
+  if (watcherResponse === WATCHER_RESPONSE.ok) return result('DM-23', VERDICT.OK, '워처가 응답해요');
+  const reason = WATCHER_RESPONSE_REASON[watcherResponse];
+  if (reason) return result('DM-23', VERDICT.ACTION, reason);
+  return result('DM-23', VERDICT.UNMEASURABLE, '워처 주소가 없어 묻지 못했어요');
 }
 
 // ── 6절 기기 대장 + 7.6 기준 정보 ───────────────────────────────────────────
@@ -417,6 +452,7 @@ export const CHECK_EVALUATORS = Object.freeze({
   'DM-12': checkPiPower, 'DM-13': checkPiThermalDisk, 'DM-14': checkHubAging, 'DM-15': checkGateway, 'DM-16': checkBackup,
   'DM-17': checkWatcher, 'DM-18': checkWatchdog,
   'DM-19': checkRegistryDrift, 'DM-20': checkRegistryBlanks, 'DM-21': checkSmokeTest, 'DM-22': checkQuarterlyFieldCheck,
+  'DM-23': checkWatcherResponse,
 });
 
 /**

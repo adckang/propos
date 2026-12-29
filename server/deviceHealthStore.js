@@ -11,7 +11,7 @@
  *   허브(집 Pi·HA·워처) 항목은 관리자에게만 보인다(D-035, 16절). 기기를 켜고 끄는 일은 없다 — 기록만 바꾼다.
  * - 월간 기기 점검(4단계, 10.5 ③): 한 달(한국 달력)의 정비 항목·점검 실행·입실·퇴실·배터리 기록으로 일곱 지표를 만든다.
  */
-import { runDeviceCheck } from '../src/domain/deviceHealthDomain.js';
+import { WATCHDOG_STALE_HOURS, runDeviceCheck } from '../src/domain/deviceHealthDomain.js';
 import { LIVE_ITEM_STATUSES, countVerdicts, planItemUpdate } from '../src/domain/deviceMaintenanceItemDomain.js';
 import { HUB_TARGETS, PROPERTY_TARGET, REGISTRY_TARGET } from '../src/domain/deviceCheckRunDomain.js';
 import {
@@ -209,6 +209,17 @@ async function collectImmediateAlerts(client, propertyId, { now, everReceived = 
       JSON.stringify([{ event: NOTIFY_EVENTS.recoveryNotified }]), watchStopOnly],
   );
   if (!rows.length) return [];
+  // 한 멈춤에 알림 하나 — 워처 응답(DM-23) 멈춤이 진행 중이거나 돌아온 지 DM-18 기준 시간이 안 됐으면 DM-18 은 알리지 않는다
+  let watcherStopRecent = false;
+  if (rows.some(row => row.check_id === 'DM-18')) {
+    const { rows: recent } = await client.query(
+      `SELECT 1 FROM device_maintenance_items
+        WHERE property_id=$1 AND check_id='DM-23'
+          AND (status = ANY($2::text[]) OR closed_at > $3::timestamptz - make_interval(hours => $4))
+        LIMIT 1`,
+      [propertyId, LIVE_ITEM_STATUSES, now, WATCHDOG_STALE_HOURS]);
+    watcherStopRecent = recent.length > 0;
+  }
   let guest;
   if (rows.some(row => row.safety)) {
     const { rows: stays } = await client.query(
@@ -226,7 +237,7 @@ async function collectImmediateAlerts(client, propertyId, { now, everReceived = 
       id: row.id, checkId: row.check_id, targetRef: row.target_ref, verdict: row.verdict, status: row.status,
       reason: row.reason, todo: row.todo, openedAt: isoOrNull(row.opened_at), history: row.history,
     };
-    const kind = needsRecoveryNotice(item) ? 'watch_recovered' : immediateAlertKind(item, { safety: row.safety, guest, everReceived });
+    const kind = needsRecoveryNotice(item) ? 'watch_recovered' : immediateAlertKind(item, { safety: row.safety, guest, everReceived, watcherStopRecent });
     if (!kind) continue;
     const event = kind === 'watch_recovered' ? NOTIFY_EVENTS.recoveryNotified : NOTIFY_EVENTS.notified;
     await client.query(
@@ -234,7 +245,7 @@ async function collectImmediateAlerts(client, propertyId, { now, everReceived = 
       [row.id, JSON.stringify([{ at: markedAt, event, kind }])],
     );
     alerts.push({ ...immediateAlertMessage(kind, { propertyId, item, targetName: row.target_name, guest }),
-      release: { itemId: row.id, event, at: markedAt } });
+      checkId: row.check_id, release: { itemId: row.id, event, at: markedAt } });
   }
   return alerts;
 }
@@ -353,6 +364,59 @@ export async function runDeviceWatchdog(pool, { now = new Date() } = {}) {
     outcomes.push(outcome);
   }
   return outcomes;
+}
+
+/**
+ * 워처 응답(DM-23, 2026-12-29 DM-Q3) — 서버가 워처에 직접 물은 결과를 숙소의 정비 항목에 반영한다.
+ * 아침·밤 정기 작업과 Cloudflare 터널 알림 때 부른다(server/watcherLiveness.js). Pi 점검 기록이 없어도(Pi 반영 전) 판정한다.
+ * 멈추면 감시 멈춤 지금 바로 1회, 돌아오면 "다시 정상" 한 번(같은 항목은 한 번 — 항목 이력의 알림 표시).
+ * 함께 고르는 DM-18 은 Pi 점검 기록을 받은 적이 있을 때만 알린다(반영 전엔 시작 전이다 — immediateAlertKind). DM-23 이 열려 있거나
+ * 돌아온 지 2시간이 안 됐으면 DM-18 은 따로 알리지 않는다(한 멈춤에 알림 하나 — Pi 가 점검 기록을 다시 보낼 때까지 기다린다).
+ * @param {{ propertyId: string, response: string, explainRecovery?: (stoppedSince: string) => string|null }} input
+ *   explainRecovery: 멈춤 항목이 이번에 닫히면 왜 멈췄는지 한 문장(Pi 가 다시 켜진 시각으로 가른다) — 닫힌 항목 이력에 남긴다
+ * @returns {{ propertyId, verdict, reason, stoppedSince: string|null, recovery: {stoppedSince, cause}|null, alerts }}
+ *   stoppedSince: 지금 열린 멈춤 항목을 연 시각(서버가 처음 확인한 때) · recovery: 이번에 닫힌 멈춤
+ */
+export async function recordWatcherResponse(pool, { propertyId, response, explainRecovery = null }, { now = new Date() } = {}) {
+  const nowIso = new Date(now).toISOString();
+  return transaction(pool, async client => {
+    await lockProperty(client, propertyId);
+    const liveStop = async () => {
+      const { rows: [row] } = await client.query(
+        `SELECT id, opened_at FROM device_maintenance_items
+          WHERE property_id=$1 AND target_ref=$2 AND check_id='DM-23' AND status = ANY($3::text[])
+          ORDER BY opened_at DESC LIMIT 1`,
+        [propertyId, HUB_TARGETS.watcher, LIVE_ITEM_STATUSES],
+      );
+      return row ? { id: row.id, openedAt: isoOrNull(row.opened_at) } : null;
+    };
+    const before = await liveStop();
+    const check = runDeviceCheck('DM-23', { watcherResponse: response, now: nowIso });
+    const result = { checkId: 'DM-23', targetRef: HUB_TARGETS.watcher, verdict: check.verdict, reason: check.reason, todo: check.todo ?? null, dueAt: null };
+    const stored = await insertRun(client, {
+      propertyId, kind: 'server', startedAt: nowIso, deviceCount: 0,
+      sourceRef: `server:DM-23:${propertyId}:${nowIso}`, results: [result], applied: true,
+    });
+    if (!stored) return { propertyId, verdict: check.verdict, reason: check.reason, stoppedSince: before?.openedAt ?? null, recovery: null, alerts: [] };
+    await applyCheckResults(client, propertyId, [result], nowIso);
+    const after = await liveStop();
+    let recovery = null;
+    if (before && !after) {
+      const cause = typeof explainRecovery === 'function' ? explainRecovery(before.openedAt) ?? null : null;
+      recovery = { stoppedSince: before.openedAt, cause };
+      if (cause) {
+        // 왜 멈췄는지를 닫힌 항목 이력에 남긴다 — 멈춘 구간을 돌아볼 때 쓴다(DM-Q2)
+        await client.query(
+          'UPDATE device_maintenance_items SET history=history || $2::jsonb, updated_at=NOW() WHERE id=$1',
+          [before.id, JSON.stringify([{ at: nowIso, event: 'recovery_cause', reason: cause }])],
+        );
+      }
+    }
+    const { rows: [run] } = await client.query(
+      `SELECT 1 AS any FROM device_check_runs WHERE property_id=$1 AND kind IN ('hourly','daily') LIMIT 1`, [propertyId]);
+    const alerts = await collectImmediateAlerts(client, propertyId, { now: nowIso, everReceived: Boolean(run), watchStopOnly: true });
+    return { propertyId, verdict: check.verdict, reason: check.reason, stoppedSince: after?.openedAt ?? null, recovery, alerts };
+  });
 }
 
 /**

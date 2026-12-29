@@ -25,7 +25,7 @@ export const HANDOFF_RULES = Object.freeze({
 
 /** 운영자가 아직 해야 하는 항목 — 열림·예정. 조치함(다음 점검이 확인하는 중)·보류(사유와 만료일이 있음)는 세지 않는다. */
 export const TO_DO_STATUSES = Object.freeze(['open', 'scheduled']);
-/** 감시 멈춤 — 워처 상태(DM-17)와 감시의 감시(DM-18). */
+/** 감시 멈춤 — 워처 상태(DM-17)·감시의 감시(DM-18)·서버가 직접 물은 워처 응답(DM-23). */
 export const WATCH_STOP_CHECK_IDS = Object.freeze(
   DEVICE_CHECKS.filter(c => c.routes.includes('immediate') && c.appliesTo.includes('HUB')).map(c => c.id),
 );
@@ -153,14 +153,18 @@ export function guestWindow(reservations = [], now) {
  * 진행 중 항목 하나를 지금 바로 알릴지 — 알릴 종류('watch_stopped'|'safety') 또는 null.
  * 아직 아무도 손대지 않은(열림) 조치 필요 항목만, 그리고 이미 알린 항목은 다시 알리지 않는다.
  * @param {object} item  { checkId, verdict, status, history }
- * @param {object} ctx   { safety: 대상이 안전 기기인가, guest: guestWindow 결과, everReceived: Pi 점검 기록을 한 번이라도 받았나 }
+ * @param {object} ctx   { safety: 대상이 안전 기기인가, guest: guestWindow 결과, everReceived: Pi 점검 기록을 한 번이라도 받았나,
+ *                         watcherStopRecent: 같은 숙소의 워처 응답(DM-23) 멈춤이 진행 중이거나, 돌아온 지 DM-18 기준 시간이 안 됐나 }
  */
-export function immediateAlertKind(item, { safety = false, guest = null, everReceived = true } = {}) {
+export function immediateAlertKind(item, { safety = false, guest = null, everReceived = true, watcherStopRecent = false } = {}) {
   if (!item || item.status !== 'open' || item.verdict !== VERDICT.ACTION) return null;
   if (historyHas(item.history, NOTIFY_EVENTS.notified)) return null;
   if (WATCH_STOP_CHECK_IDS.includes(item.checkId)) {
     // Pi 반영 전(기록이 한 번도 없음)은 멈춘 게 아니라 아직 시작 전이다 — 아침 브리핑 한 줄이 알린다
     if (item.checkId === 'DM-18' && !everReceived) return null;
+    // 한 멈춤에 알림 하나 — 서버가 직접 물은 워처 응답(DM-23)이 멈춤으로 열려 있으면 그 알림(끊긴 곳·다음 일정)이 맡는다.
+    // 막 돌아왔으면 Pi 가 점검 기록을 다시 보낼 때까지(DM-18 기준 시간) 기다린다 — "다시 정상" 바로 뒤에 "멈춤"이 가지 않게
+    if (item.checkId === 'DM-18' && watcherStopRecent) return null;
     return 'watch_stopped';
   }
   if (safety === true && SAFETY_IMMEDIATE_CHECK_IDS.includes(item.checkId) && guest) return 'safety';

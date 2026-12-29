@@ -295,7 +295,7 @@ export function buildDailyRecords({ propertyId, entries = [], states = {}, batte
 
 // ── Pi ↔ 서버 형식 ───────────────────────────────────────────────────────────
 
-const PI_CHECK_IDS = new Set(DEVICE_CHECKS.map(c => c.id).filter(id => id !== 'DM-18')); // DM-18 은 서버만 판정한다
+const PI_CHECK_IDS = new Set(DEVICE_CHECKS.filter(c => !c.cadence.includes('server')).map(c => c.id)); // 서버가 판정하는 점검(DM-18·23)은 Pi 가 보내지 않는다
 const VERDICT_SET = Object.freeze(Object.fromEntries(Object.values(VERDICT).map(v => [v, true])));
 const MAX_RESULTS = DEVICE_HEALTH_LIMITS.results;
 const MAX_RECORDS = DEVICE_HEALTH_LIMITS.records;

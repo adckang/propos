@@ -133,6 +133,7 @@ async function importReservations(db, label) {
 /**
  * 감시 멈춤 줄(기기 DM-Q1, 2026-12-29 사용자 결정) — Pi에 지금 상태를 묻고, 응답이 없거나 HA에 붙어 있지 않으면 숙소마다 한 줄.
  * 브리핑·결산 맨 위에 붙는다. 계속 멈춰 있으면 하루 두 번 남고 돌아오면 사라진다(DEC-40과 같은 방식). 실패해도 브리핑·결산은 나간다.
+ * 물은 결과는 워처 응답 항목(DM-23)에 남기고 멈춤·다시 정상을 지금 바로 1회로 알린다(DM-Q3) — DM-18 보다 먼저 부른다(한 멈춤에 알림 하나).
  */
 async function checkWatchers(db, label) {
   try { return await watcherStopLines(db); }
@@ -745,6 +746,8 @@ async function handler(req, res) {
       // RF-27: 밤에도 가져온 예약을 Pi 워처에 보낸다(실패해도 결산은 그대로)
       try { logWatcherReservationPush("evening", await pushCurrentReservationsToWatchers(db)); }
       catch (e) { console.error("[evening] watcher-reservation 실패:", e.message); }
+      // 워처에 먼저 묻는다 — 멈췄으면 끊긴 곳·다음 일정을 담은 워처 응답(DM-23) 알림이 가고, 같은 멈춤의 DM-18 은 따로 알리지 않는다
+      const watcherLines = await checkWatchers(db, "evening");
       await checkDeviceWatchdog(db, "evening");
       await handleCleaningFollowup(db, nullRes);
       // ACT-18 (DEC-13): 내일 배정된 청소를 담당자에게 하루 전 알림 — 실패해도 결산은 그대로, 운영자에게 알린다
@@ -754,7 +757,6 @@ async function handler(req, res) {
         await postSlack("[PROPOS] ⚠️ 내일 청소 담당자 알림을 확인하지 못했어요. 내일 청소 담당자에게 직접 연락해 주세요.",
           { runbook: RUNBOOK.dayBeforeFailed }).catch(() => {});
       }
-      const watcherLines = await checkWatchers(db, "evening");
       return await handleDailyResult(db, res, { importLine, watcherLines });
     }
 

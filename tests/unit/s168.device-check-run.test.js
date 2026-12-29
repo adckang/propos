@@ -278,9 +278,11 @@ describe('Pi ↔ 서버 형식', () => {
     assert.equal(parsed.value.run.startedAt, at(NOW));
   });
 
-  test('DM-18 은 서버만 판정한다 — Pi 가 보내면 거절', () => {
-    const results = [{ checkId: 'DM-18', targetRef: 'hub:watcher', verdict: 'ok', reason: '정상', todo: null }];
-    assert.equal(parseDeviceHealthPayload(payload({ results }), NOW).ok, false);
+  test('DM-18·DM-23 은 서버만 판정한다 — Pi 가 보내면 거절(멈춘 Pi 가 "정상"을 보내 멈춤 항목을 닫지 못하게)', () => {
+    for (const checkId of ['DM-18', 'DM-23']) {
+      const results = [{ checkId, targetRef: 'hub:watcher', verdict: 'ok', reason: '정상', todo: null }];
+      assert.equal(parseDeviceHealthPayload(payload({ results }), NOW).ok, false, checkId);
+    }
   });
 
   test('시계가 크게 어긋난 실행(7일 전보다 옛날·10분 뒤보다 미래)은 거절', () => {

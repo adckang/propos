@@ -118,7 +118,7 @@ describe('요청 맥락 — 경계 안에서 부른 로그에 요청 번호·호
 
   test('호출자는 정해진 이름만 — 그 밖의 값(사람 이름·계정 ID·대소문자 다름)은 비운다', async t => {
     const out = captureLines(t);
-    assert.deepEqual([...ACTOR_TYPES], ['admin', 'operator', 'anonymous', 'pi', 'cron', 'worker', 'google', 'cleaner-link']);
+    assert.deepEqual([...ACTOR_TYPES], ['admin', 'operator', 'anonymous', 'pi', 'cron', 'worker', 'google', 'cleaner-link', 'cloudflare']);
     for (const value of ACTOR_TYPES) assert.equal(actorTypeOf({ actorType: value }), value);
     for (const value of ['홍길동', 'operator-42', 'ADMIN', '', null, 7, { role: 'admin' }]) {
       assert.equal(actorTypeOf({ actorType: value }), undefined, String(value));
@@ -491,13 +491,15 @@ describe('계약 — 서버 console 을 쓰는 곳', () => {
     assert.deepEqual(offenders, []);
   });
 
-  test('자격을 확인한 곳이 호출자를 적는다 — 크론 키·Pi 키·담당자 앱·구글 알림·담당자 문자 링크', () => {
+  test('자격을 확인한 곳이 호출자를 적는다 — 크론 키·Pi 키·담당자 앱·구글 알림·담당자 문자 링크·Cloudflare 터널 알림', () => {
     const read = file => readFileSync(path.join(ROOT, file), 'utf8');
     const cron = read('api/cron/[...slug].js');
     assert.match(cron, /if \(cronSecret\) req\.actorType = "cron";/);
     const events = read('api/events/[...slug].js');
     assert.match(events, /if \(!hasWatcherSecret\(req\.headers, process\.env\)\) \{\s*return sendJson\(res, 401, [^}]+\}\);\s*\}\s*req\.actorType = "pi";/,
       'Pi 키를 확인한 뒤에만 pi');
+    assert.match(events, /if \(!hasCloudflareWebhookSecret\(req\.headers, process\.env\)\) return sendJson\(res, 401, [^;]+;\s*req\.actorType = "cloudflare";/,
+      'Cloudflare 비밀값을 확인한 뒤에만 cloudflare');
     assert.match(read('api/workers/[...slug].js'), /req\.actorType = "worker";/);
     const cleaning = read('api/cleaning/[...slug].js');
     assert.match(cleaning, /if \(webhookSecret\) req\.actorType = "google";/);
