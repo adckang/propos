@@ -1799,6 +1799,27 @@
   mode: [isolated]
   legacy_ids: [s197]
 
+- id: TC-DEV-WATCHER-STOP-LINE
+  file: tests/handler/s198.watcher-stop-line.test.js
+  title: "감시가 멈추면 브리핑·결산 맨 위에 한 줄(기기 DM-Q1) — Pi에 공유키를 붙여 지금 상태를 묻고, 응답 없음·제한 시간·오류 응답·HA 끊김·요청 거절을 숙소 이름과 마지막 Pi 기록 시각으로, 정상이면 줄 없음. 숙소별 Pi 주소, DB를 못 읽어도 묻기, 던지지 않음. 실제 정기 작업이 줄을 제목 바로 아래에 놓고 조치 안내를 붙임"
+  domain: DEV
+  levels: [T2]
+  runner: node-test
+  gate: pr
+  mode: [isolated]
+  legacy_ids: [s198]
+
+- id: TC-DEV-WATCHER-STOP-LINE-SQL
+  file: tests/integration/s198.watcher-stop-line-sql.test.js
+  title: "감시 멈춤 줄의 마지막 Pi 기록 — 실제 SQL. Pi가 보낸 기록만(서버가 쓴 문제 기록·가상 숙소는 빼고), 숙소마다 가장 늦게 받은 것"
+  domain: DEV
+  levels: [T3]
+  runner: node-test
+  gate: full
+  mode: [isolated]
+  db: pglite-or-temp-schema
+  legacy_ids: [s198]
+
 - id: TC-RPT-SCREEN-CRITERIA-FIXES
   file: tests/unit/s145.screen-criteria-fixes.test.js
   title: "화면 기준 4건 (사용자 결정 2026-11-23, 네 건 모두 추천안)"

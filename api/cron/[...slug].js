@@ -28,6 +28,7 @@ import { CALENDAR_WATCH_LIST, CALENDAR_WATCH_UNREADABLE, calendarWatchLabel, cal
 import { cleanerLabel } from "../../server/cleaning/_cleanerLabel.js";
 import { syncAllPropertiesIcal } from "../../server/cleaning/_icalSync.js";
 import { pushCurrentReservationsToWatchers } from "../../server/watcherReservationSync.js";
+import { watcherStopLines } from "../../server/watcherLiveness.js";
 import { isCheckoutCancelled } from "../../server/cleaning/_reservationSync.js";
 import { recordUnassignedAtStart } from "../../server/cleaning/_problems.js";
 import { reconcileCleaningUnassignedAnomalies } from "../../server/cleaning/_unassignedAnomalies.js";
@@ -129,6 +130,15 @@ async function importReservations(db, label) {
   return `⚠ ${failedNames} 예약을 가져오지 못했어요 — 새 예약·취소가 아직 반영되지 않았을 수 있어요`;
 }
 
+/**
+ * 감시 멈춤 줄(기기 DM-Q1, 2026-12-29 사용자 결정) — Pi에 지금 상태를 묻고, 응답이 없거나 HA에 붙어 있지 않으면 숙소마다 한 줄.
+ * 브리핑·결산 맨 위에 붙는다. 계속 멈춰 있으면 하루 두 번 남고 돌아오면 사라진다(DEC-40과 같은 방식). 실패해도 브리핑·결산은 나간다.
+ */
+async function checkWatchers(db, label) {
+  try { return await watcherStopLines(db); }
+  catch (e) { console.error(`[${label}] watcher-liveness 실패:`, e.message); return []; }
+}
+
 function kstDateString() {
   const kst = new Date(Date.now() + KST_OFFSET_MS);
   return {
@@ -148,7 +158,8 @@ function getKSTTodayRangeUTC() {
 }
 
 // importLine: 이번 정기 작업이 예약을 가져오지 못했을 때의 한 줄(importReservations)
-async function handleDailyPlan(db, res, { importLine = null } = {}) {
+// watcherLines: 감시가 멈춘 숙소마다 한 줄(checkWatchers) — 맨 위에
+async function handleDailyPlan(db, res, { importLine = null, watcherLines = [] } = {}) {
   const [nowResult, weekResult] = await Promise.all([
     getStatsForPeriod("now",       { db, kv }),
     getStatsForPeriod("this_week", { db, kv }),
@@ -182,6 +193,7 @@ async function handleDailyPlan(db, res, { importLine = null } = {}) {
 
   const text = [
     `🌅 *PROPOS 일일 브리핑 — ${date} (${weekday})*`,
+    ...watcherLines,
     `입실 중 *${s.occupied}* | 입실 준비 *${s.preStayReady}* | 공실 *${s.vacant}* | 청소 중 *${s.cleaning}*${anomalyAlert}`,
     `이번 주 체크인 ${w.checkIns}건 · 체크아웃 ${w.checkOuts}건${weekAnomaly}`,
     importLine,
@@ -190,11 +202,12 @@ async function handleDailyPlan(db, res, { importLine = null } = {}) {
     `→ ${DASHBOARD_URL}`,
   ].filter(Boolean).join("\n");
 
-  await postSlack(text, importLine ? { runbook: [RUNBOOK.reservationImport] } : undefined);
+  const runbook = [watcherLines.length && RUNBOOK.watcherStopped, importLine && RUNBOOK.reservationImport].filter(Boolean);
+  await postSlack(text, runbook.length ? { runbook } : undefined);
   return res.status(200).json({ ok: true, date });
 }
 
-async function handleDailyResult(db, res, { importLine = null } = {}) {
+async function handleDailyResult(db, res, { importLine = null, watcherLines = [] } = {}) {
   const todayRange = getKSTTodayRangeUTC();
   const [todayEvents, nowResult] = await Promise.all([
     queryEvents(db, todayRange, null),
@@ -214,6 +227,7 @@ async function handleDailyResult(db, res, { importLine = null } = {}) {
 
   const text = [
     `🌙 *PROPOS 일일 결산 — ${date} (${weekday})*`,
+    ...watcherLines,
     `체크인 *${t.checkIns}건* · 체크아웃 *${t.checkOuts}건*`,
     anomalyLine,
     `현재: 입실 중 ${s.occupied} · 공실 ${s.vacant} · 청소 중 ${s.cleaning}${anomalyNow}`,
@@ -223,7 +237,7 @@ async function handleDailyResult(db, res, { importLine = null } = {}) {
   ].filter(Boolean).join("\n");
 
   // 문제 줄마다 조치 안내(DEC-36) — 없으면 붙지 않는다
-  const runbook = [importLine && RUNBOOK.reservationImport, serverErrors.line && RUNBOOK.serverErrors].filter(Boolean);
+  const runbook = [watcherLines.length && RUNBOOK.watcherStopped, importLine && RUNBOOK.reservationImport, serverErrors.line && RUNBOOK.serverErrors].filter(Boolean);
   if (await postSlack(text, { runbook })) await serverErrors.markReported();
   return res.status(200).json({ ok: true, date, stats: t });
 }
@@ -587,7 +601,8 @@ async function handler(req, res) {
       }
       catch (e) { console.error("[morning] watcher-reservation 실패:", e.message); }
 
-      try { await handleDailyPlan(db, nullRes, { importLine }); ran.push("daily-plan"); }
+      const watcherLines = await checkWatchers(db, "morning");
+      try { await handleDailyPlan(db, nullRes, { importLine, watcherLines }); ran.push("daily-plan"); }
       catch (e) { console.error("[morning] daily-plan 실패:", e.message); }
 
       try { await handleWorkerHealthCheck(db, nullRes); ran.push("worker-health-check"); }
@@ -739,7 +754,8 @@ async function handler(req, res) {
         await postSlack("[PROPOS] ⚠️ 내일 청소 담당자 알림을 확인하지 못했어요. 내일 청소 담당자에게 직접 연락해 주세요.",
           { runbook: RUNBOOK.dayBeforeFailed }).catch(() => {});
       }
-      return await handleDailyResult(db, res, { importLine });
+      const watcherLines = await checkWatchers(db, "evening");
+      return await handleDailyResult(db, res, { importLine, watcherLines });
     }
 
     return res.status(404).json({ error: "Not found" });

@@ -26,6 +26,7 @@ export async function actualCronModule() {
       '../../server/cleaning/_notify.js': `export const notify = (...args) => globalThis.__cronHandlerIO.invoke('notify', args);`,
       '../../server/cleaning/_icalSync.js': `export const syncAllPropertiesIcal = (...args) => globalThis.__cronHandlerIO.invoke('syncAllPropertiesIcal', args);`,
       '../../server/watcherReservationSync.js': `export const pushCurrentReservationsToWatchers = (...args) => globalThis.__cronHandlerIO.invoke('pushCurrentReservationsToWatchers', args);`,
+      '../../server/watcherLiveness.js': `export const watcherStopLines = (...args) => globalThis.__cronHandlerIO.invoke('watcherStopLines', args);`,
       '../../server/cleaning/_reservationSync.js': `
         export const isCheckoutCancelled = (...args) => globalThis.__cronHandlerIO.invoke('isCheckoutCancelled', args);
         export const reservationUidOf = (...args) => globalThis.__cronHandlerIO.invoke('reservationUidOf', args);`,
@@ -103,6 +104,7 @@ export function installCronIO({ behavior = {}, profile = 'hybrid', silent = true
   const defaults = {
     syncAllPropertiesIcal: async () => ({ failed: [] }),
     pushCurrentReservationsToWatchers: async () => watcherResults,
+    watcherStopLines: async () => [], // Pi 가 정상 — 감시 멈춤 줄 없음(s198)
     getStatsForPeriod: async () => ({ stats: { ...EMPTY_STATS } }),
     postSlack: async () => true,
     recoverInitialDeliveries: async () => 0,

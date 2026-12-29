@@ -21,6 +21,7 @@ export const RUNBOOK = Object.freeze({
   monthlyBatch: 'monthly-batch',
   serverErrors: 'server-errors',
   reservationImport: 'reservation-import',
+  watcherStopped: 'watcher-stopped',
 });
 
 /** 알림 끝에 붙는 한 줄 */
