@@ -190,7 +190,8 @@ export function logHandledError(res, error, options = {}) {
 }
 
 /**
- * 이 요청의 5xx 응답은 고장이 아니라 보낸 쪽에 "나중에 다시 보내 달라"는 대답이다(Gmail 알림이 겹쳤을 때의 503).
+ * 이 요청의 5xx 응답은 고장이 아니라 보낸 쪽에 "나중에 다시 보내 달라"는 대답이다(Gmail 알림이 겹쳤을 때의 503,
+ * 층별 살아 있음이 "집 쪽이 끊겼다"고 답하는 503 — 그 멈춤은 DM-23 이 알린다).
  * 로그 한 줄은 그대로 남고 서버 오류 기록(DEC-35)에서만 빠진다. 이 요청이 던진 오류는 표시와 관계없이 기록된다.
  */
 export function markRetryRequest(res) {
@@ -204,8 +205,10 @@ export function markRetryRequest(res) {
  * - AppError 5xx: 그 상태·code, 문장은 publicMessage(있으면) 또는 고정 문장 + 요청 번호
  * - 그 밖의 오류: 500 INTERNAL_ERROR, 고정 문장 + 요청 번호
  * 5xx 는 가린 오류 요약을 ERROR 로그 한 줄로 남긴다.
- * @param {{ code?: string, publicMessage?: string, operation?: string, service?: string }} [options]
- *   AppError 가 아닌 오류에 code·안내 문장을 붙일 때(예: 구글 토큰 실패)
+ * @param {{ code?: string, publicMessage?: string, operation?: string, service?: string, reportedElsewhere?: boolean }} [options]
+ *   AppError 가 아닌 오류에 code·안내 문장을 붙일 때(예: 구글 토큰 실패).
+ *   reportedElsewhere: 이 5xx 는 다른 곳이 이미 알린다(집 터널이 끊겨 HA 에 닿지 못함 — 감시 멈춤 DM-23·층별 확인) —
+ *   로그 한 줄은 그대로 남기고 서버 오류 기록(밤 결산)에서만 뺀다. 같은 멈춤이 결산에 두 번 나오지 않게.
  */
 export function sendInternalError(res, error, options = {}) {
   const ctx = contextFor(res, options);
@@ -214,7 +217,7 @@ export function sendInternalError(res, error, options = {}) {
   const code = app?.code ?? options.code ?? 'INTERNAL_ERROR';
   if (status >= 500) {
     ctx.logged = true;
-    ctx.retryRequested = false; // 진짜 오류다 — 다시 보내 달라던 표시로 가리지 않는다
+    ctx.retryRequested = options.reportedElsewhere === true; // 진짜 오류다 — 다시 보내 달라던 표시로 가리지 않는다(다른 곳이 알리는 멈춤만 뺀다)
     ctx.cause ??= causeLine(error); // 서버 오류 기록(DEC-35)에 남길 가린 원인 한 줄
     logError(ctx, error, { status, code, operation: options.operation });
     // 응답을 이미 보낸 뒤의 실패도 서버 오류로 남긴다(경계 안의 응답만 — 크론 하위 단계의 가짜 응답은 크론이 따로 알린다)

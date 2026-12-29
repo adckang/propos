@@ -8,6 +8,10 @@ import { sendInternalError } from "./observability/httpBoundary.js";
  * haProxy.js 는 Pi 와 같이 쓰는 파일이라 일반 Error(`HA 530: …`·`HA template 530: …`)를 던진다 — 여기서 가른다.
  * 밤 결산의 500 은 "예상 못 한 오류"로 읽히므로, 집의 HA 터널이 끊긴 것(Cloudflare 530)을 500 으로 남기지 않는다.
  */
+/** 집 터널이 끊겨(Cloudflare 530) HA 에 닿지 못한 것 — 감시 멈춤(DM-23)·층별 확인이 알리므로 서버 오류 기록(밤 결산)에서 뺀다 */
+export const isHomeOutage = error => /^HA (?:template )?530:/.test(error?.message ?? "");
+const homeOutage = error => ({ reportedElsewhere: isHomeOutage(error) });
+
 function haFailure(error) {
   if (isAppError(error)) return error;
   const answered = /^HA (?:template )?(\d{3}):/.exec(error?.message ?? "");
@@ -111,7 +115,7 @@ export async function handleNodeHaRequest(req, res) {
 
     sendJson(res, 404, { error: "Not found" });
   } catch (error) {
-    sendInternalError(res, haFailure(error), { service: "ha" });
+    sendInternalError(res, haFailure(error), { service: "ha", ...homeOutage(error) });
   }
 }
 
@@ -119,7 +123,7 @@ export async function handleVercelService(req, res) {
   try {
     sendJson(res, 200, await handleService(await readJsonBody(req)));
   } catch (error) {
-    sendInternalError(res, haFailure(error), { service: "ha" });
+    sendInternalError(res, haFailure(error), { service: "ha", ...homeOutage(error) });
   }
 }
 
@@ -127,7 +131,7 @@ export async function handleVercelState(req, res) {
   try {
     sendJson(res, 200, await handleState(req.query?.entityId));
   } catch (error) {
-    sendInternalError(res, haFailure(error), { service: "ha" });
+    sendInternalError(res, haFailure(error), { service: "ha", ...homeOutage(error) });
   }
 }
 
@@ -135,7 +139,7 @@ export async function handleVercelStates(req, res) {
   try {
     sendJson(res, 200, await handleStates(await readJsonBody(req)));
   } catch (error) {
-    sendInternalError(res, haFailure(error), { service: "ha" });
+    sendInternalError(res, haFailure(error), { service: "ha", ...homeOutage(error) });
   }
 }
 
@@ -143,7 +147,7 @@ export async function handleVercelTemplate(req, res) {
   try {
     sendJson(res, 200, await handleTemplate(await readJsonBody(req)));
   } catch (error) {
-    sendInternalError(res, haFailure(error), { service: "ha" });
+    sendInternalError(res, haFailure(error), { service: "ha", ...homeOutage(error) });
   }
 }
 
@@ -152,7 +156,7 @@ export async function handleVercelAllStates(req, res) {
     const states = await getHaAllStates();
     sendJson(res, 200, { states });
   } catch (error) {
-    sendInternalError(res, haFailure(error), { service: "ha" });
+    sendInternalError(res, haFailure(error), { service: "ha", ...homeOutage(error) });
   }
 }
 
@@ -166,6 +170,6 @@ export async function handleVercelHistory(req, res) {
     if (typeof q.start === 'string') params.set('start', q.start);
     sendJson(res, 200, await handleHistory(params));
   } catch (error) {
-    sendInternalError(res, haFailure(error), { service: "ha" });
+    sendInternalError(res, haFailure(error), { service: "ha", ...homeOutage(error) });
   }
 }

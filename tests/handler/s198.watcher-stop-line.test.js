@@ -51,6 +51,7 @@ function fakeDb(rows = [{ property_id: '파주201', last_at: LAST }], { reservat
 }
 
 const json = (body, status = 200) => ({ ok: status >= 200 && status < 300, status, json: async () => body });
+const brief = results => results.map(({ status, properties }) => ({ status, properties }));
 
 function fakeFetch(answer) {
   const calls = [];
@@ -283,17 +284,18 @@ describe('다시 묻기 — 터널이 돌아온 직후 워처가 아직 켜지�
     assert.equal(fetchImpl.calls.length, 3);
     assert.deepEqual(sleeps, [8_000, 8_000]);
     assert.deepEqual(lines, []);
-    assert.deepEqual(results, [{ status: 'ok', properties: 1 }], '웹훅 응답에는 주소 없이 결과만');
+    assert.deepEqual(brief(results), [{ status: 'ok', properties: 1 }], '웹훅 응답에는 주소 없이 결과만');
+    assert.doesNotMatch(JSON.stringify(results), /invalid|https?:/, '층 결과에도 주소가 없다');
     assert.deepEqual(record.calls.map(c => c.input.response), ['ok']);
   });
 
   test('끝내 답이 없으면 마지막 결과로 남긴다 / 처음부터 답하면 다시 묻지 않는다 / 정기 작업은 다시 묻지 않는다', async () => {
     const opts = fetchImpl => ({ env: ENV, fetchImpl, record: fakeRecord(), notify: fakeNotify(), sleep: async () => {}, now: () => NOW, log: () => {} });
     const starting = fakeFetch(json({}, 504));
-    assert.deepEqual((await checkWatchersNow(fakeDb(), { ...opts(starting), retries: 2 })).results, [{ status: 'watcherDown', properties: 1 }]);
+    assert.deepEqual(brief((await checkWatchersNow(fakeDb(), { ...opts(starting), retries: 2 })).results), [{ status: 'watcherDown', properties: 1 }]);
     assert.equal(starting.calls.length, 3);
     const haStarting = fakeFetch((url, init, n) => json({ wsConnected: n >= 2 }));
-    assert.deepEqual((await checkWatchersNow(fakeDb(), { ...opts(haStarting), retries: 2 })).results, [{ status: 'ok', properties: 1 }], '막 켜진 워처는 HA 에 붙는 데 몇 초 걸린다');
+    assert.deepEqual(brief((await checkWatchersNow(fakeDb(), { ...opts(haStarting), retries: 2 })).results), [{ status: 'ok', properties: 1 }], '막 켜진 워처는 HA 에 붙는 데 몇 초 걸린다');
     const up = fakeFetch(json({ wsConnected: true }));
     await checkWatchersNow(fakeDb(), { ...opts(up), retries: 2 });
     assert.equal(up.calls.length, 1);

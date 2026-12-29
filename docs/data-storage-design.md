@@ -169,6 +169,8 @@ export const SOFT_EVENT_TYPES = new Set([
 
 지금 KV는 숙소 상태 캐시가 아니라 구글 연동(Watch 만료·토큰 상태)과 같은 알림을 한 번만 보내기 위한 표시에만 쓴다 — 키는 `api/cleaning`·`api/cron`·`server/cleaning/`의 `kv.` 호출에서 찾는다. 최초 설계의 `state:{property_id}`(5분)·`report:daily:{property_id}:{YYYY-MM-DD}`(1시간) 키는 쓰는 코드가 운영에서 닿지 않아, 2026-12-14에 그 코드(`eventService.js`·`kvStore.js`)와 숙소 이름 변경 때의 키 정리를 함께 지웠다.
 
+층별 확인(`GET /api/events/health`, [기기 13절 12번](device_maintenance.md#dm-q4))은 Pi마다 지난번 판정 하나를 둔다 — `propos:liveness:<워처 주소 sha256 앞 16자>`(7일, `server/watcherLiveness.js`). 5분마다 오는 확인이 결과가 같으면 Postgres를 깨우지 않게 하는 표시일 뿐이다. 지워지면 다음 확인이 한 번 더 기록하고, 같은 멈춤은 정비 항목 이력이 다시 알리지 않는다. 주소 원문은 KV에 남기지 않는다.
+
 ### 7-2. 읽기 전략
 
 **현재 상태 레포트(`now` / `today`)는 KV를 읽지 않는다.** Postgres 이벤트 기록에서 직접 계산한다.
@@ -258,6 +260,7 @@ Vercel 스토리지 연결 시 자동 주입 (수동 입력 불필요):
 |------|----------|------|
 | `PROPOS_SLACK_WEBHOOK` | Vercel 환경변수 | Slack 알림 발송 URL |
 | `PROPOS_PI_SECRET` | Vercel 환경변수 + Pi 비공개 환경파일 | Pi 이벤트 수신 공유키(`x-pi-secret`) |
+| `PROPOS_HEALTH_KEY` | Vercel 환경변수 + 외부 감시 서비스(UptimeRobot)에 넣은 주소 끝 | 층별 확인(`GET /api/events/health?key=…`). 없으면 그 경로는 꺼져 있다(503). 값과 주소는 저장소·대화에 남기지 않는다 — [기기 13절 12번](device_maintenance.md#dm-q4) |
 | `PROPOS_CF_WEBHOOK_SECRET` | Vercel 환경변수 + Cloudflare 알림 웹훅의 Secret | Cloudflare 터널 알림 수신(`cf-webhook-auth`, `POST /api/events/tunnel-alert`). 없으면 그 경로는 꺼져 있다(503) — [기기 13절 11번](device_maintenance.md#dm-q3) |
 
 **모두 Vercel 환경변수만. 소스코드·git 커밋 절대 금지.**

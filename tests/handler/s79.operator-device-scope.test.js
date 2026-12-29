@@ -488,6 +488,21 @@ describe('실제 핸들러: /api/ha', () => {
     assert.equal(second.statusCode, 200);
     assert.deepEqual(second.body, { state: { state: 'on' } });
   });
+  test('집 터널이 끊겨(HA 530) 영역 조회가 실패하면 503 — 서버 오류 기록(밤 결산)에는 남지 않는다(감시 멈춤 DM-23 이 알린다), 다른 실패는 남는다', async t => {
+    const { _setServerErrorKvForTest } = await import('../../server/observability/serverErrorLedger.js');
+    const writes = [];
+    const chain = new Proxy({}, { get: (_, name) => (name === 'exec' ? async () => { writes.push('exec'); return []; } : () => chain) });
+    _setServerErrorKvForTest({ multi() { writes.push('multi'); return chain; }, async get() { return null; }, async set() { writes.push('set'); return 'OK'; }, async lrange() { return []; } });
+    t.after(() => _setServerErrorKvForTest(undefined));
+    let message = 'HA template 530: tunnel error';
+    mod._setAreaLookupForTest(async () => { throw new Error(message); });
+    const down = await call({ slug: 'state', query: { entityId: 'light.a' }, cookie: opCookie() });
+    assert.deepEqual([down.statusCode, down.body.code, writes], [503, 'HA_UNAVAILABLE', []]);
+    message = 'HA timeout';
+    const other = await call({ slug: 'state', query: { entityId: 'light.a' }, cookie: opCookie() });
+    assert.equal(other.statusCode, 503);
+    assert.ok(writes.length > 0, '집 터널 끊김이 아닌 실패는 서버 오류로 남는다');
+  });
   // 시간 경쟁이 없으면 이 시험이 영원히 기다린다 — 시험 제한 시간으로 실패가 되게(TCR-05)
   test('★ HA 가 응답하지 않아도(멈춤) 제한 시간 안에 503 으로 끝나고, HA 로 나간 요청 자체도 끊는다', { timeout: 5_000 }, async () => {
     mod._setAreaLookupForTest(null);       // 실제 조회 함수 사용

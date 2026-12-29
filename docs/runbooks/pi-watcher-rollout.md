@@ -270,8 +270,13 @@ stat -c '%a %U:%G %n' "$TARGET_1" "$TARGET_2"
     exit 1
   fi
 
-  sh scripts/start-watcher.sh
-  sleep 3
+  # 다시 켜기 반복(아래 "워처가 죽으면 저절로 다시 켜기")이 있으면 반복이 10초 뒤 새 파일로 다시 켠다 — 또 켜면 워처가 둘이 된다
+  if pgrep -f 'while \[ ! -f /config/propos/[.]watcher-stop' >/dev/null; then
+    sleep 15
+  else
+    sh scripts/start-watcher.sh
+    sleep 3
+  fi
 
   set -- $(pgrep -f "$WATCHER_PATTERN")
   [ "$#" -eq 1 ] || {
@@ -290,7 +295,7 @@ stat -c '%a %U:%G %n' "$TARGET_1" "$TARGET_2"
 )
 ```
 
-`start-watcher.sh` 자체가 시작 전에 15초 기다리므로 명령이 잠시 멈춘 것처럼 보여도 중단하지 않는다.
+`start-watcher.sh` 자체가 시작 전에 15초 기다리므로(반복이 있으면 반복이 10초 뒤 다시 켜므로) 명령이 잠시 멈춘 것처럼 보여도 중단하지 않는다.
 
 정상 기준:
 
@@ -367,11 +372,11 @@ cat .propos-release.json
 재시작 실패나 상태 회귀가 있으면 새 기능을 더 확인하려 하지 말고 기존 파일로 되돌린다.
 
 1. 현재 watcher PID가 한 개인지 확인한다.
-2. 새 watcher를 종료한다.
+2. 새 watcher를 종료한다. 다시 켜기 반복이 있으면 먼저 `touch /config/propos/.watcher-stop` — 안 그러면 반복이 10초 뒤 아직 되돌리지 않은 새 파일로 다시 켠다.
 3. `*.before` 파일을 원래 경로의 임시 파일로 `install`한 뒤 `mv`한다.
 4. 이번에 **새로 추가한 파일만** 제거한다.
 5. `propos-release.json.before`를 원래 위치로 복원한다.
-6. `sh scripts/start-watcher.sh`로 다시 시작한다.
+6. `rm -f /config/propos/.watcher-stop` 후 `sh scripts/start-watcher.sh`로 다시 시작한다.
 7. 프로세스·상태·로그를 다시 확인한다.
 
 예시:
@@ -399,10 +404,34 @@ mv .propos-release.json.rollback .propos-release.json
 - 공유해도 되는 값: 파일 해시, PID, 파일 권한, 롤아웃 경로, 비밀값이 없는 릴리스 JSON, 선별한 상태 요약
 - 공유하면 안 되는 값: SSH 비밀번호, 개인키, `.env.watcher` 내용, `PROPOS_PI_SECRET`, HA 토큰, 캘린더 주소
 - `.env.watcher`는 `source`만 하고 `cat`하지 않는다.
-- `scripts/start-watcher.sh`를 저장소 사본으로 덮어쓰지 않는다. Pi에서 현재 사용하는 기동 방식과 환경파일 인자를 보존한다.
+- `scripts/start-watcher.sh`를 저장소 사본으로 덮어쓰지 않는다. Pi에서 현재 사용하는 기동 방식과 환경파일 인자를 보존한다. 고치는 것은 아래 "워처가 죽으면 저절로 다시 켜기"의 node 한 줄뿐이다.
 - 전체 저장소를 Pi에 복사하지 않고 승인된 런타임 파일만 교체한다.
 - 직접 LAN에 연결돼 있으면 Tailscale은 필요 없다.
 - 사용자 파일·Pi 설정·상태 파일은 배포 대상이 아니면 수정하지 않는다.
+
+<a id="watcher-auto-restart"></a>
+
+## 워처가 죽으면 저절로 다시 켜기 · Pi 강건성 (DM-Q4, 한 번 — [기기 13절 12번](../device_maintenance.md#dm-q4))
+
+지금 워처는 애드온 초기 명령이 `start-watcher.sh`를 불러 `setsid node … &`로 한 번 켤 뿐이라, 프로그램이 죽으면 사람이 다시 켤 때까지 멈춰 있다. 층별 살아 있음이 5분 안에 알려 주지만, 저절로 돌아오면 사람이 갈 일도 없다. 기기 제어가 아니라 우리 프로그램을 다시 켜는 것이다.
+
+1. **[Pi] node 한 줄을 반복으로 바꾼다.** Pi의 `/config/propos/scripts/start-watcher.sh`에서 워처를 켜는 줄(`setsid node --env-file=/config/propos/.env.watcher … occupancy-watcher-standalone.mjs >> … &`) **하나만** 아래로 바꾼다. 앞의 `sleep 15`·다른 줄은 그대로 둔다. 바꾸기 전에 `cp scripts/start-watcher.sh scripts/start-watcher.sh.before-loop`로 사본을 둔다.
+
+   ```sh
+   setsid sh -c '
+     while [ ! -f /config/propos/.watcher-stop ]; do
+       node --env-file=/config/propos/.env.watcher --network-family-autoselection-attempt-timeout=1000 /config/propos/scripts/occupancy-watcher-standalone.mjs >> /config/propos/watcher.log 2>&1
+       echo "[start-watcher] 워처가 끝남($?) — 10초 뒤 다시 켬 $(date "+%Y-%m-%dT%H:%M:%S%z")" >> /config/propos/watcher.log
+       sleep 10
+     done' > /dev/null 2>&1 &
+   ```
+
+   - node 인자는 지금 Pi가 쓰는 것과 같아야 한다(6절 `WATCHER_PATTERN`과 같은 줄). 다르면 바꾸지 말고 멈춘다.
+   - 바꾼 뒤 6절을 그대로 돌린다 — 아직 반복이 없으니 6절이 바뀐 `start-watcher.sh`로 켜고, 그 뒤로는 반복이 있는지 보고 스스로 맞춘다(반복이 다시 켠다).
+   - **일부러 멈출 때**(복구·점검): `touch /config/propos/.watcher-stop` 한 뒤 워처를 끝낸다 — 반복도 함께 끝난다. 다시 켤 때는 `rm /config/propos/.watcher-stop` 후 `sh scripts/start-watcher.sh`. 이 파일이 남아 있으면 Pi를 다시 켜도 워처가 켜지지 않는다.
+   - 확인: 6절의 `WATCHER_PATTERN`으로 찾은 워처가 한 개, `pgrep -f 'while \[ ! -f /config/propos/[.]watcher-stop'` 이 한 개. 층별 살아 있음 주소가 5층까지 정상.
+2. **[HA 화면] 애드온이 죽어도 다시 켜지게.** 설정 → 애드온 → **Cloudflared**와 워처를 띄우는 **SSH 애드온** 각각에서 "부팅 시 시작(Start on boot)"과 "Watchdog"을 켠다. Watchdog은 애드온이 죽으면 HA가 다시 켠다(SSH 애드온이 다시 켜지면 초기 명령이 워처도 다시 켠다).
+3. **전원이 돌아오면 저절로 다 켜지는지 한 번 본다.** 다음에 Pi를 다시 켤 일이 있을 때(정전·재부팅), 사람이 손대지 않고 층별 살아 있음이 5층까지 정상으로 돌아오는지 본다. Pi는 전원이 들어오면 스스로 켜지고, HA·애드온·워처가 차례로 켜진다.
 
 ## RF-30 실제 완료 기록
 
@@ -457,7 +486,7 @@ for f in scripts/occupancy-watcher-standalone.mjs server/deviceActionExecutor.js
 [기기 유지보수 12.1](../device_maintenance.md#todo-now)의 "3 넘기기"를 Pi에 올린다. 위 1~9절 절차를 그대로 쓰고, 이 절은 이번 반영에서 정할 값만 적는다. **2단계를 아직 올리지 않았으면 두 단계를 한 번에 올린다** — 아래 "보낼 파일"에 2단계 6개를 더하고(겹치는 `occupancyWatcher.js`·`deviceHealthRunner.js`는 이번 판 하나만), 2단계의 확인도 함께 한다.
 
 - **보낼 파일 7개**: 바뀌는 4개 `server/occupancyWatcher.js`, `server/deviceHealthRunner.js`, `src/domain/sensorHealthDomain.js`, `src/config/eventTypes.js`(알림 이름 문구만) + Pi에 처음 가는 3개 `server/heartbeat.js`, `src/domain/deviceHandoffDomain.js`, `src/domain/deviceCauseDomain.js`(1단계 원인표 파일). `server/slackNotifier.js`도 이번에 바뀌었지만 서버만 쓰는 함수를 더한 것이라 Pi에는 보내지 않아도 된다.
-- **새 환경변수 1개(선택)**: `PROPOS_HEARTBEAT_URL` — 외부 하트비트 서비스가 준 신호 주소(`https://`만 받는다). 비워 두면 하트비트만 꺼지고 나머지는 그대로 돈다. Pi 비공개 환경파일(`.env.watcher`)에만 넣고, 주소를 채팅·문서·로그에 남기지 않는다(주소를 아는 사람은 누구나 "살아 있음" 신호를 보낼 수 있다). 워처도 이 주소를 로그에 찍지 않는다.
+- **새 환경변수 1개(선택)**: `PROPOS_HEARTBEAT_URL` — 외부 하트비트 서비스가 준 신호 주소(`https://`만 받는다). 비워 두면 하트비트만 꺼지고 나머지는 그대로 돈다. 층별 확인([기기 12.1](../device_maintenance.md#todo-now) 0-0d)을 켰으면 없어도 된다 — 워처·HA만 멈춘 것도 층별 확인이 5분 안에 안다. Pi 비공개 환경파일(`.env.watcher`)에만 넣고, 주소를 채팅·문서·로그에 남기지 않는다(주소를 아는 사람은 누구나 "살아 있음" 신호를 보낼 수 있다). 워처도 이 주소를 로그에 찍지 않는다.
 - **하트비트 서비스 설정(사람)**: healthchecks.io 같은 "신호가 끊기면 알려 주는" 서비스에 점검 하나를 만든다.
   - 주기 5분, 유예 10분 안팎 — 워처는 HA에 연결돼 있을 때만 5분마다 신호를 보낸다. Pi가 꺼지거나, 집 인터넷이 끊기거나, 워처가 죽거나, HA 연결이 끊기면 신호가 멈춘다.
   - 알림 받을 곳(이메일·Slack·문자 등)은 사람이 고른다. PROPOS는 알림 내용을 보내지 않는다 — 내용 없는 접속 한 번뿐이다.

@@ -113,6 +113,7 @@ flowchart LR
 | Pi event ingest | `x-pi-secret` | `/api/events/write` POST에 사용(기본 주소 `/api/events`는 운영에서 404). 받는 쪽은 해시·상수 시간 비교(RF-44) |
 | Cron | `Authorization: Bearer <CRON_SECRET>` | `CRON_SECRET`이 설정돼 있을 때 검사 |
 | Cloudflare 터널 알림 | `cf-webhook-auth`(우리가 정한 값 그대로 — 서명 아님) | `/api/events/tunnel-alert` POST. 서버 값 `PROPOS_CF_WEBHOOK_SECRET`이 없으면 503(꺼진 상태), 틀리면 401. 해시·상수 시간 비교(워처 공유키와 같은 방식) |
+| 외부 감시 서비스(층별 확인) | 주소의 `key=`(우리가 정한 값 — 머리글을 넣을 수 없는 감시 서비스용) | `/api/events/health` GET. 서버 값 `PROPOS_HEALTH_KEY`가 없으면 503(꺼진 상태), 틀리면 401. 해시·상수 시간 비교(워처 공유키와 같은 방식). 호출자 종류 `monitor` |
 | Worker App | 관리자가 미리 저장한 전화번호·이메일 일치 + FCM token | 운영 웹 세션과 별도; 문자 인증 없음; 연결 뒤 일부 endpoint가 token을 body/query/Bearer로 식별 |
 | Google webhook | channel token 또는 query secret | secret 불일치는 상세 오류 대신 200으로 무시하는 경로가 있음 |
 | Pi proxy | 운영 웹 session scope + Vercel→watcher 인증 header | watcher 주소와 숙소 배정을 함께 검사 |
@@ -198,6 +199,7 @@ API마다 오류 body가 완전히 통일돼 있지 않다. 현재 계약에는 
 | `POST /api/events/device-health` | Pi `deviceHealthRunner`(매시 빠른 점검·매일 07:30 전체 점검) | `x-pi-secret` | 점검 실행 결과·건강 기록 → 저장·정비 항목 갱신·알림 1회 → 201 | 같은 실행 재전송은 200 `duplicate`; 형식 오류 400, 없는 숙소 422 — Pi는 400·422를 버린다 |
 | `GET /api/events/device-registry?property_id=` | Pi `deviceHealthRunner` | `x-pi-secret` | → `{propertyId,entries,humanCheckDates,openItems}`(기기 대장·사람 점검 날짜·사전 점검에 합류할 할 일) | `property_id` 없음 400 · 읽기 |
 | `POST /api/events/tunnel-alert` | Cloudflare 알림(Tunnel Health Alert 웹훅, [IF-EXT10](#external-interfaces)) | `cf-webhook-auth` | 알림 내용은 쓰지 않는다(깨우는 신호) — 서버가 워처에 상태를 직접 묻고 숙소마다 워처 응답(DM-23)을 남긴 뒤 감시 멈춤·다시 정상 Slack 1회 → 200 `{ok, watchers:[{status, properties}]}`(주소 없음). 로그엔 알림 종류·시작/끝만 | 비밀값 미설정 503, 불일치 401 · 같은 멈춤은 다시 알리지 않음(정비 항목 이력) · 502·504·HA 미연결이면 8초 뒤 두 번 더 묻는다 · 확인이 실패해도 200 |
+| `GET /api/events/health?key=` | 외부 감시 서비스(UptimeRobot 5분, [IF-EXT11](#external-interfaces)) | 주소의 `key` | 서버가 워처에 상태를 직접 묻고 층 다섯(웹 → 집 가는 길 → 워처 → HA → 기기 점검)으로 푼다 → 정상 200 `{status:'PROPOS_OK', checkedAt, pis:[{properties?, firstFailed, layers}]}`, 1~4층 중 하나라도 끊기면 503 `PROPOS_DOWN`(주소·숙소 이름·손님 정보 없음, `no-store`). 결과가 지난번(KV)과 바뀐 때만 DM-23 기록·Slack 1회 | 비밀값 미설정 503, 불일치 401 · 거절 말고는 5초 뒤 한 번 더 묻는다 · 결과가 같으면 DB를 열지 않는다 · KV가 없으면 답만 한다 · 집에 물어 끊긴 503은 서버 오류 기록에 넣지 않는다(워처 주소 없음·서버 안의 실패로 묻지도 못한 503은 남긴다 — `reason`으로 구분) |
 | `POST /api/events` (기본 주소) | 사용하는 곳 없음 | — | 운영에서 404 — catch-all 진입점이 기본 주소를 받지 않는다. 옛 수신 분기(`eventService`)는 2026-12-14에 지웠다(함수에 닿으면 405) | Pi 이벤트는 `/write`로만 |
 
 Pi는 환경파일에 적은 전체 `/api/events/write` 주소로만 보낸다. 코드 기본값은 없다(RF-55). DEMO profile에서는 쓰기가 403이다. ingest 성공은 DB 저장·처리 결과를 의미하며, Slack 등 후속 전달 성공은 저장 결과와 별개다(실패해도 응답은 200 — [data-storage-design 5-2](docs/data-storage-design.md)).
@@ -317,6 +319,7 @@ DEMO profile에서는 HA·monitoring·camera 운영 접근이 403이다. OPERATO
 | IF-EXT08 | Slack | 운영자가 메시지 확인 | 브리핑·실패·배정 알림 | webhook URL | Slack은 알림 채널이며 DB 상태·로그 정본이 아님 | [_slack.js](server/cleaning/_slack.js), [slackNotifier](server/slackNotifier.js) |
 | IF-EXT09 | Vercel cron | 정해진 UTC schedule로 HTTP GET | `{ok,ran}` 또는 결과 | platform auth + 선택 `CRON_SECRET` | 등록된 schedule과 handler 내부 하위 작업을 구분 | [vercel.json](vercel.json), [cron API](api/cron/%5B...slug%5D.js) |
 | IF-EXT10 | Cloudflare 알림 | 집 터널 상태가 바뀜(Down·Healthy) → 웹훅 | 없음 — 서버는 받고 워처에 직접 묻는다(IF-EXT05) | 웹훅 비밀값(`cf-webhook-auth`, Vercel `PROPOS_CF_WEBHOOK_SECRET`) | 알림 형식이 문서에 없어 내용을 쓰지 않는다. 특정 터널만 고를 수 없어 계정의 다른 터널 알림에도 깨어 묻는다. 알림이 늦거나 없으면 아침·밤 정기 작업이 잡는다([기기 13절 11번](docs/device_maintenance.md#dm-q3)) | [watcherLiveness](server/watcherLiveness.js), [events API](api/events/%5B...slug%5D.js) |
+| IF-EXT11 | 외부 감시 서비스(UptimeRobot 무료) | 5분마다 층별 확인 주소를 묻고 `PROPOS_OK` 글자가 없으면 운영자에게 메일·앱 알림 | 층별 확인 응답(IF-EVENT `GET /api/events/health`) | 주소의 비밀값(Vercel `PROPOS_HEALTH_KEY`) — 비밀값과 주소는 감시 서비스 설정에만 | PROPOS 서버(웹)가 죽었을 때 알리는 유일한 길이다. 주소를 아는 사람은 층별 결과를 볼 수 있다(숙소 이름·손님 정보는 없다). 감시 서비스가 멈추면 아침·밤 정기 작업이 받친다([기기 13절 12번](docs/device_maintenance.md#dm-q4)) | [watcherLiveness](server/watcherLiveness.js), [events API](api/events/%5B...slug%5D.js) |
 
 ---
 
@@ -716,6 +719,7 @@ sequenceDiagram
 | [IF-EXT08](#external-interfaces) Slack | [TC-WRK-CLEANING-FOLLOWUP-HANDLER](tests/handler/s30.cleaning-followup.test.js) · [TC-DEV-SENSOR-PRECHECK](tests/handler/s142.sensor-precheck.test.js) |
 | [IF-EXT09](#external-interfaces) Vercel cron | [TC-CLK-CRON-TICK](tests/handler/s34.cron-tick.test.js) · [TC-SCH-DAILY-RESERVATION-SYNC](tests/handler/s115.daily-reservation-sync.test.js) |
 | [IF-EXT10](#external-interfaces) Cloudflare 알림 | [TC-DEV-TUNNEL-ALERT](tests/handler/s199.tunnel-alert.test.js) · [TC-DEV-WATCHER-RESPONSE-SQL](tests/integration/s199.watcher-response-sql.test.js) · [TC-DEV-WATCHER-STOP-LINE](tests/handler/s198.watcher-stop-line.test.js) |
+| [IF-EXT11](#external-interfaces) 외부 감시 서비스 | [TC-DEV-LIVENESS-LADDER](tests/handler/s200.liveness-ladder.test.js) · [TC-DEV-WATCHER-STOP-LINE](tests/handler/s198.watcher-stop-line.test.js) |
 | [SEQ-01](#seq-login) 로그인과 숙소 범위 | [TC-AUTH-OPERATOR-AUTH](tests/handler/s76.operator-auth.test.js) · [TC-AUTH-OPERATOR-SCOPE-HANDLERS](tests/handler/s78.operator-scope-handlers.test.js) |
 | [SEQ-02](#seq-report) 보고와 상세 조회 | [TC-RPT-STATS-SERVICE](tests/handler/s23.stats-service.test.js) · [TC-RPT-METRIC-DRILLDOWN](tests/handler/s38.metric-drilldown.test.js) · [TC-SCH-CLEANING-DAY-SLOTS-SQL](tests/integration/s158.cleaning-day-slots-sql.test.js) |
 | [SEQ-03](#seq-reservation-cleaning) 예약·청소·배정 | [TC-SCH-RESERVATION-CHANGES-SQL](tests/integration/s115.reservation-changes-sql.test.js) · [TC-WRK-CLEANING-INITIAL-DELIVERY](tests/integration/s109.cleaning-initial-delivery.test.js) · [TC-WRK-CALENDAR-CLEANING-TIMES-SQL](tests/integration/s89.calendar-cleaning-times.test.js) |

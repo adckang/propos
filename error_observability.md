@@ -72,7 +72,7 @@ flowchart TD
 
 | 무슨 일이 생기면 | 지금 1층에 보이는 것 | 그동안 확인하는 법 | 언제 없어지나 |
 | --- | --- | --- | --- |
-| Pi나 집 인터넷이 멈춘다 | 서버가 워처에 물어 감시 멈춤 Slack 한 번(`🔧 감시 멈춤 — Pi 점검: 집 터널 연결이 끊겼어요 … · 사람이 챙길 다음 일정: …`, 조치 안내 링크)과 아침·밤 브리핑 맨 위 줄이 나온다 — Pi 반영 전에도. 묻는 때는 아침·밤 정기 작업이고, Cloudflare 터널 알림을 설정하면 몇 분 안이다([기기 13절 11번](docs/device_maintenance.md#dm-q3)) | 알림을 설정하기 전에는 손님이 들어오는 날 대시보드를 새로 열어 숙소 상세에 **기기상태** 칸이 있는지 본다. 없으면 집에 닿지 못한 것이다 | 집 터널이 끊기는 멈춤은 Cloudflare 터널 알림(사람이 설정, [기기 12.1](docs/device_maintenance.md#todo-now) 0-0a·0-0b)으로 몇 분 안에 안다. 터널은 살아 있고 워처·HA만 멈춘 경우는 외부 하트비트(Pi 반영·가입)가 맡는다 |
+| Pi나 집 인터넷이 멈춘다 | 서버가 워처에 물어 감시 멈춤 Slack 한 번(`🔧 감시 멈춤 — Pi 점검: 집 터널 연결이 끊겼어요 … · 사람이 챙길 다음 일정: …`, 조치 안내 링크)과 아침·밤 브리핑 맨 위 줄이 나온다 — Pi 반영 전에도. 묻는 때는 층별 확인(외부 감시 서비스가 5분마다, [기기 13절 12번](docs/device_maintenance.md#dm-q4))과 아침·밤 정기 작업이다. 감시 서비스도 따로 메일·앱으로 알린다(PROPOS 서버가 죽었을 때도) | 층별 확인 주소를 열면 처음 끊긴 층(집 가는 길·워처·HA)이 보인다. 층별 확인을 켜기 전에는 손님이 들어오는 날 대시보드를 새로 열어 숙소 상세에 **기기상태** 칸이 있는지 본다. 없으면 집에 닿지 못한 것이다 | 층별 확인(사람이 설정, [기기 12.1](docs/device_maintenance.md#todo-now) 0-0d)을 켜면 웹·집 가는 길·워처·HA 어느 층이 멈춰도 5분 안에 안다. Cloudflare 터널 알림·외부 하트비트는 선택이다 |
 | 기기 배터리가 닳거나 연결이 끊긴다 | 매일 아침 `🔧 기기 점검이 아직 시작되지 않았어요`. Pi에 점검을 반영하기 전이라 늘 나오는 줄이다 | 숙소 상세의 기기상태 | Pi 반영([기기 12.1](docs/device_maintenance.md#todo-now)) |
 | 앞으로의 예약이 한꺼번에 사라져 보인다(3건 이상이면서 절반 넘게, 또는 전부) | 아무것도 오지 않는다. 취소로 처리하지 않고 넘어간다 | Airbnb 달력과 대시보드가 다른지 본다 | 일부러 이렇게 두었다 — 이유는 [청소 자동화 4절의 "한꺼번에 사라지면"](docs/cleaning-automation-design.md#mass-vanish) |
 
@@ -315,6 +315,7 @@ flowchart TD
 | evening cron | iCal sync·Pi 예약 전송·기기 감시의 감시·내일 청소 알림은 실패 격리; followup 실패는 결산까지 영향 가능 | 상위 500 | 운영자가 결산·followup 상태 확인 |
 | HA·Pi polling | UI interval에서 다음 poll이 자연 재시도 | 이전 값 유지 또는 inactive 표시 | 장기 장애 시 watcher·HA 연결 확인 |
 | 정기 작업·Cloudflare 터널 알림의 워처 상태 확인 | 정기 작업은 재시도하지 않음 — 다음 정기 작업(하루 두 번)이 다시 묻는다. 터널 알림은 502·504·HA 미연결(막 켜진 Pi)일 때만 8초 뒤 두 번 더 묻는다 — 530·거절·응답 없음은 기다려도 그대로다 | 5초 안에 응답이 없으면 멈춤으로 본다. 530·502·504·HA·공유키로 끊긴 곳을 가른다. HA 연결 값이 없으면 멈췄다고 단정하지 않는다. 알림 내용은 믿지 않는다(깨우는 신호). 확인이 실패해도 브리핑·결산·웹훅 응답은 나간다 | 워처 응답 항목(DM-23)에 남기고 감시 멈춤 Slack 한 번, 그 브리핑·결산 맨 위에 숙소마다 한 줄(기기 DM-Q1·DM-Q3) — [조치 안내](docs/operator-runbook.md#watcher-stopped) |
+| 층별 확인(외부 감시 서비스가 5분마다 `GET /api/events/health`) | 거절(401·403)만 빼고 어떤 실패든 5초 뒤 한 번 더 묻는다(몇 초짜리 흔들림) | 위층부터 처음 끊긴 층에서 멈춘다(웹 → 집 가는 길 → 워처 → HA, 5층 기기 점검은 보여 주기만). 결과가 지난번(KV)과 같으면 DB를 열지 않는다. KV를 읽지 못하면 바뀐 것으로 본다. 기록·알림이 하나라도 실패하면 지난번 결과를 바꾸지 않아 다음 확인이 다시 한다. KV가 없으면 답만 한다 | 1~4층이 끊기면 503 `PROPOS_DOWN` → 감시 서비스가 메일·앱으로(서버가 죽어도 이것은 온다). 바뀐 때만 워처 응답(DM-23)·Slack 한 번. 집에 물어 끊긴 503은 서버 오류 기록에 넣지 않고, 묻지도 못한 503(워처 주소 없음·서버 안의 실패)은 남긴다 — [조치 안내](docs/operator-runbook.md#watcher-stopped) |
 | Pi 일정 시각의 확인(퇴실·입실·청소) | 재시도하지 않음 — 퇴실은 유예 20분 안의 퇴장 신호만 기다림 | 확인 전엔 해당 기기 제어를 하지 않음. 센서 꺼짐·감시 멈춤이면 지연·미감지로 단정하지 않고 `확인 불가` | 운영자가 직접 판단·제어(Slack + HA 앱, DEC-11·16) |
 | 감지 센서 상태 | 반복 알림 없음(30분 꺼짐 알림은 없앰) | 퇴실·입실 하루 전·2시간 전에 미리 점검 | 꺼져 있으면 운영자 사전 알림(DEC-12) |
 | IR 냉방 토글(입실 준비) | 근거 있는 복구 1회만 — 거실 온도 추세로 작동 여부 판단(기본 20분·0.3°C, 설정 가능) | 정지 미확인·재시작·무반응에는 반복 토글하지 않음 | 실패 기록·운영자 알림(ACT-21). 겨울에는 입실 준비 자동화를 켜지 않음(DEC-19) |
@@ -346,10 +347,10 @@ flowchart TD
 
 - 구조화 로그 한 줄([logger.js](server/observability/logger.js)): `{timestamp, level, service, operation, requestId, actorType, tag, message, details, …, error}` JSON 하나. 값은 [7.4](#target-masking) 규칙으로 가린다([redact.js](server/observability/redact.js)). 로그를 만들다 실패해도(JSON이 안 되는 값) 요청은 깨지지 않고 맥락 칸과 안내 한 줄만 남는다.
   - API 오류 경계: 던져진 오류·5xx는 ERROR, 핸들러가 직접 보낸 5xx는 WARN 한 줄. 4xx는 남기지 않는다(소음).
-  - 서버 오류 기록(DEC-35, [serverErrorLedger.js](server/observability/serverErrorLedger.js)): 운영 로그는 1시간만 남으므로 오류 경계가 5xx마다 KV에 한 줄을 남긴다 — 요청 번호·곳(`operation`)·상태·`code`·가린 원인 한 줄, 최근 200건, 14일. 응답을 보낸 뒤에 난 실패(200을 보내고 나서 실패)도 `afterResponse`로 남는다. 고장이 아니라 "나중에 다시 보내 달라"고 일부러 답하는 503(Gmail 알림이 겹쳤을 때, `markRetryRequest`)은 로그에만 남고 이 기록에는 들어가지 않는다. 거꾸로 4xx라도 보낸 쪽이 고칠 수 없고 사람이 고쳐야 하는 거절(code 목록의 `ledger` 칸 — 지금은 Pi와 서버의 이상 기준 어긋남 하나)은 로그 한 줄과 함께 남고, 밤 결산에 그 말이 붙는다(DEC-41). 응답은 쓰기를 마친 뒤에 끝난다(응답이 나간 뒤의 일은 Vercel이 멈출 수 있다, 길어도 1.5초). 같은 곳·상태·`code`는 서버 인스턴스마다 10분에 한 번만 쓰고 그 사이 반복은 횟수만 다음 기록에 싣는다 — 화면이 5초마다 묻는 워처 상태가 Pi가 꺼진 동안 KV를 채우지 않게(그래서 건수는 대략이다). 밤 10시 결산이 지난 결산 뒤 것을 곳별로 묶어 한 줄로 붙인다(10.2 DEC-35).
+  - 서버 오류 기록(DEC-35, [serverErrorLedger.js](server/observability/serverErrorLedger.js)): 운영 로그는 1시간만 남으므로 오류 경계가 5xx마다 KV에 한 줄을 남긴다 — 요청 번호·곳(`operation`)·상태·`code`·가린 원인 한 줄, 최근 200건, 14일. 응답을 보낸 뒤에 난 실패(200을 보내고 나서 실패)도 `afterResponse`로 남는다. 고장이 아니라 "나중에 다시 보내 달라"고 일부러 답하는 503(Gmail 알림이 겹쳤을 때, `markRetryRequest`)은 로그에만 남고 이 기록에는 들어가지 않는다. 층별 확인의 "집 쪽이 끊겼다" 503(`PROPOS_DOWN`)과 집 터널이 끊겨(Cloudflare 530) 난 HA 중계 실패(`sendInternalError`의 `reportedElsewhere`)도 같다 — 서버 고장이 아니고, 같은 멈춤은 감시 멈춤(DM-23) 한 곳에서 한 번 알린다(기기 13절 12번). 거꾸로 4xx라도 보낸 쪽이 고칠 수 없고 사람이 고쳐야 하는 거절(code 목록의 `ledger` 칸 — 지금은 Pi와 서버의 이상 기준 어긋남 하나)은 로그 한 줄과 함께 남고, 밤 결산에 그 말이 붙는다(DEC-41). 응답은 쓰기를 마친 뒤에 끝난다(응답이 나간 뒤의 일은 Vercel이 멈출 수 있다, 길어도 1.5초). 같은 곳·상태·`code`는 서버 인스턴스마다 10분에 한 번만 쓰고 그 사이 반복은 횟수만 다음 기록에 싣는다 — 화면이 5초마다 묻는 워처 상태가 Pi가 꺼진 동안 KV를 채우지 않게(그래서 건수는 대략이다). 밤 10시 결산이 지난 결산 뒤 것을 곳별로 묶어 한 줄로 붙인다(10.2 DEC-35).
   - 서버 전용 파일의 `console.*`([console.js](server/observability/console.js)): Pi와 같이 쓰지 않는 `api/`·`server/` 파일은 `console`을 이 모듈에서 가져온다. 부르는 모양(`console.error('[태그] 무엇이 실패 (숙소):', e.message)`)은 그대로이고, 남는 것은 `tag`(맨 앞 영문 태그)·`message`(가린 문장)·`details`(가린 객체)·`error`(가린 요약) 칸의 한 줄이다. Vercel 로그에서는 옛 `[태그]` 대신 `"tag":"태그"`로 찾는다. 새 파일도 이 규칙을 지키는지 계약 시험이 본다([TC-RUNTIME-REQUEST-CONTEXT](tests/handler/s173.observability-request-context.test.js)).
 - 요청 번호(`req_` + 16진수 12자리): API 요청마다 만들어 응답 헤더 `X-Request-Id`·JSON 오류 본문·5xx 문장에 싣는다. 오류 경계가 핸들러를 요청 맥락([requestContext.js](server/observability/requestContext.js)) 안에서 실행하므로, 그 요청이 부르는 모든 서버 함수의 로그 한 줄에 같은 번호·`service`·`operation`이 저절로 붙는다 — 크론 한 번(아침 브리핑)이 도는 예약 동기화·청소 요청·문자·구글 호출 로그가 한 번호로 이어진다. 여러 요청이 같이 기다리는 조회(워처 숙소 목록)와 공용 DB 연결의 오류는 처음 부른 요청의 것이 아니므로 번호 없이 남는다. DB에는 저장하지 않는다. 실행을 넘는 흐름(예약 → 청소 일정 → 다음 크론의 요청)을 잇는 번호는 없다 — 업무 ID(`jobId`·숙소)로 잇는다.
-- 호출자(`actorType`): 자격을 확인한 곳이 요청에 적는다 — 로그인 문지기(`admin`·`operator`·`anonymous`), 크론 키(`cron`), Pi 키(`pi`), 담당자 앱(`worker`), 구글 알림(`google`), 담당자 문자 링크(`cleaner-link`), Cloudflare 터널 알림(`cloudflare`, 기기 13절 11번). 정해진 이름만 남고 계정 ID·사람 이름은 남지 않는다. 인증이 꺼져 있으면(`off`) 비어 있다.
+- 호출자(`actorType`): 자격을 확인한 곳이 요청에 적는다 — 로그인 문지기(`admin`·`operator`·`anonymous`), 크론 키(`cron`), Pi 키(`pi`), 담당자 앱(`worker`), 구글 알림(`google`), 담당자 문자 링크(`cleaner-link`), Cloudflare 터널 알림(`cloudflare`, 기기 13절 11번), 외부 감시 서비스의 층별 확인(`monitor`, 기기 13절 12번). 정해진 이름만 남고 계정 ID·사람 이름은 남지 않는다. 인증이 꺼져 있으면(`off`) 비어 있다.
 - `operation`은 경로 첫 칸만(`cleaning.d`, `cron.morning`) — 거절 토큰·숙소 이름·UUID·긴 숫자 ID가 든 칸은 `:param`으로 바꿔 남기지 않는다.
 - 문자열 로그로 남는 곳: Pi와 같이 쓰는 파일(Pi 워처 진입 파일에서 닿는 파일 — 워처·`server/slackNotifier.js`·`server/haProxy.js` 등), `src/` 코드(예: 서버에서 도는 `src/application/reportingService.js`), `scripts/`. Pi 로그 형식을 바꾸지 않으려는 것이고, `src/`는 브라우저 번들에 들어가 Node 전용 모듈을 가져올 수 없다.
 - 업무에 중요한 청소 최초 발송은 DB의 `initial_delivery_state`, `initial_delivery_data`, `initial_accepted_at`에 내구성 있는 상태를 저장한다.
@@ -357,7 +358,7 @@ flowchart TD
 - Slack은 일일 브리핑·결산·배정 실패·watch 상태·앱 설치 등 운영 알림에 사용된다. Pi가 운영자에게 넘기는 문제(퇴실 지연·입실 미감지·확인 불가·청소 미감지·센서 점검)는 서버가 처음 저장할 때 한 번 Slack으로 알리고, Pi는 같은 내용을 HA 앱 알림으로도 보낸다(DEC-16).
 - 기기 유지보수([docs/device_maintenance.md](docs/device_maintenance.md#handoff))는 Pi의 매시·매일 점검 실행을 DB(점검 실행 기록·건강 기록·정비 항목)에 남긴다. 정비 항목의 이력(JSONB)에는 상태 변화와 함께 지금 바로 1회 알림을 보냈다는 표시(`notified`)·복구 알림 표시(`recovery_notified`)·바꾼 사람의 역할이 남는다 — 알림 중복 억제와 복구 알림 연결이 업무 항목 단위로 DB에 있다.
 - 기기 유지보수가 Slack에 더한 것: 아침 브리핑의 기기 한 줄(정상이어도 한 줄, 못 읽으면 "읽지 못했어요"), 지금 바로 1회 두 경우(감시 멈춤·안전 기기 이상), 하루 전·2시간 전 사전 점검의 기기 줄(제목 "기기 사전 점검").
-- Pi가 멈춘 것은 서버 밖의 외부 하트비트 서비스가 본다(Pi가 5분마다 내용 없는 접속, `PROPOS_HEARTBEAT_URL`). 코드는 있고, Pi 반영·서비스 가입은 사람 몫이다(2026-12-06 기준).
+- Pi가 멈춘 것은 서버 밖의 외부 감시 서비스가 서버의 층별 확인 주소를 5분마다 물어 본다(`PROPOS_HEALTH_KEY`, 기기 13절 12번, 2026-12-29) — 서버 자체가 죽은 것도 같은 감시가 안다. 외부 하트비트(Pi가 5분마다 내용 없는 접속, `PROPOS_HEARTBEAT_URL`)는 선택으로 남는다. 둘 다 서비스 가입·설정은 사람 몫이다.
 - Pi 워처 로그는 줄마다 한국 시각을 남긴다(RF-30).
 
 <a id="observability-flow"></a>
@@ -404,7 +405,7 @@ flowchart LR
 | 청소 배정 실패(수동 처리 필요)·전원 거절 | 청소 일정 상태가 `ESCALATED`로 바뀌는 그 한 번(상태 조건이 든 `UPDATE`) |
 | 미등록 담당자 예약 | KV — 예약 일정마다 하루 한 번, 보내는 중 표시는 1분 |
 | 퇴실이 없어진 청소(RF-16) | KV — 숙소마다 알린 기록 |
-| 기기 지금 바로 1회(감시 멈춤·안전 기기) | DB — 정비 항목 이력의 `notified`, 복구는 `recovery_notified`. 서버가 물은 워처 응답(DM-23, 정기 작업·Cloudflare 터널 알림)도 같다 — 터널 알림이 반복돼도 같은 멈춤은 한 번 |
+| 기기 지금 바로 1회(감시 멈춤·안전 기기) | DB — 정비 항목 이력의 `notified`, 복구는 `recovery_notified`. 서버가 물은 워처 응답(DM-23, 층별 확인·정기 작업·Cloudflare 터널 알림)도 같다 — 확인·알림이 반복돼도 같은 멈춤은 한 번. 층별 확인은 그 앞에서 KV에 Pi마다 지난번 결과 하나를 두어 결과가 같으면 기록하러 가지도 않는다 |
 | 하루 전 알림 실패 | 일정마다 전날 저녁 정기 작업 한 번, 보낸 일정은 KV 기록으로 건너뜀 |
 | 앱 삭제 감지·FCM 토큰 오류 | 담당자 앱 상태를 바꾸면 다음부터 앱으로 보내지 않아 다시 나지 않는다 |
 | 브리핑·결산·월간 배치·Watch 갱신 완료 | 정기 작업 한 번에 한 번 |
@@ -678,6 +679,7 @@ flowchart TD
 | ERR-C09 · Pi 이상 기록의 기준 어긋남 — 422·서버 오류 기록·밤 결산 한 줄(DEC-41) | [TC-STA-NOISE-DETECTOR](tests/handler/s153.rf25-noise-detector.test.js) · [TC-STA-VACANT-ENERGY-DETECTOR](tests/handler/s154.rf25-vacant-energy-detector.test.js) · [TC-STA-DEVICE-OFFLINE-DETECTOR](tests/handler/s155.rf25-device-offline-detector.test.js) · [TC-RUNTIME-SERVER-ERROR-LEDGER](tests/handler/s177.server-error-ledger.test.js) |
 | 기기 지금 바로 1회 알림·Slack 실패 시 다시 보내기·감시의 감시·하트비트 | [TC-DEV-HANDOFF-WIRING](tests/handler/s169.device-handoff-wiring.test.js) · [TC-DEV-HANDOFF-SQL](tests/integration/s169.device-handoff-sql.test.js) · [TC-DEV-HEALTH-WATCHDOG](tests/integration/s168.device-health-watchdog-sql.test.js) |
 | 서버가 물은 워처 응답(DM-23)·Cloudflare 터널 알림 — 끊긴 곳 가르기, 지금 바로 1회·다시 정상, 한 멈춤에 알림 하나, 웹훅 비밀값(503·401) | [TC-DEV-WATCHER-STOP-LINE](tests/handler/s198.watcher-stop-line.test.js) · [TC-DEV-TUNNEL-ALERT](tests/handler/s199.tunnel-alert.test.js) · [TC-DEV-WATCHER-RESPONSE-SQL](tests/integration/s199.watcher-response-sql.test.js) |
+| 층별 확인 — 층 다섯·처음 끊긴 층에서 멈춤, 끊기면 503, 흔들림 한 번 더, 바뀔 때만 기록(같으면 DB 안 열기), KV 없음·KV 실패·기록 실패·Slack 실패, 끊김 503과 집 터널 530 HA 중계 실패는 서버 오류 기록에서 빼기, 비밀값(503·401) | [TC-DEV-LIVENESS-LADDER](tests/handler/s200.liveness-ladder.test.js) · [TC-RUNTIME-SERVER-ERROR-LEDGER](tests/handler/s177.server-error-ledger.test.js) · [TC-AUTH-OPERATOR-DEVICE-SCOPE](tests/handler/s79.operator-device-scope.test.js) |
 | [자동 재시도와 보류](#retry-intervention) | [TC-WRK-CLEANING-INITIAL-DELIVERY](tests/integration/s109.cleaning-initial-delivery.test.js) · [TC-REC-EVENT-DELIVERY](tests/handler/s106.event-delivery.test.js) |
 | ERR-L01·L02·L03·L04 · API 오류 경계(code·요청 번호 덧붙이기, 5xx 고정 문장, 화면이 부르는 청소 API의 405 JSON)·응답 code 목록 | [TC-RUNTIME-ERROR-BOUNDARY](tests/handler/s171.observability-error-boundary.test.js) · [TC-RUNTIME-ERROR-CATALOG](tests/unit/s171.error-catalog.test.js) |
 | ERR-L05·L06 · 구조화 로그 한 줄·가리기·공통 오류 타입 | [TC-RUNTIME-REDACT](tests/unit/s171.observability-redact.test.js) |
@@ -751,3 +753,4 @@ flowchart TD
 | 2026-12-15 | **DEC-40 정기 작업의 예약 가져오기 실패 한 줄 — 운영 반영.** 실패한 날의 브리핑·결산에만 숙소 이름과 `할 일:` 링크. 200으로 온 오류 페이지·잘린 달력도 실패로 센다(온 예약은 저장) | `429767d` |
 | 2026-12-16 | **일부러 답한 503은 서버 오류로 세지 않는다(DEC-35 보완) — 운영 반영.** 아침 8시 8분에 Gmail 알림 3건이 겹쳐, 앞의 것을 처리하는 동안 둘에 "나중에 다시"(503)라고 답했고 2초 뒤 둘 다 처리됐다. 고장이 아닌데 서버 오류 기록에 2건이 남아 밤 결산의 헛경고가 될 뻔했다. 이제 로그에만 남는다. 고치기 전에 남은 2건은 12-16 밤 결산에 한 번 실린다 | `cf1ca80` |
 | 2026-12-23 | **DEC-41 이상 기준 어긋남은 그 기록만 따로 — 운영 반영.** 소음·빈방 에너지·기기 꺼짐 서버 파일이 Pi와 기준이 다른 기록에 422(`ANOMALY_CRITERION_MISMATCH`, 문장에 Pi 값·서버 값)로 답하고, 오류 경계가 4xx인데도 서버 오류 기록에 남겨 밤 결산에 `events.write 422 이상 기준이 Pi와 달라요` 한 줄(다른 4xx는 그대로 빠진다). 배포 뒤 운영 사이트·이벤트 API가 뜨는 것만 확인했다 — 실제 어긋난 기록은 기준을 바꿀 때만 생겨 아직 없다 | `ef99dd4` |
+| 2026-12-29 | **집이 끊긴 일은 서버 오류로 세지 않는다(DEC-35 보완, 기기 DM-Q4) — 로컬 완료.** 층별 확인의 "집 쪽이 끊겼다" 503(`PROPOS_DOWN`)과, 집 터널이 끊겨(Cloudflare 530) 난 HA 중계 실패(화면의 HA 호출 일곱 곳 · 운영자 영역 조회)는 로그에만 남고 서버 오류 기록에 들어가지 않는다 — 집이 끊기면 밤 결산의 서버 오류 줄(`ha.template` 등)이 감시 멈춤 줄과 같은 일을 두 번 말할 수 있었다. 같은 멈춤은 감시 멈춤(DM-23) 한 곳에서 한 번. 호출자 종류에 `monitor` | (이 커밋) |

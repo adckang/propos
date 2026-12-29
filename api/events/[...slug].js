@@ -13,6 +13,8 @@
  * GET  /api/events/device-maintenance?view=monthly&month=YYYY-MM  월간 기기 점검(10.5 ③) — 달을 안 주면 지난달
  * POST /api/events/tunnel-alert     Cloudflare 터널 상태 알림 → 서버가 워처에 직접 묻고 감시 멈춤·다시 정상을 남긴다(DM-23,
  *                                   docs/device_maintenance.md 13절 11번). 비밀값 헤더 cf-webhook-auth = PROPOS_CF_WEBHOOK_SECRET
+ * GET  /api/events/health?key=…      층별 살아 있음(DM-Q4, 13절 12번) — 외부 감시 서비스가 몇 분마다 묻는다. 웹 → 집 가는 길 → 워처
+ *                                   → HA → 기기 점검 순으로 처음 끊긴 층을 답한다(끊기면 503). 바뀔 때만 DM-23 기록·Slack. key = PROPOS_HEALTH_KEY
  */
 
 import { console } from "../../server/observability/console.js"; // 가린 구조화 로그 한 줄(error_observability 10절)
@@ -25,7 +27,9 @@ import { queryEvents, insertEvent } from "../../src/infrastructure/eventReposito
 import { validateWriteEvent } from "../../src/domain/eventValidation.js";
 import { notifyDeviceAlert, notifyEvent } from "../../server/cleaning/_slack.js"; // 서버 Slack 출구 하나 — 가린 뒤 보낸다(ALR.1.1)
 import { hasWatcherSecret } from "../../server/watcherAuth.js";
-import { checkWatchersNow, cloudflareAlertSummary, hasCloudflareWebhookSecret } from "../../server/watcherLiveness.js"; // 감시 멈춤(DM-23)
+import {
+  checkWatchersNow, cloudflareAlertSummary, hasCloudflareWebhookSecret, hasHealthKey, livenessAnswer, livenessGateFromEnv,
+} from "../../server/watcherLiveness.js"; // 감시 멈춤(DM-23)·층별 살아 있음(DM-Q4)
 import { pushReservationAfterCheckout } from "../../server/watcherReservationSync.js"; // 퇴실 기록 → 그 숙소 워처에 지금 예약(PREP-07)
 import { DATA_PROFILE, resolveServerDataProfile } from "../../src/config/dataProfile.js";
 import {
@@ -48,7 +52,7 @@ import { kstMonthOf, kstMonthRange, previousKstMonth } from "../../src/domain/de
 
 import { requireScope } from "../../server/auth/operatorAuth.js";
 import { canAccessProperty, scopeQueryIds } from "../../server/auth/operatorAccounts.js";
-import { sendInternalError, withErrorBoundary } from "../../server/observability/httpBoundary.js";
+import { markRetryRequest, sendInternalError, withErrorBoundary } from "../../server/observability/httpBoundary.js";
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 // 기기 넘기기 — 저장(커밋)이 끝난 뒤 지금 바로 1회 알림을 Slack 으로 보낸다(D-014 순서). 항목 이력에 이미 "알림"이 남아
@@ -125,7 +129,25 @@ async function handler(req, res) {
       const body = await readBody(req);
       console.warn(`[tunnel-alert] Cloudflare 알림: ${cloudflareAlertSummary(body)}`);
       const { results } = await checkWatchersNow(db, { retries: 2, retryDelayMs: 8_000, label: "tunnel-alert" });
-      return sendJson(res, 200, { ok: true, watchers: results });
+      return sendJson(res, 200, { ok: true, watchers: results.map(({ status, properties }) => ({ status, properties })) });
+    }
+
+    // GET /api/events/health?key=… — 층별 살아 있음(13절 12번). 외부 감시 서비스가 몇 분마다 부른다.
+    // 이 주소가 답하면 1층(웹)은 산 것이고, 서버가 워처에 물어 아래층을 차례로 본다. 끊겨 보이면 5초 뒤 한 번 더 묻는다(흔들림).
+    // 결과가 바뀔 때만 DM-23 기록·Slack(KV 에 지난 결과 하나) — 몇 분마다 DB 를 깨우지 않는다. 응답에 주소·숙소 이름은 없다.
+    if (action === "health" && req.method === "GET") {
+      res.setHeader("Cache-Control", "no-store");
+      if (!process.env.PROPOS_HEALTH_KEY) return sendJson(res, 503, { error: "Health check not configured" });
+      const key = typeof req.query?.key === "string" ? req.query.key
+        : new URLSearchParams(String(req.url || "").split("?")[1] || "").get("key");
+      if (!hasHealthKey(key, process.env)) return sendJson(res, 401, { error: "Unauthorized" });
+      req.actorType = "monitor";
+      const gate = await livenessGateFromEnv(process.env);
+      const answer = livenessAnswer(await checkWatchersNow(db, { retries: 1, retryDelayMs: 5_000, retryAnyFailure: true, gate, label: "health" }));
+      // 집에 물어 "집 쪽이 끊겼다"는 답은 서버 고장이 아니다 — 서버 오류 기록·밤 결산에 넣지 않는다(멈춤은 DM-23 이 알린다).
+      // 묻지도 못한 것(워처 주소 없음·서버 안의 실패)은 사람이 고칠 일이라 그대로 남긴다.
+      if (answer.homeDown) markRetryRequest(res);
+      return sendJson(res, answer.status, answer.body);
     }
 
     // Pi machine routes share one credential; GET keeps its existing

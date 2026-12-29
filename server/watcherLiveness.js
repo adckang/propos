@@ -19,7 +19,7 @@
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { console } from './observability/console.js'; // 가린 구조화 로그 한 줄(error_observability 10절)
 import { parseWatcherUrls, watcherRejectedServer, watcherRequestHeaders } from './auth/watcherScope.js';
-import { WATCHER_RESPONSE } from '../src/domain/deviceHealthDomain.js';
+import { WATCHDOG_STALE_HOURS, WATCHER_RESPONSE, runDeviceCheck } from '../src/domain/deviceHealthDomain.js';
 import { recordWatcherResponse, releaseImmediateAlert } from './deviceHealthStore.js';
 import { notifyDeviceAlert } from './cleaning/_slack.js'; // 서버 Slack 출구 하나 — 가린 뒤 보낸다(ALR.1.1)
 import { RUNBOOK } from './cleaning/_runbook.js';
@@ -59,7 +59,18 @@ function kstMinute(value) {
 
 const isoField = value => (typeof value === 'string' && timeMs(value) != null ? value : null);
 
-/** Pi 한 대의 지금 상태 — { status: WATCHER_RESPONSE 값, state: 다시 켜진 시각 { hostBootedAt, watcherStartedAt } | null } */
+/** 워처가 이미 한 기기 점검의 마지막 결과(5층) — 옛 워처면 null */
+function deviceCheckOf(body) {
+  const run = body?.deviceHealth?.lastRun;
+  if (!run || typeof run !== 'object') return null;
+  const action = Number(run.counts?.action);
+  return { at: isoField(run.at), action: Number.isFinite(action) && action > 0 ? action : 0 };
+}
+
+/**
+ * Pi 한 대의 지금 상태 — { status: WATCHER_RESPONSE 값, state: 다시 켜진 시각 { hostBootedAt, watcherStartedAt } | null,
+ *   devices: 워처가 이미 한 기기 점검의 마지막 결과 { at, action } | null }
+ */
 async function probeWatcher(url, { env, fetchImpl, timeoutMs }) {
   let response;
   try {
@@ -78,21 +89,131 @@ async function probeWatcher(url, { env, fetchImpl, timeoutMs }) {
   if (!body || typeof body !== 'object') return { status: WATCHER_RESPONSE.unreachable, state: null };
   const state = { hostBootedAt: isoField(body.hostBootedAt), watcherStartedAt: isoField(body.watcherStartedAt) };
   // HA 연결 값이 없으면(모르면) 멈췄다고 단정하지 않는다
-  return { status: body.wsConnected === false ? WATCHER_RESPONSE.haDisconnected : WATCHER_RESPONSE.ok, state };
+  return { status: body.wsConnected === false ? WATCHER_RESPONSE.haDisconnected : WATCHER_RESPONSE.ok, state, devices: deviceCheckOf(body) };
 }
 
 /** 터널은 살아 있는데 워처·HA 연결이 아직 켜지는 중일 수 있는 결과 — 막 켜진 Pi. 터널 끊김·거절·응답 없음은 기다려도 그대로다 */
 const STARTING_UP = new Set([WATCHER_RESPONSE.watcherDown, WATCHER_RESPONSE.haDisconnected]);
 
-/** 켜지는 중이면 조금 기다렸다가 다시 묻는다 — 터널이 돌아온 직후 워처가 아직 켜지는 중일 수 있다(웹훅만) */
+/**
+ * 끊겨 보이면 조금 기다렸다가 다시 묻는다. 웹훅: 켜지는 중일 때만(터널이 돌아온 직후 워처가 아직 켜지는 중일 수 있다).
+ * 층별 확인(retryAnyFailure): 거절만 빼고 끊김마다 한 번 더 — 몇 초짜리 흔들림을 멈춤으로 알리지 않게.
+ */
 async function probeWithRetries(url, options) {
-  const { retries = 0, retryDelayMs, sleep } = options;
+  const { retries = 0, retryDelayMs, sleep, retryAnyFailure = false } = options;
+  const again = status => (retryAnyFailure
+    ? status !== WATCHER_RESPONSE.ok && status !== WATCHER_RESPONSE.rejected
+    : STARTING_UP.has(status));
   let probe = await probeWatcher(url, options);
-  for (let i = 0; i < retries && STARTING_UP.has(probe.status); i += 1) {
+  for (let i = 0; i < retries && again(probe.status); i += 1) {
     await sleep(retryDelayMs);
     probe = await probeWatcher(url, options);
   }
   return probe;
+}
+
+/**
+ * 층별 살아 있음(2026-12-29 DM-Q4) — 위층부터 차례로. 처음 끊긴 층에서 멈추고 그 아래는 "확인 못 함".
+ * 1~4층은 감시가 살아 있는가(하나라도 끊기면 PROPOS_DOWN), 5층은 워처가 이미 한 기기 점검 결과를 보여 줄 뿐이다 —
+ * 기기 문제 알림은 기기 점검 흐름(정비 항목)이 맡는다.
+ */
+export const LIVENESS_LAYERS = Object.freeze([
+  { key: 'web', name: '웹(PROPOS 서버)' },
+  { key: 'home', name: '집 가는 길(Pi 전원·집 인터넷·터널)' },
+  { key: 'watcher', name: '워처 프로그램' },
+  { key: 'ha', name: 'HA' },
+  { key: 'devices', name: '기기 점검' },
+].map(layer => Object.freeze(layer)));
+const FAILED_LAYER = Object.freeze({
+  [WATCHER_RESPONSE.tunnelDown]: 'home',
+  [WATCHER_RESPONSE.unreachable]: 'home',
+  [WATCHER_RESPONSE.watcherDown]: 'watcher',
+  [WATCHER_RESPONSE.rejected]: 'watcher',
+  [WATCHER_RESPONSE.haDisconnected]: 'ha',
+});
+
+/** 5층 — 워처가 이미 한 기기 점검의 마지막 결과 */
+function deviceLayer(devices, now) {
+  if (!devices?.at) return { ok: null, reason: '기기 점검 기록이 아직 없어요(Pi 반영 전)' };
+  const age = now - timeMs(devices.at);
+  if (age > WATCHDOG_STALE_HOURS * 3_600_000) return { ok: false, at: devices.at, reason: `마지막 기기 점검 ${kstMinute(devices.at)} — 점검이 멈춰 있어요` };
+  if (devices.action) return { ok: false, at: devices.at, reason: `마지막 기기 점검 ${kstMinute(devices.at)} · 조치 필요 ${devices.action}건(기기 관리 화면)` };
+  return { ok: true, at: devices.at, reason: `마지막 기기 점검 ${kstMinute(devices.at)} · 조치 필요 없음` };
+}
+
+/** Pi 한 대를 물은 결과 → 층 다섯(위에서부터) */
+export function livenessLayers(probe, { now = Date.now() } = {}) {
+  const failed = FAILED_LAYER[probe?.status] ?? null;
+  const nowMs = timeMs(now) ?? Date.now();
+  let below = false;
+  return LIVENESS_LAYERS.map(({ key, name }, i) => {
+    const layer = { layer: i + 1, key, name };
+    if (below) return { ...layer, ok: null, reason: '위층이 끊겨 확인하지 못했어요' };
+    if (key === failed) {
+      below = true;
+      return { ...layer, ok: false, reason: runDeviceCheck('DM-23', { watcherResponse: probe.status }).reason };
+    }
+    if (key === 'devices') return { ...layer, ...deviceLayer(probe?.devices, nowMs) };
+    return { ...layer, ok: true };
+  });
+}
+
+/** 층별 확인 응답 — 주소·숙소 이름·손님 정보 없이 Pi 마다 층 다섯. 감시 서비스는 PROPOS_OK 글자(또는 200)로 판단한다 */
+export function livenessReport(results, { now = new Date(), failed = false } = {}) {
+  const pis = results.map(({ properties, layers }) => ({
+    ...(properties == null ? {} : { properties }), // 지난번과 같아 DB 를 읽지 않았으면 숙소 수를 모른다
+    firstFailed: layers.find(layer => layer.layer <= 4 && layer.ok === false)?.name ?? null,
+    layers,
+  }));
+  const down = !pis.length || pis.some(pi => pi.firstFailed);
+  return {
+    status: down ? 'PROPOS_DOWN' : 'PROPOS_OK',
+    checkedAt: new Date(now).toISOString(),
+    ...(pis.length ? {} : { reason: failed ? '서버가 집 쪽을 묻다가 실패했어요(서버 로그)' : '워처 주소가 설정되지 않아 집 쪽을 묻지 못했어요' }),
+    pis,
+  };
+}
+
+/**
+ * 층별 확인의 답 — 정상 200 PROPOS_OK, 1~4층이 끊기면 503 PROPOS_DOWN.
+ * homeDown: 집에 물어 "끊겼다"는 답이다 — 서버 고장이 아니라 서버 오류 기록(밤 결산)에서 뺀다(멈춤은 DM-23 이 알린다).
+ * 묻지도 못한 것(워처 주소 없음·서버 안의 실패)은 사람이 고칠 일이라 false — 서버 오류 기록에 남는다.
+ */
+export function livenessAnswer({ results = [], failed = false } = {}, { now } = {}) {
+  const body = livenessReport(results, { now, failed });
+  const ok = body.status === 'PROPOS_OK';
+  return { status: ok ? 200 : 503, body, homeDown: !ok && body.pis.length > 0 };
+}
+
+/**
+ * 바뀔 때만 기록·알림 — Pi 마다 지난번 물은 결과 하나를 KV 에 둔다(주소는 해시로만). 몇 분마다 묻더라도 DB 는 결과가
+ * 바뀔 때만 깨운다(Neon 무료 계산 시간). KV 를 읽지 못하면 바뀐 것으로 본다 — 같은 멈춤은 정비 항목이 한 번만 알린다.
+ */
+export function kvLivenessGate(kv, { ttlSeconds = 7 * 86_400 } = {}) {
+  const keyOf = url => `propos:liveness:${createHash('sha256').update(url, 'utf8').digest('hex').slice(0, 16)}`;
+  return {
+    async changed(url, status) {
+      try { return (await kv.get(keyOf(url))) !== status; } catch { return true; }
+    },
+    async commit(url, status) {
+      try { await kv.set(keyOf(url), status, { ex: ttlSeconds }); } catch { /* 다음에 다시 기록한다 */ }
+    },
+  };
+}
+
+let livenessKvOverride; // undefined → 환경변수로 판단, 그 밖 → 시험용 KV(null 이면 KV 없음)
+/** 시험 전용 — undefined 를 주면 원래대로 */
+export function _setLivenessKvForTest(kv) { livenessKvOverride = kv; }
+
+/** KV 가 없을 때 — 기록·알림 없이 답만 한다(몇 분마다 DB 를 깨우지 않게). 기록은 정기 작업이 한다 */
+const ANSWER_ONLY_GATE = Object.freeze({ answerOnly: true, changed: async () => false, commit: async () => {} });
+
+/** 층별 확인의 "바뀔 때만" 문 */
+export async function livenessGateFromEnv(env = process.env) {
+  if (livenessKvOverride !== undefined) return livenessKvOverride ? kvLivenessGate(livenessKvOverride) : ANSWER_ONLY_GATE;
+  if (!env.KV_REST_API_URL || !env.KV_REST_API_TOKEN) return ANSWER_ONLY_GATE;
+  const { kv } = await import('@vercel/kv');
+  return kvLivenessGate(kv);
 }
 
 /** 숙소마다 마지막 Pi 기록 시각 — 읽지 못하면 null(그래도 Pi 는 묻는다) */
@@ -175,72 +296,88 @@ async function sendAlert(db, alert, { outcome, upcoming, notify, release, label,
     const { sent, skipped } = await notify(text, { runbook });
     failed = !sent && !skipped;
   } catch { failed = true; }
-  if (!failed) return;
+  if (!failed) return true;
   log(`[${label}] 감시 알림이 전달되지 않음: ${alert.kind} ${alert.notificationId}`);
   await release(db, alert).catch(err => log(`[${label}] 알림 표시 되돌리기 실패: ${alert.notificationId} ${err?.message ?? err}`));
+  return false;
 }
 
 /**
  * 워처에 묻고, 숙소마다 DM-23 을 남기고, 지금 바로 1회 알림을 보낸다.
  * @param {{ connect?: Function, query: Function }} db  정비 항목은 트랜잭션이 필요하다(Pool)
  * @param {object} [options]
- *   retries·retryDelayMs: 응답이 없을 때 다시 묻기(웹훅) · label: 로그 태그 · now: 판정 시각
- *   env·fetchImpl·timeoutMs·sleep·record·notify·release·log: 시험용 주입
- * @returns {Promise<{ lines: string[], results: { status: string, properties: number }[] }>}
- *   lines: 멈춘 Pi 의 숙소마다 브리핑·결산 한 줄 · results: 주소 없이 Pi 마다 결과(웹훅 응답)
+ *   retries·retryDelayMs·retryAnyFailure: 끊겨 보일 때 다시 묻기 · label: 로그 태그 · now: 판정 시각
+ *   gate: 바뀔 때만 기록·알림(kvLivenessGate — 층별 확인) · env·fetchImpl·timeoutMs·sleep·record·notify·release·log: 시험용 주입
+ * @returns {Promise<{ lines: string[], results: { status: string, properties: number, layers: object[] }[], failed?: true }>}
+ *   lines: 멈춘 Pi 의 숙소마다 브리핑·결산 한 줄 · results: 주소 없이 Pi 마다 결과와 층 다섯(웹훅·층별 확인 응답)
+ *   · failed: 묻는 도중 서버 안에서 실패했다(로그 한 줄)
  */
 export async function checkWatchersNow(db, options = {}) {
   const {
     env = process.env, fetchImpl = (...args) => fetch(...args), timeoutMs = STATE_TIMEOUT_MS,
-    retries = 0, retryDelayMs = 8_000, sleep = ms => new Promise(resolve => setTimeout(resolve, ms)),
+    retries = 0, retryDelayMs = 8_000, retryAnyFailure = false, gate = null, sleep = ms => new Promise(resolve => setTimeout(resolve, ms)),
     now = () => new Date(), record = recordWatcherResponse, notify = notifyDeviceAlert, release = releaseImmediateAlert,
     label = 'watcher-liveness', log = (...args) => console.warn(...args),
   } = options;
   try {
     const { byId, defaultUrl } = parseWatcherUrls(env);
     const urlOf = propertyId => normUrl(byId[propertyId] ?? defaultUrl);
-    const records = await lastPiRecords(db);
+    const urls = [...new Set([...Object.values(byId), defaultUrl].map(normUrl).filter(Boolean))];
 
-    // Pi(주소)마다 맡은 숙소 — 기록이 있는 숙소와 숙소별 주소에 적힌 숙소
-    const byUrl = new Map();
-    for (const url of [...Object.values(byId), defaultUrl].map(normUrl).filter(Boolean)) byUrl.set(url, new Map());
+    // 먼저 묻는다(주소는 환경변수에서) — 층별 확인은 결과가 지난번과 같으면 DB 를 읽지도 쓰지도 않는다
+    const probes = await Promise.all(urls.map(async url =>
+      ({ url, ...await probeWithRetries(url, { env, fetchImpl, timeoutMs, retries, retryDelayMs, retryAnyFailure, sleep }) })));
+    const changed = await Promise.all(probes.map(({ url, status }) => (gate ? gate.changed(url, status) : true)));
+
+    // Pi(주소)마다 맡은 숙소 — 기록이 있는 숙소와 숙소별 주소에 적힌 숙소(바뀐 Pi 가 있을 때만 DB 에서 읽는다)
+    const records = changed.some(Boolean) ? await lastPiRecords(db) : null;
+    const byUrl = new Map(urls.map(url => [url, new Map()]));
     for (const propertyId of [...(records?.keys() ?? []), ...Object.keys(byId)]) {
       const url = urlOf(propertyId);
       if (url && byUrl.has(url)) byUrl.get(url).set(propertyId, records?.get(propertyId) ?? null);
     }
 
-    const probes = await Promise.all([...byUrl].map(async ([url, properties]) =>
-      ({ properties, ...await probeWithRetries(url, { env, fetchImpl, timeoutMs, retries, retryDelayMs, sleep }) })));
-
     const lines = [];
     const results = [];
-    for (const { properties, status, state } of probes) {
+    for (const [i, { url, status, state, devices }] of probes.entries()) {
+      const properties = byUrl.get(url);
       const names = [...properties.keys()].sort();
-      results.push({ status, properties: names.length });
+      const layers = livenessLayers({ status, devices }, { now: now() });
+      if (!changed[i]) { results.push({ status, properties: null, layers }); continue; } // 지난번과 같다 — 기록·알림 없음
+      results.push({ status, properties: names.length, layers });
       const stopped = status !== WATCHER_RESPONSE.ok;
       if (stopped) log(`[${label}] 감시 멈춤: ${names.join('·') || '숙소 모름'} ${status}`);
-      if (!names.length) { if (stopped) lines.push(stopLine(status)); continue; }
+      if (!names.length) { // 맡은 숙소가 없는 Pi — 남길 것이 없다. 숙소 목록을 읽었으면 지난 결과로 남긴다(못 읽었으면 다음에 다시)
+        if (stopped) lines.push(stopLine(status));
+        if (gate && records) await gate.commit(url, status);
+        continue;
+      }
+      let settled = true; // 기록·알림이 모두 끝났나 — 아니면 다음에 다시(층별 확인)
       for (const name of names) {
         const at = now();
         let outcome = null;
         try {
           outcome = await record(db, { propertyId: name, response: status, explainRecovery: since => recoveryCause(state, since) }, { now: at });
         } catch (err) {
+          settled = false;
           log(`[${label}] 워처 응답을 남기지 못함 (${name}): ${err?.message ?? err}`);
         }
         const upcoming = stopped ? await upcomingSchedule(db, name, at) : [];
-        for (const alert of outcome?.alerts ?? []) await sendAlert(db, alert, { outcome, upcoming, notify, release, label, log });
+        for (const alert of outcome?.alerts ?? []) {
+          if (!await sendAlert(db, alert, { outcome, upcoming, notify, release, label, log })) settled = false;
+        }
         if (stopped) {
           lines.push(stopLine(status, {
             name, stoppedSince: outcome?.stoppedSince ?? null, lastRecord: properties.get(name), recordsKnown: Boolean(records), upcoming,
           }));
         }
       }
+      if (gate && settled) await gate.commit(url, status);
     }
     return { lines, results };
   } catch (err) {
     log(`[${label}] 감시 상태를 확인하지 못함: ${err?.message ?? err}`);
-    return { lines: [], results: [] };
+    return { lines: [], results: [], failed: true };
   }
 }
 
@@ -251,13 +388,17 @@ export async function watcherStopLines(db, options = {}) {
 
 // 두 값을 같은 길이(해시)로 바꿔 비교한다 — 비교 시간으로 비밀값의 내용·길이가 새지 않게(워처 공유키와 같은 방식)
 const digest = value => createHash('sha256').update(value, 'utf8').digest();
+const sameSecret = (given, expected) => typeof expected === 'string' && Boolean(expected)
+  && typeof given === 'string' && Boolean(given) && timingSafeEqual(digest(given), digest(expected));
 
 /** Cloudflare 알림 요청에 우리가 정한 비밀값이 있는가 — 서버 값이 없으면 거절 */
 export function hasCloudflareWebhookSecret(headers, env = process.env) {
-  const expected = env.PROPOS_CF_WEBHOOK_SECRET;
-  const given = headers?.[CLOUDFLARE_WEBHOOK_HEADER];
-  if (typeof expected !== 'string' || !expected || typeof given !== 'string' || !given) return false;
-  return timingSafeEqual(digest(given), digest(expected));
+  return sameSecret(headers?.[CLOUDFLARE_WEBHOOK_HEADER], env.PROPOS_CF_WEBHOOK_SECRET);
+}
+
+/** 층별 확인 주소의 비밀값(주소 끝 ?key=)이 맞는가 — 서버 값이 없으면 거절 */
+export function hasHealthKey(key, env = process.env) {
+  return sameSecret(key, env.PROPOS_HEALTH_KEY);
 }
 
 /** 로그에 남길 알림 요약 — 종류·시작/끝만(영문·숫자·밑줄), 계정·정책 번호와 본문은 남기지 않는다 */

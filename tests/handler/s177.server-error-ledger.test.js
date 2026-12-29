@@ -202,6 +202,26 @@ describe('the error boundary records each 5xx response once', () => {
     await withErrorBoundary('cleaning', async (_req, out) => { markRetryRequest(out); throw new Error('boom'); })(request, res());
     assert.deepEqual(recorded(kv).map(e => e.status), [500], 'the mark never hides a thrown error');
   });
+  test('home tunnel down (HA relay got Cloudflare 530) is logged but not recorded — the watcher stop (DM-23) already reports it; other HA failures still are', async t => {
+    // 2026-12-21~29: 집 터널이 끊긴 동안 화면의 HA 호출이 ha.template 5xx 로 쌓여 밤 결산에 감시 멈춤 줄과 같은 멈춤이 한 번 더 나왔다
+    const errors = []; t.mock.method(console, 'error', line => errors.push(String(line))); t.mock.method(console, 'warn', () => {});
+    const kv = useKv(t, fakeKv());
+    useEnv(t, { PROPOS_HA_BASE_URL: 'https://ha.invalid', PROPOS_HA_TOKEN: 'fixture-ha-token' });
+    const { handleVercelTemplate } = await import('../../server/haApiHandlers.js');
+    const request = { method: 'POST', url: '/api/ha/template', query: { slug: ['template'] }, body: { template: '{{ 1 }}' } };
+    const original = globalThis.fetch;
+    try {
+      globalThis.fetch = async () => ({ ok: false, status: 530, text: async () => 'tunnel error' });
+      const down = res();
+      await withErrorBoundary('ha', handleVercelTemplate)(request, down);
+      assert.equal(down.statusCode, 502);
+      assert.deepEqual(recorded(kv), [], 'not a server fault — the stop is reported once by DM-23');
+      assert.ok(errors.some(line => /HA template 530/.test(line)), 'still in the log');
+      globalThis.fetch = async () => ({ ok: false, status: 500, text: async () => 'ha broke' });
+      await withErrorBoundary('ha', handleVercelTemplate)(request, res());
+      assert.deepEqual(recorded(kv).map(e => [e.operation, e.status]), [['ha.template', 502]], 'HA itself failing is still recorded');
+    } finally { globalThis.fetch = original; }
+  });
   test('4xx and 2xx are not recorded', async t => {
     const kv = useKv(t, fakeKv());
     await withErrorBoundary('cleaning', async (_req, out) => out.status(404).json({ error: '없어요' }))({ method: 'GET', url: '/api/cleaning/x' }, res());

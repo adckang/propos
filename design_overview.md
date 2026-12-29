@@ -158,7 +158,7 @@ flowchart LR
 - 서버 정기 작업이 예약 동기화 직후 숙소를 맡은 Pi에 예약과 다음 청소 일정을 보낸다(RF-27·52). Pi가 퇴실을 알리면 그 숙소 Pi에 곧바로 다시 보낸다 — 같은 날 교대에서 다음 손님 예약이 밤까지 늦지 않게(PREP-07). Pi는 그 일정대로 상태를 바꾸고, 이벤트·문제를 `/api/events/write`로 보낸다. 운영자에게 넘길 문제는 서버가 처음 저장할 때 Slack으로 알린다(DEC-16).
 - 브라우저는 Home Assistant를 직접 호출하지 않고 `/api/ha/*` 또는 모니터링 API를 거친다.
 - 예약·청소 작업·이벤트의 운영 원장은 Postgres다. Pi 상태 파일, KV, 브라우저 캐시는 역할과 수명이 다른 보조 저장소다.
-- **Pi가 통째로 멈추면 Pi는 그 사실을 알리지 못한다.** 그래서 서버가 Pi 바깥에서 워처에 직접 묻는다 — 아침·밤 정기 작업과, 집 터널이 끊기거나 돌아올 때 Cloudflare가 보내는 알림(`/api/events/tunnel-alert`) 때. 끊긴 곳(집 터널·워처 프로그램·HA)을 가려 감시 멈춤을 한 번 알리고, 돌아올 때까지 사람이 챙길 퇴실·입실을 붙인다([기기 13절 11번](docs/device_maintenance.md#dm-q3)).
+- **Pi가 통째로 멈추면 Pi는 그 사실을 알리지 못한다.** 그래서 서버가 Pi 바깥에서 워처에 직접 묻는다 — 무료 외부 감시 서비스가 5분마다 묻는 층별 확인(`/api/events/health`: 웹 → 집 가는 길 → 워처 → HA → 기기 점검, 처음 끊긴 층에서 멈춘다), 아침·밤 정기 작업, (선택) 집 터널이 끊기거나 돌아올 때 Cloudflare가 보내는 알림(`/api/events/tunnel-alert`) 때. 끊긴 곳을 가려 감시 멈춤을 한 번 알리고, 돌아올 때까지 사람이 챙길 퇴실·입실을 붙인다. 층별 확인은 결과가 바뀔 때만 DB에 기록하고, 서버 자체가 죽은 것은 감시 서비스가 직접 알린다([기기 13절 11·12번](docs/device_maintenance.md#dm-q4)).
 - REAL과 SIMULATED는 같은 DB 구조를 사용하고 `data_origin`으로 구분한다. DEMO는 명시적으로 선택하는 fixture 프로필이다.
 - `dist/`는 `src/`에서 생성되는 빌드 결과이므로 직접 수정하지 않는다.
 - 운영 스케줄은 `vercel.json`의 morning/evening cron이 실행 기준이다.
@@ -293,7 +293,7 @@ flowchart LR
 | --- | --- | --- |
 | `/api/cleaning/*` | `api/cleaning/[...slug].js` | 숙소 설정, 예약 동기화, 청소 작업, 배정, 블로커, 관리자 기능, 이상 해결 안정화 시간 설정(`anomaly-policy`, 관리자 전용), Gmail 웹훅의 게스트 온습도 불만 분류(원문은 저장하지 않음) |
 | `/api/workers/*` | `api/workers/[...slug].js` | Worker App 등록·heartbeat·FCM token |
-| `/api/events/*` | `api/events/[...slug].js` | Pi 이벤트 인증·검증·저장·조회. 저장할 때 소음·빈방 에너지·기기 오프라인·게스트 불만 교차 확인 이상을 함께 판정하고, 운영자에게 넘길 문제는 처음 저장 때 Slack으로 알림. Pi는 `/api/events/write`만 쓴다(기본 주소는 운영 404). Cloudflare 터널 알림(`tunnel-alert`)을 받으면 워처에 직접 물어 감시 멈춤을 남긴다 |
+| `/api/events/*` | `api/events/[...slug].js` | Pi 이벤트 인증·검증·저장·조회. 저장할 때 소음·빈방 에너지·기기 오프라인·게스트 불만 교차 확인 이상을 함께 판정하고, 운영자에게 넘길 문제는 처음 저장 때 Slack으로 알림. Pi는 `/api/events/write`만 쓴다(기본 주소는 운영 404). 외부 감시 서비스의 층별 확인(`health`)과 Cloudflare 터널 알림(`tunnel-alert`) 때 워처에 직접 물어 감시 멈춤을 남긴다 |
 | `/api/cron/*` | `api/cron/[...slug].js` | 아침·저녁: 예약 동기화 → Pi에 예약·다음 청소 일정 전달 → 보고·청소 후속(청소 미배정 이상 기록 포함). 저녁에는 내일 청소 담당자 하루 전 알림 |
 | `/api/stats*` | `api/stats.js` | 기간별 레포트·캘린더·드릴다운 |
 | `/api/ha/*` | `api/ha/[...slug].js` | HA 상태·서비스 프록시와 권한 범위 |

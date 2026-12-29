@@ -6,6 +6,7 @@ import {
   handleVercelAllStates,
   handleVercelHistory,
   handleVercelTemplate,
+  isHomeOutage,
 } from "../../server/haApiHandlers.js";
 import { renderHaTemplate } from "../../server/haProxy.js";
 import { DATA_PROFILE, resolveServerDataProfile } from "../../src/config/dataProfile.js";
@@ -13,7 +14,7 @@ import { requireScope } from "../../server/auth/operatorAuth.js";
 import { isAdminScope } from "../../server/auth/operatorAccounts.js";
 import { areaEntitiesTemplate, authorizeOperatorHa } from "../../server/auth/haScope.js";
 import { _setAuthDbForTest, getAuthDb } from "../../server/auth/authDb.js";
-import { withErrorBoundary } from "../../server/observability/httpBoundary.js";
+import { markRetryRequest, withErrorBoundary } from "../../server/observability/httpBoundary.js";
 
 const HANDLERS = {
   service:    handleVercelService,
@@ -96,6 +97,7 @@ async function handler(req, res) {
     try { verdict = await authorizeOperatorHa({ action, query: req.query ?? {}, body, scope, getAreaEntityIds: areaLookup }); }
     catch (err) { // HA 영역 조회 실패 — 권한 문제(403)가 아니라 일시적 연결 문제(503)로 알린다
       console.error("[ha] 영역 기기 조회 실패:", err.message);
+      if (isHomeOutage(err)) markRetryRequest(res); // 집 터널 끊김 — 감시 멈춤(DM-23)이 알린다, 서버 오류 기록(밤 결산)에서 뺀다
       return sendJson(res, 503, { error: "스마트홈에 잠시 연결할 수 없어요", code: "HA_UNAVAILABLE" });
     }
     if (!verdict.ok) return sendJson(res, verdict.status, { error: verdict.error, code: verdict.code });
