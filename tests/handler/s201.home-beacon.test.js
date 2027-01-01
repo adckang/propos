@@ -204,6 +204,9 @@ describe('신호 읽기 — 받은 본문과 지금 본 집 안', () => {
     });
     assert.deepEqual(parseHomeBeacon({ property: PROPERTY, tunnel: 'yes', watcher: 'unknown', haStartedAt: 'unknown' }).beacon,
       { property: PROPERTY, tunnel: 'unknown', ssh: 'unknown', watcher: 'unknown', haStartedAt: null });
+    // 키 거절(rejected)은 무응답(fail)·모름(unknown)과 따로 남는다 — 0-0g 실측 때 HA 원래 값과 대조한다
+    assert.equal(parseHomeBeacon({ property: PROPERTY, watcher: ' Rejected ' }).beacon.watcher, 'rejected');
+    assert.equal(parseHomeBeacon({ property: PROPERTY, watcher: 'fail' }).beacon.watcher, 'fail');
     for (const bad of [null, [], 'x', {}, { property: '' }, { property: 'x'.repeat(101) }, { property: 3 }]) assert.equal(parseHomeBeacon(bad).ok, false, JSON.stringify(bad));
   });
 

@@ -216,7 +216,7 @@ const homeKeyOf = url => `propos:home:${createHash('sha256').update(url, 'utf8')
 const addonState = value => (typeof value === 'string' && ADDON_STATES.has(value.trim().toLowerCase()) ? value.trim().toLowerCase() : 'unknown');
 const watcherState = value => {
   const v = typeof value === 'string' ? value.trim().toLowerCase() : '';
-  return v === 'ok' || v === 'fail' ? v : 'unknown';
+  return v === 'ok' || v === 'fail' || v === 'rejected' ? v : 'unknown'; // rejected = HA 가 물었는데 키가 거절됨(무응답과 다르다)
 };
 
 /**
