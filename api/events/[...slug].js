@@ -139,7 +139,8 @@ async function handler(req, res) {
     // GET /api/events/health?key=… — 층별 살아 있음(13절 12번). 외부 감시 서비스가 몇 분마다 부른다.
     // 이 주소가 답하면 1층(웹)은 산 것이고, 서버가 워처에 물어 아래층을 차례로 본다. 끊겨 보이면 5초 뒤 한 번 더 묻는다(흔들림).
     // 결과가 바뀔 때만 DM-23 기록·Slack(KV 에 지난 결과 하나) — 몇 분마다 DB 를 깨우지 않는다. 응답에 주소·숙소 이름은 없다.
-    if (action === "health" && req.method === "GET") {
+    // HEAD 도 같은 답(상태 번호만) — UptimeRobot 이 HEAD 로 먼저 묻는다(405 를 받으면 GET 으로 다시 물어 요청이 둘이 됐다).
+    if (action === "health" && (req.method === "GET" || req.method === "HEAD")) {
       res.setHeader("Cache-Control", "no-store");
       if (!process.env.PROPOS_HEALTH_KEY) return sendJson(res, 503, { error: "Health check not configured" });
       const key = typeof req.query?.key === "string" ? req.query.key

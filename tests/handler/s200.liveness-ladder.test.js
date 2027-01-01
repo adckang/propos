@@ -182,6 +182,19 @@ describe('출입 — 주소 끝의 비밀값이 있어야 한다', () => {
     assert.notEqual(res.code, 200);
     assert.deepEqual(asked, []);
   });
+
+  test('HEAD 도 GET 과 같은 답(상태 번호)을 준다 — UptimeRobot 이 HEAD 로 먼저 묻는다(405 뒤 GET 으로 다시 묻던 헛요청)', async t => {
+    env(t);
+    fakeDb(t);
+    fakeKv(t);
+    logs(t);
+    const { asked } = network(t, () => json(healthy()));
+    const res = await get({ method: 'HEAD' });
+    assert.equal(res.code, 200);
+    assert.equal(res.headers['cache-control'], 'no-store');
+    assert.equal(asked.length > 0, true, '워처에 물어 층을 본다');
+    assert.equal((await get({ method: 'HEAD', key: 'wrong' })).code, 401, '비밀값은 HEAD 에도 그대로');
+  });
 });
 
 describe('층 다섯 — 위에서부터, 처음 끊긴 층에서 멈춘다', () => {
