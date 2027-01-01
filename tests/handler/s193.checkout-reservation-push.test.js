@@ -17,7 +17,8 @@ import { join } from 'node:path';
 
 import { request } from '../helpers/eventApiFixture.js';
 import {
-  CHECKOUT_CLOCK_SLACK_MS, CHECKOUT_PUSH_TIMEOUT_MS, CHECKOUT_REPLY_BUDGET_MS, pushReservationAfterCheckout,
+  CHECKOUT_CLOCK_SLACK_MS, CHECKOUT_PUSH_TIMEOUT_MS, CHECKOUT_REPLY_BUDGET_MS, RECOVERY_PUSH_BUDGET_MS, RECOVERY_PUSH_TIMEOUT_MS,
+  pushReservationAfterCheckout, pushReservationAfterRecovery,
 } from '../../server/watcherReservationSync.js';
 import { PREPARATION_POLICY } from '../../src/domain/preStayOptimizationDomain.js';
 
@@ -304,5 +305,58 @@ describe('L3 Pi 워처 — 같은 날 교대', () => {
       await until(() => f.watcher.getMonitoringState().roomState.mainStatus === 'VACANT');
       assert.equal(f.outbox().some(e => e.type === 'scheduled_checkin_reached'), false);
     } finally { Date.now = realNow; f.cleanup(); }
+  });
+});
+
+// ═══ L2: 워처가 돌아온 순간(기기 DM-Q8, 2027-01-01 사용자 결정) — 같은 전달 함수, 그 숙소 하나에 ═══
+describe('L2 pushReservationAfterRecovery — 워처가 돌아오면 그 숙소의 지금 예약을 곧바로', () => {
+  test('돌아온 숙소를 맡은 워처에만 지금 예약을 보낸다', async () => {
+    const sent = [];
+    const logs = [];
+    const results = await pushReservationAfterRecovery(fakeDb({ reservations: [GUEST_B] }), '파주201', {
+      lookup: twoWatchers, now: new Date('2026-12-27T08:30:00.000Z'), env: {}, log: line => logs.push(line),
+      fetchImpl: async (url, init) => { sent.push({ url, body: JSON.parse(init.body), signal: init.signal }); return { ok: true, status: 200 }; },
+    });
+    assert.deepEqual(sent.map(s => s.url), ['https://paju.watcher.test/api/monitoring/config']);
+    assert.equal(sent[0].body.reservation.uid, 'b@airbnb', '멈춘 동안 바뀐 지금 예약(체류 중인 손님)');
+    assert.ok(sent[0].signal);
+    assert.deepEqual(results.map(r => [r.propertyId, r.sent, r.result]), [['파주201', true, '보냄']]);
+    assert.deepEqual(logs, ['[watcher-reservation] 워처가 돌아온 뒤 예약 전달 — 파주201: 보냄 (HTTP 200)'], '기록에 워처 주소는 남기지 않는다');
+  });
+
+  test('워처 목록을 주지 않으면 받은 env 의 워처 주소·fetch 로 묻는다 — 층별 확인이 쓴 것과 같은 길', async () => {
+    const calls = [];
+    const env = { PROPOS_WATCHER_URLS: JSON.stringify({ 파주201: 'https://paju.watcher.test' }) };
+    const results = await pushReservationAfterRecovery(fakeDb({ reservations: [GUEST_B] }), '파주201', {
+      now: new Date('2026-12-27T08:30:00.000Z'), env, log: quiet,
+      fetchImpl: async (url, init) => {
+        calls.push(url);
+        if (url.endsWith('/api/properties')) return { ok: true, status: 200, json: async () => [{ id: '파주201' }] };
+        return { ok: true, status: 200 };
+      },
+    });
+    assert.deepEqual(calls, ['https://paju.watcher.test/api/properties', 'https://paju.watcher.test/api/monitoring/config']);
+    assert.deepEqual(results.map(r => [r.propertyId, r.sent]), [['파주201', true]]);
+  });
+
+  test('응답 없는 워처는 제한 시간에 끊고 던지지 않는다 — 한 번 부르는 제한 시간은 전체 마감보다 짧다', async () => {
+    assert.ok(RECOVERY_PUSH_TIMEOUT_MS < RECOVERY_PUSH_BUDGET_MS);
+    const startedAt = performance.now();
+    const results = await pushReservationAfterRecovery(fakeDb({ reservations: [GUEST_B] }), '파주201', {
+      lookup: twoWatchers, now: new Date('2026-12-27T08:30:00.000Z'), env: {}, log: quiet, timeoutMs: 20,
+      fetchImpl: (url, init) => new Promise((resolve, reject) => init.signal.addEventListener('abort', () => reject(init.signal.reason))),
+    });
+    assert.deepEqual(results.map(r => [r.propertyId, r.sent, r.result]), [['파주201', false, '전달 실패']]);
+    assert.ok(performance.now() - startedAt < 1_000);
+  });
+
+  test('목록이 제한 시간을 무시하고 멈춰도 전체 마감(RECOVERY_PUSH_BUDGET_MS)에 끊는다 — 워처 확인(정기 작업·층별 확인)을 붙잡지 않는다', { timeout: 5_000 }, async t => {
+    t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: Date.parse('2027-01-01T08:27:00.000Z') });
+    const pending = pushReservationAfterRecovery(fakeDb({ reservations: [GUEST_B] }), '파주201', {
+      lookup: () => new Promise(() => {}), now: new Date('2027-01-01T08:27:00.000Z'), env: {}, log: quiet,
+    });
+    t.mock.timers.tick(RECOVERY_PUSH_BUDGET_MS);
+    const results = await pending;
+    assert.deepEqual(results.map(r => [r.propertyId, r.sent, r.result]), [['파주201', false, '마감 안에 끝나지 않음 — 보내는 중일 수 있음']]);
   });
 });

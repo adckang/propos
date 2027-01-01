@@ -5,6 +5,7 @@
  * 입실 준비·입실·퇴실 판단이 지난 예약을 기준으로 돌았다(DEC-04, 2026-11-17). 서버 정기 작업이 iCal 동기화 직후 이 함수를 불러
  * DB의 최신 예약을 그 숙소를 맡은 Pi에 보낸다 — 대시보드가 보내던 것과 같은 경로(`/api/monitoring/config`)·같은 예약 모양.
  * Pi가 퇴실 기록을 보낼 때도 그 숙소 워처에 곧바로 보낸다(pushReservationAfterCheckout, PREP-07 — 같은 날 교대).
+ * 워처가 멈췄다 돌아올 때도 곧바로 보낸다(pushReservationAfterRecovery, 기기 DM-Q8 — 멈춘 동안 바뀐 예약).
  * 보내는 것은 예약 하나와 청소 일정 하나(DEC-17, 없으면 null)다 — 지난 퇴실의 청소가 아직 끝나지 않았으면 그것, 아니면
  * 보내는 예약의 퇴실 청소. 이름(areaName)·기기 설정은 건드리지 않는다(워처는 받은 값만 덮어쓴다).
  *
@@ -14,7 +15,7 @@
  * 실패해도 던지지 않는다 — 정기 작업의 다른 단계가 계속 돌게 결과만 돌려준다.
  */
 import { console } from './observability/console.js'; // 가린 구조화 로그 한 줄(error_observability 10절)
-import { createWatcherPropertyLookup, watcherRequestHeaders } from './auth/watcherScope.js';
+import { createWatcherPropertyLookup, parseWatcherUrls, watcherRequestHeaders } from './auth/watcherScope.js';
 import { pickCurrentCleaning, pickCurrentReservation, toMonitoringReservation, usableReservations } from '../src/domain/monitoringReservationDomain.js';
 import { DATA_PROFILE, resolveServerDataProfile } from '../src/config/dataProfile.js';
 
@@ -25,6 +26,9 @@ export const CHECKOUT_PUSH_TIMEOUT_MS = 3_000;
 export const CHECKOUT_REPLY_BUDGET_MS = 7_000;
 // Pi 시계가 서버보다 조금 빠르면 퇴실 기록이 퇴실 시각 전에 닿는다 — 이만큼 안이면 기록의 퇴실 시각을 지금으로 본다
 export const CHECKOUT_CLOCK_SLACK_MS = 5 * 60_000;
+// 워처가 돌아온 순간에 보낼 때 — 층별 확인(외부 감시 서비스가 응답을 기다린다)·정기 작업 안에서 돈다. 목록·보내기 각각의 제한 시간과 전체 마감
+export const RECOVERY_PUSH_TIMEOUT_MS = 3_000;
+export const RECOVERY_PUSH_BUDGET_MS = 6_000;
 
 /**
  * @param {{ query: Function }} db
@@ -133,28 +137,60 @@ export async function pushReservationAfterCheckout(db, propertyId, options = {})
   const recorded = checkoutAt == null ? null : new Date(checkoutAt);
   const ahead = recorded ? recorded.getTime() - serverNow.getTime() : NaN;
   const now = ahead > 0 && ahead <= CHECKOUT_CLOCK_SLACK_MS ? recorded : serverNow;
-  const missed = result => [{ propertyId, watcherUrl: null, sent: false, result }];
-
-  let results;
-  const remaining = requestStartedAt + CHECKOUT_REPLY_BUDGET_MS - Date.now();
-  if (remaining <= 0) {
-    results = missed('Pi 응답 마감이 지나 보내지 않음');
-  } else {
-    const timeoutMs = Math.min(options.timeoutMs ?? CHECKOUT_PUSH_TIMEOUT_MS, remaining);
-    const lookup = options.lookup ?? createWatcherPropertyLookup({ timeoutMs });
-    const work = pushCurrentReservationsToWatchers(db, { ...options, lookup, log, timeoutMs, propertyId, now });
-    let timer;
-    const deadline = new Promise(resolve => { timer = setTimeout(() => resolve(null), remaining); });
-    try {
-      results = (await Promise.race([work, deadline])) ?? missed('Pi 응답 마감 안에 끝나지 않음 — 보내는 중일 수 있음');
-    } catch (err) {
-      results = missed(`전달 실패: ${err?.message ?? err}`);
-    } finally {
-      clearTimeout(timer);
-      work.catch(() => {}); // 마감 뒤에 실패해도 처리되지 않은 거절로 남지 않게
-    }
-  }
+  const results = await pushWithinBudget(db, propertyId, {
+    ...options, log, now, deadlineAt: requestStartedAt + CHECKOUT_REPLY_BUDGET_MS, timeoutMs: options.timeoutMs ?? CHECKOUT_PUSH_TIMEOUT_MS,
+    late: 'Pi 응답 마감',
+  });
   // 기록에는 숙소·결과·HTTP 상태만 — 워처 주소는 남기지 않는다(정기 작업 기록과 같다)
-  log(`[watcher-reservation] 퇴실 뒤 예약 전달 — ${propertyId}: ${results.map(r => `${r.result}${r.httpStatus ? ` (HTTP ${r.httpStatus})` : ''}`).join(', ')}`);
+  log(`[watcher-reservation] 퇴실 뒤 예약 전달 — ${propertyId}: ${resultText(results)}`);
   return results;
+}
+
+/**
+ * 기기 DM-Q8(2027-01-01 사용자 결정) — 워처가 멈췄다 돌아오면(워처 응답 DM-23 이 닫힐 때) 그 숙소의 지금 예약을 곧바로 보낸다.
+ * 서버는 정기 작업(아침·밤)과 퇴실 기록 때만 보냈다 — 2027-01-01 17:27 돌아온 Pi는 12-20에 받은 지난 예약으로 돌다가 22:44 밤 작업에서야
+ * 그날 손님(15:00 입실)을 알고 놓친 시점을 몰아서 남겼다. Pi는 받자마자 그 예약 일정대로 움직인다(입실 준비·웰컴 등 — 사용자 확인).
+ * 부른 때부터 RECOVERY_PUSH_BUDGET_MS 안에 끝내고, 못 끝내면 기다리지 않는다(다음 정기 작업이 다시 보낸다). 던지지 않는다.
+ * @param {{ query: Function }} db
+ * @param {string} propertyId — 워처가 돌아온 숙소
+ * @param {{ now?: Date, env?: object, fetchImpl?: Function, log?: Function } & object} [options] — 나머지는 pushCurrentReservationsToWatchers 와 같다
+ */
+export async function pushReservationAfterRecovery(db, propertyId, options = {}) {
+  const { log = (...args) => console.log(...args), now = new Date() } = options;
+  const results = await pushWithinBudget(db, propertyId, {
+    ...options, log, now, deadlineAt: Date.now() + RECOVERY_PUSH_BUDGET_MS, timeoutMs: options.timeoutMs ?? RECOVERY_PUSH_TIMEOUT_MS,
+    late: '마감',
+  });
+  log(`[watcher-reservation] 워처가 돌아온 뒤 예약 전달 — ${propertyId}: ${resultText(results)}`);
+  return results;
+}
+
+// 기록에는 숙소·결과·HTTP 상태만 — 워처 주소는 남기지 않는다(정기 작업 기록과 같다)
+const resultText = results => results.map(r => `${r.result}${r.httpStatus ? ` (HTTP ${r.httpStatus})` : ''}`).join(', ');
+
+/**
+ * 숙소 하나의 워처에 지금 예약을 보내되 deadlineAt 까지만 기다린다 — 워처 목록·보내기에 timeoutMs(남은 시간보다 길지 않게)를 둔다.
+ * 시험이 lookup 을 주지 않으면 주어진 env·fetchImpl 로 워처 목록을 묻는다. late: 마감을 넘겼을 때 결과 문장 앞머리
+ */
+async function pushWithinBudget(db, propertyId, { deadlineAt, timeoutMs: wantTimeoutMs, late, ...options }) {
+  const missed = result => [{ propertyId, watcherUrl: null, sent: false, result }];
+  const remaining = deadlineAt - Date.now();
+  if (remaining <= 0) return missed(`${late}이 지나 보내지 않음`);
+  const timeoutMs = Math.min(wantTimeoutMs, remaining);
+  const lookup = options.lookup ?? createWatcherPropertyLookup({
+    timeoutMs,
+    ...(options.fetchImpl ? { fetchImpl: options.fetchImpl } : {}),
+    ...(options.env ? { getUrls: () => parseWatcherUrls(options.env).all } : {}),
+  });
+  const work = pushCurrentReservationsToWatchers(db, { ...options, lookup, timeoutMs, propertyId });
+  let timer;
+  const deadline = new Promise(resolve => { timer = setTimeout(() => resolve(null), remaining); });
+  try {
+    return (await Promise.race([work, deadline])) ?? missed(`${late} 안에 끝나지 않음 — 보내는 중일 수 있음`);
+  } catch (err) {
+    return missed(`전달 실패: ${err?.message ?? err}`);
+  } finally {
+    clearTimeout(timer);
+    work.catch(() => {}); // 마감 뒤에 실패해도 처리되지 않은 거절로 남지 않게
+  }
 }

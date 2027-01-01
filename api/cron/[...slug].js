@@ -29,6 +29,7 @@ import { cleanerLabel } from "../../server/cleaning/_cleanerLabel.js";
 import { syncAllPropertiesIcal } from "../../server/cleaning/_icalSync.js";
 import { pushCurrentReservationsToWatchers } from "../../server/watcherReservationSync.js";
 import { watcherStopLines } from "../../server/watcherLiveness.js";
+import { recordWatchStopGaps } from "../../server/watchStopGaps.js";
 import { isCheckoutCancelled } from "../../server/cleaning/_reservationSync.js";
 import { recordUnassignedAtStart } from "../../server/cleaning/_problems.js";
 import { reconcileCleaningUnassignedAnomalies } from "../../server/cleaning/_unassignedAnomalies.js";
@@ -138,6 +139,22 @@ async function importReservations(db, label) {
 async function checkWatchers(db, label) {
   try { return await watcherStopLines(db); }
   catch (e) { console.error(`[${label}] watcher-liveness 실패:`, e.message); return []; }
+}
+
+/**
+ * 감시가 멈춘 동안의 빈칸(기기 DM-Q2, 2027-01-01 사용자 결정) — 워처가 돌아온 지 한 시간이 지난 멈춤마다 한 번, 그사이 지나간 입실·퇴실·
+ * 배정된 청소 가운데 Pi 기록이 없는 것을 확인 불가(감시 멈춤)로 남긴다. 알림은 없다(레포트가 센다). 실패해도 나머지 정기 작업은 그대로 돈다.
+ * 채운 멈춤이 있으면 true.
+ */
+async function recordWatchGaps(db, label) {
+  try {
+    const { items, recorded, covered } = await recordWatchStopGaps(db);
+    if (items) console.log(`[${label}] 감시 멈춤 빈칸: 멈춤 ${items}건 — 확인 불가 ${recorded}건 남김, Pi 기록이 있어 건너뜀 ${covered}건`);
+    return items > 0;
+  } catch (e) {
+    console.error(`[${label}] watch-gap 실패:`, e.message);
+    return false;
+  }
 }
 
 function kstDateString() {
@@ -603,6 +620,8 @@ async function handler(req, res) {
       catch (e) { console.error("[morning] watcher-reservation 실패:", e.message); }
 
       const watcherLines = await checkWatchers(db, "morning");
+      // 브리핑이 세기 전에 — 워처가 멈췄던 동안의 빈칸을 확인 불가로 채운다(DM-Q2)
+      if (await recordWatchGaps(db, "morning")) ran.push("watch-gap");
       try { await handleDailyPlan(db, nullRes, { importLine, watcherLines }); ran.push("daily-plan"); }
       catch (e) { console.error("[morning] daily-plan 실패:", e.message); }
 
@@ -749,6 +768,7 @@ async function handler(req, res) {
       // 워처에 먼저 묻는다 — 멈췄으면 끊긴 곳·다음 일정을 담은 워처 응답(DM-23) 알림이 가고, 같은 멈춤의 DM-18 은 따로 알리지 않는다
       const watcherLines = await checkWatchers(db, "evening");
       await checkDeviceWatchdog(db, "evening");
+      await recordWatchGaps(db, "evening"); // 결산이 세기 전에(DM-Q2)
       await handleCleaningFollowup(db, nullRes);
       // ACT-18 (DEC-13): 내일 배정된 청소를 담당자에게 하루 전 알림 — 실패해도 결산은 그대로, 운영자에게 알린다
       try { await remindTomorrowCleanings(db, { kv }); }

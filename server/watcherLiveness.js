@@ -26,6 +26,7 @@ import {
   HOME_BEACON_FRESH_MS, HOME_SIGNAL, RECOVERY_ACTOR, WATCHDOG_STALE_HOURS, WATCHER_PROBE, WATCHER_RESPONSE, homeSplit, runDeviceCheck,
 } from '../src/domain/deviceHealthDomain.js';
 import { recordWatcherResponse, releaseImmediateAlert } from './deviceHealthStore.js';
+import { pushReservationAfterRecovery } from './watcherReservationSync.js';
 import { notifyDeviceAlert } from './cleaning/_slack.js'; // 서버 Slack 출구 하나 — 가린 뒤 보낸다(ALR.1.1)
 import { RUNBOOK } from './cleaning/_runbook.js';
 
@@ -474,7 +475,7 @@ async function sendAlert(db, alert, { outcome, upcoming, notify, release, label,
  * @param {{ connect?: Function, query: Function }} db  정비 항목은 트랜잭션이 필요하다(Pool)
  * @param {object} [options]
  *   retries·retryDelayMs·retryAnyFailure: 끊겨 보일 때 다시 묻기 · label: 로그 태그 · now: 판정 시각
- *   gate: 바뀔 때만 기록·알림(kvLivenessGate — 층별 확인) · env·fetchImpl·timeoutMs·sleep·record·notify·release·log: 시험용 주입
+ *   gate: 바뀔 때만 기록·알림(kvLivenessGate — 층별 확인) · env·fetchImpl·timeoutMs·sleep·record·notify·release·pushReservation·log: 시험용 주입
  * @returns {Promise<{ lines: string[], results: { status: string, properties: number, layers: object[] }[], failed?: true }>}
  *   lines: 멈춘 Pi 의 숙소마다 브리핑·결산 한 줄 · results: 주소 없이 Pi 마다 결과와 층 다섯(웹훅·층별 확인 응답)
  *   · failed: 묻는 도중 서버 안에서 실패했다(로그 한 줄)
@@ -485,6 +486,7 @@ export async function checkWatchersNow(db, options = {}) {
     retries = 0, retryDelayMs = 8_000, retryAnyFailure = false, gate = null, sleep = ms => new Promise(resolve => setTimeout(resolve, ms)),
     homeSignals = null,
     now = () => new Date(), record = recordWatcherResponse, notify = notifyDeviceAlert, release = releaseImmediateAlert,
+    pushReservation = pushReservationAfterRecovery,
     label = 'watcher-liveness', log = (...args) => console.warn(...args),
   } = options;
   try {
@@ -537,6 +539,11 @@ export async function checkWatchersNow(db, options = {}) {
         } catch (err) {
           settled = false;
           log(`[${label}] 워처 응답을 남기지 못함 (${name}): ${err?.message ?? err}`);
+        }
+        // 워처가 돌아왔다 — 멈춘 동안 바뀐 예약을 곧바로 보낸다(기기 DM-Q8). 못 보내도 기록·알림은 그대로(다음 정기 작업이 다시 보낸다)
+        if (outcome?.recovery) {
+          try { await pushReservation(db, name, { env, fetchImpl, now: at }); }
+          catch (err) { log(`[${label}] 돌아온 워처에 예약을 보내지 못함 (${name}): ${err?.message ?? err}`); }
         }
         const upcoming = stopped ? await upcomingSchedule(db, name, at) : [];
         for (const alert of outcome?.alerts ?? []) {

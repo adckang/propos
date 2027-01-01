@@ -215,3 +215,32 @@ test('누가 고쳤나(13절 14번 ⑥) — 멈춘 뒤 HA 가 SSH 애드온을 �
   assert.deepEqual(secondActor.attempts, [{ by: 'ha', at: iso(haTry) }, { by: 'person', at: iso(personAt) }], '시도 이력은 둘 다');
   assert.match(sent.at(-1).text, / · 사람이 조치$/);
 });
+
+test('워처가 돌아오면 그 숙소의 지금 예약을 곧바로 보낸다(기기 DM-Q8) — 멈춤·계속 멈춤·계속 정상에는 보내지 않는다', { skip: !enabled, timeout: 120_000 }, async t => {
+  const { f, base, items } = await setup(t);
+  const pushed = [];
+  const sent = [];
+  const check = (reply, at, pushReservation) => checkWatchersNow(f.pool, {
+    env: ENV, fetchImpl: async () => reply, now: () => new Date(at), log: () => {},
+    notify: async text => { sent.push(text); return { sent: true }; },
+    pushReservation: pushReservation ?? (async (db, propertyId, opts) => {
+      pushed.push({ propertyId, at: opts.now.toISOString(), env: opts.env, fetchImpl: typeof opts.fetchImpl });
+    }),
+  });
+  await check(answer({ wsConnected: true }), base - H);
+  await check(answer({}, 502), base);
+  await check(answer({}, 502), base + H);
+  assert.deepEqual(pushed, [], '정상·멈춤·계속 멈춤에는 보내지 않는다');
+  await check(answer({ wsConnected: true }), base + 2 * H);
+  assert.deepEqual(pushed, [{ propertyId: PROPERTY, at: new Date(base + 2 * H).toISOString(), env: ENV, fetchImpl: 'function' }],
+    '돌아온 순간 그 숙소 하나에 — 같은 워처 주소·같은 묻는 방법으로');
+  await check(answer({ wsConnected: true }), base + 3 * H);
+  assert.equal(pushed.length, 1, '계속 정상이면 다시 보내지 않는다(정기 작업이 따로 보낸다)');
+
+  // 다음 멈춤 — 돌아올 때 보내기가 실패해도 복구 기록과 다시 정상 알림은 그대로 남는다
+  await check(answer({}, 502), base + 4 * H);
+  await check(answer({ wsConnected: true }), base + 5 * H, async () => { throw new Error('fixture push failed'); });
+  const [, second] = await items('DM-23');
+  assert.equal(second.status, 'auto_recovered');
+  assert.match(sent.at(-1), /✅ 감시 다시 정상/);
+});
