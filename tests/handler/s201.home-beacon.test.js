@@ -420,6 +420,18 @@ describe('자동 재시작 근거(0-0j, 13절 14번) — 같은 Pi 안의 응답
     assert.equal(self({ selfWrong: undefined, selfClosed: undefined }), 'unknown');
   });
 
+  test('신호 읽기 — 한 번도 기록하지 않은 input_datetime 은 HA 가 만든 날 00:00(한국 시각)이라 없음(2027-01-01 붙인 날 실측)', () => {
+    const kstMidnight = Math.floor((Date.now() / 1000 + 9 * 3600) / 86400) * 86400 - 9 * 3600; // 오늘 00:00(한국 시각)
+    const read = over => parseHomeBeacon({ property: PROPERTY, ...over }).beacon;
+    assert.deepEqual([read({ restartAt: kstMidnight }).restartAt, read({ maintenanceAt: String(kstMidnight) }).maintenanceAt, read({ restartAt: 1798729200 }).restartAt],
+      [null, null, null], '붙인 날 restartAt 이 그날 00:00(2026-12-31T15:00Z)으로 왔다 — 다시 시작한 적이 없다');
+    assert.equal(read({ restartAt: kstMidnight + 60 }).restartAt, new Date((kstMidnight + 60) * 1000).toISOString(), '자정 1분 뒤는 실제 기록');
+    assert.equal(recoveryActor({ openedAt: '2026-12-31T14:00:00Z', home: read({ restartAt: 1798729200 }) }).actor, 'unknown',
+      '자정 전에 멈춘 것이 풀려도 "HA가 재시작"으로 남기지 않는다');
+    const stored = homeView({ at: new Date().toISOString(), restartAt: '2026-12-31T15:00:00.000Z', maintenanceAt: '2026-12-31T15:00:00.000Z' });
+    assert.deepEqual([stored.restartAt, stored.maintenanceAt], [null, null], '고치기 전에 저장된 신호(KV)도');
+  });
+
   test('워처 응답 없음(502) — 일부러 멈춤이 먼저, 다음 SSH 포트 닫힘, 다음 같은 Pi 안의 응답(거절·시간 초과·정상·키 거절)', () => {
     const reason = home => homeSplit(W, inside(home))?.reason ?? null;
     assert.equal(reason({ stopFlag: 'stop', sshPort: 'closed', probe: 'refused' }), 'Pi·HA·집 인터넷은 살아 있어요 — 운영자가 워처를 일부러 멈춰 두었어요(.watcher-stop)');

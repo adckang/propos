@@ -236,16 +236,20 @@ export function probeState(value) {
   return WATCHER_PROBE.unknown;
 }
 /**
- * HA 의 시각 — input_datetime 의 timestamp(초) 또는 ISO. 2020년 전·하루 넘게 앞선 값은 없음.
- * 한 번도 기록하지 않은 input_datetime 은 "1970-01-01 00:00"(한국 시각)이라 timestamp 가 -32400 이다 —
- * 글자 그대로 Date.parse 에 넘기면 서기 32400년이 되어 "HA가 재시작"으로 잘못 남는다.
+ * HA 도우미(input_datetime)가 남긴 시각 — timestamp(초) 또는 ISO. 한 번도 기록하지 않은 값은 없음(null).
+ * HA 는 기록한 적 없는 input_datetime 에 만든 날 00:00(HA 시간대 = 한국 시각)을 넣는다 — 2027-01-01 0-0j 를 붙인 날
+ * restartAt 이 그날 00:00 으로 와서 확인했다(HA 문서의 1970년이 아니다). 그 값을 "HA가 재시작·점검 중 켬"으로 읽지 않는다.
+ * 실제 기록은 그 순간 시각이라 자정과 겹치는 일은 드물고, 겹치면 없음 → "조치자 미상"으로 남는다(틀린 "HA가 재시작"보다 낫다).
+ * 2020년 전(1970년·값을 못 읽은 0 — 글자 그대로 Date.parse 에 넘기면 '-32400' 이 서기 32400년이 된다)·하루 넘게 앞선 값도 없음.
  */
 const HA_INSTANT_FLOOR_MS = Date.UTC(2020, 0, 1);
+const DAY_MS = 24 * 60 * 60 * 1000;
 const instantField = value => {
   const raw = typeof value === 'string' ? value.trim() : value;
   const n = typeof raw === 'number' ? raw : typeof raw === 'string' && /^-?\d+(\.\d+)?$/.test(raw) ? Number(raw) : null;
   const ms = n != null ? (Math.abs(n) > 1e12 ? n : n * 1000) : typeof raw === 'string' ? timeMs(raw) : null;
-  return Number.isFinite(ms) && ms >= HA_INSTANT_FLOOR_MS && ms <= Date.now() + 24 * 60 * 60 * 1000 ? new Date(ms).toISOString() : null;
+  const recorded = Number.isFinite(ms) && ms >= HA_INSTANT_FLOOR_MS && ms <= Date.now() + DAY_MS && (ms + KST_OFFSET_MS) % DAY_MS !== 0;
+  return recorded ? new Date(ms).toISOString() : null;
 };
 /**
  * HA 의 자기 시험 — 닫힌 포트(3999)는 늘 연결 거절이어야 하고, 틀린 키는 워처가 답할 때만 거절이어야 한다
@@ -287,7 +291,7 @@ const homeDetail = stored => ({
   probe: Object.values(WATCHER_PROBE).includes(stored?.probe) ? stored.probe : WATCHER_PROBE.unknown,
   sshPort: oneOf(stored?.sshPort, ['open', 'closed']), stopFlag: oneOf(stored?.stopFlag, ['stop', 'none']),
   maintenance: addonState(stored?.maintenance), autoRestart: addonState(stored?.autoRestart), selfTest: oneOf(stored?.selfTest, ['ok', 'mismatch']),
-  maintenanceAt: isoField(stored?.maintenanceAt ?? null), restartAt: isoField(stored?.restartAt ?? null),
+  maintenanceAt: instantField(stored?.maintenanceAt ?? null), restartAt: instantField(stored?.restartAt ?? null),
 });
 
 /** 집 안 신호가 어느 Pi(워처 주소)의 것인가 — 숙소별 주소, 없으면 기본 주소. 둘 다 없으면 null */

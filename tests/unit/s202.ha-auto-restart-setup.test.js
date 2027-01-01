@@ -101,9 +101,9 @@ describe('0-0j HA 설정 붙이기 — 센서·도우미·자동화·집 안 신
     const body = JSON.parse(payload.replace(/\{\{[\s\S]*?\}\}/g, '0'));
     assert.deepEqual(Object.keys(body), ['property', 'tunnel', 'ssh', 'watcher', 'haStartedAt', 'probe', 'sshPort', 'stopFlag',
       'maintenance', 'maintenanceAt', 'restartAt', 'autoRestart', 'selfWrong', 'selfClosed']);
-    assert.equal(typeof body.maintenanceAt, 'number', '시각은 숫자(초)로 — 한 번도 안 켰으면 1970년이라 서버가 없음으로 읽는다');
+    assert.equal(typeof body.maintenanceAt, 'number', '시각은 숫자(초)로 — 한 번도 안 켰으면 HA 가 만든 날 00:00(한국 시각)을 넣어 서버가 없음으로 읽는다');
     const { beacon } = parseHomeBeacon({ ...body, tunnel: 'on', ssh: 'on', watcher: 'ok', probe: '000 exit=7', sshPort: 'closed', stopFlag: 'none',
-      maintenance: 'off', maintenanceAt: -32400, restartAt: Math.floor(Date.now() / 1000) - 60, autoRestart: 'on', selfWrong: '000 exit=7', selfClosed: '000 exit=7' });
+      maintenance: 'off', maintenanceAt: Math.floor((Date.now() / 1000 + 9 * 3600) / 86400) * 86400 - 9 * 3600, restartAt: Math.floor(Date.now() / 1000) - 60, autoRestart: 'on', selfWrong: '000 exit=7', selfClosed: '000 exit=7' });
     assert.deepEqual([beacon.probe, beacon.sshPort, beacon.stopFlag, beacon.maintenance, beacon.maintenanceAt, typeof beacon.restartAt, beacon.autoRestart, beacon.selfTest],
       ['refused', 'closed', 'none', 'off', null, 'string', 'on', 'ok']);
     assert.match(payload, /selectattr\('attributes\.id', 'eq', 'propos_ssh_auto_restart'\)/, '자동화 켜짐은 이름 대신 id 로 찾는다(한글 이름은 엔터티 ID 가 로마자로 바뀐다)');
