@@ -15,6 +15,9 @@
  *                                   docs/device_maintenance.md 13절 11번). 비밀값 헤더 cf-webhook-auth = PROPOS_CF_WEBHOOK_SECRET
  * GET  /api/events/health?key=…      층별 살아 있음(DM-Q4, 13절 12번) — 외부 감시 서비스가 몇 분마다 묻는다. 웹 → 집 가는 길 → 워처
  *                                   → HA → 기기 점검 순으로 처음 끊긴 층을 답한다(끊기면 503). 바뀔 때만 DM-23 기록·Slack. key = PROPOS_HEALTH_KEY
+ * POST /api/events/home-beacon       집 안 신호(DM-Q5, 13절 13번) — HA 본체가 5분마다 "살아 있음 + Cloudflared·SSH 애드온·워처 상태"를
+ *                                   보낸다. Pi 마다 마지막 하나를 KV 에(DB 안 씀). 터널이 끊겼을 때 층별 확인·정기 작업이 이것으로 더 가른다.
+ *                                   헤더 x-pi-secret = PROPOS_PI_SECRET(워처와 같은 공유키)
  */
 
 import { console } from "../../server/observability/console.js"; // 가린 구조화 로그 한 줄(error_observability 10절)
@@ -28,8 +31,9 @@ import { validateWriteEvent } from "../../src/domain/eventValidation.js";
 import { notifyDeviceAlert, notifyEvent } from "../../server/cleaning/_slack.js"; // 서버 Slack 출구 하나 — 가린 뒤 보낸다(ALR.1.1)
 import { hasWatcherSecret } from "../../server/watcherAuth.js";
 import {
-  checkWatchersNow, cloudflareAlertSummary, hasCloudflareWebhookSecret, hasHealthKey, livenessAnswer, livenessGateFromEnv,
-} from "../../server/watcherLiveness.js"; // 감시 멈춤(DM-23)·층별 살아 있음(DM-Q4)
+  checkWatchersNow, cloudflareAlertSummary, hasCloudflareWebhookSecret, hasHealthKey, homeBeaconUrl, homeSignalsFromEnv,
+  livenessAnswer, livenessGateFromEnv, parseHomeBeacon,
+} from "../../server/watcherLiveness.js"; // 감시 멈춤(DM-23)·층별 살아 있음(DM-Q4)·집 안 신호(DM-Q5)
 import { pushReservationAfterCheckout } from "../../server/watcherReservationSync.js"; // 퇴실 기록 → 그 숙소 워처에 지금 예약(PREP-07)
 import { DATA_PROFILE, resolveServerDataProfile } from "../../src/config/dataProfile.js";
 import {
@@ -148,6 +152,21 @@ async function handler(req, res) {
       // 묻지도 못한 것(워처 주소 없음·서버 안의 실패)은 사람이 고칠 일이라 그대로 남긴다.
       if (answer.homeDown) markRetryRequest(res);
       return sendJson(res, answer.status, answer.body);
+    }
+
+    // POST /api/events/home-beacon — 집 안 신호(DM-Q5). HA 본체가 보낸다(애드온과 따로 돌아 터널이 끊겨도 보낸다).
+    // 마지막 하나만 KV 에 둔다 — DB 를 깨우지 않고 알림도 보내지 않는다. 판단은 층별 확인·정기 작업이 터널이 끊겼을 때 한다.
+    if (action === "home-beacon" && req.method === "POST") {
+      if (!hasWatcherSecret(req.headers, process.env)) return sendJson(res, 401, { error: "Unauthorized" });
+      req.actorType = "pi"; // 같은 Pi 의 공유키 — HA 가 그 키로 보낸다
+      const parsed = parseHomeBeacon(await readBody(req));
+      if (!parsed.ok) return sendJson(res, 400, { error: "Invalid home beacon", issue: parsed.error });
+      const url = homeBeaconUrl(parsed.beacon.property, process.env);
+      if (!url) return sendJson(res, 404, { error: "No watcher for this property" });
+      const signals = await homeSignalsFromEnv(process.env);
+      if (signals.unavailable) return sendJson(res, 503, { error: "Home beacon store not configured" });
+      await signals.put(url, parsed.beacon);
+      return sendJson(res, 200, { ok: true });
     }
 
     // Pi machine routes share one credential; GET keeps its existing

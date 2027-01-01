@@ -491,13 +491,15 @@ describe('계약 — 서버 console 을 쓰는 곳', () => {
     assert.deepEqual(offenders, []);
   });
 
-  test('자격을 확인한 곳이 호출자를 적는다 — 크론 키·Pi 키·담당자 앱·구글 알림·담당자 문자 링크·Cloudflare 터널 알림·외부 감시 서비스', () => {
+  test('자격을 확인한 곳이 호출자를 적는다 — 크론 키·Pi 키(집 안 신호 포함)·담당자 앱·구글 알림·담당자 문자 링크·Cloudflare 터널 알림·외부 감시 서비스', () => {
     const read = file => readFileSync(path.join(ROOT, file), 'utf8');
     const cron = read('api/cron/[...slug].js');
     assert.match(cron, /if \(cronSecret\) req\.actorType = "cron";/);
     const events = read('api/events/[...slug].js');
     assert.match(events, /if \(!hasWatcherSecret\(req\.headers, process\.env\)\) \{\s*return sendJson\(res, 401, [^}]+\}\);\s*\}\s*req\.actorType = "pi";/,
       'Pi 키를 확인한 뒤에만 pi');
+    assert.match(events, /if \(action === "home-beacon" && req\.method === "POST"\) \{\s*if \(!hasWatcherSecret\(req\.headers, process\.env\)\) return sendJson\(res, 401, [^;]+;\s*req\.actorType = "pi";/,
+      '집 안 신호(DM-Q5)도 Pi 키를 확인한 뒤에만 pi');
     assert.match(events, /if \(!hasCloudflareWebhookSecret\(req\.headers, process\.env\)\) return sendJson\(res, 401, [^;]+;\s*req\.actorType = "cloudflare";/,
       'Cloudflare 비밀값을 확인한 뒤에만 cloudflare');
     assert.match(events, /if \(!hasHealthKey\(key, process\.env\)\) return sendJson\(res, 401, [^;]+;\s*req\.actorType = "monitor";/,

@@ -1840,6 +1840,16 @@
   mode: [isolated]
   legacy_ids: [s200]
 
+- id: TC-DEV-HOME-BEACON
+  file: tests/handler/s201.home-beacon.test.js
+  title: "집 안 신호(기기 DM-Q5) — POST /api/events/home-beacon. 워처와 같은 공유키가 없거나 틀리면 401(KV·DB·Pi 안 건드림), 본문이 틀리면 400, 맡을 워처가 없으면 404, KV가 없으면 503. 맞으면 Pi(주소 해시)마다 마지막 하나를 KV에 7일(DB·워처·Slack 안 건드림). 층별 확인·정기 작업이 터널 끊김(530)·응답 없음일 때 신호가 12분 안이면 \"Pi·HA·집 인터넷은 살아 있어요 — 터널 애드온 꺼짐/켜져 있는데 연결 안 됨\"(SSH 애드온 꺼짐·워처 응답 없음·HA 켜진 시각도), 끊겼으면 \"Pi 전원이나 집 인터넷\", 받은 적 없으면 지금 문장. 워처 멈춤 + SSH 애드온 꺼짐도 가름. 정비 항목 사유·할 일·Slack·브리핑 줄이 같은 문장, 한 멈춤에 알림 하나, 가른 결과가 바뀔 때만 DB, 워처가 정상이면 KV도 안 읽음. 응답에 주소·숙소 이름 없음"
+  domain: DEV
+  levels: [T2]
+  runner: node-test
+  gate: pr
+  mode: [isolated]
+  legacy_ids: [s201]
+
 - id: TC-DEV-WATCHER-RESPONSE-SQL
   file: tests/integration/s199.watcher-response-sql.test.js
   title: "워처 응답(DM-23) — 실제 SQL. Pi 반영 전에 멈춰도 한 번 알리고(DM-18은 조용), 계속 멈춰도 다시 안 보내며 처음 확인 시각을 지킨다. 돌아오면 다시 정상 한 번 + 왜 멈췄나를 닫힌 항목 이력에. 한 멈춤에 알림 하나(DM-23이 열려 있거나 돌아온 지 2시간 안이면 DM-18 조용, 그 뒤에도 점검 기록이 없으면 DM-18). 가상 숙소 조용, 모르는 숙소도 줄, 동시에 물어도 항목·알림 하나, Slack 실패 땐 다음에 다시"

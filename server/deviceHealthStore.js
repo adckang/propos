@@ -377,7 +377,7 @@ export async function runDeviceWatchdog(pool, { now = new Date() } = {}) {
  * @returns {{ propertyId, verdict, reason, stoppedSince: string|null, recovery: {stoppedSince, cause}|null, alerts }}
  *   stoppedSince: 지금 열린 멈춤 항목을 연 시각(서버가 처음 확인한 때) · recovery: 이번에 닫힌 멈춤
  */
-export async function recordWatcherResponse(pool, { propertyId, response, explainRecovery = null }, { now = new Date() } = {}) {
+export async function recordWatcherResponse(pool, { propertyId, response, home = null, explainRecovery = null }, { now = new Date() } = {}) {
   const nowIso = new Date(now).toISOString();
   return transaction(pool, async client => {
     await lockProperty(client, propertyId);
@@ -391,7 +391,7 @@ export async function recordWatcherResponse(pool, { propertyId, response, explai
       return row ? { id: row.id, openedAt: isoOrNull(row.opened_at) } : null;
     };
     const before = await liveStop();
-    const check = runDeviceCheck('DM-23', { watcherResponse: response, now: nowIso });
+    const check = runDeviceCheck('DM-23', { watcherResponse: response, home, now: nowIso }); // home: 집 안 신호(DM-Q5) — 끊긴 곳을 더 가른다
     const result = { checkId: 'DM-23', targetRef: HUB_TARGETS.watcher, verdict: check.verdict, reason: check.reason, todo: check.todo ?? null, dueAt: null };
     const stored = await insertRun(client, {
       propertyId, kind: 'server', startedAt: nowIso, deviceCount: 0,

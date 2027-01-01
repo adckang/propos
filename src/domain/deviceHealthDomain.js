@@ -315,13 +315,65 @@ const WATCHER_RESPONSE_REASON = Object.freeze({
 });
 
 /**
+ * 집 안 신호(2027-01-01 DM-Q5 — docs/device_maintenance.md 7.8·13절 13번) — HA 본체가 5분마다 서버에 보낸 마지막 신호로 본 집 안.
+ * 서버는 집 안을 터널 하나로만 본다. 터널이 끊기면(530·응답 없음) Pi·HA·애드온·워처가 모두 안 보여 "셋 중 하나"로만 말했다.
+ * HA 본체는 애드온과 따로 돌아 애드온이 꺼져도 보낸다 — 신호가 왔으면 Pi·HA·집 인터넷은 살아 있고, 끊겼으면 Pi 전원이나 집 인터넷이다.
+ *   signal: none(받은 적 없음 — 설정 전) · fresh(12분 안에 받음) · lost(받았었는데 끊김)
+ *   tunnel·ssh: Cloudflared·SSH 애드온 실행 상태 on/off/unknown · watcher: HA 가 같은 Pi 에서 워처에 물은 결과 ok/fail/unknown
+ */
+export const HOME_SIGNAL = Object.freeze({ none: 'none', fresh: 'fresh', lost: 'lost' });
+export const HOME_BEACON_FRESH_MS = 12 * MIN; // 5분마다 보내니 두 번 빠지면 끊긴 것으로 본다
+const HOME_FOLLOW = '돌아올 때까지 퇴실·입실·청소를 직접 챙기세요';
+const kstMinuteOf = value => {
+  const ms = timeMs(value);
+  return ms == null ? null : new Date(ms + KST_OFFSET_MS).toISOString().slice(5, 16).replace('T', ' ');
+};
+
+/**
+ * 집 안 신호로 워처 응답을 더 가른다 — 가를 것이 없으면 null(지금 문장을 그대로 쓴다).
+ * @returns {{ reason: string, ask: string } | null}  ask: 사람이 할 일 한 마디(브리핑 줄·정비 항목의 할 일)
+ */
+export function homeSplit(watcherResponse, home) {
+  const signal = home?.signal;
+  if (signal !== HOME_SIGNAL.fresh && signal !== HOME_SIGNAL.lost) return null;
+  const homeSide = watcherResponse === WATCHER_RESPONSE.tunnelDown || watcherResponse === WATCHER_RESPONSE.unreachable;
+  if (homeSide && signal === HOME_SIGNAL.lost) {
+    const last = kstMinuteOf(home.at);
+    return {
+      reason: `집 터널도, 집에서 오는 신호(HA)도 끊겼어요 — Pi 전원이나 집 인터넷${last ? ` · 마지막 신호 ${last}` : ''}`,
+      ask: 'Pi 전원·집 인터넷을 확인해 주세요',
+    };
+  }
+  if (signal !== HOME_SIGNAL.fresh) return null;
+  const sshOff = home.ssh === 'off';
+  const started = kstMinuteOf(home.haStartedAt);
+  const startedNote = started ? ` · HA 켜진 시각 ${started}` : '';
+  if (homeSide) {
+    const tunnel = home.tunnel === 'off' ? '터널 애드온(Cloudflared)이 꺼져 있어요'
+      : home.tunnel === 'on' ? '터널 애드온(Cloudflared)은 켜져 있는데 연결되지 않아요'
+        : '집 터널이 연결되지 않아요(터널 애드온 상태는 몰라요)';
+    const more = sshOff ? ' · SSH 애드온도 꺼져 있어 워처가 멈췄어요' : home.watcher === 'fail' ? ' · 워처 프로그램도 응답하지 않아요' : '';
+    const askTunnel = home.tunnel === 'off' ? 'HA 화면 → 설정 → 애드온에서 Cloudflared를 시작해 주세요' : 'HA 화면 → 설정 → 애드온 → Cloudflared의 기록(로그)을 확인해 주세요';
+    return { reason: `Pi·HA·집 인터넷은 살아 있어요 — ${tunnel}${more}${startedNote}`, ask: sshOff ? `${askTunnel}(SSH 애드온도)` : askTunnel };
+  }
+  if (watcherResponse === WATCHER_RESPONSE.watcherDown && sshOff) {
+    return { reason: `Pi와 집 인터넷은 살아 있는데 SSH 애드온이 꺼져 워처도 멈췄어요${startedNote}`, ask: 'HA 화면 → 설정 → 애드온에서 SSH 애드온을 시작해 주세요' };
+  }
+  return null;
+}
+
+/**
  * DM-23 워처 응답 — 서버가 워처에 직접 물은 결과(Pi 점검 기록이 없어도 판정한다, 2026-12-29 DM-Q3).
  * Pi 반영 전에는 DM-17·18 이 돌지 않아 Pi 가 통째로 멈춰도 알 길이 없었다.
+ * home: 집 안 신호(DM-Q5) — 있으면 끊긴 곳을 더 가르고 할 일도 그에 맞춘다.
  */
-export function checkWatcherResponse({ watcherResponse = null } = {}) {
+export function checkWatcherResponse({ watcherResponse = null, home = null } = {}) {
   if (watcherResponse === WATCHER_RESPONSE.ok) return result('DM-23', VERDICT.OK, '워처가 응답해요');
   const reason = WATCHER_RESPONSE_REASON[watcherResponse];
-  if (reason) return result('DM-23', VERDICT.ACTION, reason);
+  if (reason) {
+    const split = homeSplit(watcherResponse, home);
+    return split ? result('DM-23', VERDICT.ACTION, split.reason, { todo: `${split.ask}. ${HOME_FOLLOW}` }) : result('DM-23', VERDICT.ACTION, reason);
+  }
   return result('DM-23', VERDICT.UNMEASURABLE, '워처 주소가 없어 묻지 못했어요');
 }
 
@@ -468,5 +520,5 @@ export function runDeviceCheck(checkId, input = {}) {
   if (until != null && until > timeMs(now)) return result(checkId, VERDICT.EXCLUDED, '정비 중이라 점검하지 않아요', { todo: null });
   const outcome = evaluate({ ...input, now });
   const needsTodo = outcome.verdict === VERDICT.WARN || outcome.verdict === VERDICT.ACTION;
-  return { ...outcome, todo: needsTodo ? check.todo : null };
+  return { ...outcome, todo: needsTodo ? (outcome.todo ?? check.todo) : null }; // 규칙이 더 정확한 할 일을 주면 그것(DM-23 집 안 신호)
 }

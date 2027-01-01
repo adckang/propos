@@ -15,11 +15,16 @@
  * 어느 숙소인가: 그 Pi 가 기록을 보낸 적 있는 숙소(events 의 실제 숙소·Pi 출처)와 숙소별 주소(PROPOS_WATCHER_URLS)에 적힌 숙소.
  * 숙소별 주소가 없으면 기본 주소(PROPOS_WATCHER_URL)의 Pi 가 맡는다 — 워처 숙소 목록 조회와 같은 규칙.
  * 던지지 않는다 — 감시 확인이 실패해도 브리핑·결산과 웹훅 응답은 나가야 한다.
+ *
+ * 집 안 신호(2027-01-01 DM-Q5, 7.8·13절 13번): 터널이 끊기면 집 안이 모두 안 보인다. HA 본체가 5분마다 보낸 마지막 신호(KV, Pi 마다 하나)로
+ * 530·응답 없음을 "Pi·HA·집 인터넷은 살아 있음 — 애드온 꺼짐"과 "Pi 전원이나 집 인터넷"으로 더 가른다. 새 알림은 없고 문장만 정확해진다.
  */
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { console } from './observability/console.js'; // 가린 구조화 로그 한 줄(error_observability 10절)
 import { parseWatcherUrls, watcherRejectedServer, watcherRequestHeaders } from './auth/watcherScope.js';
-import { WATCHDOG_STALE_HOURS, WATCHER_RESPONSE, runDeviceCheck } from '../src/domain/deviceHealthDomain.js';
+import {
+  HOME_BEACON_FRESH_MS, HOME_SIGNAL, WATCHDOG_STALE_HOURS, WATCHER_RESPONSE, homeSplit, runDeviceCheck,
+} from '../src/domain/deviceHealthDomain.js';
 import { recordWatcherResponse, releaseImmediateAlert } from './deviceHealthStore.js';
 import { notifyDeviceAlert } from './cleaning/_slack.js'; // 서버 Slack 출구 하나 — 가린 뒤 보낸다(ALR.1.1)
 import { RUNBOOK } from './cleaning/_runbook.js';
@@ -151,7 +156,7 @@ export function livenessLayers(probe, { now = Date.now() } = {}) {
     if (below) return { ...layer, ok: null, reason: '위층이 끊겨 확인하지 못했어요' };
     if (key === failed) {
       below = true;
-      return { ...layer, ok: false, reason: runDeviceCheck('DM-23', { watcherResponse: probe.status }).reason };
+      return { ...layer, ok: false, reason: runDeviceCheck('DM-23', { watcherResponse: probe.status, home: probe.home ?? null }).reason };
     }
     if (key === 'devices') return { ...layer, ...deviceLayer(probe?.devices, nowMs) };
     return { ...layer, ok: true };
@@ -160,10 +165,11 @@ export function livenessLayers(probe, { now = Date.now() } = {}) {
 
 /** 층별 확인 응답 — 주소·숙소 이름·손님 정보 없이 Pi 마다 층 다섯. 감시 서비스는 PROPOS_OK 글자(또는 200)로 판단한다 */
 export function livenessReport(results, { now = new Date(), failed = false } = {}) {
-  const pis = results.map(({ properties, layers }) => ({
+  const pis = results.map(({ properties, layers, home }) => ({
     ...(properties == null ? {} : { properties }), // 지난번과 같아 DB 를 읽지 않았으면 숙소 수를 모른다
     firstFailed: layers.find(layer => layer.layer <= 4 && layer.ok === false)?.name ?? null,
     layers,
+    ...(home ? { home: homeSummary(home) } : {}), // 집 안 신호(DM-Q5) — KV 가 있으면 늘 싣는다(들어오는지 확인용)
   }));
   const down = !pis.length || pis.some(pi => pi.firstFailed);
   return {
@@ -199,6 +205,97 @@ export function kvLivenessGate(kv, { ttlSeconds = 7 * 86_400 } = {}) {
       try { await kv.set(keyOf(url), status, { ex: ttlSeconds }); } catch { /* 다음에 다시 기록한다 */ }
     },
   };
+}
+
+
+// ── 집 안 신호(DM-Q5) ─────────────────────────────────────────────────────
+
+const HOME_BEACON_TTL_SECONDS = 7 * 86_400; // 일주일 넘게 안 오면 "받은 적 없음"으로 돌아간다
+const ADDON_STATES = new Set(['on', 'off']);
+const homeKeyOf = url => `propos:home:${createHash('sha256').update(url, 'utf8').digest('hex').slice(0, 16)}`;
+const addonState = value => (typeof value === 'string' && ADDON_STATES.has(value.trim().toLowerCase()) ? value.trim().toLowerCase() : 'unknown');
+const watcherState = value => {
+  const v = typeof value === 'string' ? value.trim().toLowerCase() : '';
+  return v === 'ok' || v === 'fail' ? v : 'unknown';
+};
+
+/**
+ * HA 가 보낸 집 안 신호를 읽는다 — 숙소 이름은 꼭 있어야 하고, 나머지는 모르면 unknown(HA 의 unavailable·unknown 도).
+ * @returns {{ ok: true, beacon: { property, tunnel, ssh, watcher, haStartedAt } } | { ok: false, error: string }}
+ */
+export function parseHomeBeacon(body) {
+  if (!body || typeof body !== 'object' || Array.isArray(body)) return { ok: false, error: '본문이 JSON 객체가 아니에요' };
+  const property = typeof body.property === 'string' ? body.property.trim() : '';
+  if (!property || property.length > 100) return { ok: false, error: 'property(그 Pi 가 맡은 숙소 이름)가 필요해요' };
+  return {
+    ok: true,
+    beacon: {
+      property, tunnel: addonState(body.tunnel), ssh: addonState(body.ssh), watcher: watcherState(body.watcher),
+      haStartedAt: isoField(typeof body.haStartedAt === 'string' ? body.haStartedAt.trim() : null),
+    },
+  };
+}
+
+/** 집 안 신호가 어느 Pi(워처 주소)의 것인가 — 숙소별 주소, 없으면 기본 주소. 둘 다 없으면 null */
+export function homeBeaconUrl(property, env = process.env) {
+  const { byId, defaultUrl } = parseWatcherUrls(env);
+  return normUrl(byId[property] ?? defaultUrl) || null;
+}
+
+/** 마지막 신호 → 지금 본 집 안(도메인의 home) */
+export function homeView(stored, { now = Date.now() } = {}) {
+  const at = timeMs(stored?.at);
+  if (at == null) return { signal: HOME_SIGNAL.none };
+  const nowMs = timeMs(now) ?? Date.now();
+  const signal = nowMs - at <= HOME_BEACON_FRESH_MS ? HOME_SIGNAL.fresh : HOME_SIGNAL.lost;
+  return {
+    signal, at: new Date(at).toISOString(),
+    tunnel: addonState(stored.tunnel), ssh: addonState(stored.ssh), watcher: watcherState(stored.watcher), haStartedAt: isoField(stored.haStartedAt),
+  };
+}
+
+/** 층별 확인 응답에 싣는 집 안 — 숙소 이름·주소 없이 */
+function homeSummary(home) {
+  if (home.signal === HOME_SIGNAL.none) return { signal: home.signal };
+  const { signal, at, tunnel, ssh, watcher, haStartedAt } = home;
+  return { signal, at, tunnel, ssh, watcher, ...(haStartedAt ? { haStartedAt } : {}) };
+}
+
+/** 가른 결과가 바뀌었는지 보는 열쇠 — 시각은 빼고(5분마다 바뀐다) 가른 문장만. 가를 것이 없으면 빈 글자 */
+const homeGateKey = (status, home) => {
+  const split = homeSplit(status, home);
+  return split ? `|${home.signal}:${home.tunnel}:${home.ssh}:${home.watcher}` : '';
+};
+
+/** 집 안 신호 저장소 — Pi(주소)마다 마지막 신호 하나(주소는 해시로만). 읽기 실패는 "받은 적 없음"(null), 쓰기 실패는 던진다(받는 곳이 500 — HA 가 5분 뒤 다시 보낸다) */
+export function kvHomeSignals(kv) {
+  return {
+    async put(url, beacon, { now = new Date() } = {}) {
+      const value = { at: new Date(now).toISOString(), tunnel: beacon.tunnel, ssh: beacon.ssh, watcher: beacon.watcher, haStartedAt: beacon.haStartedAt ?? null };
+      await kv.set(homeKeyOf(url), value, { ex: HOME_BEACON_TTL_SECONDS });
+      return true;
+    },
+    async get(url) {
+      try {
+        const value = await kv.get(homeKeyOf(url));
+        return typeof value === 'string' ? JSON.parse(value) : value ?? null;
+      } catch { return null; }
+    },
+  };
+}
+
+/** KV 가 없을 때 — 받지 못하고, 읽으면 늘 "받은 적 없음" */
+const NO_HOME_SIGNALS = Object.freeze({ unavailable: true, put: async () => false, get: async () => null });
+let homeKvOverride; // undefined → 환경변수로 판단, 그 밖 → 시험용 KV(null 이면 KV 없음)
+/** 시험 전용 — undefined 를 주면 원래대로 */
+export function _setHomeSignalsKvForTest(kv) { homeKvOverride = kv; }
+
+/** 집 안 신호 저장소 */
+export async function homeSignalsFromEnv(env = process.env) {
+  if (homeKvOverride !== undefined) return homeKvOverride ? kvHomeSignals(homeKvOverride) : NO_HOME_SIGNALS;
+  if (!env.KV_REST_API_URL || !env.KV_REST_API_TOKEN) return NO_HOME_SIGNALS;
+  const { kv } = await import('@vercel/kv');
+  return kvHomeSignals(kv);
 }
 
 let livenessKvOverride; // undefined → 환경변수로 판단, 그 밖 → 시험용 KV(null 이면 KV 없음)
@@ -267,8 +364,9 @@ export function recoveryCause(state, stoppedSince) {
 }
 
 /** 브리핑·결산 한 줄 */
-function stopLine(status, { name = null, stoppedSince = null, lastRecord = null, recordsKnown = true, upcoming = [] } = {}) {
-  const line = LINE[status];
+function stopLine(status, { name = null, stoppedSince = null, lastRecord = null, recordsKnown = true, upcoming = [], home = null } = {}) {
+  const split = homeSplit(status, home); // 집 안 신호가 있으면 끊긴 곳을 더 가른 문장(DM-Q5)
+  const line = split ? { ...LINE[status], what: split.reason, ask: split.ask } : LINE[status];
   const head = name ? `${name} ` : '';
   const since = kstMinute(stoppedSince);
   const parts = [];
@@ -316,6 +414,7 @@ export async function checkWatchersNow(db, options = {}) {
   const {
     env = process.env, fetchImpl = (...args) => fetch(...args), timeoutMs = STATE_TIMEOUT_MS,
     retries = 0, retryDelayMs = 8_000, retryAnyFailure = false, gate = null, sleep = ms => new Promise(resolve => setTimeout(resolve, ms)),
+    homeSignals = null,
     now = () => new Date(), record = recordWatcherResponse, notify = notifyDeviceAlert, release = releaseImmediateAlert,
     label = 'watcher-liveness', log = (...args) => console.warn(...args),
   } = options;
@@ -327,7 +426,13 @@ export async function checkWatchersNow(db, options = {}) {
     // 먼저 묻는다(주소는 환경변수에서) — 층별 확인은 결과가 지난번과 같으면 DB 를 읽지도 쓰지도 않는다
     const probes = await Promise.all(urls.map(async url =>
       ({ url, ...await probeWithRetries(url, { env, fetchImpl, timeoutMs, retries, retryDelayMs, retryAnyFailure, sleep }) })));
-    const changed = await Promise.all(probes.map(({ url, status }) => (gate ? gate.changed(url, status) : true)));
+    // 집 안 신호(DM-Q5) — 늘 읽어 층별 확인 응답에 보여 준다(신호가 들어오는지 확인할 수 있게, KV 읽기 하나).
+    // 가르기·기록에는 집 쪽이 끊겼을 때만 쓴다(homeSplit) — 정상일 때 신호가 바뀌어도 DB 를 깨우지 않는다.
+    const signals = homeSignals ?? await homeSignalsFromEnv(env);
+    const viewAt = now();
+    for (const probe of probes) probe.home = signals.unavailable ? null : homeView(await signals.get(probe.url), { now: viewAt });
+    const gateValue = ({ status, home }) => `${status}${home ? homeGateKey(status, home) : ''}`;
+    const changed = await Promise.all(probes.map(probe => (gate ? gate.changed(probe.url, gateValue(probe)) : true)));
 
     // Pi(주소)마다 맡은 숙소 — 기록이 있는 숙소와 숙소별 주소에 적힌 숙소(바뀐 Pi 가 있을 때만 DB 에서 읽는다)
     const records = changed.some(Boolean) ? await lastPiRecords(db) : null;
@@ -339,17 +444,19 @@ export async function checkWatchersNow(db, options = {}) {
 
     const lines = [];
     const results = [];
-    for (const [i, { url, status, state, devices }] of probes.entries()) {
+    for (const [i, probe] of probes.entries()) {
+      const { url, status, state, devices, home = null } = probe;
       const properties = byUrl.get(url);
       const names = [...properties.keys()].sort();
-      const layers = livenessLayers({ status, devices }, { now: now() });
-      if (!changed[i]) { results.push({ status, properties: null, layers }); continue; } // 지난번과 같다 — 기록·알림 없음
-      results.push({ status, properties: names.length, layers });
+      const layers = livenessLayers({ status, devices, home }, { now: now() });
+      const homeOut = home ? { home } : {};
+      if (!changed[i]) { results.push({ status, properties: null, layers, ...homeOut }); continue; } // 지난번과 같다 — 기록·알림 없음
+      results.push({ status, properties: names.length, layers, ...homeOut });
       const stopped = status !== WATCHER_RESPONSE.ok;
       if (stopped) log(`[${label}] 감시 멈춤: ${names.join('·') || '숙소 모름'} ${status}`);
       if (!names.length) { // 맡은 숙소가 없는 Pi — 남길 것이 없다. 숙소 목록을 읽었으면 지난 결과로 남긴다(못 읽었으면 다음에 다시)
-        if (stopped) lines.push(stopLine(status));
-        if (gate && records) await gate.commit(url, status);
+        if (stopped) lines.push(stopLine(status, { home }));
+        if (gate && records) await gate.commit(url, gateValue(probe));
         continue;
       }
       let settled = true; // 기록·알림이 모두 끝났나 — 아니면 다음에 다시(층별 확인)
@@ -357,7 +464,7 @@ export async function checkWatchersNow(db, options = {}) {
         const at = now();
         let outcome = null;
         try {
-          outcome = await record(db, { propertyId: name, response: status, explainRecovery: since => recoveryCause(state, since) }, { now: at });
+          outcome = await record(db, { propertyId: name, response: status, home, explainRecovery: since => recoveryCause(state, since) }, { now: at });
         } catch (err) {
           settled = false;
           log(`[${label}] 워처 응답을 남기지 못함 (${name}): ${err?.message ?? err}`);
@@ -368,11 +475,11 @@ export async function checkWatchersNow(db, options = {}) {
         }
         if (stopped) {
           lines.push(stopLine(status, {
-            name, stoppedSince: outcome?.stoppedSince ?? null, lastRecord: properties.get(name), recordsKnown: Boolean(records), upcoming,
+            name, stoppedSince: outcome?.stoppedSince ?? null, lastRecord: properties.get(name), recordsKnown: Boolean(records), upcoming, home,
           }));
         }
       }
-      if (gate && settled) await gate.commit(url, status);
+      if (gate && settled) await gate.commit(url, gateValue(probe));
     }
     return { lines, results };
   } catch (err) {

@@ -433,6 +433,72 @@ mv .propos-release.json.rollback .propos-release.json
 2. **[HA 화면] 애드온이 죽어도 다시 켜지게.** 설정 → 애드온 → **Cloudflared**와 워처를 띄우는 **SSH 애드온** 각각에서 "부팅 시 시작(Start on boot)"과 "Watchdog"을 켠다. Watchdog은 애드온이 죽으면 HA가 다시 켠다(SSH 애드온이 다시 켜지면 초기 명령이 워처도 다시 켠다).
 3. **전원이 돌아오면 저절로 다 켜지는지 한 번 본다.** 다음에 Pi를 다시 켤 일이 있을 때(정전·재부팅), 사람이 손대지 않고 층별 살아 있음이 5층까지 정상으로 돌아오는지 본다. Pi는 전원이 들어오면 스스로 켜지고, HA·애드온·워처가 차례로 켜진다.
 
+<a id="home-beacon"></a>
+
+## 집 안 신호 — HA 본체가 5분마다 서버에 보내기 (DM-Q5, 한 번 — [기기 13절 13번](../device_maintenance.md#dm-q5))
+
+터널이 끊기면 서버는 집 안을 볼 수 없다. HA 본체(애드온과 따로 돈다)가 5분마다 "살아 있음 + Cloudflared·SSH 애드온 상태 + 워처 응답"을 서버에 보내면, 층별 확인·정기 작업이 "Pi·HA·집 인터넷은 살아 있어요 — 터널 애드온이 꺼져 있어요"와 "Pi 전원이나 집 인터넷"을 가른다. **기기를 켜고 끄지 않는다** — HA가 자기 상태를 읽어 보내기만 한다. 전부 HA 화면에서 사람이 한다(15분쯤).
+
+먼저 [위 절](#watcher-auto-restart)의 2번(애드온 "부팅 시 시작"·Watchdog)을 해 둔다 — 아래 5번에서 HA를 다시 시작해야 할 수도 있다.
+
+1. **애드온 실행 상태 엔터티를 켠다.** 설정 → 기기 및 서비스 → **Home Assistant Supervisor** → 기기 목록에서 **Cloudflared**를 연다 → 엔터티 중 "실행 중(Running)" 이진 센서가 꺼져(비활성) 있으면 켠다. **Advanced SSH & Web Terminal**도 똑같이 한다. 두 엔터티 ID를 적어 둔다(보통 `binary_sensor.…_running`).
+2. **(선택) HA 켜진 시각.** 설정 → 기기 및 서비스 → 통합 추가 → **Uptime** → `sensor.uptime`이 생긴다. 없으면 아래에서 그 줄이 `unknown`을 보내고 서버는 무시한다.
+3. **공유키를 `secrets.yaml`에 넣는다.** 파일 편집기(또는 SSH)로 `/config/propos/.env.watcher`의 `PROPOS_PI_SECRET` 값을 `/config/secrets.yaml`에 `propos_pi_secret: <그 값>`으로 옮긴다. 값은 화면 캡처·대화·Slack에 붙여 넣지 않는다(워처와 같은 키다 — 새 비밀값을 만들지 않는다).
+4. **`/config/configuration.yaml`에 두 덩이를 붙인다.** 이미 `rest:`·`rest_command:`가 있으면 그 아래에 항목만 더한다. `<…>`를 바꾼다 — 숙소 이름은 그 Pi가 맡은 숙소 하나(예: 대시보드에 보이는 이름 그대로).
+
+   ```yaml
+   rest:
+     - resource: http://127.0.0.1:3001/api/monitoring/state   # 같은 Pi 의 워처에 묻는다(읽기만)
+       headers:
+         x-pi-secret: !secret propos_pi_secret
+       scan_interval: 120
+       timeout: 5
+       sensor:
+         - name: propos_watcher_local
+           value_template: "ok"          # 답하면 ok, 워처가 없으면 사용할 수 없음(unavailable)
+
+   rest_command:
+     propos_home_beacon:
+       url: https://www.proposonline.com/api/events/home-beacon
+       method: POST
+       headers:
+         x-pi-secret: !secret propos_pi_secret
+       content_type: application/json
+       timeout: 10
+       payload: >-
+         {"property": "<숙소 이름>",
+          "tunnel": "{{ states('<Cloudflared 실행 중 엔터티>') }}",
+          "ssh": "{{ states('<SSH 애드온 실행 중 엔터티>') }}",
+          "watcher": "{{ 'ok' if has_value('sensor.propos_watcher_local') else 'fail' }}",
+          "haStartedAt": "{{ states('sensor.uptime') }}"}
+   ```
+
+5. **다시 읽는다.** 개발자 도구 → YAML → **설정 확인**이 통과하면, 다시 읽기 목록의 **REST 엔터티**·**RESTful 명령**을 누른다. 목록에 없으면 HA를 다시 시작한다(1번 절의 Watchdog을 켠 뒤 — 다시 시작 뒤 애드온이 돌아오게).
+6. **자동화를 만든다.** 설정 → 자동화 → 새로 만들기 → 오른쪽 위 ⋮ → YAML로 편집 → 아래를 붙여 저장한다.
+
+   ```yaml
+   alias: PROPOS 집 안 신호
+   description: 5분마다, 그리고 HA가 켜질 때 서버에 살아 있음과 애드온·워처 상태를 보낸다(기기 제어 없음)
+   mode: single
+   triggers:
+     - trigger: time_pattern
+       minutes: /5
+     - trigger: homeassistant
+       event: start
+   actions:
+     - if:
+         - condition: template
+           value_template: "{{ trigger.platform == 'homeassistant' }}"
+       then:
+         - delay: "00:01:00"   # 막 켜졌을 때는 애드온 상태가 자리 잡게 1분 기다린다
+     - action: rest_command.propos_home_beacon
+   ```
+
+7. **확인.** 5분 뒤 층별 확인 주소(UptimeRobot에 넣은 주소)를 브라우저로 연다 — `pis[0].home`의 `signal`이 `fresh`이고, `tunnel`·`ssh`가 HA 애드온 화면의 실행 상태와 같으면 된다(`on`/`off`). 터널이 끊겨 있는 동안이면 2층 `reason`이 "Pi·HA·집 인터넷은 살아 있어요 — …"로 바뀐다. `home`이 `{"signal":"none"}`이면 아직 한 번도 안 왔다 — 자동화 기록(추적)에서 rest_command 결과를 본다(401이면 키가 다르다, 404면 숙소 이름이 다르다).
+
+- 주의: 자동화·`rest_command`를 지우거나 이름을 바꾸면 신호가 조용히 멈춘다 — 층별 확인 주소의 `home.signal`이 `lost`로 보이지만 알림은 가지 않는다([기기 15절](../device_maintenance.md#limits)).
+- 되돌리기: 자동화를 끄거나 지우고, 4번의 두 덩이와 `secrets.yaml`의 한 줄을 지운다. 서버는 일주일 뒤 "받은 적 없음"으로 돌아간다.
+
 ## RF-30 실제 완료 기록
 
 2026-11-21에 이 절차의 기준이 된 RF-30 배포를 수행했다.
