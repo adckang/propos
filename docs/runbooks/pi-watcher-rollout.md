@@ -455,7 +455,8 @@ mv .propos-release.json.rollback .propos-release.json
        timeout: 5
        sensor:
          - name: propos_watcher_local
-           value_template: "ok"          # 답하면 ok, 워처가 없으면 사용할 수 없음(unavailable)
+           # 답하면 ok · 키가 틀려 거절(401 {"error":…})하면 rejected · 답이 없으면 사용할 수 없음(unavailable)
+          value_template: "{{ 'rejected' if value_json is defined and value_json.error is defined else 'ok' }}"
 
    rest_command:
      propos_home_beacon:
@@ -469,7 +470,7 @@ mv .propos-release.json.rollback .propos-release.json
          {"property": "<숙소 이름>",
           "tunnel": "{{ states('<Cloudflared 실행 중 엔터티>') }}",
           "ssh": "{{ states('<SSH 애드온 실행 중 엔터티>') }}",
-          "watcher": "{{ 'ok' if has_value('sensor.propos_watcher_local') else 'fail' }}",
+          "watcher": "{{ states('sensor.propos_watcher_local') if has_value('sensor.propos_watcher_local') else 'fail' }}",
           "haStartedAt": "{{ states('sensor.uptime') }}"}
    ```
 
@@ -494,7 +495,7 @@ mv .propos-release.json.rollback .propos-release.json
      - action: rest_command.propos_home_beacon
    ```
 
-7. **확인.** 5분 뒤 층별 확인 주소(UptimeRobot에 넣은 주소)를 브라우저로 연다 — `pis[0].home`의 `signal`이 `fresh`이고, `tunnel`·`ssh`가 HA 애드온 화면의 실행 상태와 같으면 된다(`on`/`off`). 터널이 끊겨 있는 동안이면 2층 `reason`이 "Pi·HA·집 인터넷은 살아 있어요 — …"로 바뀐다. `home`이 `{"signal":"none"}`이면 아직 한 번도 안 왔다 — 자동화 기록(추적)에서 rest_command 결과를 본다(401이면 키가 다르다, 404면 숙소 이름이 다르다).
+7. **확인.** 5분 뒤 층별 확인 주소(UptimeRobot에 넣은 주소)를 브라우저로 연다 — `pis[0].home`의 `signal`이 `fresh`이고, `tunnel`·`ssh`가 HA 애드온 화면의 실행 상태와 같으면 된다(`on`/`off`). 터널이 끊겨 있는 동안이면 2층 `reason`이 "Pi·HA·집 인터넷은 살아 있어요 — …"로 바뀐다. `watcher`가 `ok`여야 한다 — `unknown`이면 HA가 워처에 물을 때 키가 거절됐다(`secrets.yaml`의 값이 `.env.watcher`와 다르다), `fail`이면 워처가 답하지 않는다. `home`이 `{"signal":"none"}`이면 아직 한 번도 안 왔다 — 자동화 기록(추적)에서 rest_command 결과를 본다(401이면 키가 다르다, 404면 숙소 이름이 다르다).
 
 - 주의: 자동화·`rest_command`를 지우거나 이름을 바꾸면 신호가 조용히 멈춘다 — 층별 확인 주소의 `home.signal`이 `lost`로 보이지만 알림은 가지 않는다([기기 15절](../device_maintenance.md#limits)).
 - 되돌리기: 자동화를 끄거나 지우고, 4번의 두 덩이와 `secrets.yaml`의 한 줄을 지운다. 서버는 일주일 뒤 "받은 적 없음"으로 돌아간다.
