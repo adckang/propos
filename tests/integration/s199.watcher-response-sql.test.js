@@ -30,9 +30,10 @@ async function setup(t, options) {
   const items = async checkId => (await f.pool.query(
     'SELECT * FROM device_maintenance_items WHERE property_id=$1 AND check_id=$2 ORDER BY opened_at', [PROPERTY, checkId])).rows;
   const sent = [];
-  const check = (reply, at) => checkWatchersNow(f.pool, {
+  const check = (reply, at, home = null) => checkWatchersNow(f.pool, {
     env: ENV, fetchImpl: async () => reply, now: () => new Date(at), log: () => {},
     notify: async (text, opts) => { sent.push({ text, runbook: opts?.runbook }); return { sent: true }; },
+    ...(home ? { homeSignals: { get: async () => home } } : {}),
   });
   return { f, base, items, sent, check };
 }
@@ -75,7 +76,10 @@ test('Pi 반영 전에 Pi 가 멈춤 → DM-23 지금 바로 한 번(DM-18 은 �
   assert.equal(sent[1].runbook, undefined, '다시 정상엔 조치 안내가 없다');
   const [closed] = await items('DM-23');
   assert.equal(closed.status, 'auto_recovered');
-  assert.deepEqual(closed.history.map(h => h.event), ['opened', 'notified', 'auto_recovered', 'recovery_cause', 'recovery_notified']);
+  assert.deepEqual(closed.history.map(h => h.event), ['opened', 'notified', 'auto_recovered', 'recovery_cause', 'recovery_actor', 'recovery_notified']);
+  assert.deepEqual(closed.history.find(h => h.event === 'recovery_actor'),
+    { at: closed.history.find(h => h.event === 'recovery_actor').at, event: 'recovery_actor', actor: 'unknown', attempts: [], check: 'DM-23 워처 응답(바깥 길·워처·HA 연결)' },
+    '집 안 신호가 없으면 조치자 미상 — "저절로"라고 단정하지 않는다');
   assert.match(closed.history.find(h => h.event === 'recovery_cause').reason, /^Pi가 \d\d-\d\d \d\d:\d\d에 다시 켜졌어요/, '멈춘 구간을 돌아볼 때 쓴다(DM-Q2)');
 
   // ④ 또 정상 — 아무것도 보내지 않는다. 물을 때마다 서버 실행 기록 하나
@@ -174,4 +178,40 @@ test('Slack 이 실패하면 알림 표시를 지워 다음 확인이 다시 보
   await run(true, base + H);
   assert.equal(tries.length, 2);
   assert.deepEqual((await items('DM-23'))[0].history.map(h => h.event), ['opened', 'notified']);
+});
+
+test('누가 고쳤나(13절 14번 ⑥) — 멈춘 뒤 HA 가 SSH 애드온을 다시 시작했으면 "HA가 재시작", 그 뒤 사람이 "PROPOS 점검 중"을 켰으면 최종은 사람(시도는 둘 다)', { skip: !enabled, timeout: 120_000 }, async t => {
+  const { base, items, sent, check } = await setup(t);
+  const iso = ms => new Date(ms).toISOString();
+  // 2027-01-01 장면: 바깥에서 502, 집 안 신호로는 SSH 애드온이 켜진 채 준비되지 않음(SSH 포트 닫힘)·같은 Pi 안에서도 연결 거절
+  const inside = (at, over = {}) => ({ at: iso(at), tunnel: 'on', ssh: 'on', watcher: 'fail', probe: 'refused', sshPort: 'closed', stopFlag: 'none',
+    maintenance: 'off', autoRestart: 'on', selfTest: 'ok', maintenanceAt: null, restartAt: null, ...over });
+  const stop = await check(answer({}, 502), base, inside(base - 60_000));
+  assert.match(stop.lines[0], /SSH 애드온이 켜진 채 준비되지 않아\(SSH 포트 닫힘\) 워처가 뜨지 못했어요/);
+  assert.match(stop.lines[0], /HA가 10분 안에 SSH 애드온을 한 번 다시 시작해요 — 직접 보려면 먼저 HA 화면에서 "PROPOS 점검 중"을 켜고/);
+  assert.equal(sent.length, 1, '멈춤 알림은 지금처럼 바로(13절 14번 ⑤)');
+
+  // HA 가 10분 뒤 한 번 다시 시작 → 워처가 돌아옴
+  const restartAt = base + 11 * 60_000;
+  await check(answer({ wsConnected: true }), base + 15 * 60_000, inside(base + 14 * 60_000, { restartAt: iso(restartAt), sshPort: 'open', probe: 'ok' }));
+  assert.equal(sent.length, 2);
+  assert.match(sent[1].text, /✅ 감시 다시 정상 .* · HA가 재시작$/);
+  const [first] = await items('DM-23');
+  assert.equal(first.status, 'auto_recovered');
+  const actor = first.history.find(h => h.event === 'recovery_actor');
+  assert.deepEqual([actor.actor, actor.attempts], ['ha', [{ by: 'ha', at: iso(restartAt) }]]);
+
+  // 다음 멈춤 — HA 가 다시 시작했지만 안 돌아왔고, 뒤에 사람이 "PROPOS 점검 중"을 켜고 고쳤다
+  const again = base + 5 * H;
+  await check(answer({}, 502), again, inside(again - 60_000, { restartAt: iso(restartAt) }));
+  const haTry = again + 11 * 60_000;
+  const personAt = again + 40 * 60_000;
+  await check(answer({}, 502), again + 20 * 60_000, inside(again + 19 * 60_000, { restartAt: iso(haTry) }));
+  await check(answer({ wsConnected: true }), again + 60 * 60_000,
+    inside(again + 59 * 60_000, { restartAt: iso(haTry), maintenance: 'off', maintenanceAt: iso(personAt), sshPort: 'open', probe: 'ok' }));
+  const second = (await items('DM-23'))[1];
+  const secondActor = second.history.find(h => h.event === 'recovery_actor');
+  assert.equal(secondActor.actor, 'person', 'HA 가 시도했다 실패하고 사람이 나중에 고쳤으면 최종 조치자는 사람');
+  assert.deepEqual(secondActor.attempts, [{ by: 'ha', at: iso(haTry) }, { by: 'person', at: iso(personAt) }], '시도 이력은 둘 다');
+  assert.match(sent.at(-1).text, / · 사람이 조치$/);
 });

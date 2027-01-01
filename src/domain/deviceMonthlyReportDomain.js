@@ -4,7 +4,7 @@
  * 숙소 하나·한 달(한국 달력)의 정비 기록으로 일곱 지표를 만든다. 같은 입력이면 같은 결과다(LLM 없음).
  *   미리 잡은 비율   고장(끊김, DM-01) 가운데 그 전 30일 안에 같은 기기가 정비 목록에 올라 있던 것의 비율
  *   조치까지 걸린 시간  열림 → 확인됨, 등급별 중앙값
- *   원인별 건수      확인됨으로 닫힌 항목의 원인(사람 점검 제외) + 손대지 않았는데 돌아온 것(자동 복구)
+ *   원인별 건수      확인됨으로 닫힌 항목의 원인(사람 점검 제외) + 화면에서 조치하지 않았는데 돌아온 것 — 누가 고쳤나로 셋(HA가 재시작·사람이 조치·조치자 미상, 13절 14번 ⑥)
  *   재발 기기        그 달에 30일 안 재발로 이어진 항목의 기기(정비 항목의 recurrence_of) — 같은 증상끼리 센 횟수
  *   배터리 달력      그 달의 교체 기록 + 다음 달 끝까지 교체가 필요해 보이는 기기
  *   현장 준비도      입실·퇴실 시각에 A급 기기에 끊김·떼어짐이 없었던 비율(안심지수와 별개, P9). 청소 시점은 아직 넣지 않았다
@@ -99,7 +99,10 @@ export function monthlyDeviceReport({
   for (const i of confirmed) if (Object.hasOwn(causeCounts, i.closeCause)) causeCounts[i.closeCause] += 1;
   const causes = {
     counts: causeCounts, confirmed: confirmed.length,
-    autoRecovered: closedInMonth.filter(i => i.status === 'auto_recovered').length,
+    // 화면에서 조치하지 않았는데 돌아온 것 — 집 안 신호로 누가 고쳤는지 알면 나눈다. 모르면 조치자 미상("저절로"라고 단정하지 않는다)
+    haRestarted: closedInMonth.filter(i => i.status === 'auto_recovered' && i.recoveredBy === 'ha').length,
+    personFixed: closedInMonth.filter(i => i.status === 'auto_recovered' && i.recoveredBy === 'person').length,
+    autoRecovered: closedInMonth.filter(i => i.status === 'auto_recovered' && i.recoveredBy !== 'ha' && i.recoveredBy !== 'person').length,
     unknownRate: pct(causeCounts.unknown, confirmed.length),
   };
 
@@ -208,7 +211,9 @@ export function monthlyReportLines(report) {
     : '확인된 조치 없음' });
   const causeParts = Object.entries(causes.counts).filter(([, n]) => n > 0).map(([k, n]) => `${CLOSE_CAUSES[k]} ${n}`);
   if (causes.unknownRate) causeParts.push(`미상 ${causes.unknownRate}%`);
-  if (causes.autoRecovered) causeParts.push(`저절로 돌아옴 ${causes.autoRecovered}`);
+  if (causes.haRestarted) causeParts.push(`HA가 재시작 ${causes.haRestarted}`);
+  if (causes.personFixed) causeParts.push(`사람이 조치 ${causes.personFixed}`);
+  if (causes.autoRecovered) causeParts.push(`조치자 미상 ${causes.autoRecovered}`);
   lines.push({ key: 'causes', label: '원인별 건수', text: causeParts.length ? causeParts.join(' · ') : '닫힌 항목 없음' });
   lines.push({ key: 'recurring', label: '재발 기기', text: recurring.length ? recurring.map(r => `${r.name} ${r.count}회`).join(' · ') : '없음' });
   const replaced = batteryCalendar.replaced.length ? batteryCalendar.replaced.map(r => `${r.name}(${md(r.date)})`).join(', ') : '없음';

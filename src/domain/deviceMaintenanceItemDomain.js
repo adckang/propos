@@ -5,7 +5,7 @@
  * 순수 함수다 — DB 에 쓰는 일은 server/deviceHealthStore.js 가 한다.
  *
  *   열림 ─▶ 예정 ─▶ 조치함(원인 고르기) ─▶ 확인됨(다음 점검이 정상)
- *     ├─▶ 자동 복구(기기가 스스로 돌아옴)
+ *     ├─▶ 정상 복귀(화면에서 조치하지 않았는데 돌아옴 — 누가 고쳤는지는 이력의 recovery_actor: HA가 재시작·사람이 조치·조치자 미상)
  *     ├─▶ 보류(사유 + 만료일, 만료되면 다시 열림)
  *     └── 30일 안 같은 기기·같은 증상 ◀── 재발로 이어 붙임
  *
@@ -18,7 +18,7 @@ import { VERDICT } from './deviceHealthDomain.js';
 const DAY = 24 * 60 * 60 * 1000;
 
 export const ITEM_STATUS = Object.freeze({
-  open: '열림', scheduled: '예정', acted: '조치함', deferred: '보류', confirmed: '확인됨', auto_recovered: '자동 복구',
+  open: '열림', scheduled: '예정', acted: '조치함', deferred: '보류', confirmed: '확인됨', auto_recovered: '정상 복귀 · 조치자 미상',
 });
 export const LIVE_ITEM_STATUSES = Object.freeze(['open', 'scheduled', 'acted', 'deferred']);
 export const CLOSED_ITEM_STATUSES = Object.freeze(['confirmed', 'auto_recovered']);
@@ -93,7 +93,7 @@ export function planItemUpdate({ live = null, lastClosed = null, result, now }) 
   }
 
   if (verdict === VERDICT.OK && live) {
-    // 조치한 뒤 정상이 확인되면 "확인됨", 아무도 손대지 않았는데 돌아왔으면 "자동 복구" — 기록은 남고 재발 판단에 쓴다.
+    // 조치한 뒤 정상이 확인되면 "확인됨", 화면에서 조치하지 않았는데 돌아왔으면 "정상 복귀"(auto_recovered — 조치자 미상) — 기록은 남고 재발 판단에 쓴다.
     const status = live.status === 'acted' ? 'confirmed' : 'auto_recovered';
     return { op: 'close', status, patch: { status, closedAt: at, lastSeenAt: at }, event: { at, event: status, reason: result.reason } };
   }

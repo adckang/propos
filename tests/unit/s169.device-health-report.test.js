@@ -155,8 +155,19 @@ describe('월간 기기 점검 — 일곱 지표', () => {
     assert.deepEqual(r.repairTime, { A: { count: 3, medianHours: 10 }, B: { count: 1, medianHours: 0.5 }, HUB: { count: 1, medianHours: 48 } });
     assert.deepEqual(r.causes, {
       counts: { battery_replaced: 3, reconnected: 1, relocated: 0, power_replaced: 1, turned_off_by_person: 0, unknown: 0 },
-      confirmed: 5, autoRecovered: 1, unknownRate: 0,
+      confirmed: 5, haRestarted: 0, personFixed: 0, autoRecovered: 1, unknownRate: 0,
     });
+  });
+
+  test('화면에서 조치하지 않았는데 돌아온 것 — 누가 고쳤나로 셋(HA가 재시작·사람이 조치·조치자 미상, 13절 14번 ⑥)', () => {
+    const back = (opened, recoveredBy) => it('DM-23', 'hub:watcher', opened, { status: 'auto_recovered', closedAt: iso(kst(opened) + H), recoveredBy });
+    const r = report({ items: [
+      back('2026-11-02T09:00:00', 'ha'), back('2026-11-03T09:00:00', 'ha'), back('2026-11-04T09:00:00', 'person'),
+      back('2026-11-05T09:00:00', null), back('2026-11-06T09:00:00', undefined),
+      back('2026-10-20T09:00:00', 'ha'),                                 // 10월에 닫힘
+    ] });
+    assert.deepEqual([r.causes.haRestarted, r.causes.personFixed, r.causes.autoRecovered], [2, 1, 2]);
+    assert.equal(monthlyReportLines(r)[2].text, 'HA가 재시작 2 · 사람이 조치 1 · 조치자 미상 2');
   });
 
   test('재발 기기 — 그 달에 30일 안 재발로 이어진 항목의 기기, 많은 순', () => {
@@ -257,7 +268,7 @@ describe('월간 기기 점검 — 일곱 지표', () => {
     assert.deepEqual(monthlyReportLines(r).map(l => l.text), [
       '고장 2건 중 1건을 미리 잡았어요 (50%)',
       'A 5시간(1건)',
-      '모름 1 · 미상 100% · 저절로 돌아옴 1',
+      '모름 1 · 미상 100% · 조치자 미상 1',
       '현관 움직임 센서 2회',
       '교체 없음 · 12/31까지 교체 예상 현관 문 센서 12/24쯤',
       '입실·퇴실 1번 중 1번 A급 기기 정상 (100%)',

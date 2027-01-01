@@ -17,10 +17,10 @@ import assert from 'node:assert/strict';
 import { Pool } from 'pg';
 import eventsHandler from '../../api/events/[...slug].js';
 import {
-  HOME_BEACON_FRESH_MS, HOME_SIGNAL, WATCHER_RESPONSE, checkWatcherResponse, homeSplit, runDeviceCheck,
+  HOME_BEACON_FRESH_MS, HOME_SIGNAL, WATCHER_RESPONSE, checkWatcherResponse, homeSplit, recoveryActor, runDeviceCheck,
 } from '../../src/domain/deviceHealthDomain.js';
 import {
-  _setHomeSignalsKvForTest, _setLivenessKvForTest, homeView, parseHomeBeacon, watcherStopLines,
+  _setHomeSignalsKvForTest, _setLivenessKvForTest, homeView, parseHomeBeacon, probeState, watcherStopLines,
 } from '../../server/watcherLiveness.js';
 import { _setServerErrorKvForTest } from '../../server/observability/serverErrorLedger.js';
 import { useEnv, useFetch } from '../helpers/sandbox.js';
@@ -200,10 +200,10 @@ describe('가르기 규칙 — 집 안 신호로 워처 응답을 더 가른다(
 describe('신호 읽기 — 받은 본문과 지금 본 집 안', () => {
   test('숙소 이름은 꼭 있어야 하고, 애드온·워처 상태는 모르면 unknown(HA 의 unavailable·unknown 포함), 시각이 아니면 버린다', () => {
     assert.deepEqual(parseHomeBeacon({ property: ` ${PROPERTY} `, tunnel: 'OFF', ssh: 'unavailable', watcher: 'ok', haStartedAt: '2026-12-21T04:18:32+00:00' }), {
-      ok: true, beacon: { property: PROPERTY, tunnel: 'off', ssh: 'unknown', watcher: 'ok', haStartedAt: '2026-12-21T04:18:32+00:00' },
+      ok: true, beacon: { property: PROPERTY, tunnel: 'off', ssh: 'unknown', watcher: 'ok', haStartedAt: '2026-12-21T04:18:32+00:00', probe: 'unknown', sshPort: 'unknown', stopFlag: 'unknown', maintenance: 'unknown', maintenanceAt: null, restartAt: null, autoRestart: 'unknown', selfTest: 'unknown' },
     });
     assert.deepEqual(parseHomeBeacon({ property: PROPERTY, tunnel: 'yes', watcher: 'unknown', haStartedAt: 'unknown' }).beacon,
-      { property: PROPERTY, tunnel: 'unknown', ssh: 'unknown', watcher: 'unknown', haStartedAt: null });
+      { property: PROPERTY, tunnel: 'unknown', ssh: 'unknown', watcher: 'unknown', haStartedAt: null, probe: 'unknown', sshPort: 'unknown', stopFlag: 'unknown', maintenance: 'unknown', maintenanceAt: null, restartAt: null, autoRestart: 'unknown', selfTest: 'unknown' });
     // 키 거절(rejected)은 무응답(fail)·모름(unknown)과 따로 남는다 — 0-0g 실측 때 HA 원래 값과 대조한다
     assert.equal(parseHomeBeacon({ property: PROPERTY, watcher: ' Rejected ' }).beacon.watcher, 'rejected');
     assert.equal(parseHomeBeacon({ property: PROPERTY, watcher: 'fail' }).beacon.watcher, 'fail');
@@ -245,7 +245,10 @@ describe('받는 곳 — POST /api/events/home-beacon', () => {
     assert.deepEqual([sql, asked, slack], [[], [], []]);
     const [[key, { value, opts }]] = [...store];
     assert.match(key, /^propos:home:[0-9a-f]{16}$/, 'KV 에는 주소를 해시로만');
-    assert.deepEqual({ ...value, at: typeof value.at }, { at: 'string', tunnel: 'off', ssh: 'on', watcher: 'fail', haStartedAt: '2026-12-21T04:18:32Z' });
+    assert.deepEqual({ ...value, at: typeof value.at }, {
+      at: 'string', tunnel: 'off', ssh: 'on', watcher: 'fail', haStartedAt: '2026-12-21T04:18:32Z',
+      probe: 'unknown', sshPort: 'unknown', stopFlag: 'unknown', maintenance: 'unknown', autoRestart: 'unknown', selfTest: 'unknown', maintenanceAt: null, restartAt: null,
+    });
     assert.deepEqual(opts, { ex: 7 * 86_400 });
     await seedBeacon({ property: PROPERTY, tunnel: 'on', ssh: 'on', watcher: 'ok' });
     assert.equal(store.size, 1, '같은 Pi 는 마지막 하나만');
@@ -384,5 +387,91 @@ describe('층별 확인·정기 작업이 집 안 신호로 가른다', () => {
     const [line] = await watcherStopLines(new Pool());
     assert.match(line, /^⚠ fixture-property 감시가 멈춰 있어요 — Pi·HA·집 인터넷은 살아 있어요 — 터널 애드온\(Cloudflared\)이 꺼져 있어요\(/);
     assert.match(line, /HA 화면 → 설정 → 애드온에서 Cloudflared를 시작해 주세요$/);
+  });
+});
+
+describe('자동 재시작 근거(0-0j, 13절 14번) — 같은 Pi 안의 응답·SSH 포트·멈춤 표시·점검 중·재시작 시각', () => {
+  const W = WATCHER_RESPONSE.watcherDown;
+  const inside = (over = {}) => fresh({ tunnel: 'on', ssh: 'on', watcher: 'fail', probe: 'unknown', sshPort: 'unknown', stopFlag: 'unknown',
+    maintenance: 'off', autoRestart: 'unknown', restartAt: null, maintenanceAt: null, ...over });
+
+  test('HA 의 curl 한 줄 → ok·rejected·refused(7)·timeout(28)·unknown — 0-0h 실측 값 그대로', () => {
+    assert.deepEqual(['200 exit=0', '401 exit=0', '403 exit=0', '000 exit=7', '000 exit=28', '500 exit=0', '000 exit=6', 'ok', '', null]
+      .map(probeState), ['ok', 'rejected', 'rejected', 'refused', 'timeout', 'unknown', 'unknown', 'unknown', 'unknown', 'unknown']);
+  });
+
+  test('신호 읽기 — 시각은 input_datetime 의 초·ISO 둘 다(1970년·먼 미래는 없음), 자기 시험은 닫힌 포트는 늘·틀린 키는 워처가 답할 때만', () => {
+    const b = parseHomeBeacon({ property: PROPERTY, probe: '000 exit=7', sshPort: 'CLOSED', stopFlag: 'none', maintenance: 'on', autoRestart: 'on',
+      restartAt: 1798795262, maintenanceAt: 0, selfWrong: '401 exit=0', selfClosed: '000 exit=7' }).beacon;
+    assert.deepEqual([b.probe, b.sshPort, b.stopFlag, b.maintenance, b.autoRestart, b.restartAt, b.maintenanceAt, b.selfTest],
+      ['refused', 'closed', 'none', 'on', 'on', '2027-01-01T09:21:02.000Z', null, 'ok']);
+    assert.equal(parseHomeBeacon({ property: PROPERTY, restartAt: '1798795262' }).beacon.restartAt, '2027-01-01T09:21:02.000Z');
+    assert.equal(parseHomeBeacon({ property: PROPERTY, restartAt: '2027-01-01T09:21:02Z' }).beacon.restartAt, '2027-01-01T09:21:02.000Z');
+    const never = ['-32400', -32400, '-32400.0', '1970-01-01 00:00:00', 86400, String(Date.now() / 1000 + 3 * 86400)]
+      .map(restartAt => parseHomeBeacon({ property: PROPERTY, restartAt }).beacon.restartAt);
+    assert.deepEqual(never, [null, null, null, null, null, null], '한 번도 기록하지 않은 input_datetime(1970년)·먼 미래는 없음 — 서기 32400년으로 읽지 않는다');
+    const self = over => parseHomeBeacon({ property: PROPERTY, probe: '200 exit=0', selfWrong: '401 exit=0', selfClosed: '000 exit=7', ...over }).beacon.selfTest;
+    assert.equal(self({}), 'ok');
+    assert.equal(self({ selfWrong: '200 exit=0' }), 'mismatch', '워처가 답하는데 틀린 키가 통과하면 어긋남');
+    assert.equal(self({ selfClosed: '000 exit=28' }), 'mismatch', '닫힌 포트가 연결 거절이 아니면 시험 방법이 틀렸다');
+    assert.equal(self({ probe: '000 exit=7', selfWrong: '000 exit=7' }), 'ok', '워처가 멈추면 틀린 키 시험도 연결 거절 — 그때는 닫힌 포트만 본다');
+    assert.equal(self({ probe: '000 exit=7', selfClosed: '000 exit=28' }), 'mismatch');
+    assert.equal(self({ selfClosed: undefined }), 'mismatch', '하나만 오면 확인할 수 없다 — 맞다고 보지 않는다');
+    assert.equal(self({ selfWrong: undefined, selfClosed: undefined }), 'unknown');
+  });
+
+  test('워처 응답 없음(502) — 일부러 멈춤이 먼저, 다음 SSH 포트 닫힘, 다음 같은 Pi 안의 응답(거절·시간 초과·정상·키 거절)', () => {
+    const reason = home => homeSplit(W, inside(home))?.reason ?? null;
+    assert.equal(reason({ stopFlag: 'stop', sshPort: 'closed', probe: 'refused' }), 'Pi·HA·집 인터넷은 살아 있어요 — 운영자가 워처를 일부러 멈춰 두었어요(.watcher-stop)');
+    assert.equal(reason({ sshPort: 'closed', probe: 'refused' }), 'Pi·HA·집 인터넷은 살아 있어요 — SSH 애드온이 켜진 채 준비되지 않아(SSH 포트 닫힘) 워처가 뜨지 못했어요');
+    assert.equal(reason({ sshPort: 'open', probe: 'refused' }), 'Pi·HA·집 인터넷은 살아 있어요 — SSH 애드온은 정상인데 워처 프로그램이 꺼져 있어요(같은 Pi 안에서도 연결 거절)');
+    assert.equal(reason({ sshPort: 'open', probe: 'timeout' }), 'Pi·HA·집 인터넷은 살아 있어요 — 워처 프로그램이 멈춰 답하지 않아요(같은 Pi 안에서도 5초 안에 답 없음)');
+    assert.equal(reason({ probe: 'ok' }), 'Pi·HA·집 인터넷은 살아 있어요 — 같은 Pi 안에서는 워처가 답해요 — 터널에서 워처까지의 연결이 끊겼어요');
+    assert.equal(reason({ probe: 'rejected' }), 'Pi·HA·집 인터넷은 살아 있어요 — 같은 Pi 안에서 물을 때 키가 거절돼요 — HA와 워처의 공유키가 달라요');
+    assert.equal(reason({}), null, '근거가 없으면(0-0g 판 신호) 지금 문장 그대로');
+    assert.equal(homeSplit(W, inside({ sshPort: 'closed', signal: HOME_SIGNAL.lost })), null, '신호가 끊겼으면 집 안 근거를 쓰지 않는다');
+  });
+
+  test('할 일 — 자동 재시작이 켜져 있으면 "HA가 10분 안에 한 번" + "PROPOS 점검 중"을 먼저, 재시작 뒤엔 안 돌아오면 사람, 점검 중이면 그대로', () => {
+    const ssh = { sshPort: 'closed', probe: 'refused' };
+    assert.equal(homeSplit(W, inside(ssh)).ask, 'HA 화면 → 설정 → 애드온에서 SSH 애드온을 다시 시작해 주세요', '자동 재시작을 모르면 사람 할 일만');
+    assert.equal(homeSplit(W, inside({ ...ssh, autoRestart: 'on' })).ask,
+      'HA가 10분 안에 SSH 애드온을 한 번 다시 시작해요 — 직접 보려면 먼저 HA 화면에서 "PROPOS 점검 중"을 켜고(자동 재시작이 멈춰요) HA 화면 → 설정 → 애드온에서 SSH 애드온을 다시 시작해 주세요');
+    const restarted = homeSplit(W, inside({ ...ssh, autoRestart: 'on', restartAt: minutesAgo(5) }));
+    assert.match(restarted.reason, / · HA가 \d\d-\d\d \d\d:\d\d에 SSH 애드온을 다시 시작했어요$/);
+    assert.match(restarted.ask, /^HA가 다시 시작했는데도 몇 분 안에 돌아오지 않으면 HA 화면에서 "PROPOS 점검 중"을 켜고/);
+    const busy = homeSplit(W, inside({ ...ssh, autoRestart: 'on', maintenance: 'on' }));
+    assert.match(busy.reason, / · 운영자가 점검 중이에요\(HA "PROPOS 점검 중"\)$/);
+    assert.equal(busy.ask, 'HA 화면 → 설정 → 애드온에서 SSH 애드온을 다시 시작해 주세요');
+    assert.doesNotMatch(homeSplit(W, inside({ ...ssh, restartAt: minutesAgo(45) })).reason, /다시 시작했어요/, '30분 넘은 재시작은 이번 일이 아니다');
+    assert.doesNotMatch(homeSplit(W, inside({ sshPort: 'open', probe: 'timeout', autoRestart: 'on' })).ask, /HA가 10분/, '자동 재시작은 SSH 준비 안 됨일 때만');
+  });
+
+  test('누가 고쳤나 — 멈춘 뒤의 시도 중 마지막, 멈추기 전 기록은 빼고, 없으면 조치자 미상', () => {
+    const openedAt = '2027-01-01T08:00:00Z';
+    assert.deepEqual(recoveryActor({ openedAt, home: { restartAt: '2027-01-01T08:11:00Z' } }), { actor: 'ha', attempts: [{ by: 'ha', at: '2027-01-01T08:11:00.000Z' }] });
+    assert.deepEqual(recoveryActor({ openedAt, home: { maintenanceAt: '2027-01-01T08:05:00Z' } }).actor, 'person');
+    assert.deepEqual(recoveryActor({ openedAt, home: { restartAt: '2027-01-01T08:11:00Z', maintenanceAt: '2027-01-01T08:40:00Z' } }),
+      { actor: 'person', attempts: [{ by: 'ha', at: '2027-01-01T08:11:00.000Z' }, { by: 'person', at: '2027-01-01T08:40:00.000Z' }] });
+    assert.equal(recoveryActor({ openedAt, home: { restartAt: '2027-01-01T08:40:00Z', maintenanceAt: '2027-01-01T08:05:00Z' } }).actor, 'ha', '사람이 본 뒤 HA 가 다시 시작해 돌아왔으면 HA');
+    assert.deepEqual(recoveryActor({ openedAt, home: { restartAt: '2027-01-01T07:00:00Z' } }), { actor: 'unknown', attempts: [] }, '지난 멈춤의 재시작은 세지 않는다');
+    assert.deepEqual(recoveryActor({ openedAt, home: null }), { actor: 'unknown', attempts: [] });
+    assert.deepEqual(recoveryActor({ home: { restartAt: '2027-01-01T08:11:00Z' } }), { actor: 'unknown', attempts: [] });
+  });
+
+  test('층별 확인 응답에 근거를 싣는다(모르는 값은 빼고) — 옛 신호에는 근거가 없다', async t => {
+    env(t);
+    fakeDb(t);
+    quiet(t);
+    fakeKv(t);
+    network(t, () => json({ wsConnected: true }));
+    await seedBeacon({ property: PROPERTY, tunnel: 'on', ssh: 'on', watcher: 'ok', probe: '200 exit=0', sshPort: 'open', stopFlag: 'none',
+      maintenance: 'off', autoRestart: 'on', restartAt: 1798795262, selfWrong: '401 exit=0', selfClosed: '000 exit=7' });
+    const res = await call({ path: 'health', key: KEY });
+    const { at, ...home } = res.body.pis[0].home;
+    assert.equal(typeof at, 'string');
+    assert.deepEqual(home, { signal: 'fresh', tunnel: 'on', ssh: 'on', watcher: 'ok', probe: 'ok', sshPort: 'open', stopFlag: 'none',
+      maintenance: 'off', autoRestart: 'on', selfTest: 'ok', restartAt: '2027-01-01T09:21:02.000Z' });
+    assert.deepEqual(homeView({ at: minutesAgo(1), tunnel: 'on', ssh: 'on', watcher: 'ok' }).probe, 'unknown', '0-0g 판 신호');
   });
 });

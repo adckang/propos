@@ -23,7 +23,7 @@ import { createHash, timingSafeEqual } from 'node:crypto';
 import { console } from './observability/console.js'; // 가린 구조화 로그 한 줄(error_observability 10절)
 import { parseWatcherUrls, watcherRejectedServer, watcherRequestHeaders } from './auth/watcherScope.js';
 import {
-  HOME_BEACON_FRESH_MS, HOME_SIGNAL, WATCHDOG_STALE_HOURS, WATCHER_RESPONSE, homeSplit, runDeviceCheck,
+  HOME_BEACON_FRESH_MS, HOME_SIGNAL, RECOVERY_ACTOR, WATCHDOG_STALE_HOURS, WATCHER_PROBE, WATCHER_RESPONSE, homeSplit, runDeviceCheck,
 } from '../src/domain/deviceHealthDomain.js';
 import { recordWatcherResponse, releaseImmediateAlert } from './deviceHealthStore.js';
 import { notifyDeviceAlert } from './cleaning/_slack.js'; // 서버 Slack 출구 하나 — 가린 뒤 보낸다(ALR.1.1)
@@ -219,22 +219,76 @@ const watcherState = value => {
   return v === 'ok' || v === 'fail' || v === 'rejected' ? v : 'unknown'; // rejected = HA 가 물었는데 키가 거절됨(무응답과 다르다)
 };
 
+const oneOf = (value, allowed) => {
+  const v = typeof value === 'string' ? value.trim().toLowerCase() : '';
+  return allowed.includes(v) ? v : 'unknown';
+};
+const PROBE_LINE = /^(\d{3})\s+exit=(\d+)$/;
+/** HA 의 curl 시험 한 줄("상태번호 exit=종료코드", 0-0h) → ok·rejected·refused·timeout·unknown */
+export function probeState(value) {
+  const m = typeof value === 'string' ? value.trim().match(PROBE_LINE) : null;
+  if (!m) return WATCHER_PROBE.unknown;
+  const exit = Number(m[2]);
+  if (exit === 0 && m[1] === '200') return WATCHER_PROBE.ok;
+  if (exit === 0 && (m[1] === '401' || m[1] === '403')) return WATCHER_PROBE.rejected;
+  if (exit === 7) return WATCHER_PROBE.refused;
+  if (exit === 28) return WATCHER_PROBE.timeout;
+  return WATCHER_PROBE.unknown;
+}
+/**
+ * HA 의 시각 — input_datetime 의 timestamp(초) 또는 ISO. 2020년 전·하루 넘게 앞선 값은 없음.
+ * 한 번도 기록하지 않은 input_datetime 은 "1970-01-01 00:00"(한국 시각)이라 timestamp 가 -32400 이다 —
+ * 글자 그대로 Date.parse 에 넘기면 서기 32400년이 되어 "HA가 재시작"으로 잘못 남는다.
+ */
+const HA_INSTANT_FLOOR_MS = Date.UTC(2020, 0, 1);
+const instantField = value => {
+  const raw = typeof value === 'string' ? value.trim() : value;
+  const n = typeof raw === 'number' ? raw : typeof raw === 'string' && /^-?\d+(\.\d+)?$/.test(raw) ? Number(raw) : null;
+  const ms = n != null ? (Math.abs(n) > 1e12 ? n : n * 1000) : typeof raw === 'string' ? timeMs(raw) : null;
+  return Number.isFinite(ms) && ms >= HA_INSTANT_FLOOR_MS && ms <= Date.now() + 24 * 60 * 60 * 1000 ? new Date(ms).toISOString() : null;
+};
+/**
+ * HA 의 자기 시험 — 닫힌 포트(3999)는 늘 연결 거절이어야 하고, 틀린 키는 워처가 답할 때만 거절이어야 한다
+ * (워처가 멈추면 틀린 키로 물어도 연결 거절이라 그때는 볼 수 없다). 맞으면 ok, 다르면 mismatch, 보내지 않으면 unknown
+ */
+function selfTestState(body, probe) {
+  if (body.selfClosed == null) return body.selfWrong == null ? 'unknown' : 'mismatch';
+  if (probeState(body.selfClosed) !== WATCHER_PROBE.refused) return 'mismatch';
+  if (probe !== WATCHER_PROBE.ok) return 'ok';
+  return probeState(body.selfWrong) === WATCHER_PROBE.rejected ? 'ok' : 'mismatch';
+}
+
 /**
  * HA 가 보낸 집 안 신호를 읽는다 — 숙소 이름은 꼭 있어야 하고, 나머지는 모르면 unknown(HA 의 unavailable·unknown 도).
- * @returns {{ ok: true, beacon: { property, tunnel, ssh, watcher, haStartedAt } } | { ok: false, error: string }}
+ * 0-0j(13절 14번)부터 자동 재시작 판단 근거도 온다: probe(같은 Pi 안의 워처 응답) · sshPort · stopFlag(.watcher-stop) ·
+ * maintenance("PROPOS 점검 중") · maintenanceAt·restartAt(마지막으로 켠·다시 시작한 시각) · autoRestart(자동화 켜짐) · selfTest.
+ * @returns {{ ok: true, beacon: object } | { ok: false, error: string }}
  */
 export function parseHomeBeacon(body) {
   if (!body || typeof body !== 'object' || Array.isArray(body)) return { ok: false, error: '본문이 JSON 객체가 아니에요' };
   const property = typeof body.property === 'string' ? body.property.trim() : '';
   if (!property || property.length > 100) return { ok: false, error: 'property(그 Pi 가 맡은 숙소 이름)가 필요해요' };
+  const probe = probeState(body.probe);
   return {
     ok: true,
     beacon: {
       property, tunnel: addonState(body.tunnel), ssh: addonState(body.ssh), watcher: watcherState(body.watcher),
       haStartedAt: isoField(typeof body.haStartedAt === 'string' ? body.haStartedAt.trim() : null),
+      probe, sshPort: oneOf(body.sshPort, ['open', 'closed']), stopFlag: oneOf(body.stopFlag, ['stop', 'none']),
+      maintenance: addonState(body.maintenance), maintenanceAt: instantField(body.maintenanceAt), restartAt: instantField(body.restartAt),
+      autoRestart: addonState(body.autoRestart), selfTest: selfTestState(body, probe),
     },
   };
 }
+
+const HOME_DETAIL = ['probe', 'sshPort', 'stopFlag', 'maintenance', 'autoRestart', 'selfTest'];
+/** 저장된 신호의 자동 재시작 근거 — 옛 신호(0-0g 판)에는 없어서 unknown·null */
+const homeDetail = stored => ({
+  probe: Object.values(WATCHER_PROBE).includes(stored?.probe) ? stored.probe : WATCHER_PROBE.unknown,
+  sshPort: oneOf(stored?.sshPort, ['open', 'closed']), stopFlag: oneOf(stored?.stopFlag, ['stop', 'none']),
+  maintenance: addonState(stored?.maintenance), autoRestart: addonState(stored?.autoRestart), selfTest: oneOf(stored?.selfTest, ['ok', 'mismatch']),
+  maintenanceAt: isoField(stored?.maintenanceAt ?? null), restartAt: isoField(stored?.restartAt ?? null),
+});
 
 /** 집 안 신호가 어느 Pi(워처 주소)의 것인가 — 숙소별 주소, 없으면 기본 주소. 둘 다 없으면 null */
 export function homeBeaconUrl(property, env = process.env) {
@@ -251,27 +305,36 @@ export function homeView(stored, { now = Date.now() } = {}) {
   return {
     signal, at: new Date(at).toISOString(),
     tunnel: addonState(stored.tunnel), ssh: addonState(stored.ssh), watcher: watcherState(stored.watcher), haStartedAt: isoField(stored.haStartedAt),
+    ...homeDetail(stored),
   };
 }
 
 /** 층별 확인 응답에 싣는 집 안 — 숙소 이름·주소 없이 */
 function homeSummary(home) {
   if (home.signal === HOME_SIGNAL.none) return { signal: home.signal };
-  const { signal, at, tunnel, ssh, watcher, haStartedAt } = home;
-  return { signal, at, tunnel, ssh, watcher, ...(haStartedAt ? { haStartedAt } : {}) };
+  const { signal, at, tunnel, ssh, watcher, haStartedAt, maintenanceAt, restartAt } = home;
+  const known = Object.fromEntries(HOME_DETAIL.filter(k => home[k] && home[k] !== 'unknown').map(k => [k, home[k]]));
+  return {
+    signal, at, tunnel, ssh, watcher, ...known,
+    ...(haStartedAt ? { haStartedAt } : {}), ...(maintenanceAt ? { maintenanceAt } : {}), ...(restartAt ? { restartAt } : {}),
+  };
 }
 
 /** 가른 결과가 바뀌었는지 보는 열쇠 — 시각은 빼고(5분마다 바뀐다) 가른 문장만. 가를 것이 없으면 빈 글자 */
 const homeGateKey = (status, home) => {
   const split = homeSplit(status, home);
-  return split ? `|${home.signal}:${home.tunnel}:${home.ssh}:${home.watcher}` : '';
+  return split ? `|${home.signal}:${home.tunnel}:${home.ssh}:${home.watcher}:${home.probe}:${home.sshPort}:${home.stopFlag}:${home.maintenance}:${home.autoRestart}:${home.restartAt ?? ''}` : '';
 };
 
 /** 집 안 신호 저장소 — Pi(주소)마다 마지막 신호 하나(주소는 해시로만). 읽기 실패는 "받은 적 없음"(null), 쓰기 실패는 던진다(받는 곳이 500 — HA 가 5분 뒤 다시 보낸다) */
 export function kvHomeSignals(kv) {
   return {
     async put(url, beacon, { now = new Date() } = {}) {
-      const value = { at: new Date(now).toISOString(), tunnel: beacon.tunnel, ssh: beacon.ssh, watcher: beacon.watcher, haStartedAt: beacon.haStartedAt ?? null };
+      const value = {
+        at: new Date(now).toISOString(), tunnel: beacon.tunnel, ssh: beacon.ssh, watcher: beacon.watcher, haStartedAt: beacon.haStartedAt ?? null,
+        ...Object.fromEntries(HOME_DETAIL.map(k => [k, beacon[k] ?? 'unknown'])),
+        maintenanceAt: beacon.maintenanceAt ?? null, restartAt: beacon.restartAt ?? null,
+      };
       await kv.set(homeKeyOf(url), value, { ex: HOME_BEACON_TTL_SECONDS });
       return true;
     },
@@ -388,6 +451,8 @@ async function sendAlert(db, alert, { outcome, upcoming, notify, release, label,
   let text = alert.text;
   if (watcherStop && alert.kind === 'watch_stopped' && upcoming.length) text += ` · 사람이 챙길 다음 일정: ${upcoming.join(' · ')}`;
   if (watcherStop && alert.kind === 'watch_recovered' && outcome?.recovery?.cause) text += ` · ${outcome.recovery.cause}`;
+  const actor = outcome?.recovery?.actor;
+  if (watcherStop && alert.kind === 'watch_recovered' && (actor === 'ha' || actor === 'person')) text += ` · ${RECOVERY_ACTOR[actor]}`;
   const runbook = watcherStop && alert.kind === 'watch_stopped' ? RUNBOOK.watcherStopped : undefined;
   let failed = false;
   try {

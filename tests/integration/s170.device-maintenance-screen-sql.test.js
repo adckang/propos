@@ -205,7 +205,7 @@ test('월간 기기 점검 — 11월(한국 달력)의 기록으로 일곱 줄, 
   assert.deepEqual(Object.fromEntries(admin.lines.map(l => [l.key, l.text])), {
     early: '고장 2건 중 2건을 미리 잡았어요 (100%)',
     repair: 'A 5시간(1건) · 허브 12시간(1건)',
-    causes: '배터리 교체 1 · 전원·어댑터 교체 1 · 저절로 돌아옴 1',
+    causes: '배터리 교체 1 · 전원·어댑터 교체 1 · 조치자 미상 1',
     recurring: '현관 문 센서 2회',
     battery: '교체 현관 문 센서(11/10) · 12/31까지 교체 예상 없음',
     readiness: '입실·퇴실 1번 중 0번 A급 기기 정상 (0%)',

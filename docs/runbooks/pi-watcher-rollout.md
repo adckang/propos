@@ -500,6 +500,51 @@ mv .propos-release.json.rollback .propos-release.json
 - 주의: 자동화·`rest_command`를 지우거나 이름을 바꾸면 신호가 조용히 멈춘다 — 층별 확인 주소의 `home.signal`이 `lost`로 보이지만 알림은 가지 않는다([기기 15절](../device_maintenance.md#limits)).
 - 되돌리기: 자동화를 끄거나 지우고, 4번의 두 덩이와 `secrets.yaml`의 한 줄을 지운다. 서버는 일주일 뒤 "받은 적 없음"으로 돌아간다.
 
+<a id="ssh-auto-restart"></a>
+
+## SSH 애드온 자동 재시작 · "PROPOS 점검 중" 스위치 (0-0j, 한 번 — [기기 13절 14번](../device_maintenance.md#dm-q6-decided))
+
+2027-01-01처럼 SSH 애드온이 "시작됨"인 채 멈춰 워처가 뜨지 못하면, HA가 **조건을 모두 볼 때만 SSH 애드온을 한 번** 다시 시작한다. 숙소 기기는 켜고 끄지 않는다 — 다시 시작하는 것은 SSH 애드온 하나이고, Cloudflared는 건드리지 않는다. 감시 멈춤 알림은 지금처럼 바로 간다.
+
+HA가 다시 시작하는 조건(하나라도 아니면 하지 않는다):
+
+| 조건 | HA가 보는 것 |
+| --- | --- |
+| 같은 Pi 안에서 물어도 워처가 10분 넘게 무응답 | `sensor.propos_watcher_probe`가 `000 exit=7`(연결 거절)·`000 exit=28`(5초 안에 답 없음)인 채 10분 |
+| SSH 애드온이 켜진 채 준비되지 않음 | 애드온 실행 상태는 `on`, `sensor.propos_ssh_port`는 `closed`(평소 `open`) — 사람이 끈 애드온은 켜지 않는다 |
+| 일부러 멈춘 것이 아님 | `sensor.propos_stop_flag`가 `none`(`.watcher-stop`이 있거나 읽지 못하면 보류) |
+| 사람이 점검 중이 아님 | `input_boolean.propos_maintenance`("PROPOS 점검 중")가 꺼짐 |
+| 이 멈춤에 처음 · 한 시간에 한 번 · 하루 세 번 | 시도 표시가 꺼짐(워처가 5분 답하면 풀린다) · 마지막 재시작이 1시간 전 · 오늘 횟수 < 3 |
+| 묻는 방법이 맞음 | 아무도 없는 포트(3999)에 물으면 `000 exit=7` |
+
+다시 시작하기 전에 시도를 집 안 신호로 서버에 남긴다. 돌아오면 다시 정상 Slack 끝에 "· HA가 재시작"이 붙고, 한 번 해도 안 되면 그다음은 사람이 맡는다.
+
+1. **[HA Terminal] 한 줄을 붙여 넣는다.** 공개 저장소의 스크립트를 받아 돌린다(비밀값은 들어 있지 않다 — 공유키는 Pi의 `.env.watcher`에서 그때그때 읽는다).
+
+   ```sh
+   curl -fsSL https://raw.githubusercontent.com/adckang/propos/main/scripts/ha-auto-restart-setup.sh -o /config/propos/ha-auto-restart-setup.sh && sh /config/propos/ha-auto-restart-setup.sh
+   ```
+
+   - 끝에 **붙였어요**가 나오면 된다. `configuration.yaml.before-0-0j` 사본이 생기고, 0-0h 시험 센서 덩이는 지워지고(같은 값을 새 이름으로 잰다), `probe-test.sh`가 `probe.sh`로 바뀐다.
+   - **멈춤:**으로 시작하는 줄이 나오면 설정은 바뀌지 않았다 — 그 줄을 그대로 알린다(이미 있는 `input_boolean:` 같은 최상위 줄과 합쳐야 하는 경우 등). HA 설정 확인이 통과하지 않으면 스크립트가 스스로 되돌린다.
+2. **[HA 화면] 다시 읽는다.** 개발자 도구 → YAML → **모든 YAML 구성** 다시 읽기. `PROPOS 점검 중` 엔터티가 안 보이면 HA를 다시 시작한다(애드온·숙소 기기는 그대로다).
+3. **[HA 화면] 근거가 찍히는지 본다.** 개발자 도구 → 템플릿에 아래를 붙인다. 1~2분 뒤 기대값: `200 exit=0 · open · none · 401 exit=0 · 000 exit=7` / `점검 중 off · 시도 off · 오늘 0 · 자동화 on`.
+
+   ```jinja
+   {{ states('sensor.propos_watcher_probe') }} · {{ states('sensor.propos_ssh_port') }} · {{ states('sensor.propos_stop_flag') }} · {{ states('sensor.propos_self_wrongkey') }} · {{ states('sensor.propos_self_closed') }}
+   점검 중 {{ states('input_boolean.propos_maintenance') }} · 시도 {{ states('input_boolean.propos_ssh_restart_tried') }} · 오늘 {{ states('counter.propos_ssh_restart_today') }} · 자동화 {{ states.automation | selectattr('attributes.id', 'eq', 'propos_ssh_auto_restart') | map(attribute='state') | first | default('없음') }}
+   ```
+
+4. **"PROPOS 점검 중"을 한 번 켰다 끈다**(0-0h ⑤). 설정 → 기기 및 서비스 → 엔터티에서 `PROPOS 점검 중`을 찾아 켠다. 곧바로 집 안 신호가 가서 층별 확인 주소의 `pis[0].home`에 `maintenance: on`과 `maintenanceAt`이 보인다. 끄면 `off`로 돌아간다. 5분 뒤 `probe` ok · `sshPort` open · `stopFlag` none · `autoRestart` on · `selfTest` ok인지도 같은 곳에서 본다.
+
+쓰는 법:
+
+- **HA에 들어와 SSH 애드온·워처를 직접 볼 때는 먼저 "PROPOS 점검 중"을 켠다.** 켜 두면 HA가 SSH 애드온을 다시 시작하지 않는다(터미널이 끊기지 않게). 잊어도 켠 지 2시간 뒤 저절로 꺼진다. 자주 쓰면 개요 대시보드에 카드로 둔다.
+- `.watcher-stop`은 워처를 일부러 멈출 때 쓰는 표시이고, "PROPOS 점검 중"은 사람이 보고 있다는 표시다 — 둘 다 자동 재시작을 막는다.
+- 자동화 기록(추적)에서 `PROPOS SSH 자동 재시작`이 언제 어떤 조건에서 멈췄는지 볼 수 있다.
+- 되돌리기: `cp /config/configuration.yaml.before-0-0j /config/configuration.yaml` 후 2번처럼 다시 읽는다(또는 HA 다시 시작). 자동 재시작만 잠시 끄려면 자동화 `PROPOS SSH 자동 재시작`을 끈다 — 서버에 `autoRestart: off`로 보이고, 감시 멈춤 할 일은 사람 문장으로 돌아간다.
+- 아직 못 본 것: 실제로 멈춘 SSH 애드온을 다시 켜 복구까지 가는지(다음 실제 장애에서 본다, [기기 15절](../device_maintenance.md#limits)).
+
 ## RF-30 실제 완료 기록
 
 2026-11-21에 이 절차의 기준이 된 RF-30 배포를 수행했다.

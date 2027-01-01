@@ -11,7 +11,7 @@
  *   허브(집 Pi·HA·워처) 항목은 관리자에게만 보인다(D-035, 16절). 기기를 켜고 끄는 일은 없다 — 기록만 바꾼다.
  * - 월간 기기 점검(4단계, 10.5 ③): 한 달(한국 달력)의 정비 항목·점검 실행·입실·퇴실·배터리 기록으로 일곱 지표를 만든다.
  */
-import { WATCHDOG_STALE_HOURS, runDeviceCheck } from '../src/domain/deviceHealthDomain.js';
+import { WATCHDOG_STALE_HOURS, recoveryActor, runDeviceCheck } from '../src/domain/deviceHealthDomain.js';
 import { LIVE_ITEM_STATUSES, countVerdicts, planItemUpdate } from '../src/domain/deviceMaintenanceItemDomain.js';
 import { HUB_TARGETS, PROPERTY_TARGET, REGISTRY_TARGET } from '../src/domain/deviceCheckRunDomain.js';
 import {
@@ -403,14 +403,17 @@ export async function recordWatcherResponse(pool, { propertyId, response, home =
     let recovery = null;
     if (before && !after) {
       const cause = typeof explainRecovery === 'function' ? explainRecovery(before.openedAt) ?? null : null;
-      recovery = { stoppedSince: before.openedAt, cause };
-      if (cause) {
-        // 왜 멈췄는지를 닫힌 항목 이력에 남긴다 — 멈춘 구간을 돌아볼 때 쓴다(DM-Q2)
-        await client.query(
-          'UPDATE device_maintenance_items SET history=history || $2::jsonb, updated_at=NOW() WHERE id=$1',
-          [before.id, JSON.stringify([{ at: nowIso, event: 'recovery_cause', reason: cause }])],
-        );
-      }
+      // 누가 고쳤나(13절 14번 ⑥) — 집 안 신호의 HA 재시작·"PROPOS 점검 중" 시각으로. 시도 이력은 모두, 최종 조치자는 마지막 것
+      const { actor, attempts } = recoveryActor({ openedAt: before.openedAt, home });
+      recovery = { stoppedSince: before.openedAt, cause, actor };
+      const events = [
+        ...(cause ? [{ at: nowIso, event: 'recovery_cause', reason: cause }] : []), // 왜 멈췄는지 — 멈춘 구간을 돌아볼 때 쓴다(DM-Q2)
+        { at: nowIso, event: 'recovery_actor', actor, attempts, check: 'DM-23 워처 응답(바깥 길·워처·HA 연결)' },
+      ];
+      await client.query(
+        'UPDATE device_maintenance_items SET history=history || $2::jsonb, updated_at=NOW() WHERE id=$1',
+        [before.id, JSON.stringify(events)],
+      );
     }
     const { rows: [run] } = await client.query(
       `SELECT 1 AS any FROM device_check_runs WHERE property_id=$1 AND kind IN ('hourly','daily') LIMIT 1`, [propertyId]);
@@ -643,7 +646,9 @@ export async function deviceMonthlyReports(db, scope, { month, now = new Date() 
     const [entries, { rows: items }, { rows: runs }, { rows: [first] }, { rows: stays }, { rows: battery }] = await Promise.all([
       listDeviceRegistry(db, propertyId),
       db.query(
-        `SELECT i.id, i.check_id, i.target_ref, i.status, i.opened_at, i.closed_at, i.acted_at, i.close_cause, i.recurrence_of
+        `SELECT i.id, i.check_id, i.target_ref, i.status, i.opened_at, i.closed_at, i.acted_at, i.close_cause, i.recurrence_of,
+                CASE WHEN i.history @> '[{"event":"recovery_actor","actor":"ha"}]'::jsonb THEN 'ha'
+                     WHEN i.history @> '[{"event":"recovery_actor","actor":"person"}]'::jsonb THEN 'person' END AS recovered_by
            FROM device_maintenance_items i
            LEFT JOIN device_registry r ON r.property_id=i.property_id AND r.entity_id=i.target_ref
           WHERE i.property_id=$1 AND i.opened_at < $3::timestamptz
@@ -681,7 +686,7 @@ export async function deviceMonthlyReports(db, scope, { month, now = new Date() 
       entries: scope.all ? entries : entries.filter(e => e.grade !== 'HUB'),
       items: items.map(row => ({
         id: row.id, checkId: row.check_id, targetRef: row.target_ref, status: row.status, openedAt: isoOrNull(row.opened_at),
-        closedAt: isoOrNull(row.closed_at), actedAt: isoOrNull(row.acted_at), closeCause: row.close_cause ?? null, recurrenceOf: row.recurrence_of ?? null,
+        closedAt: isoOrNull(row.closed_at), actedAt: isoOrNull(row.acted_at), closeCause: row.close_cause ?? null, recurrenceOf: row.recurrence_of ?? null, recoveredBy: row.recovered_by ?? null,
       })),
       runs: runs.map(row => ({
         startedAt: isoOrNull(row.started_at), checksTotal: Number(row.checks_total),

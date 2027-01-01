@@ -348,18 +348,69 @@ export function homeSplit(watcherResponse, home) {
   const sshOff = home.ssh === 'off';
   const started = kstMinuteOf(home.haStartedAt);
   const startedNote = started ? ` · HA 켜진 시각 ${started}` : '';
+  const notes = `${restartNote(home)}${home.maintenance === 'on' ? ' · 운영자가 점검 중이에요(HA "PROPOS 점검 중")' : ''}${startedNote}`;
   if (homeSide) {
     const tunnel = home.tunnel === 'off' ? '터널 애드온(Cloudflared)이 꺼져 있어요'
       : home.tunnel === 'on' ? '터널 애드온(Cloudflared)은 켜져 있는데 연결되지 않아요'
         : '집 터널이 연결되지 않아요(터널 애드온 상태는 몰라요)';
     const more = sshOff ? ' · SSH 애드온도 꺼져 있어 워처가 멈췄어요' : home.watcher === 'fail' ? ' · 워처 프로그램도 응답하지 않아요' : '';
     const askTunnel = home.tunnel === 'off' ? 'HA 화면 → 설정 → 애드온에서 Cloudflared를 시작해 주세요' : 'HA 화면 → 설정 → 애드온 → Cloudflared의 기록(로그)을 확인해 주세요';
-    return { reason: `Pi·HA·집 인터넷은 살아 있어요 — ${tunnel}${more}${startedNote}`, ask: sshOff ? `${askTunnel}(SSH 애드온도)` : askTunnel };
+    return { reason: `Pi·HA·집 인터넷은 살아 있어요 — ${tunnel}${more}${notes}`, ask: sshOff ? `${askTunnel}(SSH 애드온도)` : askTunnel };
   }
-  if (watcherResponse === WATCHER_RESPONSE.watcherDown && sshOff) {
-    return { reason: `Pi와 집 인터넷은 살아 있는데 SSH 애드온이 꺼져 워처도 멈췄어요${startedNote}`, ask: 'HA 화면 → 설정 → 애드온에서 SSH 애드온을 시작해 주세요' };
+  if (watcherResponse !== WATCHER_RESPONSE.watcherDown) return null;
+  if (sshOff) {
+    return { reason: `Pi와 집 인터넷은 살아 있는데 SSH 애드온이 꺼져 워처도 멈췄어요${notes}`, ask: 'HA 화면 → 설정 → 애드온에서 SSH 애드온을 시작해 주세요' };
   }
-  return null;
+  const inside = watcherInside(home);
+  return inside ? { reason: `Pi·HA·집 인터넷은 살아 있어요 — ${inside.what}${notes}`, ask: insideAsk(inside, home) } : null;
+}
+
+/**
+ * HA 가 같은 Pi 안에서 워처에 물은 결과(0-0h — curl 상태 번호와 종료 코드). 바깥에서만 502 인지, 안에서도 안 되는지를 가른다.
+ *   ok(200) · rejected(401·403 — 키 거절) · refused(종료 코드 7 — 연결 거절, 워처 프로그램이 없다) · timeout(28 — 연결은 됐는데 5초 안에 답이 없다)
+ */
+export const WATCHER_PROBE = Object.freeze({ ok: 'ok', rejected: 'rejected', refused: 'refused', timeout: 'timeout', unknown: 'unknown' });
+const RESTART_NOTE_MS = 30 * MIN; // HA 의 SSH 애드온 재시작이 이 시간 안이면 문장에 붙인다
+const REVIVE_WATCHER = 'HA Terminal에서 워처를 다시 켜 주세요(런북 "워처가 죽으면 저절로 다시 켜기")';
+
+function restartNote(home) {
+  const restart = timeMs(home?.restartAt);
+  const at = timeMs(home?.at);
+  if (restart == null || at == null || at - restart > RESTART_NOTE_MS || restart - at > RESTART_NOTE_MS) return '';
+  return ` · HA가 ${kstMinuteOf(restart)}에 SSH 애드온을 다시 시작했어요`;
+}
+
+/** 워처 응답 없음(502·504)을 집 안에서 가른다 — 순서: 일부러 멈춤 → SSH 준비 안 됨 → 같은 Pi 안의 응답 */
+function watcherInside(home) {
+  if (home.stopFlag === 'stop') return { what: '운영자가 워처를 일부러 멈춰 두었어요(.watcher-stop)', ask: '점검이 끝나면 .watcher-stop을 지우고 워처를 다시 켜 주세요' };
+  if (home.sshPort === 'closed') return { kind: 'ssh', what: 'SSH 애드온이 켜진 채 준비되지 않아(SSH 포트 닫힘) 워처가 뜨지 못했어요', ask: 'HA 화면 → 설정 → 애드온에서 SSH 애드온을 다시 시작해 주세요' };
+  switch (home.probe) {
+    case WATCHER_PROBE.refused: return { what: 'SSH 애드온은 정상인데 워처 프로그램이 꺼져 있어요(같은 Pi 안에서도 연결 거절)', ask: REVIVE_WATCHER };
+    case WATCHER_PROBE.timeout: return { what: '워처 프로그램이 멈춰 답하지 않아요(같은 Pi 안에서도 5초 안에 답 없음)', ask: REVIVE_WATCHER };
+    case WATCHER_PROBE.ok: return { what: '같은 Pi 안에서는 워처가 답해요 — 터널에서 워처까지의 연결이 끊겼어요', ask: 'HA 화면 → 설정 → 애드온 → Cloudflared의 기록(로그)을 확인해 주세요' };
+    case WATCHER_PROBE.rejected: return { what: '같은 Pi 안에서 물을 때 키가 거절돼요 — HA와 워처의 공유키가 달라요', ask: 'HA의 secrets.yaml과 /config/propos/.env.watcher의 공유키를 맞춰 주세요' };
+    default: return null;
+  }
+}
+
+/** SSH 준비 안 됨일 때만 HA 자동 재시작(13절 14번)과 "PROPOS 점검 중"을 할 일에 잇는다 */
+function insideAsk(inside, home) {
+  if (inside.kind !== 'ssh' || home.autoRestart !== 'on' || home.maintenance === 'on') return inside.ask;
+  if (restartNote(home)) return `HA가 다시 시작했는데도 몇 분 안에 돌아오지 않으면 HA 화면에서 "PROPOS 점검 중"을 켜고 SSH 애드온 기록(로그)을 확인해 주세요`;
+  return `HA가 10분 안에 SSH 애드온을 한 번 다시 시작해요 — 직접 보려면 먼저 HA 화면에서 "PROPOS 점검 중"을 켜고(자동 재시작이 멈춰요) ${inside.ask}`;
+}
+
+/** 누가 고쳤나(13절 14번 ⑥) — 멈춘 뒤의 HA 재시작·"PROPOS 점검 중" 기록 중 마지막 것. 둘 다 없으면 조치자 미상("저절로"라고 단정하지 않는다) */
+export const RECOVERY_ACTOR = Object.freeze({ ha: 'HA가 재시작', person: '사람이 조치', unknown: '정상 복귀 · 조치자 미상' });
+export function recoveryActor({ openedAt = null, home = null } = {}) {
+  const opened = timeMs(openedAt);
+  if (opened == null) return { actor: 'unknown', attempts: [] };
+  const attempts = [['ha', home?.restartAt], ['person', home?.maintenanceAt]]
+    .map(([by, value]) => [by, timeMs(value)])
+    .filter(([, ms]) => ms != null && ms >= opened)
+    .sort((a, b) => a[1] - b[1])
+    .map(([by, ms]) => ({ by, at: new Date(ms).toISOString() }));
+  return { actor: attempts.at(-1)?.by ?? 'unknown', attempts };
 }
 
 /**
