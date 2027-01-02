@@ -82,6 +82,15 @@ export const batteryEntityIds = (entries = []) => [...new Set(entries
 
 /** 장치가 끊겼는가 — HA 가 상태를 unavailable 로 준다. */
 const isOffline = state => state?.state === 'unavailable';
+const reportedMs = state => (state && !SILENT_STATES.has(state.state) ? timeMs(state.last_reported ?? state.last_updated) : null);
+
+/** 기기의 마지막 보고(DM-02·하루 요약) — 본체·배터리·떼어짐·관련 항목 중 가장 늦은 것. Tuya 연기감지기·문 센서처럼 본체는 일이
+ *  있을 때만 바뀌고 배터리 값만 정기적으로 오는 기기가 있다(2027-01-02 HA 확인). 관련 항목은 같은 기기의 다른 항목이어야 한다
+ *  (습도·2구·전력값 — 다른 기기나 HA 도우미를 넣으면 멈춘 기기를 가린다). 끊김·알 수 없음으로 바뀐 시각은 보고가 아니다. */
+function lastDeviceReport(entry, stateOf) {
+  const times = registryEntityIds(entry).map(id => reportedMs(stateOf(id))).filter(ms => ms != null);
+  return times.length ? new Date(Math.max(...times)).toISOString() : null;
+}
 
 /** 배터리 기록 + 지금 값(오늘 하루값이 아직 없을 때만 덧붙인다). */
 function batterySamples(history, batteryState, now) {
@@ -164,7 +173,7 @@ export function buildDeviceCheckResults(input) {
     } else {
       add('DM-02', e.entityId, {
         excludedUntil, expectedIntervalHours: e.expectedReportIntervalHours,
-        lastReportedAt: main?.last_reported ?? main?.last_updated ?? null,
+        lastReportedAt: lastDeviceReport(e, stateOf),
       }, due);
     }
     add('DM-03', e.entityId, { excludedUntil, disconnectCount24h: disconnectCounts?.[e.entityId] ?? null });
@@ -281,7 +290,7 @@ export function buildDailyRecords({ propertyId, entries = [], states = {}, batte
       const samples = e.batteryEntityId ? batterySamples(batteryHistory?.[e.batteryEntityId], battery, nowMs) : [];
       const data = {
         state: main?.state ?? null,
-        lastReportedAt: iso(main?.last_reported ?? main?.last_updated),
+        lastReportedAt: lastDeviceReport(e, id => states[id] ?? null),
         disconnects24h: Number.isInteger(disconnectCounts?.[e.entityId]) ? disconnectCounts[e.entityId] : null,
       };
       if (e.batteryEntityId) {

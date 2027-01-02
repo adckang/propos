@@ -56,6 +56,45 @@ const WATCHER = { haConnected: true, haDisconnectedSince: null, statePersistence
 const base = (kind, extra = {}) => buildDeviceCheckResults({ kind, now: NOW, entries, states: STATES, watcher: WATCHER, diskUsedPct: 10.84, nextNeedAt: '2026-12-07T11:00:00+09:00', ...extra });
 const find = (results, checkId, targetRef) => results.find(r => r.checkId === checkId && r.targetRef === targetRef);
 
+describe('보고 신선도(DM-02) — 기기의 마지막 보고는 본체·배터리·떼어짐·관련 항목 중 가장 늦은 것', () => {
+  // 2027-01-02 파주201 HA: Tuya 연기감지기 본체는 연기가 날 때만 바뀌어 HA가 다시 켜진 01-01 23:13 뒤로 보고가 없고,
+  // 배터리 값만 8시간마다(00:25·08:25·16:25) 왔다. 문 센서 본체도 문이 열릴 때만 보고한다(빈방이면 며칠).
+  const smoke = [{ ...REGISTRY[2], expectedReportIntervalHours: 12 }];
+  const door = [{ ...REGISTRY[0], expectedReportIntervalHours: 12 }];
+  const run = (registry, states) => find(
+    buildDeviceCheckResults({ kind: 'hourly', now: NOW, entries: usableRegistry(registry).entries, states, watcher: WATCHER }),
+    'DM-02', registry[0].entityId,
+  );
+
+  test('연기감지기 본체 21시간째 그대로여도 배터리가 5시간 전에 보고했으면 정상', () => {
+    const r = run(smoke, {
+      'binary_sensor.fx_smoke': st('off', { changedAgoMs: 21 * H, reportedAgoMs: 21 * H }),
+      'sensor.fx_smoke_battery': st('46', { changedAgoMs: 5 * H, reportedAgoMs: 5 * H }),
+      'binary_sensor.fx_smoke_tamper': st('off', { changedAgoMs: 21 * H, reportedAgoMs: 21 * H }),
+    });
+    assert.equal(r.verdict, 'ok');
+  });
+
+  test('빈방의 문 센서 — 본체 30시간째 그대로여도 떼어짐 항목이 3시간 전에 보고했으면 정상', () => {
+    const r = run(door, {
+      'binary_sensor.fx_door': st('off', { changedAgoMs: 30 * H, reportedAgoMs: 30 * H }),
+      'sensor.fx_door_battery': st('87', { changedAgoMs: 14 * H, reportedAgoMs: 14 * H }),
+      'binary_sensor.fx_door_tamper': st('off', { changedAgoMs: 3 * H, reportedAgoMs: 3 * H }),
+    });
+    assert.equal(r.verdict, 'ok');
+  });
+
+  test('모든 항목이 기대 간격의 2배 넘게 조용하면 조치 필요 — 끊김(unavailable)으로 바뀐 시각은 보고로 치지 않는다', () => {
+    const r = run(smoke, {
+      'binary_sensor.fx_smoke': st('off', { changedAgoMs: 30 * H, reportedAgoMs: 30 * H }),
+      'sensor.fx_smoke_battery': st('unavailable', { changedAgoMs: H, reportedAgoMs: H }),
+      'binary_sensor.fx_smoke_tamper': st('off', { changedAgoMs: 26 * H, reportedAgoMs: 26 * H }),
+    });
+    assert.equal(r.verdict, 'action');
+    assert.match(r.reason, /보고 없음 — 기대 간격의 2배 초과/);
+  });
+});
+
 describe('대장 읽기', () => {
   test('형식이 틀린 줄은 버리고 이유를 남긴다 — 쓸 수 있는 줄만 점검한다', () => {
     const { entries: ok, errors } = usableRegistry([...REGISTRY, { propertyId: '숙소', entityId: 'Bad ID', name: 'x', grade: 'A', powerType: 'mains', connectionPath: 'other' }]);
@@ -252,6 +291,12 @@ describe('하루 요약', () => {
     assert.equal(smoke.data.batteryLevel, 57);
     assert.equal(records.find(r => r.targetRef === 'sensor.fx_th_temperature').data.batteryStage, 'middle');
     assert.equal(records.find(r => r.targetRef === 'light.fx_bulb').data.disconnects24h, 4);
+  });
+
+  test('마지막 보고는 DM-02와 같은 값 — 기기 항목 중 가장 늦은 보고, 끊김으로 바뀐 시각은 빼서 끊긴 기기는 모름', () => {
+    const records = buildDailyRecords({ propertyId: '숙소', entries, states: STATES, now: NOW });
+    assert.equal(records.find(r => r.targetRef === 'binary_sensor.fx_door').data.lastReportedAt, at(NOW)); // 본체 2시간 전, 배터리·떼어짐 지금
+    assert.equal(records.find(r => r.targetRef === 'binary_sensor.fx_motion').data.lastReportedAt, null);
   });
 });
 
