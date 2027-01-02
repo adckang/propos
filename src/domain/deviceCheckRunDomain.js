@@ -13,7 +13,7 @@ import {
   DEVICE_CHECKS, VERDICT, normalizeDeviceRegistryEntry, registryEntityIds, runDeviceCheck,
 } from './deviceHealthDomain.js';
 import {
-  dailyBatteryLevels, kstDayIndex, kstDayKey, medianSlopePerDay, normalizeBatteryStage, recentBatteryLevel, timeMs,
+  dailyBatteryLevelsSinceSwap, kstDayIndex, kstDayKey, medianSlopePerDay, normalizeBatteryStage, recentBatteryLevel, timeMs,
 } from './deviceBatteryDomain.js';
 
 export const RUN_KINDS = Object.freeze({ hourly: '매시 빠른 점검', daily: '매일 전체 점검' });
@@ -103,10 +103,10 @@ function batterySamples(history, batteryState, now) {
   return samples;
 }
 
-/** 최근 14일 하루값으로 본 지금의 소모 속도(%/일, 양수). 값이 모자라면 null. */
+/** 최근 14일 하루값으로 본 지금의 소모 속도(%/일, 양수) — 배터리를 갈았으면 간 날부터. 값이 모자라면 null. */
 function currentDrainPerDay(samples, now) {
   const today = kstDayIndex(timeMs(now));
-  const points = dailyBatteryLevels(samples).filter(d => d.day > today - DRAIN_WINDOW_DAYS && d.day <= today);
+  const points = dailyBatteryLevelsSinceSwap(samples, now).filter(d => d.day > today - DRAIN_WINDOW_DAYS && d.day <= today);
   if (points.length < 5) return null;
   const slope = medianSlopePerDay(points);
   return slope == null ? null : Math.max(0, -slope);

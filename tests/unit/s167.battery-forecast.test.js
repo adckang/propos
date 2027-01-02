@@ -10,7 +10,7 @@ import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   BATTERY_RULES, batteryAccelerationRule, batteryDeclining, batteryDrainRule, batteryForecastRule, batteryLevelRule, batteryLifeRule,
-  batterySilenceRule, dailyBatteryLevels, lastBatteryAt, medianSlopePerDay, normalizeBatteryStage, recentBatteryLevel,
+  batterySilenceRule, batterySwapDay, dailyBatteryLevels, lastBatteryAt, medianSlopePerDay, normalizeBatteryStage, recentBatteryLevel,
 } from '../../src/domain/deviceBatteryDomain.js';
 import {
   DOOR_SENSOR_BATTERY, MOTION_SENSOR_BATTERY, SMOKE_DETECTOR_BATTERY, dailyMeanSamples, dailyMinSamples,
@@ -190,6 +190,94 @@ describe('B3 예측 — 다음 교체 기회와 비교', () => {
   });
 });
 
+describe('배터리 교체 감지(DM-Q9 ①) — 교체선(앞 하루값 3개의 가운데 값 + 30%p)을 넘고 뒤 3개도 그 위면 그날부터 본다', () => {
+  const swapOn = (samples, now) => batterySwapDay({ samples, now });
+  const upTo = (rows, day) => dailyMeanSamples(rows.filter(([d]) => d <= day));
+  const every = (samples, now) => [batteryLevelRule({ samples, now }), batteryAccelerationRule({ samples, now }), batteryForecastRule({ samples, now })]
+    .find(flagged) ?? { verdict: 'ok' };
+
+  test('실제 재현 — 문 센서 10/25 새 배터리: 걸러 내지 않은 전체 기록으로도 10/25부터 어느 규칙도 걸리지 않는다(전에는 그날 0.6%로 조치 필요)', () => {
+    assert.equal(swapOn(upTo(DOOR_SENSOR_BATTERY, '2026-10-25'), kst('2026-10-25T23:59')), '2026-10-25');
+    assert.equal(firstFlaggedDay(DOOR_SENSOR_BATTERY, every, { from: '2026-10-25' }), null);
+    assert.equal(batteryLevelRule({ samples: upTo(DOOR_SENSOR_BATTERY, '2026-10-25'), now: kst('2026-10-25T23:59') }).level, 100);
+  });
+
+  test('실제 기록에서 헛 교체 없음 — 움직임 센서(100과 50·10을 오감)·연기감지기(흔들림)·문 센서 10/24까지', () => {
+    for (const [rows, last] of [[MOTION_SENSOR_BATTERY, '9999'], [SMOKE_DETECTOR_BATTERY, '9999'], [DOOR_SENSOR_BATTERY, '2026-10-24']]) {
+      for (const [day] of rows.filter(([d]) => d <= last)) assert.equal(swapOn(upTo(rows, day), kst(`${day}T23:59`)), null, day);
+    }
+  });
+
+  test('DM-Q9 장면 — 15%를 오후에 갈아 그날 하루 평균이 47%: 다음 날 3일 중앙값이면 47% 주의(다시 열림), 교체 감지로 정상', () => {
+    const now = kst('2026-10-05T23:00');
+    const samples = daily([15, 15, 15, 47, 100]);
+    assert.equal(swapOn(samples, now), '2026-10-04', '섞인 날(47%)이 이미 교체선(45%) 위라 그날부터');
+    assert.equal(batteryLevelRule({ samples, now }).verdict, 'ok');
+    assert.equal(recentBatteryLevel(samples, now), 73.5);
+    assert.equal(batteryForecastRule({ samples, now }).verdict, 'unmeasurable', '교체 뒤 하루값이 5일 모일 때까지 예측하지 않는다');
+    const late = daily([15, 15, 15, 20, 100]);
+    assert.equal(swapOn(late, now), '2026-10-05', '밤늦게 갈아 그날 평균이 20%면 다음 날부터');
+    assert.equal(recentBatteryLevel(late, now), 100);
+  });
+
+  test('40%가 넘는 배터리를 낮에 갈아도 잡는다 — 섞인 날(73%)이 다음 날 비교를 막지 않는다(가운데 값과 비교)', () => {
+    const now = kst('2026-10-05T23:00');
+    const samples = daily([47, 47, 47, 73, 100]);
+    assert.equal(swapOn(samples, now), '2026-10-05');
+    assert.equal(batteryForecastRule({ samples: daily([...Array(10).fill(47), 73, 100], '2026-09-24'), now }).verdict, 'unmeasurable', '옛 배터리의 47%를 예측에 섞지 않는다');
+  });
+
+  test('30%p 경계 — 직전 3일 최고 40%에서 70%면 교체, 69.9%면 아니다(3일 중앙값 40% 그대로)', () => {
+    const now = kst('2026-10-04T23:00');
+    assert.equal(batteryLevelRule({ samples: daily([40, 40, 40, 70]), now }).level, 70);
+    assert.equal(batteryLevelRule({ samples: daily([40, 40, 40, 69.9]), now }).level, 40);
+  });
+
+  test('다시 내려가면 교체가 아니다 — 낮은 배터리가 하루 100%를 보낸 것', () => {
+    const now = kst('2026-10-05T23:00');
+    assert.equal(swapOn(daily([15, 15, 15, 100, 15]), now), null);
+    assert.equal(batteryLevelRule({ samples: daily([15, 15, 15, 100, 15]), now }).verdict, 'action');
+  });
+
+  test('직전 3일에 그만큼 높은 값이 이미 있었으면(값이 오가는 기기) 교체가 아니다 — 낮은 배터리를 가리지 않는다', () => {
+    const now = kst('2026-10-05T23:00');
+    const samples = daily([10, 100, 10, 10, 100]);
+    assert.equal(swapOn(samples, now), null);
+    assert.equal(batteryLevelRule({ samples, now }).verdict, 'action', '3일 중앙값 10% 그대로');
+  });
+
+  test('다 닳아 며칠 끊겼다가 새 배터리로 돌아와도 잡는다 — 날짜가 떨어져 있어도 바로 앞 하루값 3개와 비교한다', () => {
+    const now = kst('2026-10-15T23:00');
+    const samples = [...daily([30, 27, 24, 21, 18, 15, 12, 9, 6, 3]), ...daily([100, 100], '2026-10-14')]; // 10/11~10/13 값 없음
+    assert.equal(swapOn(samples, now), '2026-10-14');
+    assert.equal(batteryLevelRule({ samples, now }).verdict, 'ok');
+    assert.equal(batteryForecastRule({ samples, now }).verdict, 'unmeasurable', '끊기기 전 옛 배터리의 하락을 예측에 섞지 않는다');
+  });
+
+  test('교체로 본 뒤에는 새 배터리가 나중에 교체선 아래로 내려가도 되돌리지 않는다(그날과 뒤 하루값 3개만 본다)', () => {
+    const now = kst('2026-10-09T23:00');
+    const samples = daily([50, 50, 50, 100, 98, 95, 90, 79]); // 교체선 80%
+    assert.equal(swapOn(samples, now), '2026-10-04');
+    assert.equal(swapOn(samples.slice(0, 6), kst('2026-10-06T23:00')), '2026-10-04', '뒤 값이 다 모이기 전에도 있는 값만으로');
+  });
+
+  test('교체한 날 급락(B4)이 옛 배터리의 마지막 6일로 "끝이 가까워요"라고 하지 않는다', () => {
+    const now = kst('2026-10-07T23:00');
+    const prior = Array.from({ length: 30 }, (_, i) => 90 - i * 0.5);             // 하루 0.5%씩
+    const fast = Array.from({ length: 6 }, (_, i) => prior.at(-1) - (i + 1) * 5);  // 마지막 6일 하루 5%씩
+    const samples = daily([...prior, ...fast, 100], '2026-09-01');
+    assert.equal(batteryAccelerationRule({ samples, now }).verdict, 'unmeasurable', '교체 뒤 7일 기록이 모일 때까지 비교하지 않는다');
+    assert.equal(batteryAccelerationRule({ samples: samples.slice(0, -1), now: kst('2026-10-06T23:00') }).verdict, 'warn', '교체 전날은 주의가 맞다');
+  });
+
+  test('교체 뒤에는 옛 배터리의 하락을 원인 추정(끊김 원인 "배터리 방전")에 쓰지 않는다 — 100%에서 60%로 닳다 오늘 99%', () => {
+    const now = kst('2026-10-14T23:00');
+    const samples = daily([...Array.from({ length: 13 }, (_, i) => 100 - i * 3.3), 99]);
+    assert.equal(batteryDeclining({ samples, now }), false);
+    assert.equal(batteryDeclining({ samples: samples.slice(0, -1), now: kst('2026-10-13T23:00') }), true, '교체 전날은 하락이 맞다');
+  });
+});
+
 describe('B4·B5·B6·소모 속도 — 경계값', () => {
   test('B4: 최근 7일 속도가 이전 30일의 2배면 주의, 1.9배면 정상', () => {
     const now = kst('2026-10-07T23:00');
@@ -224,6 +312,7 @@ describe('B4·B5·B6·소모 속도 — 경계값', () => {
     assert.equal(batteryDrainRule({ currentPerDay: 2, referencePerDay: 1 }).verdict, 'warn');
     assert.equal(batteryDrainRule({ currentPerDay: 1.9, referencePerDay: 1 }).verdict, 'ok');
     assert.equal(batteryDrainRule({ currentPerDay: 2, referencePerDay: 0 }).verdict, 'unmeasurable');
+    assert.equal(batteryDrainRule({ currentPerDay: null, referencePerDay: 1 }).verdict, 'unmeasurable', '지금 속도를 모르면(하루값 5일 미만) 0%/일이 아니다');
   });
 
   test('직전 14일 계속 하락(원인 추정 근거) — 문 센서 10/15는 하락, 아직 100%이던 8/5는 아님', () => {

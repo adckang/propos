@@ -10,7 +10,7 @@ import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   OPERATOR_ACTION_LIMITS, WATCHER_HA_DOWN_REASON, batteryTone, withObjectParticle, connectionFromRecords, dateInputBounds, itemDateNote, kstDateKey, kstDayStartMs,
-  planOperatorAction, propertyMaintenanceView, reassuranceLine,
+  planBatterySwapRecord, planOperatorAction, propertyMaintenanceView, reassuranceLine,
 } from '../../src/domain/deviceMaintenanceScreenDomain.js';
 import { checkWatcher } from '../../src/domain/deviceHealthDomain.js';
 
@@ -104,6 +104,35 @@ describe('조치함 — 무엇을 했는지 원인과 함께', () => {
   test('조치함은 다시 누르지 않는다(다음 점검이 확인 중)', () => {
     const plan = planOperatorAction({ item: open({ status: 'acted' }), action: 'act', input: { cause: 'unknown' }, now: NOW });
     assert.deepEqual([plan.ok, plan.code, plan.message], [false, 'NOT_ALLOWED', '조치함으로 표시한 항목은 다음 점검이 확인하고 있어요']);
+  });
+});
+
+describe('"조치함 · 배터리 교체" → 대장의 교체일·지난 수명(DM-Q9 ②)', () => {
+  const battery = (over = {}) => ({ powerType: 'battery', lifecycle: 'active', batteryReplacedOn: null, installedOn: null, lastBatteryLifeDays: null, ...over });
+  const swap = (entry, { cause = 'battery_replaced', at = NOW } = {}) => planBatterySwapRecord({ entry, cause, at });
+
+  test('교체일은 누른 날(한국 날짜), 지난 수명은 전 교체일부터 센 날 수', () => {
+    assert.deepEqual(swap(battery({ batteryReplacedOn: '2026-10-25' })), { batteryReplacedOn: '2026-12-05', lastBatteryLifeDays: 41 });
+    assert.equal(swap(battery(), { at: Date.parse('2026-12-05T15:30:00Z') }).batteryReplacedOn, '2026-12-06', 'UTC 15:30 = 한국 다음 날 00:30');
+  });
+  test('전 교체일이 없으면 설치일부터 센다 — 둘 다 없으면 교체일만 남기고 지난 수명은 그대로', () => {
+    assert.deepEqual(swap(battery({ installedOn: '2026-09-05' })), { batteryReplacedOn: '2026-12-05', lastBatteryLifeDays: 91 });
+    assert.deepEqual(swap(battery({ installedOn: '2026-12-01' })), { batteryReplacedOn: '2026-12-05', lastBatteryLifeDays: null }, '설치 7일 안의 첫 교체도 교체일은 남긴다(수명은 모름)');
+    assert.deepEqual(swap(battery()), { batteryReplacedOn: '2026-12-05', lastBatteryLifeDays: null });
+    assert.deepEqual(swap(battery({ lastBatteryLifeDays: 60 })), { batteryReplacedOn: '2026-12-05', lastBatteryLifeDays: 60 });
+  });
+  test('전 교체일에서 7일이 안 됐으면 같은 교체를 또 누른 것 — 대장을 바꾸지 않는다(1일 수명이 남으면 지난 수명 규칙이 헛경고한다)', () => {
+    assert.equal(swap(battery({ batteryReplacedOn: '2026-12-02', installedOn: '2026-09-05' })), null, '설치일이 있어도 전 교체일로 본다');
+    assert.equal(swap(battery({ batteryReplacedOn: '2026-12-05' })), null, '같은 날 두 항목');
+    assert.equal(swap(battery({ batteryReplacedOn: '2026-11-29' })), null, '6일');
+    assert.deepEqual(swap(battery({ batteryReplacedOn: '2026-11-28' })), { batteryReplacedOn: '2026-12-05', lastBatteryLifeDays: 7 });
+    assert.equal(swap(battery({ batteryReplacedOn: '2026-12-09' })), null, '교체일이 앞날(잘못 적음)이면 손대지 않는다');
+  });
+  test('배터리 교체가 아니거나, 배터리 기기가 아니거나, 폐기·대장에 없는 대상이면 없음', () => {
+    assert.equal(swap(battery(), { cause: 'reconnected' }), null);
+    assert.equal(swap(battery({ powerType: 'mains' })), null);
+    assert.equal(swap(battery({ lifecycle: 'retired' })), null);
+    assert.equal(swap(null), null);
   });
 });
 

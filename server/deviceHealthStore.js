@@ -18,7 +18,7 @@ import {
   HANDOFF_RULES, NOTIFY_EVENTS, PRECHECK_CHECK_IDS, TO_DO_STATUSES, WATCH_STOP_CHECK_IDS,
   guestWindow, immediateAlertKind, immediateAlertMessage, needsRecoveryNotice,
 } from '../src/domain/deviceHandoffDomain.js';
-import { planOperatorAction, propertyMaintenanceView } from '../src/domain/deviceMaintenanceScreenDomain.js';
+import { planBatterySwapRecord, planOperatorAction, propertyMaintenanceView } from '../src/domain/deviceMaintenanceScreenDomain.js';
 import { MONTHLY_RULES, kstMonthRange, monthlyDeviceReport, monthlyReportLines } from '../src/domain/deviceMonthlyReportDomain.js';
 
 const KST_OFFSET_MS = 9 * 3_600_000;
@@ -587,6 +587,7 @@ const ACTION_ERROR_STATUS = Object.freeze({ UNKNOWN_ACTION: 400, INVALID_INPUT: 
 /**
  * 운영자가 누른 예정·조치함·보류를 항목 하나에 남긴다. 범위 밖 숙소·허브 항목(운영자)은 없는 것처럼 404.
  * Pi 점검 반영과 겹치지 않게 같은 숙소 잠금을 잡는다.
+ * "조치함 · 배터리 교체"면 같은 트랜잭션에서 기기 대장의 교체일·지난 수명도 고치고 항목 이력에 남긴 값을 적는다(DM-Q9 ②).
  * @returns {{ status: number, body: object }}
  */
 export async function applyOperatorAction(pool, { itemId, action, input = {}, scope, now = new Date() }) {
@@ -598,7 +599,10 @@ export async function applyOperatorAction(pool, { itemId, action, input = {}, sc
     if (!found || !visible(found.property_id)) return { status: 404, body: { error: '항목을 찾지 못했어요' } };
     await lockProperty(client, found.property_id);
     const { rows: [row] } = await client.query(
-      `SELECT i.*, r.name AS target_name, r.grade AS target_grade FROM device_maintenance_items i
+      `SELECT i.*, r.name AS target_name, r.grade AS target_grade, r.entity_id AS target_entity_id, r.power_type AS target_power_type,
+              r.lifecycle AS target_lifecycle, to_char(r.battery_replaced_on,'YYYY-MM-DD') AS target_battery_replaced_on,
+              to_char(r.installed_on,'YYYY-MM-DD') AS target_installed_on, r.last_battery_life_days AS target_last_battery_life_days
+         FROM device_maintenance_items i
          LEFT JOIN device_registry r ON r.property_id=i.property_id AND r.entity_id=i.target_ref
         WHERE i.id=$1 FOR UPDATE OF i`,
       [itemId],
@@ -609,6 +613,21 @@ export async function applyOperatorAction(pool, { itemId, action, input = {}, sc
       item: { status: row.status, checkId: row.check_id }, action, input, now, actor: scope.all === true ? 'admin' : 'operator',
     });
     if (!plan.ok) return { status: ACTION_ERROR_STATUS[plan.code] ?? 400, body: { error: plan.message, code: plan.code } };
+    const swap = plan.status === 'acted' ? planBatterySwapRecord({
+      entry: row.target_entity_id == null ? null : {
+        powerType: row.target_power_type, lifecycle: row.target_lifecycle, batteryReplacedOn: row.target_battery_replaced_on,
+        installedOn: row.target_installed_on, lastBatteryLifeDays: numberOrNull(row.target_last_battery_life_days),
+      },
+      cause: plan.patch.closeCause, at: now,
+    }) : null;
+    if (swap) {
+      await client.query(
+        `UPDATE device_registry SET battery_replaced_on=$3::date, last_battery_life_days=$4, updated_at=NOW()
+          WHERE property_id=$1 AND entity_id=$2`,
+        [found.property_id, row.target_entity_id, swap.batteryReplacedOn, swap.lastBatteryLifeDays],
+      );
+    }
+    const event = swap ? { ...plan.event, registry: swap } : plan.event;
     const sets = [];
     const values = [itemId];
     for (const [key, value] of Object.entries(plan.patch)) {
@@ -617,7 +636,7 @@ export async function applyOperatorAction(pool, { itemId, action, input = {}, sc
       values.push(value);
       sets.push(`${column}=$${values.length}`);
     }
-    values.push(JSON.stringify([plan.event]));
+    values.push(JSON.stringify([event]));
     const { rows: [updated] } = await client.query(
       `UPDATE device_maintenance_items SET ${sets.join(', ')}, history=history || $${values.length}::jsonb, updated_at=NOW()
         WHERE id=$1 RETURNING *`,

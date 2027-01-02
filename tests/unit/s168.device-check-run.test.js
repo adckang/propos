@@ -188,6 +188,25 @@ describe('매일 전체 점검', () => {
     assert.equal(find(results, 'DM-04', 'sensor.fx_th_temperature').verdict, 'warn');
   });
 
+  test('어제 오후 배터리를 갈았다(어제 하루 평균 47%, 지금 100%) → 배터리 수준 정상, 옛 배터리 기록으로 예측·소모 속도를 보지 않는다(DM-Q9 ①)', () => {
+    const swapped = {
+      ...history,
+      'sensor.fx_smoke_battery': [
+        ...Array.from({ length: 18 }, (_, i) => ({ at: at(NOW - (19 - i) * 24 * H), value: 15 })),
+        { at: at(NOW - 24 * H), value: 47 },
+      ],
+    };
+    const states = { ...STATES, 'sensor.fx_smoke_battery': st('100') };
+    // 지난 수명이 있어야 소모 속도(DM-07)를 비교한다 — 옛 배터리 기록을 넣으면 "0%/일 — 정상"이 된다
+    const withLife = entries.map(e => (e.entityId === 'binary_sensor.fx_smoke' ? { ...e, lastBatteryLifeDays: 60 } : e));
+    const r = buildDeviceCheckResults({ kind: 'daily', now: NOW, entries: withLife, states, watcher: WATCHER, batteryHistory: swapped, nextNeedAt: '2026-12-07T11:00:00+09:00' });
+    assert.equal(find(r, 'DM-04', 'binary_sensor.fx_smoke').verdict, 'ok');
+    assert.equal(find(r, 'DM-05', 'binary_sensor.fx_smoke').verdict, 'unmeasurable');
+    assert.equal(find(r, 'DM-07', 'binary_sensor.fx_smoke').verdict, 'unmeasurable');
+    const records = buildDailyRecords({ propertyId: '숙소', entries, states, batteryHistory: swapped, now: NOW });
+    assert.equal(records.find(x => x.targetRef === 'binary_sensor.fx_smoke').data.batteryLevel, 73.5, '어제(47%)가 이미 교체선(15+30) 위라 어제부터 — [47·100]의 가운데');
+  });
+
   test('끊긴 기기의 배터리 값 끊김은 DM-01에 맡긴다(같은 기기에 항목 둘을 만들지 않게)', () => {
     assert.equal(find(results, 'DM-08', 'binary_sensor.fx_motion').verdict, 'unmeasurable');
   });

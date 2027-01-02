@@ -182,6 +182,32 @@ export function planOperatorAction({ item, action, input = {}, now, actor = 'ope
   };
 }
 
+/** 같은 기기의 "배터리 교체"를 전 교체일에서 이 기간 안에 또 누르면 같은 교체로 본다(대장을 바꾸지 않는다). */
+export const BATTERY_SWAP_SAME_WITHIN_DAYS = 7;
+
+/**
+ * "조치함 · 배터리 교체" → 기기 대장의 교체일·지난 수명(DM-Q9 ②, 10.2). 서버가 조치함을 남길 때 같은 트랜잭션에서 쓴다.
+ * 배터리 기기(폐기 아님)이면 교체일 = 누른 날(한국 날짜), 지난 수명 = 전 교체일(없으면 설치일)부터 센 날 수.
+ * 전 교체일에서 7일이 안 됐으면(같은 날 두 항목을 닫음 등) 아무것도 바꾸지 않는다 — 1일 수명이 남으면 B5(지난 수명의 75%)가 헛경고한다.
+ * 설치일에서 7일이 안 된 첫 교체는 교체일만 남긴다(설치 때 넣은 배터리의 수명이라 보기 어렵다).
+ * @param {object|null} input.entry  대장 한 줄 { powerType, lifecycle, batteryReplacedOn, installedOn, lastBatteryLifeDays } — 없으면 대장 밖 대상
+ * @param {string} input.cause       남긴 원인(CLOSE_CAUSES 키 — 사람 점검은 이미 'unknown')
+ * @returns {{ batteryReplacedOn: string, lastBatteryLifeDays: number|null } | null}
+ */
+export function planBatterySwapRecord({ entry, cause, at }) {
+  if (cause !== 'battery_replaced' || !entry || entry.powerType !== 'battery' || entry.lifecycle === 'retired') return null;
+  const batteryReplacedOn = kstDateKey(at);
+  const today = kstDayStartMs(batteryReplacedOn);
+  if (today == null) return null;
+  const keep = { batteryReplacedOn, lastBatteryLifeDays: entry.lastBatteryLifeDays ?? null };
+  const replaced = kstDayStartMs(entry.batteryReplacedOn);
+  const start = replaced ?? kstDayStartMs(entry.installedOn);
+  if (start == null) return keep;
+  const days = Math.round((today - start) / DAY);
+  if (days >= BATTERY_SWAP_SAME_WITHIN_DAYS) return { batteryReplacedOn, lastBatteryLifeDays: days };
+  return replaced == null && days >= 0 ? keep : null;
+}
+
 /**
  * 안심 줄(10.4) — 숙소 하나. 점검이 실제로 돌았는지가 먼저다(멈춤·시작 전은 아침 브리핑과 같은 규칙).
  * @param {object|null} lastRun  { receivedAt, deviceCount, checksTotal, okCount, unmeasurableCount }

@@ -5,6 +5,8 @@
  * "사람이 갈 수 있을 때까지 버티는가"를 본다. 모든 날짜는 한국 시각(KST) 달력으로 나눈다.
  *
  * 입력 배터리 기록은 [{ at, value }] — at 은 시각(ISO·ms·Date), value 는 0~100 %. 하루에 여러 값이 있으면 그날의 중앙값을 쓴다.
+ * Pi 는 HA 장기 통계의 하루 평균을 넘긴다 — 배터리를 간 날의 하루값은 옛 값과 새 값이 섞인다.
+ * 배터리를 간 날이 보이면(교체 감지, DM-Q9 ①) 수준·예측·급락·하락 추세는 그날부터의 하루값만 본다.
  * 판정 값은 deviceHealthDomain 의 VERDICT 와 같은 글자다(순환 import 를 피하려고 여기서는 글자로 쓴다).
  */
 
@@ -27,6 +29,8 @@ export const BATTERY_RULES = Object.freeze({
   LIFE_RATIO: 0.75,          // B5 — 지난 배터리 수명의 75%가 지나면 주의
   DRAIN_RATIO: 2,            // DM-07 — 비교 기준보다 2배 이상 빨리 닳으면 주의
   SILENCE_ACTION_DAYS: 7,    // B6(DM-08) — 배터리 값이 7일 안 오면 조치 필요
+  SWAP_RISE_PCT: 30,         // 교체 감지(DM-Q9 ①) — 교체선 = 앞 하루값들의 가운데 값 + 이만큼(%p)
+  SWAP_COMPARE_VALUES: 3,    //   앞·뒤 하루값 몇 개를 보나. 앞에 이미 교체선 이상인 값이 있으면(100과 10을 오가는 움직임 센서, 1.2) 교체로 보지 않는다
   DEFAULT_BATTERY_INTERVAL_HOURS: 24,
 });
 
@@ -73,6 +77,38 @@ export function dailyBatteryLevels(samples = []) {
 
 const inDays = (daily, fromDay, toDay) => daily.filter(d => d.day >= fromDay && d.day <= toDay);
 
+/** 하루값 목록(날짜 오름차순)에서 배터리를 간 가장 늦은 날(하루 번호). 없으면 null.
+ *  교체선 = 바로 앞 하루값 3개의 가운데 값 + 30%p. 그날 하루값과 뒤 하루값 3개(있는 만큼)가 모두 교체선 이상이고,
+ *  앞 3개에는 교체선 이상인 값이 없어야 한다(값이 오가는 기기가 아님).
+ *  - 가운데 값: 교체한 날의 하루값은 옛 값과 새 값의 평균이라 중간쯤이다 — 그 값이 다음 날의 비교를 막지 않게 한다.
+ *  - 앞 값은 날짜가 떨어져 있어도 쓴다: 배터리가 다 닳아 며칠 끊겼다가 새 배터리로 돌아오는 것이 흔한 교체다.
+ *  - 뒤는 3개까지만 본다: 한 번 교체로 본 뒤 새 배터리가 나중에 교체선 아래로 내려가도 되돌리지 않는다. */
+function swapDayIndex(daily) {
+  const n = BATTERY_RULES.SWAP_COMPARE_VALUES;
+  for (let i = daily.length - 1; i > 0; i -= 1) {
+    const before = daily.slice(Math.max(0, i - n), i).map(d => d.value);
+    const line = median(before) + BATTERY_RULES.SWAP_RISE_PCT;
+    if (before.some(v => v >= line)) continue;
+    if (daily.slice(i, i + n + 1).every(d => d.value >= line)) return daily[i].day;
+  }
+  return null;
+}
+
+/** 오늘까지의 하루값 — 배터리를 간 날이 보이면 그날부터(DM-Q9 ①). 수준·예측·급락·하락 추세·소모 속도가 같이 쓴다. */
+export function dailyBatteryLevelsSinceSwap(samples = [], now = Date.now()) {
+  const today = kstDayIndex(timeMs(now));
+  const daily = dailyBatteryLevels(samples).filter(d => d.day <= today);
+  const swap = swapDayIndex(daily);
+  return swap == null ? daily : daily.filter(d => d.day >= swap);
+}
+
+/** 배터리를 간 것으로 보이는 가장 늦은 날(KST 'YYYY-MM-DD'). 없으면 null. */
+export function batterySwapDay({ samples = [], now = Date.now() } = {}) {
+  const today = kstDayIndex(timeMs(now));
+  const swap = swapDayIndex(dailyBatteryLevels(samples).filter(d => d.day <= today));
+  return swap == null ? null : kstDayKey(swap);
+}
+
 /** 튀는 값에 강한 기울기(Theil–Sen): 모든 두 날의 기울기 중앙값. %/일. 점이 2개 미만이면 null. */
 export function medianSlopePerDay(points) {
   const slopes = [];
@@ -91,10 +127,10 @@ export function normalizeBatteryStage(raw) {
   return STAGES[raw.trim().toLowerCase()] ?? null;
 }
 
-/** 최근 3일(오늘 포함) 하루값의 중앙값. 값이 없으면 null. */
+/** 최근 3일(오늘 포함) 하루값의 중앙값 — 배터리를 갈았으면 간 날부터. 값이 없으면 null. */
 export function recentBatteryLevel(samples, now = Date.now()) {
   const today = kstDayIndex(timeMs(now));
-  const window = inDays(dailyBatteryLevels(samples), today - BATTERY_RULES.LEVEL_DAYS + 1, today);
+  const window = inDays(dailyBatteryLevelsSinceSwap(samples, now), today - BATTERY_RULES.LEVEL_DAYS + 1, today);
   const level = median(window.map(d => d.value));
   return level == null ? null : round1(level);
 }
@@ -121,7 +157,7 @@ export function batteryLevelRule({ samples = [], stage = null, now = Date.now() 
 export function batteryForecastRule({ samples = [], now = Date.now(), nextNeedAt = null } = {}) {
   const nowMs = timeMs(now);
   const today = kstDayIndex(nowMs);
-  const points = inDays(dailyBatteryLevels(samples), today - BATTERY_RULES.FORECAST_DAYS + 1, today);
+  const points = inDays(dailyBatteryLevelsSinceSwap(samples, nowMs), today - BATTERY_RULES.FORECAST_DAYS + 1, today);
   const level = recentBatteryLevel(samples, nowMs);
   if (points.length < BATTERY_RULES.FORECAST_MIN_POINTS || level == null) {
     return { verdict: 'unmeasurable', rule: 'B3', reason: '최근 14일 배터리 값이 부족해요' };
@@ -144,7 +180,7 @@ export function batteryForecastRule({ samples = [], now = Date.now(), nextNeedAt
 /** B4 — 급락. 최근 7일 감소 속도가 이전 30일의 2배 이상이면 주의("끝이 가까워요"). */
 export function batteryAccelerationRule({ samples = [], now = Date.now() } = {}) {
   const today = kstDayIndex(timeMs(now));
-  const daily = dailyBatteryLevels(samples);
+  const daily = dailyBatteryLevelsSinceSwap(samples, now);
   const recent = inDays(daily, today - BATTERY_RULES.RECENT_DAYS + 1, today);
   const prior = inDays(daily, today - BATTERY_RULES.RECENT_DAYS - BATTERY_RULES.PRIOR_DAYS + 1, today - BATTERY_RULES.RECENT_DAYS);
   if (recent.length < BATTERY_RULES.RECENT_MIN_POINTS || prior.length < BATTERY_RULES.PRIOR_MIN_POINTS) {
@@ -177,7 +213,7 @@ export function batteryLifeRule({ replacedOn = null, lastLifeDays = null, now = 
 
 /** DM-07 — 비정상 소모. 지금 닳는 속도가 비교 기준(지난 수명이나 같은 종류 기기)보다 2배 이상 빠르면 주의. %/일. */
 export function batteryDrainRule({ currentPerDay = null, referencePerDay = null } = {}) {
-  if (!(currentPerDay >= 0) || !(referencePerDay > 0)) return { verdict: 'unmeasurable', reason: '비교할 소모 속도가 없어요' };
+  if (!Number.isFinite(currentPerDay) || currentPerDay < 0 || !(referencePerDay > 0)) return { verdict: 'unmeasurable', reason: '비교할 소모 속도가 없어요' };
   const ratio = currentPerDay / referencePerDay;
   if (ratio >= BATTERY_RULES.DRAIN_RATIO) return { verdict: 'warn', ratio: round1(ratio), reason: `비교 기준보다 ${round1(ratio)}배 빨리 닳아요` };
   return { verdict: 'ok', ratio: round1(ratio), reason: '소모 속도 보통' };
@@ -209,7 +245,7 @@ export function lastBatteryAt(samples = []) {
 /** 직전 14일 배터리가 계속 줄었나(DMC-01 추정 근거) — 기울기가 음수이고 처음보다 끝이 낮다. */
 export function batteryDeclining({ samples = [], now = Date.now() } = {}) {
   const today = kstDayIndex(timeMs(now));
-  const points = inDays(dailyBatteryLevels(samples), today - BATTERY_RULES.FORECAST_DAYS + 1, today);
+  const points = inDays(dailyBatteryLevelsSinceSwap(samples, now), today - BATTERY_RULES.FORECAST_DAYS + 1, today);
   if (points.length < BATTERY_RULES.FORECAST_MIN_POINTS) return false;
   return medianSlopePerDay(points) < 0 && points.at(-1).value < points[0].value;
 }

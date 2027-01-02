@@ -12,7 +12,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createCleaningSqlFixture } from '../helpers/cleaningDeliveryFixture.js';
 import {
-  applyOperatorAction, deviceMaintenanceOverview, deviceMonthlyReports, lastHumanCheckDates, recordDeviceCheckRun,
+  applyOperatorAction, deviceMaintenanceOverview, deviceMonthlyReports, lastHumanCheckDates, listDeviceRegistry, recordDeviceCheckRun,
 } from '../../server/deviceHealthStore.js';
 
 const enabled = !!(process.env.PGLITE_TEST_ROOT || process.env.CLEANING_TEST_DATABASE_URL);
@@ -120,6 +120,28 @@ test('예정 → 다음 점검이 정상이면 자동 복구, 조치함 → 정�
   assert.deepEqual([smokeAfter.status, smokeAfter.close_cause], ['confirmed', 'battery_replaced']);
 });
 
+test('조치함 · 배터리 교체 → 대장의 교체일·지난 수명이 같은 트랜잭션에 남고 Pi 가 읽는 대장에 보인다(DM-Q9 ②)', { skip: !enabled, timeout: 120_000 }, async t => {
+  const { f, base, piRun, item, act } = await setup(t);
+  await f.pool.query(`UPDATE device_registry SET battery_replaced_on=$3::date WHERE property_id=$1 AND entity_id=$2`, [PROPERTY, DOOR, kstDate(base - 41 * DAY)]);
+  await piRun([...PROBLEMS, r('DM-09', SMOKE, 'action', '떼어짐 신호 켜짐', '다시 붙이세요'), r('DM-01', BULB, 'action', '2시간째 끊김', '벽 스위치를 확인하세요')]);
+  const registry = async id => (await listDeviceRegistry(f.pool, PROPERTY)).find(e => e.entityId === id);
+  const at = base + 10 * 60_000;
+
+  assert.equal((await act(OPERATOR, (await item('DM-04', SMOKE)).id, 'act', { cause: 'battery_replaced' }, at)).status, 200);
+  assert.deepEqual([(await registry(SMOKE)).batteryReplacedOn, (await registry(SMOKE)).lastBatteryLifeDays], [kstDate(at), null], '전 교체일이 없으면 교체일만');
+  assert.deepEqual((await item('DM-04', SMOKE)).history.at(-1).registry, { batteryReplacedOn: kstDate(at), lastBatteryLifeDays: null }, '이력에 대장에 남긴 값');
+
+  assert.equal((await act(OPERATOR, (await item('DM-01', DOOR)).id, 'act', { cause: 'battery_replaced' }, at)).status, 200);
+  assert.deepEqual([(await registry(DOOR)).batteryReplacedOn, (await registry(DOOR)).lastBatteryLifeDays], [kstDate(at), 41]);
+
+  assert.equal((await act(OPERATOR, (await item('DM-09', SMOKE)).id, 'act', { cause: 'battery_replaced' }, at + 60_000)).status, 200);
+  assert.equal((await item('DM-09', SMOKE)).history.at(-1).registry, undefined, '같은 날 같은 기기 두 번째 — 같은 교체');
+  assert.equal((await registry(SMOKE)).lastBatteryLifeDays, null);
+
+  assert.equal((await act(ADMIN, (await item('DM-01', BULB)).id, 'act', { cause: 'battery_replaced' }, at)).status, 200);
+  assert.deepEqual([(await registry(BULB)).batteryReplacedOn, (await registry(BULB)).lastBatteryLifeDays], [null, null], '전원 기기는 바꾸지 않는다');
+});
+
 test('조치함인데 다음 점검에도 같은 문제면 다시 열린다', { skip: !enabled, timeout: 120_000 }, async t => {
   const { base, piRun, item, act } = await setup(t);
   await piRun(PROBLEMS);
@@ -175,6 +197,7 @@ test('사람 점검(DM-21) 조치함 — 원인 "모름"으로 남고 다음 시
   const row = await item('DM-21', SMOKE);
   assert.equal(row.close_cause, 'unknown');
   assert.equal(row.history.at(-1).periodic, true);
+  assert.equal((await listDeviceRegistry(f.pool, PROPERTY)).find(e => e.entityId === SMOKE).batteryReplacedOn, null, '원인을 묻지 않는 점검이라 대장 교체일도 바꾸지 않는다');
   const dates = await lastHumanCheckDates(f.pool, PROPERTY);
   assert.equal(dates['DM-21'][SMOKE], kstDate(base + 5 * 60_000));
 });
