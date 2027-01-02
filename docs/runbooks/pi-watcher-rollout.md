@@ -106,7 +106,7 @@ pgrep -af "node .*occupancy-watcher-standalone.mjs"
 - watcher가 없거나 두 개 이상 실행 중
 - `wsConnected`가 `false`
 - `isReplaying`이 `true`
-- `preparation.run`이 `null`이 아님
+- `preparation.run.status`가 `PREPARING`(지금 준비 중) — 끝난 준비(`COMPLETED`·`FAILED`·`CANCELLED`·`SKIPPED`)도 기록이 남으니 그것만으로는 멈추지 않는다
 - `eventDeliveryConfigured`가 `false`
 - 대기·거절 이벤트가 있음
 - `statePersistenceFailed`가 `true`
@@ -311,7 +311,7 @@ stat -c '%a %U:%G %n' "$TARGET_1" "$TARGET_2"
 
 - `wsConnected: true`
 - `isReplaying: false`
-- `preparation.run: null`
+- `preparation.run`이 `null`이거나 `status`가 `PREPARING`이 아님(재시작 전에 준비 중이었으면 새 워처가 첫 판단에서 실패로 닫는다)
 - `eventDeliveryPending: 0`
 - `eventDeliveryRejectedCount: 0`
 - `statePersistenceFailed: false`
@@ -415,7 +415,7 @@ mv .propos-release.json.rollback .propos-release.json
 
 지금 워처는 애드온 초기 명령이 `start-watcher.sh`를 불러 `setsid node … &`로 한 번 켤 뿐이라, 프로그램이 죽으면 사람이 다시 켤 때까지 멈춰 있다. 층별 살아 있음이 5분 안에 알려 주지만, 저절로 돌아오면 사람이 갈 일도 없다. 기기 제어가 아니라 우리 프로그램을 다시 켜는 것이다.
 
-1. **[Pi] node 한 줄을 반복으로 바꾼다.** Pi의 `/config/propos/scripts/start-watcher.sh`에서 워처를 켜는 줄(`setsid node --env-file=/config/propos/.env.watcher … occupancy-watcher-standalone.mjs >> … &`) **하나만** 아래로 바꾼다. 앞의 `sleep 15`·다른 줄은 그대로 둔다. 바꾸기 전에 `cp scripts/start-watcher.sh scripts/start-watcher.sh.before-loop`로 사본을 둔다.
+1. **[Pi] node 한 줄을 반복으로 바꾼다.** Pi의 `/config/propos/scripts/start-watcher.sh`에서 워처를 켜는 줄(`setsid node --env-file=/config/propos/.env.watcher … occupancy-watcher-standalone.mjs >> … &`) **하나만** 아래로 바꾼다. 파주201 Pi는 이 명령이 줄 끝 `\`로 두 줄(`… occupancy-watcher-standalone.mjs \` / `  >> /config/propos/watcher.log 2>&1 &`)에 이어져 있었다 — 두 줄을 함께 바꾼다(2027-01-02, 바꾼 뒤 모양은 아래와 같다). 앞의 `sleep 15`·다른 줄은 그대로 둔다. 바꾸기 전에 `cp scripts/start-watcher.sh scripts/start-watcher.sh.before-loop`로 사본을 둔다.
 
    ```sh
    setsid sh -c '
